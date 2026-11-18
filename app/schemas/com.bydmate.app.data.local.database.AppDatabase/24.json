@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 24,
-    "identityHash": "8e8ff425f5cd21d38679fd7688f8c076",
+    "identityHash": "f61b075633eb60637d59617efda88da4",
     "entities": [
       {
         "tableName": "trips",
@@ -2142,7 +2142,7 @@
       },
       {
         "tableName": "usage_coverage_gaps",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `profile_id` TEXT, `drive_id` TEXT NOT NULL, `start_ts` INTEGER NOT NULL, `end_ts` INTEGER NOT NULL, `affected_metrics` INTEGER NOT NULL, `reason` TEXT NOT NULL, `related_trip_id` INTEGER, `leg_id` TEXT, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `profile_id` TEXT, `drive_id` TEXT NOT NULL, `start_ts` INTEGER NOT NULL, `end_ts` INTEGER NOT NULL, `affected_metrics` INTEGER NOT NULL, `reason` TEXT NOT NULL, `related_trip_id` INTEGER, `leg_id` TEXT, `odometer_start_km` REAL, `odometer_end_km` REAL, `odometer_start_provenance` TEXT, `odometer_end_provenance` TEXT, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -2197,6 +2197,30 @@
             "columnName": "leg_id",
             "affinity": "TEXT",
             "notNull": false
+          },
+          {
+            "fieldPath": "odometerStartKm",
+            "columnName": "odometer_start_km",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "odometerEndKm",
+            "columnName": "odometer_end_km",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "odometerStartProvenance",
+            "columnName": "odometer_start_provenance",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "odometerEndProvenance",
+            "columnName": "odometer_end_provenance",
+            "affinity": "TEXT",
+            "notNull": false
           }
         ],
         "primaryKey": {
@@ -2240,7 +2264,7 @@
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '8e8ff425f5cd21d38679fd7688f8c076')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f61b075633eb60637d59617efda88da4')"
     ]
   }
 }

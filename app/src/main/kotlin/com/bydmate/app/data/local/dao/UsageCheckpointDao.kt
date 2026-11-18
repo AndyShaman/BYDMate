@@ -41,7 +41,7 @@ interface UsageCheckpointDao {
     suspend fun forDrive(installationId: String, driveId: String): List<UsageCheckpointEntity>
     @Query("UPDATE usage_checkpoints SET status = 'SUPPRESSED' WHERE drive_id = :driveId AND leg_id = :legId")
     suspend fun suppress(driveId: String, legId: String): Int
-    @Query("SELECT * FROM usage_checkpoints WHERE UPPER(status) = 'CLOSED' AND end_ts IS NOT NULL AND end_ts <= :cutoff AND end_ts > start_ts AND fuel_known_subtotal IS NULL AND electric_known_subtotal IS NULL AND distance_known_subtotal IS NULL AND observed_duration_ms IS NULL AND engine_distance_amount IS NULL AND fuel_owning_trip_id IS NULL AND electric_owning_trip_id IS NULL AND odometer_start_km IS NULL AND odometer_end_km IS NULL AND fuel_first_counter IS NULL AND fuel_last_counter IS NULL AND fuel_covered_km IS NULL AND fuel_covered_ms IS NULL AND fuel_distance_matched_amount IS NULL AND electric_first_counter IS NULL AND electric_last_counter IS NULL AND electric_covered_km IS NULL AND electric_covered_ms IS NULL AND electric_distance_matched_amount IS NULL AND engine_distance_start IS NULL AND engine_distance_end IS NULL AND engine_distance_covered_km IS NULL AND engine_distance_covered_ms IS NULL AND engine_distance_matched_amount IS NULL")
-    suspend fun emptyClosedBefore(cutoff: Long): List<UsageCheckpointEntity>
+    @Query("SELECT * FROM usage_checkpoints WHERE UPPER(status) = 'CLOSED' AND end_ts IS NOT NULL AND end_ts <= :cutoff AND end_ts > start_ts AND fuel_owning_trip_id IS NULL AND electric_owning_trip_id IS NULL")
+    suspend fun unownedClosedBefore(cutoff: Long): List<UsageCheckpointEntity>
     @Query("DELETE FROM usage_checkpoints WHERE drive_id = :driveId AND leg_id = :legId") suspend fun delete(driveId: String, legId: String)
 }

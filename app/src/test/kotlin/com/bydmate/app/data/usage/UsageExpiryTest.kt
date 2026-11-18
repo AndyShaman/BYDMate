@@ -40,7 +40,7 @@ class UsageExpiryTest {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
         try {
             val cp = UsageCheckpointEntity(driveId = "d", legId = "l", installationId = "i", generation = 1,
-                profileId = "original", startTs = 1000, endTs = 2000, odometerStartProvenance = "missing", odometerEndProvenance = "missing",
+                profileId = "original", startTs = 1000, endTs = 2000, odometerStartKm = 10.0, odometerEndKm = 12.0, odometerStartProvenance = "observed", odometerEndProvenance = "observed", fuelKnownSubtotal = 1.0,
                 status = "CLOSED", recordingSource = "native", fuelOwnership = "UNKNOWN", electricOwnership = "UNKNOWN", engineDistanceProvenance = "unknown")
             db.usageCheckpointDao().upsert(cp)
             db.openHelper.writableDatabase.execSQL("CREATE TRIGGER fail_checkpoint_delete BEFORE DELETE ON usage_checkpoints BEGIN SELECT RAISE(ABORT, 'test'); END")
@@ -49,10 +49,15 @@ class UsageExpiryTest {
             assertTrue(db.usageCoverageGapDao().forDrive("d").isEmpty())
             db.openHelper.writableDatabase.execSQL("DROP TRIGGER fail_checkpoint_delete")
             UsageExpiry(db).expire(2000 + 48 * 60 * 60 * 1000L)
-            assertEquals("original", db.usageCoverageGapDao().forDrive("d").single().profileId)
+            val gap = db.usageCoverageGapDao().forDrive("d").single()
+            assertEquals("original", gap.profileId)
+            assertEquals(10.0, gap.odometerStartKm!!, 0.0)
+            assertEquals(12.0, gap.odometerEndKm!!, 0.0)
+            assertEquals("observed", gap.odometerStartProvenance)
+            assertEquals("observed", gap.odometerEndProvenance)
         } finally { db.close() }
     }
-    @Test fun `measured subtotal remains available after maintenance`() = runBlocking {
+    @Test fun `measured unmatched checkpoint expires with an unknown gap and no fabricated trip`() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
         try {
             val cp = UsageCheckpointEntity(driveId = "d", legId = "l", installationId = "i", generation = 1,
@@ -61,8 +66,9 @@ class UsageExpiryTest {
                 fuelKnownSubtotal = 0.0, fuelCoveredMs = 1000, engineDistanceProvenance = "unknown")
             db.usageCheckpointDao().upsert(cp)
             UsageExpiry(db).expire(2000 + 48 * 60 * 60 * 1000L)
-            assertEquals(cp, db.usageCheckpointDao().get("d", "l"))
-            assertTrue(db.usageCoverageGapDao().forDrive("d").isEmpty())
+            assertNull(db.usageCheckpointDao().get("d", "l"))
+            assertEquals(7L, db.usageCoverageGapDao().forDrive("d").single().affectedMetrics)
+            assertTrue(db.tripDao().getAllSnapshot().isEmpty())
         } finally { db.close() }
     }
 

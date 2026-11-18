@@ -5,11 +5,11 @@ import com.bydmate.app.data.local.database.AppDatabase
 import com.bydmate.app.data.local.entity.UsageCoverageGapEntity
 import java.util.UUID
 
-/** Retire only empty, unowned checkpoints until measured subtotals can be transferred safely. */
+/** Retire unmatched checkpoints as explicit unknown coverage. */
 class UsageExpiry(private val db: AppDatabase) {
     suspend fun expire(now: Long) = db.withTransaction {
         val cutoff = if (now < Long.MIN_VALUE + RETENTION_MS) Long.MIN_VALUE else now - RETENTION_MS
-        for (checkpoint in db.usageCheckpointDao().emptyClosedBefore(cutoff)) {
+        for (checkpoint in db.usageCheckpointDao().unownedClosedBefore(cutoff)) {
             if (db.tripDao().getAllSnapshot().any {
                     (it.usageDriveId == checkpoint.driveId && it.usageLegId == checkpoint.legId) ||
                         (it.startTs < checkpoint.endTs!! && (it.endTs == null || it.endTs > checkpoint.startTs))
@@ -18,6 +18,9 @@ class UsageExpiry(private val db: AppDatabase) {
                 id = UUID.randomUUID().toString(), profileId = checkpoint.profileId, driveId = checkpoint.driveId,
                 startTs = checkpoint.startTs, endTs = checkpoint.endTs!!, affectedMetrics = 7,
                 reason = "checkpoint_expired", legId = checkpoint.legId,
+                odometerStartKm = checkpoint.odometerStartKm, odometerEndKm = checkpoint.odometerEndKm,
+                odometerStartProvenance = checkpoint.odometerStartProvenance,
+                odometerEndProvenance = checkpoint.odometerEndProvenance,
             ))
             db.usageCheckpointDao().delete(checkpoint.driveId, checkpoint.legId)
         }
