@@ -1,6 +1,8 @@
 package com.bydmate.app.data.trips
 
 import com.bydmate.app.data.local.dao.TripCounterStats
+import com.bydmate.app.data.usage.UsageMetric
+import com.bydmate.app.domain.usage.MetricCoverage
 
 /** One resettable trip counter's persisted anchor: the reset moment plus the live
  *  session's progress captured at that moment, so a mid-drive reset starts from ~zero
@@ -14,6 +16,12 @@ data class TripResetState(
      *  or no session); the straddling row's km/kWh are then subtracted whole because the
      *  pre-reset partial is unmeasurable; counting effectively restarts from the next trip. */
     val excludeStraddling: Boolean = false,
+    val hybridCut: HybridTripReset? = null,
+    val lastChargeId: String? = null,
+    val lastChargeEndMs: Long? = null,
+    /** Catch-up can be received long after the actual charge boundary. */
+    val usageResetTs: Long? = null,
+    val usageWholeDriveId: String? = null,
 )
 
 /** Aggregated values behind one TRIP button and its popup. */
@@ -26,7 +34,13 @@ data class TripCounterUi(
     val tripCount: Int,
     val drivingMs: Long,
     val resetTs: Long,
-)
+    val usageMetrics: Map<UsageMetric, MetricCoverage> = emptyMap(),
+    val fuelCost: Double? = null,
+    val fuelCostPartial: Boolean = false,
+) {
+    val fuelLitres: Double?
+        get() = usageMetrics[UsageMetric.FUEL]?.takeIf { it.amountKnown }?.amount
+}
 
 object TripCounterMath {
 

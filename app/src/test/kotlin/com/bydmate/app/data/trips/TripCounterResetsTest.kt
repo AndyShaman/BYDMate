@@ -97,6 +97,28 @@ class TripCounterResetsTest {
         assertEquals(before2, settings.getTripResetState(2))
     }
 
+    @Test fun `delayed completed charge cannot overwrite a newer manual reset`() = runTest {
+        settings.setTripAutoResetMode(1, TripAutoResetMode.ANY)
+        TripCounterResets(settings).reset(1, now = 9_000L)
+        val manual = settings.getTripResetState(1)
+
+        TripCounterResets(settings).applyAfterCharge(acCharge.copy(endTs = 4_000L), wholeSession = true)
+
+        assertEquals(manual, settings.getTripResetState(1))
+    }
+
+    @Test fun `live completed charge is not applied again by catch-up after recreation`() = runTest {
+        settings.setTripAutoResetMode(1, TripAutoResetMode.ANY)
+        val charge = acCharge.copy(endTs = 4_000L)
+        TripCounterResets(settings).applyAfterCharge(charge, wholeSession = false)
+        val live = settings.getTripResetState(1)
+        assertTrue(live.excludeStraddling)
+
+        TripCounterResets(settings).applyAfterCharge(charge, wholeSession = true)
+
+        assertEquals(live, settings.getTripResetState(1))
+    }
+
     @Test fun `applyAfterCharge with both modes OFF changes nothing`() = runTest {
         val resets = TripCounterResets(settings)
         resets.load()

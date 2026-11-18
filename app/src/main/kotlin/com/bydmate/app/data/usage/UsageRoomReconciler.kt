@@ -22,7 +22,7 @@ class UsageRoomReconciler(private val db: AppDatabase) {
             else if (trip.source == TripSource.NATIVE_POLLING) cp.recordingSource.equals("native", true) && trip.startTs == cp.startTs
             else if (trip.source == TripSource.ENERGYDATA && trip.endTs > trip.startTs && cp.endTs > cp.startTs) {
                 fun record(id: String, start: Long, end: Long, startKm: Double?, endKm: Double?, startProvenance: String?, endProvenance: String?, source: ReconciliationSource) =
-                    ReconciliationRecord(id, source, start, end, OdometerEdge(startKm, startProvenance == "observed"), OdometerEdge(endKm, endProvenance == "observed"))
+                    ReconciliationRecord(id, source, start, end, OdometerEdge(startKm, startProvenance.equals("observed", ignoreCase = true)), OdometerEdge(endKm, endProvenance.equals("observed", ignoreCase = true)))
                 val row = record("trip", trip.startTs, trip.endTs, trip.odometerStartKm, trip.odometerEndKm, trip.odometerStartProvenance, trip.odometerEndProvenance, ReconciliationSource.CAR)
                 val checkpoint = record("checkpoint", cp.startTs, cp.endTs, cp.odometerStartKm, cp.odometerEndKm, cp.odometerStartProvenance, cp.odometerEndProvenance, ReconciliationSource.NATIVE)
                 UsageReconciler().matchImported(row, listOf(checkpoint)) is BindingDecision.Bound
@@ -44,7 +44,7 @@ class UsageRoomReconciler(private val db: AppDatabase) {
                 TripSource.ENERGYDATA -> {
                     val candidates = dao.findClosedForImport(installationId, trip.startTs - 90_000, trip.startTs + 90_000)
                     fun record(id: String, start: Long, end: Long, startKm: Double?, endKm: Double?, startProvenance: String?, endProvenance: String?, source: ReconciliationSource) =
-                        ReconciliationRecord(id, source, start, end, OdometerEdge(startKm, startProvenance == "observed"), OdometerEdge(endKm, endProvenance == "observed"))
+                        ReconciliationRecord(id, source, start, end, OdometerEdge(startKm, startProvenance.equals("observed", ignoreCase = true)), OdometerEdge(endKm, endProvenance.equals("observed", ignoreCase = true)))
                     if (trip.endTs!! <= trip.startTs) return@withTransaction null
                     val row = record("trip", trip.startTs, trip.endTs!!, trip.odometerStartKm, trip.odometerEndKm, trip.odometerStartProvenance, trip.odometerEndProvenance, ReconciliationSource.CAR)
                     val valid = candidates.filter { it.endTs!! > it.startTs }

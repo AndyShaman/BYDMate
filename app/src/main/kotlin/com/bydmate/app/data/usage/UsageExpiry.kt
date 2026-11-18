@@ -1,6 +1,8 @@
 package com.bydmate.app.data.usage
 
 import androidx.room.withTransaction
+import com.bydmate.app.data.repository.ObservedResetSource
+import com.bydmate.app.data.trips.ResetFrame
 import com.bydmate.app.data.local.database.AppDatabase
 import com.bydmate.app.data.local.entity.UsageCoverageGapEntity
 import com.bydmate.app.data.local.entity.toObservedTripEvidence
@@ -51,7 +53,18 @@ class UsageExpiry(private val db: AppDatabase) {
                     observedDurationMs = old.observedDurationMs ?: incoming.observedDurationMs,
                     durationMissingInterval = if (old.observedDurationMs != null) old.durationMissingInterval else incoming.durationMissingInterval,
                 )
-                db.tripDao().update(trip.copy(observedEvidence = evidence))
+                val sourceFrame = ResetFrame.from(checkpoint)
+                val observedEnd = checkpoint.lastWallTs
+                val transferredMetrics = buildSet {
+                    if (!hasFuel) add(UsageMetric.FUEL)
+                    if (!hasElectric) add(UsageMetric.ELECTRICITY)
+                    if (!hasEngine) add(UsageMetric.ENGINE_DISTANCE)
+                    if (old?.distanceKnownSubtotal == null) add(UsageMetric.DISTANCE)
+                    if (old?.observedDurationMs == null) add(UsageMetric.DURATION)
+                }
+                val source = if (sourceFrame != null && observedEnd == checkpoint.endTs && observedEnd != null &&
+                    transferredMetrics.isNotEmpty()) ObservedResetSource(sourceFrame, observedEnd, transferredMetrics).encode() else null
+                db.tripDao().update(trip.copy(observedEvidence = evidence.copy(resetSource = source)))
                 fun complete(amount: Double?, missing: Boolean?, km: Double?, ms: Long?) = amount != null && amount.isFinite() && amount >= 0 && missing == false && ((km != null && km > 0) || (ms != null && ms > 0))
                 val fuelComplete = (checkpoint.fuelOwningTripId == trip.id && trip.fuelLiters != null) || complete(evidence.fuelKnownSubtotal, evidence.fuelMissingInterval, evidence.fuelCoveredKm, evidence.fuelCoveredMs)
                 val electricComplete = (checkpoint.electricOwningTripId == trip.id && trip.kwhConsumed != null) || complete(evidence.electricKnownSubtotal, evidence.electricMissingInterval, evidence.electricCoveredKm, evidence.electricCoveredMs)

@@ -10,6 +10,7 @@ import com.bydmate.app.data.local.dao.SettingsDao
 import com.bydmate.app.data.local.entity.SettingEntity
 import com.bydmate.app.data.trips.TripAutoResetMode
 import com.bydmate.app.data.trips.TripResetState
+import com.bydmate.app.data.trips.HybridTripReset
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -30,6 +31,9 @@ open class SettingsRepository @Inject constructor(
     private val localePreferences: LocalePreferences,
 ) {
     companion object {
+        /** Step 7B must restore these keys with TABLES for each counter. */
+        fun tripResetKeys(n: Int): List<String> = TripResetKey.entries.map { it.key(n) }
+
         const val KEY_BATTERY_CAPACITY = "battery_capacity_kwh"
         const val KEY_HOME_TARIFF = "home_tariff"
         const val KEY_DC_TARIFF = "dc_tariff"
@@ -460,43 +464,52 @@ open class SettingsRepository @Inject constructor(
     suspend fun setLastStateTs(ts: Long) =
         setString(KEY_LAST_STATE_TS, ts.toString())
 
-    /** Trip 1/2 dashboard counter anchors (n = 1 or 2). Generic settings rows, no migration. */
-    suspend fun getTripResetState(n: Int): TripResetState = TripResetState(
-        resetTs = getString("trip${n}_reset_ts", "0").toLongOrNull() ?: 0L,
-        corrKm = getString("trip${n}_corr_km", "0").toDoubleOrNull() ?: 0.0,
-        corrKwh = getString("trip${n}_corr_kwh", "0").toDoubleOrNull() ?: 0.0,
-        corrMs = getString("trip${n}_corr_ms", "0").toLongOrNull() ?: 0L,
-        excludeStraddling = getString("trip${n}_corr_excl", "0") == "1",
-    )
+    private enum class TripResetKey(val suffix: String) {
+        RESET_TS("reset_ts"), DISTANCE("corr_km"), ELECTRICITY("corr_kwh"), DURATION("corr_ms"),
+        EXCLUDE("corr_excl"), CUT("usage_cut_v1"), CHARGE_ID("last_charge_id"), CHARGE_END("last_charge_end_ts"),
+        USAGE_RESET_TS("usage_reset_ts"), WHOLE_DRIVE("usage_whole_drive_id");
 
-    /** All 5 keys written in a single Room transaction so a process kill cannot
-     *  leave a partial anchor (e.g. resetTs updated but corrMs stale). */
-    suspend fun setTripResetState(n: Int, state: TripResetState) = setStrings(mapOf(
-        "trip${n}_reset_ts" to state.resetTs.toString(),
-        "trip${n}_corr_km" to state.corrKm.toString(),
-        "trip${n}_corr_kwh" to state.corrKwh.toString(),
-        "trip${n}_corr_ms" to state.corrMs.toString(),
-        "trip${n}_corr_excl" to if (state.excludeStraddling) "1" else "0",
-    ))
-
-    /** Coherent reset anchor and cumulative metric cuts for one snapshot generation. */
-    suspend fun setUsageTripResetState(n: Int, state: TripResetState, generation: Long,
-        fuelLiters: Double?, electricKwh: Double?, fuelCoveredKm: Double?, fuelCoveredMs: Long?,
-        electricCoveredKm: Double?, electricCoveredMs: Long?, lastChargeId: String?,
-        fuelDriveId: String?, fuelLegId: String?, electricDriveId: String?, electricLegId: String?) {
-        require(n in 1..2 && generation >= 0)
-        setStrings(mapOf(
-            "trip${n}_reset_ts" to state.resetTs.toString(), "trip${n}_corr_km" to state.corrKm.toString(),
-            "trip${n}_corr_kwh" to state.corrKwh.toString(), "trip${n}_corr_ms" to state.corrMs.toString(),
-            "trip${n}_corr_excl" to if (state.excludeStraddling) "1" else "0",
-            "trip${n}_usage_generation" to generation.toString(), "trip${n}_fuel_cut" to (fuelLiters?.toString() ?: ""),
-            "trip${n}_electric_cut" to (electricKwh?.toString() ?: ""), "trip${n}_fuel_covered_km" to (fuelCoveredKm?.toString() ?: ""),
-            "trip${n}_fuel_covered_ms" to (fuelCoveredMs?.toString() ?: ""), "trip${n}_electric_covered_km" to (electricCoveredKm?.toString() ?: ""),
-            "trip${n}_electric_covered_ms" to (electricCoveredMs?.toString() ?: ""), "trip${n}_last_charge_id" to (lastChargeId ?: ""),
-            "trip${n}_fuel_drive_id" to (fuelDriveId ?: ""), "trip${n}_fuel_leg_id" to (fuelLegId ?: ""),
-            "trip${n}_electric_drive_id" to (electricDriveId ?: ""), "trip${n}_electric_leg_id" to (electricLegId ?: "")
-        ))
+        fun key(counter: Int): String {
+            require(counter in 1..2)
+            return "trip${counter}_$suffix"
+        }
     }
+
+    /** History-owned settings for one counter. Each anchor is read and written as a unit. */
+    suspend fun getTripResetState(n: Int): TripResetState {
+        val keys = tripResetKeys(n)
+        val values = settingsDao.getMany(keys).associate { it.key to it.value }
+        fun value(key: TripResetKey) = values[key.key(n)]
+        return TripResetState(
+            resetTs = value(TripResetKey.RESET_TS)?.toLongOrNull() ?: 0L,
+            corrKm = value(TripResetKey.DISTANCE)?.toDoubleOrNull() ?: 0.0,
+            corrKwh = value(TripResetKey.ELECTRICITY)?.toDoubleOrNull() ?: 0.0,
+            corrMs = value(TripResetKey.DURATION)?.toLongOrNull() ?: 0L,
+            excludeStraddling = value(TripResetKey.EXCLUDE) == "1",
+            hybridCut = HybridTripReset.decode(value(TripResetKey.CUT)),
+            lastChargeId = value(TripResetKey.CHARGE_ID)?.takeIf { it.isNotBlank() },
+            lastChargeEndMs = value(TripResetKey.CHARGE_END)?.toLongOrNull(),
+            usageResetTs = value(TripResetKey.USAGE_RESET_TS)?.toLongOrNull(),
+            usageWholeDriveId = value(TripResetKey.WHOLE_DRIVE)?.takeIf { it.isNotBlank() },
+        )
+    }
+
+    suspend fun setTripResetState(n: Int, state: TripResetState) = setTripResetStates(mapOf(n to state))
+
+    internal suspend fun setTripResetStates(states: Map<Int, TripResetState>) = setStrings(states.flatMap { (n, state) ->
+        listOf(
+            TripResetKey.RESET_TS.key(n) to state.resetTs.toString(),
+            TripResetKey.DISTANCE.key(n) to state.corrKm.toString(),
+            TripResetKey.ELECTRICITY.key(n) to state.corrKwh.toString(),
+            TripResetKey.DURATION.key(n) to state.corrMs.toString(),
+            TripResetKey.EXCLUDE.key(n) to if (state.excludeStraddling) "1" else "0",
+            TripResetKey.CUT.key(n) to state.hybridCut?.encode().orEmpty(),
+            TripResetKey.CHARGE_ID.key(n) to state.lastChargeId.orEmpty(),
+            TripResetKey.CHARGE_END.key(n) to state.lastChargeEndMs?.toString().orEmpty(),
+            TripResetKey.USAGE_RESET_TS.key(n) to state.usageResetTs?.toString().orEmpty(),
+            TripResetKey.WHOLE_DRIVE.key(n) to state.usageWholeDriveId.orEmpty(),
+        )
+    }.toMap())
 
     /** Trip 1/2 auto-reset after charging (#235); unknown or absent value = OFF. */
     suspend fun getTripAutoResetMode(n: Int): TripAutoResetMode =

@@ -23,6 +23,7 @@ data class ObservedTripEvidence(
     @ColumnInfo(name = "duration_ms") val observedDurationMs: Long? = null,
     @ColumnInfo(name = "distance_missing_interval") val distanceMissingInterval: Boolean? = null,
     @ColumnInfo(name = "duration_missing_interval") val durationMissingInterval: Boolean? = null,
+    @ColumnInfo(name = "reset_source") val resetSource: String? = null,
 )
 
 /** Copies persisted facts without resuming the checkpoint writer. */

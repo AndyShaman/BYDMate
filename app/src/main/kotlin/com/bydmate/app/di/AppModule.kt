@@ -424,6 +424,7 @@ object AppModule {
             db.execSQL("ALTER TABLE trips ADD COLUMN electric_covered_km REAL")
             db.execSQL("ALTER TABLE trips ADD COLUMN electric_covered_ms INTEGER")
             db.execSQL("ALTER TABLE trips ADD COLUMN usage_coverage_flags INTEGER")
+            db.execSQL("ALTER TABLE trips ADD COLUMN observed_reset_source TEXT")
             db.execSQL("ALTER TABLE trips ADD COLUMN observed_fuel_known_subtotal REAL")
             db.execSQL("ALTER TABLE trips ADD COLUMN observed_fuel_covered_km REAL")
             db.execSQL("ALTER TABLE trips ADD COLUMN observed_fuel_covered_ms INTEGER")
