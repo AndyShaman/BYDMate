@@ -65,6 +65,32 @@ class AdaptiveUsageRepositoryTest {
             repo.stopRun()
         } finally { db.close() }
     }
+    @Test fun `queued native close retries gap resolution after its original checkpoint expires`() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val profiles = UsageProfileRepository(db)
+            val profileId = "00000000-0000-0000-0000-000000000001"
+            profiles.save(UsageProfile(profileId, "install", 1, true, 10, null, null, null, null, null, UsageConditions.LOW))
+            val repo = AdaptiveUsageRepository(db, profiles, { "install" }, { 1000L }, { 101000L }, backgroundScope)
+            repo.startRun()
+            val leg = repo.openNative(500, 100000)
+            db.openHelper.writableDatabase.execSQL("CREATE TRIGGER reject_close BEFORE UPDATE ON usage_checkpoints BEGIN SELECT RAISE(ABORT, 'injected'); END")
+            assertTrue(runCatching { repo.closeNative(100000, 102000) }.isFailure)
+            db.openHelper.writableDatabase.execSQL("DROP TRIGGER reject_close")
+            val original = db.usageCheckpointDao().get(leg.driveId, leg.legId)!!
+            db.usageCheckpointDao().upsert(original.copy(status = "CLOSED", endTs = 102000))
+            com.bydmate.app.data.usage.UsageExpiry(db).expire(102000 + 48 * 60 * 60 * 1000L)
+            assertNull(db.usageCheckpointDao().get(leg.driveId, leg.legId))
+            val id = db.tripDao().insert(com.bydmate.app.data.local.entity.TripEntity(startTs = 100000, endTs = 102000,
+                source = "native_polling", usageDriveId = leg.driveId, usageLegId = leg.legId,
+                fuelLiters = 1.0, fuelTotalStart = 5.0, fuelTotalEnd = 6.0))
+            repo.retry()
+            assertNotNull(db.tripDao().getById(id))
+            assertNull(db.usageCheckpointDao().get(leg.driveId, leg.legId))
+            assertEquals(6L, db.usageCoverageGapDao().forDrive(leg.driveId).single().affectedMetrics)
+            repo.stopRun()
+        } finally { db.close() }
+    }
     @Test fun `observations coalesce after failed writes and flush at thirty seconds`() = runTest {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
         try {

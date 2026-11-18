@@ -5,7 +5,7 @@ import com.bydmate.app.data.local.entity.UsageCheckpointEntity
 interface UsageCheckpointDao {
     @Upsert suspend fun upsert(checkpoint: UsageCheckpointEntity)
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertOpenUnchecked(checkpoint: UsageCheckpointEntity)
-    @Query("SELECT COUNT(*) FROM usage_coverage_gaps WHERE drive_id = :driveId AND leg_id = :legId AND reason = 'checkpoint_expired'")
+    @Query("SELECT COUNT(*) FROM usage_coverage_gaps WHERE drive_id = :driveId AND leg_id = :legId AND reason IN ('checkpoint_expired', 'trip_deleted')")
     suspend fun expiredCount(driveId: String, legId: String): Int
     @Transaction suspend fun insertOpen(checkpoint: UsageCheckpointEntity) {
         if (expiredCount(checkpoint.driveId, checkpoint.legId) == 0) insertOpenUnchecked(checkpoint)

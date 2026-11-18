@@ -14,21 +14,28 @@ abstract class DrivingUsageWindowDao {
     @Transaction
     open suspend fun insert(window: DrivingUsageWindowEntity): Boolean {
         require(window.startTs < window.endTs)
-        if (suppressedOverlapCount(window.driveId, window.startTs, window.endTs) != 0) return false
+        if (suppressedOverlapCount(window.driveId, window.startTs, window.endTs) != 0 ||
+            deletedOverlapCount(window.driveId, window.startTs, window.endTs) != 0) return false
         if (overlapCount(window.profileId, window.driveId, window.source, window.startTs, window.endTs) != 0) return false
         return insertUnchecked(window) != -1L
     }
 
     @Query("SELECT COUNT(*) FROM usage_checkpoints WHERE drive_id = :driveId AND UPPER(status) = 'SUPPRESSED' AND start_ts < :end AND COALESCE(end_ts, 9223372036854775807) > :start")
     protected abstract suspend fun suppressedOverlapCount(driveId: String, start: Long, end: Long): Int
+    @Query("SELECT COUNT(*) FROM usage_coverage_gaps WHERE drive_id = :driveId AND reason = 'trip_deleted' AND start_ts < :end AND end_ts > :start")
+    protected abstract suspend fun deletedOverlapCount(driveId: String, start: Long, end: Long): Int
     @Query("""DELETE FROM driving_usage_windows WHERE drive_id = :driveId AND start_ts < :end AND end_ts > :start
         AND NOT EXISTS (SELECT 1 FROM usage_checkpoints c WHERE c.drive_id = :driveId AND c.leg_id != :legId
-            AND c.start_ts < driving_usage_windows.end_ts AND COALESCE(c.end_ts, 9223372036854775807) > driving_usage_windows.start_ts)""")
+            AND c.start_ts < driving_usage_windows.end_ts AND COALESCE(c.end_ts, 9223372036854775807) > driving_usage_windows.start_ts)
+        AND NOT EXISTS (SELECT 1 FROM usage_coverage_gaps g WHERE g.drive_id = :driveId AND g.leg_id != :legId
+            AND g.start_ts < driving_usage_windows.end_ts AND g.end_ts > driving_usage_windows.start_ts)""")
     abstract suspend fun deleteOverlapping(driveId: String, legId: String, start: Long, end: Long): Int
 
     @Query("""SELECT * FROM driving_usage_windows w WHERE NOT EXISTS (
         SELECT 1 FROM usage_checkpoints c WHERE c.drive_id = w.drive_id AND UPPER(c.status) = 'SUPPRESSED'
             AND c.start_ts < w.end_ts AND COALESCE(c.end_ts, 9223372036854775807) > w.start_ts)
+        AND NOT EXISTS (SELECT 1 FROM usage_coverage_gaps g WHERE g.drive_id = w.drive_id AND g.reason = 'trip_deleted'
+            AND g.start_ts < w.end_ts AND g.end_ts > w.start_ts)
         ORDER BY end_ts, id""")
     abstract suspend fun all(): List<DrivingUsageWindowEntity>
     @Query("UPDATE driving_usage_windows SET drive_completed = 1 WHERE profile_id = :profileId AND drive_id = :driveId")

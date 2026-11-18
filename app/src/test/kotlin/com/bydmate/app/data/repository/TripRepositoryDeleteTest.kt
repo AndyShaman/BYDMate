@@ -148,4 +148,51 @@ class TripRepositoryDeleteTest {
         }
     }
 
+    @Test fun `expired bound trip deletion keeps terminal guard and rejects late writes`() = runBlocking {
+        val cp = UsageCheckpointEntity(driveId = "drive", legId = "leg", installationId = "i", generation = 1,
+            startTs = 1000, endTs = 2000, odometerStartProvenance = "observed", odometerEndProvenance = "observed",
+            status = "CLOSED", fuelOwnership = "unknown", electricOwnership = "unknown", engineDistanceProvenance = "missing")
+        fun window(id: String, start: Long, end: Long) = DrivingUsageWindowEntity(id = id, profileId = "p", driveId = "drive", source = "fuel",
+            startTs = start, endTs = end, distanceKm = 1.0, observedMs = 100, lowKm = 1.0, mediumKm = 0.0,
+            highKm = 0.0, stationaryMs = 0, movingMs = 100, temperatureMs = 0, energyProvenance = "observed", qualityFlags = 0, policyVersion = 1)
+        db.usageCheckpointDao().upsert(cp)
+        val id = db.tripDao().insert(TripEntity(startTs = 1000, endTs = 2000, bydId = 42, usageDriveId = "drive", usageLegId = "leg"))
+        assertTrue(db.drivingUsageWindowDao().insert(window("bound", 1200, 1800)))
+        db.usageCheckpointDao().upsert(cp.copy(legId = "other", startTs = 2100, endTs = 2500, status = "ACTIVE"))
+        assertTrue(db.drivingUsageWindowDao().insert(window("other", 2100, 2500)))
+        com.bydmate.app.data.usage.UsageExpiry(db).expire(2000 + 48 * 60 * 60 * 1000L)
+        assertNull(db.usageCheckpointDao().get("drive", "leg"))
+        repo.deleteTrip(TripEntity(id = id, startTs = 1000))
+        assertNull(db.tripDao().getById(id))
+        org.junit.Assert.assertEquals(listOf("other"), db.drivingUsageWindowDao().all().map { it.id })
+        assertFalse(db.drivingUsageWindowDao().insert(window("late", 1300, 1700)))
+        db.usageCheckpointDao().insertOpen(cp.copy(status = "ACTIVE", endTs = null))
+        assertNull(db.usageCheckpointDao().get("drive", "leg"))
+        val lateId = db.tripDao().insert(TripEntity(startTs = 1000, endTs = 2000, source = "native_polling",
+            usageDriveId = "drive", usageLegId = "leg", fuelLiters = 1.0, fuelTotalStart = 5.0, fuelTotalEnd = 6.0))
+        com.bydmate.app.data.usage.UsageGapResolver(db).resolve(lateId, "i", "p")
+        val gap = db.usageCoverageGapDao().forDrive("drive").single()
+        org.junit.Assert.assertEquals("trip_deleted", gap.reason)
+        org.junit.Assert.assertEquals(0L, gap.affectedMetrics)
+    }
+
+    @Test fun `failed tombstone restores expired guard and window`() = runBlocking {
+        val cp = UsageCheckpointEntity(driveId = "drive", legId = "leg", installationId = "i", generation = 1,
+            startTs = 1000, endTs = 2000, odometerStartProvenance = "observed", odometerEndProvenance = "observed",
+            status = "CLOSED", fuelOwnership = "unknown", electricOwnership = "unknown", engineDistanceProvenance = "missing")
+        val window = DrivingUsageWindowEntity(id = "bound", profileId = "p", driveId = "drive", source = "fuel",
+            startTs = 1200, endTs = 1800, distanceKm = 1.0, observedMs = 100, lowKm = 1.0, mediumKm = 0.0,
+            highKm = 0.0, stationaryMs = 0, movingMs = 100, temperatureMs = 0, energyProvenance = "observed", qualityFlags = 0, policyVersion = 1)
+        db.usageCheckpointDao().upsert(cp)
+        val id = db.tripDao().insert(TripEntity(startTs = 1000, endTs = 2000, bydId = 42, usageDriveId = "drive", usageLegId = "leg"))
+        assertTrue(db.drivingUsageWindowDao().insert(window))
+        com.bydmate.app.data.usage.UsageExpiry(db).expire(2000 + 48 * 60 * 60 * 1000L)
+        val before = db.usageCoverageGapDao().forDrive("drive").single()
+        db.openHelper.writableDatabase.execSQL("CREATE TRIGGER reject_tombstone BEFORE INSERT ON trip_tombstones BEGIN SELECT RAISE(ABORT, 'failure'); END")
+        try { repo.deleteTrip(TripEntity(id = id, startTs = 1000)); org.junit.Assert.fail("delete must fail") } catch (_: android.database.SQLException) { }
+        org.junit.Assert.assertEquals(before, db.usageCoverageGapDao().forDrive("drive").single())
+        org.junit.Assert.assertEquals(listOf("bound"), db.drivingUsageWindowDao().all().map { it.id })
+        assertTrue(db.tripDao().getById(id) != null)
+    }
+
 }

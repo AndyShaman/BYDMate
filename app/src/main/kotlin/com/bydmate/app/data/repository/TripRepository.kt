@@ -81,6 +81,16 @@ class TripRepository @Inject constructor(
                     db.drivingUsageWindowDao().deleteOverlapping(driveId, legId, checkpoint.startTs, checkpoint.endTs ?: Long.MAX_VALUE)
                 }
             }
+            // Only persisted ownership identifies a retired leg; time overlap alone is not proof.
+            val gaps = db.usageCoverageGapDao().all().filter {
+                it.reason == "checkpoint_expired" && it.legId != null &&
+                    ((driveId != null && legId != null && it.driveId == driveId && it.legId == legId) ||
+                        it.relatedTripId == current.id)
+            }
+            for (gap in gaps) {
+                db.usageCoverageGapDao().markDeleted(gap.id)
+                db.drivingUsageWindowDao().deleteOverlapping(gap.driveId, gap.legId!!, gap.startTs, gap.endTs)
+            }
             current.bydId?.let { tripTombstoneDao.insert(TripTombstoneEntity(it)) }
             tripPointDao.deleteByTripId(trip.id)
             tripDao.deleteById(trip.id)
