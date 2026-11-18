@@ -43,10 +43,25 @@ class TripRecorderRoomHandoffTest {
             val on = diParsData(powerState = 2, mileage = 1000.0, soc = 60).copy(fuelTotalL = 10.0)
             recorder.consume(on, hooks)
             now = 11_000; recorder.consume(on.copy(mileage = 1010.0, fuelTotalL = 11.0), hooks)
-            now = 102_000; recorder.consume(on.copy(powerState = 0, mileage = 1010.0, fuelTotalL = 11.0), hooks)
+            now = 102_000
+            val off = on.copy(powerState = 0, mileage = 1010.0, fuelTotalL = 11.0)
+            db.openHelper.writableDatabase.execSQL("CREATE TRIGGER reject_native_handoff BEFORE UPDATE ON usage_checkpoints WHEN NEW.fuel_ownership = 'TRIP' BEGIN SELECT RAISE(ABORT, 'injected'); END")
+            try {
+                recorder.consume(off, hooks)
+                fail("handoff failure must propagate")
+            } catch (_: android.database.sqlite.SQLiteException) { }
+            assertTrue(db.tripDao().getAllSnapshot().isEmpty())
+            val beforeRetry = db.usageCheckpointDao().get(leg!!.driveId, leg!!.legId)!!
+            assertEquals("UNKNOWN", beforeRetry.fuelOwnership)
+            assertNull(beforeRetry.fuelOwningTripId)
+            db.openHelper.writableDatabase.execSQL("DROP TRIGGER reject_native_handoff")
+            recorder.consume(off, hooks)
             val row = db.tripDao().getAllSnapshot().single()
             val cp = db.usageCheckpointDao().get(leg!!.driveId, leg!!.legId)!!
             assertEquals(1.0, row.fuelLiters!!, 0.0)
+            assertEquals(10.0, row.fuelCoveredKm!!, 0.0)
+            assertEquals(1.0, row.fuelDistanceMatchedAmount!!, 0.0)
+            assertEquals(10_000L, row.fuelCoveredMs)
             assertEquals("TRIP", cp.fuelOwnership)
             assertEquals(row.id, cp.fuelOwningTripId)
             repo.stopRun()

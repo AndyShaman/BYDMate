@@ -235,6 +235,39 @@ class HistoryImporterCountersTest {
         assertNull(db.tripDao().getByBydId(78)!!.usageDriveId)
     }
 
+    @Test fun `finalized import with inferred start withholds ownership and retries atomically`() = runBlocking {
+        val installation = com.bydmate.app.data.repository.AdaptiveUsageRepository.installationId(ApplicationProvider.getApplicationContext())
+        // Synthetic checkpoint edges are observed; the imported start remains inferred.
+        val checkpoint = com.bydmate.app.data.local.entity.UsageCheckpointEntity(
+            driveId = "drive", legId = "leg", installationId = installation, generation = 0,
+            startTs = start / 1000 * 1000, endTs = end / 1000 * 1000,
+            odometerStartKm = 100.0, odometerEndKm = 140.0,
+            odometerStartProvenance = "observed", odometerEndProvenance = "observed",
+            status = "CLOSED", recordingSource = "native", fuelOwnership = "CHECKPOINT", electricOwnership = "CHECKPOINT", engineDistanceProvenance = "CONTINUOUS")
+        db.usageCheckpointDao().upsert(checkpoint)
+        val reader = mockk<EnergyDataReader>(relaxed = true)
+        io.mockk.every { reader.peekSourceChanged(any()) } returns true
+        coEvery { reader.readTripsSince(any()) } returns listOf(BydTripRecord(80, start / 1000, end / 1000, 2400, 40.0, 6.0))
+        val marks = mockk<com.bydmate.app.data.repository.OdometerMarks>()
+        io.mockk.every { marks.snapshot() } returns listOf(com.bydmate.app.data.repository.OdometerMarks.Mark(
+            start - 1000, start, 100.0, end + 1000, 140.0, end))
+        val repo = com.bydmate.app.data.repository.TripRepository(db.tripDao(), db.tripPointDao(), db.tripTombstoneDao(), db)
+        val importer = importer(VehicleKind.HYBRID, reader = reader, repository = repo, marks = marks)
+        db.openHelper.writableDatabase.execSQL("CREATE TRIGGER reject_import AFTER INSERT ON trips WHEN NEW.byd_id = 80 BEGIN SELECT RAISE(ABORT, 'injected'); END")
+        importer.syncFromEnergyData()
+        assertNull(db.tripDao().getByBydId(80))
+        assertEquals(checkpoint, db.usageCheckpointDao().get("drive", "leg"))
+        db.openHelper.writableDatabase.execSQL("DROP TRIGGER reject_import")
+        importer.syncFromEnergyData()
+        val row = db.tripDao().getByBydId(80)!!
+        assertEquals("inferred", row.odometerStartProvenance)
+        assertEquals("observed", row.odometerEndProvenance)
+        assertEquals(40.0, row.distanceKm!!, 0.0)
+        assertEquals(6.0, row.kwhConsumed!!, 0.0)
+        assertNull(row.usageDriveId)
+        assertEquals(checkpoint, db.usageCheckpointDao().get("drive", "leg"))
+    }
+
     @Test fun `normal hybrid sync keeps inferred car row separate from live coverage`() = runBlocking {
         val id = db.tripDao().insert(TripEntity(startTs = start, endTs = end, source = "native_polling",
             odometerStartKm = 100.0, odometerEndKm = 140.0, odometerStartProvenance = "observed",
