@@ -17,7 +17,9 @@ class UsageTripWriter(private val db: AppDatabase, private val installation: () 
             fuelCoveredKm = if (matched) trip.distanceKm else null,
             fuelDistanceMatchedAmount = if (matched) trip.fuelLiters else null) else trip
         val id = db.tripDao().insert(row)
-        UsageRoomReconciler(db).reconcileTrip(id, installation())
+        val installationId = installation()
+        UsageRoomReconciler(db).reconcileTrip(id, installationId)
+        resolveConfirmedGap(db, id, installationId)
         id
     }
 }

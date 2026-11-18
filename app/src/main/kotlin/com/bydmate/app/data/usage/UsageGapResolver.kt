@@ -18,6 +18,7 @@ class UsageGapResolver(private val db: AppDatabase) {
             val end = row.endTs ?: return false
             if (end <= row.startTs || gap.endTs <= gap.startTs) return false
             if (gap.recordingSource?.lowercase() !in setOf("native", "passive") || gap.installationId == null) return false
+            if (installationId == null || installationId != gap.installationId) return false
             if (gap.profileId != null && gap.profileId != confirmedProfileId) return false
             if (row.source == TripSource.NATIVE_POLLING && !gap.recordingSource.equals("native", true)) return false
             if (row.source != TripSource.NATIVE_POLLING && row.source != TripSource.ENERGYDATA) return false
@@ -27,7 +28,7 @@ class UsageGapResolver(private val db: AppDatabase) {
                     (gap.relatedTripId == null || gap.relatedTripId == row.id)
             }
             if (row.source == TripSource.NATIVE_POLLING) return gap.recordingSource.equals("native", true) &&
-                installationId != null && installationId == gap.installationId && row.startTs == gap.startTs && end == gap.endTs
+                row.startTs == gap.startTs && end == gap.endTs
             if (row.source != TripSource.ENERGYDATA || gap.profileId == null || confirmedProfileId != gap.profileId) return false
             fun observed(a: Double?, ap: String?, b: Double?, bp: String?) =
                 ap == "observed" && bp == "observed" && a != null && b != null && a.isFinite() && b.isFinite() && abs(a - b) <= 1.0
@@ -44,5 +45,27 @@ class UsageGapResolver(private val db: AppDatabase) {
         if (counter(trip.fuelLiters, trip.fuelTotalStart, trip.fuelTotalEnd)) mask = mask and 1L.inv()
         if (counter(trip.hevKm, trip.mileageHevStart, trip.mileageHevEnd)) mask = mask and 4L.inv()
         if (mask != gap.affectedMetrics) db.usageCoverageGapDao().updateMask(gap.id, mask)
+    }
+}
+
+/** Only an explicitly confirmed profile for this installation can attribute late evidence. */
+internal suspend fun resolveConfirmedGap(db: AppDatabase, tripId: Long, installationId: String) {
+    val profile = com.bydmate.app.data.repository.UsageProfileRepository(db).get()
+    if (profile?.confirmed == true && profile.installationId == installationId) {
+        UsageGapResolver(db).resolve(tripId, installationId, profile.id)
+    }
+}
+
+/** A queued close can run after expiry; retry only finalized rows near that leg. */
+internal suspend fun retryConfirmedGapsForLeg(
+    db: AppDatabase, checkpoint: com.bydmate.app.data.local.entity.UsageCheckpointEntity, installationId: String,
+) {
+    val end = checkpoint.endTs ?: return
+    if (checkpoint.installationId != installationId) return
+    for (trip in db.tripDao().getAllSnapshot()) {
+        val tripEnd = trip.endTs ?: continue
+        val bound = trip.usageDriveId == checkpoint.driveId && trip.usageLegId == checkpoint.legId
+        val near = kotlin.math.abs(trip.startTs - checkpoint.startTs) <= 90_000 && kotlin.math.abs(tripEnd - end) <= 90_000
+        if (bound || near) resolveConfirmedGap(db, trip.id, installationId)
     }
 }

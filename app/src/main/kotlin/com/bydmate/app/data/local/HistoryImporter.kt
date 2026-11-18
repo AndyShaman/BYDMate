@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.room.withTransaction
 import com.bydmate.app.data.local.database.AppDatabase
+import com.bydmate.app.data.usage.resolveConfirmedGap
 import com.bydmate.app.data.usage.UsageRoomReconciler
 import com.bydmate.app.data.repository.AdaptiveUsageRepository
 import com.bydmate.app.data.local.dao.CounterSnapshotDao
@@ -60,7 +61,11 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
         if (vehicleKind.kind.value != VehicleKind.HYBRID || database == null) return block().first
         return database.withTransaction {
             val (result, id) = block()
-            if (id != null) UsageRoomReconciler(database).reconcileTrip(id, AdaptiveUsageRepository.installationId(context))
+            if (id != null) {
+                val installationId = AdaptiveUsageRepository.installationId(context)
+                UsageRoomReconciler(database).reconcileTrip(id, installationId)
+                resolveConfirmedGap(database, id, installationId)
+            }
             result
         }
     }

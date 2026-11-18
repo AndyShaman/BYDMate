@@ -14,6 +14,39 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class UsageGapResolutionTest {
+    @Test fun `native writer withholds for unconfirmed or foreign profile`() = runBlocking {
+        for (variant in listOf("missing", "unconfirmed", "foreign")) {
+            val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+            try {
+                val profile = "00000000-0000-0000-0000-000000000001"
+                if (variant != "missing") com.bydmate.app.data.repository.UsageProfileRepository(db).save(
+                    com.bydmate.app.data.repository.UsageProfile(profile, if (variant == "foreign") "other" else "i", 1,
+                        variant != "unconfirmed", null, null, null, null, null, null, com.bydmate.app.data.repository.UsageConditions.AUTO))
+                db.usageCoverageGapDao().insert(UsageCoverageGapEntity("g", profile, "d", 1000, 2000, 7, "checkpoint_expired", legId = "l", recordingSource = "native", installationId = "i"))
+                UsageTripWriter(db) { "i" }.insert(TripEntity(startTs = 1000, endTs = 2000, source = "native_polling",
+                    usageDriveId = "d", usageLegId = "l", fuelLiters = 1.0, fuelTotalStart = 10.0, fuelTotalEnd = 11.0))
+                assertEquals(variant, 7L, db.usageCoverageGapDao().forDrive("d").single().affectedMetrics)
+            } finally { db.close() }
+        }
+    }
+    @Test fun `native writer resolves expired gap in its transaction`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val profileId = "00000000-0000-0000-0000-000000000001"
+            com.bydmate.app.data.repository.UsageProfileRepository(db).save(
+                com.bydmate.app.data.repository.UsageProfile(profileId, "i", 1, true, null, null, null, null, null, null,
+                    com.bydmate.app.data.repository.UsageConditions.AUTO))
+            db.usageCoverageGapDao().insert(UsageCoverageGapEntity("g", profileId, "d", 1000, 2000, 7, "checkpoint_expired", legId = "l", recordingSource = "native", installationId = "i"))
+            val row = TripEntity(startTs = 1000, endTs = 2000, source = "native_polling", usageDriveId = "d", usageLegId = "l",
+                fuelLiters = 1.0, fuelTotalStart = 10.0, fuelTotalEnd = 11.0, hevKm = 2.0, mileageHevStart = 4.0, mileageHevEnd = 6.0)
+            db.openHelper.writableDatabase.execSQL("CREATE TRIGGER fail_writer_gap BEFORE UPDATE ON usage_coverage_gaps BEGIN SELECT RAISE(ABORT, 'test'); END")
+            try { UsageTripWriter(db) { "i" }.insert(row); fail("expected failure") } catch (_: android.database.SQLException) { }
+            assertTrue(db.tripDao().getAllSnapshot().isEmpty())
+            db.openHelper.writableDatabase.execSQL("DROP TRIGGER fail_writer_gap")
+            UsageTripWriter(db) { "i" }.insert(row)
+            assertEquals(2L, db.usageCoverageGapDao().forDrive("d").single().affectedMetrics)
+        } finally { db.close() }
+    }
     @Test fun `late native counter resolves fuel only and preserves guard`() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
         try {
@@ -56,7 +89,7 @@ class UsageGapResolutionTest {
             db.usageCoverageGapDao().insert(UsageCoverageGapEntity("g", null, "d", 1000, 2000, 7, "checkpoint_expired", legId = "l", recordingSource = "native", installationId = "i"))
             val id = db.tripDao().insert(TripEntity(startTs = 1000, endTs = 2000, source = "native_polling", usageDriveId = "d", usageLegId = "l",
                 fuelLiters = 1.0, fuelTotalStart = 10.0, fuelTotalEnd = 9.0, fuelCoveredMs = 1000, kwhConsumed = 1.0, electricCoveredMs = 1000))
-            UsageGapResolver(db).resolve(id, null, null)
+            UsageGapResolver(db).resolve(id, "i", null)
             assertEquals(7L, db.usageCoverageGapDao().forDrive("d").single().affectedMetrics)
         } finally { db.close() }
     }
@@ -71,10 +104,10 @@ class UsageGapResolutionTest {
             val id = db.tripDao().insert(TripEntity(startTs = 1000, endTs = 2000, source = "native_polling", usageDriveId = "d", usageLegId = "l",
                 fuelLiters = 0.0, fuelTotalStart = 10.0, fuelTotalEnd = 10.0))
             db.openHelper.writableDatabase.execSQL("CREATE TRIGGER fail_gap_update BEFORE UPDATE ON usage_coverage_gaps BEGIN SELECT RAISE(ABORT, 'test'); END")
-            try { UsageGapResolver(db).resolve(id, null, null); fail("expected failure") } catch (_: android.database.SQLException) { }
+            try { UsageGapResolver(db).resolve(id, "i", null); fail("expected failure") } catch (_: android.database.SQLException) { }
             assertEquals(1L, db.usageCoverageGapDao().forDrive("d").single().affectedMetrics)
             db.openHelper.writableDatabase.execSQL("DROP TRIGGER fail_gap_update")
-            UsageGapResolver(db).resolve(id, null, null)
+            UsageGapResolver(db).resolve(id, "i", null)
             assertEquals(0L, db.usageCoverageGapDao().forDrive("d").single().affectedMetrics)
             db.usageCheckpointDao().insertOpen(cp)
             assertNull(db.usageCheckpointDao().get("d", "l"))

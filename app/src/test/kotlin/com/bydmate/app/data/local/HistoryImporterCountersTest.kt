@@ -100,6 +100,40 @@ class HistoryImporterCountersTest {
         db.tariffPeriodDao().update(db.tariffPeriodDao().getAllAsc().single().copy(fuelPricePerLiter = price))
     }
 
+    @Test fun `late counters with inferred imported edge do not clear expired gap`() = runBlocking {
+        val installation = com.bydmate.app.data.repository.AdaptiveUsageRepository.installationId(ApplicationProvider.getApplicationContext())
+        val profile = "00000000-0000-0000-0000-000000000001"
+        com.bydmate.app.data.repository.UsageProfileRepository(db).save(com.bydmate.app.data.repository.UsageProfile(
+            profile, installation, 1, true, null, null, null, null, null, null, com.bydmate.app.data.repository.UsageConditions.AUTO))
+        // Synthetic observed gap edges; the imported start is inferred and has no prior binding.
+        db.usageCoverageGapDao().insert(com.bydmate.app.data.local.entity.UsageCoverageGapEntity("gap", profile, "drive", start, end, 7,
+            "checkpoint_expired", legId = "leg", recordingSource = "passive", installationId = installation,
+            odometerStartKm = 100.0, odometerEndKm = 140.0, odometerStartProvenance = "observed", odometerEndProvenance = "observed"))
+        val id = db.tripDao().insert(TripEntity(startTs = start, endTs = end, source = "energydata", distanceKm = 40.0,
+            odometerStartKm = 100.0, odometerEndKm = 140.0, odometerStartProvenance = "inferred", odometerEndProvenance = "observed"))
+        snapshot(start, 302.4, 3812.0); snapshot(end, 305.2, 3850.0)
+        importer(VehicleKind.HYBRID).attachCounters()
+        assertEquals(2.8, trip(id).fuelLiters!!, 1e-9)
+        assertEquals(7L, db.usageCoverageGapDao().forDrive("drive").single().affectedMetrics)
+    }
+    @Test fun `late counters retry expired bound gap atomically`() = runBlocking {
+        val installation = com.bydmate.app.data.repository.AdaptiveUsageRepository.installationId(ApplicationProvider.getApplicationContext())
+        val profile = "00000000-0000-0000-0000-000000000001"
+        com.bydmate.app.data.repository.UsageProfileRepository(db).save(com.bydmate.app.data.repository.UsageProfile(
+            profile, installation, 1, true, null, null, null, null, null, null, com.bydmate.app.data.repository.UsageConditions.AUTO))
+        // Synthetic already-bound row represents an earlier verified binding before checkpoint expiry.
+        db.usageCoverageGapDao().insert(com.bydmate.app.data.local.entity.UsageCoverageGapEntity(
+            "gap", profile, "drive", start, end, 7, "checkpoint_expired", legId = "leg", recordingSource = "passive", installationId = installation))
+        val id = db.tripDao().insert(TripEntity(startTs = start, endTs = end, source = "energydata", distanceKm = 40.0, usageDriveId = "drive", usageLegId = "leg"))
+        snapshot(start, 302.4, 3812.0); snapshot(end, 305.2, 3850.0)
+        db.openHelper.writableDatabase.execSQL("CREATE TRIGGER reject_gap BEFORE UPDATE ON usage_coverage_gaps BEGIN SELECT RAISE(ABORT, 'injected'); END")
+        importer(VehicleKind.HYBRID).attachCounters()
+        assertNull(trip(id).fuelLiters)
+        db.openHelper.writableDatabase.execSQL("DROP TRIGGER reject_gap")
+        importer(VehicleKind.HYBRID).attachCounters()
+        assertEquals(2.8, trip(id).fuelLiters!!, 1e-9)
+        assertEquals(2L, db.usageCoverageGapDao().forDrive("drive").single().affectedMetrics)
+    }
     @Test fun `late counters transfer fuel ownership to a bound imported trip`() = runBlocking {
         val installation = com.bydmate.app.data.repository.AdaptiveUsageRepository.installationId(ApplicationProvider.getApplicationContext())
         db.usageCheckpointDao().upsert(com.bydmate.app.data.local.entity.UsageCheckpointEntity(

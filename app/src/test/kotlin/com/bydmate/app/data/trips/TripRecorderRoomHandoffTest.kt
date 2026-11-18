@@ -23,6 +23,31 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class TripRecorderRoomHandoffTest {
+    @Test fun `native finalization resolves a synthetic expired gap`() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val profile = "00000000-0000-0000-0000-000000000001"
+            UsageProfileRepository(db).save(com.bydmate.app.data.repository.UsageProfile(profile, "install", 1, true, null, null, null, null, null, null, com.bydmate.app.data.repository.UsageConditions.AUTO))
+            db.usageCoverageGapDao().insert(com.bydmate.app.data.local.entity.UsageCoverageGapEntity("g", profile, "drive", 1000, 11000, 7, "checkpoint_expired", legId = "leg", recordingSource = "native", installationId = "install"))
+            var now = 1000L
+            val state = mockk<LastStateDao>(relaxed = true)
+            coEvery { state.openTrip(any(), any(), any(), any(), any(), any()) } returns 1
+            val writer = UsageTripWriter(db) { "install" }
+            val recorder = TripRecorder(db.tripDao(), state, mockk<EnergyDataReader> { every { isAvailable() } returns false },
+                mockk<EnergyDataDeadDetector>(relaxed = true), { 72.9 }, { now }, { VehicleKind.HYBRID }, { writer.insert(it) })
+            val on = diParsData(powerState = 2, mileage = 1000.0, soc = 60).copy(fuelTotalL = 10.0, mileageHevKm = 4)
+            recorder.consume(on)
+            now = 11000; recorder.consume(on.copy(mileage = 1010.0, fuelTotalL = 11.0, mileageHevKm = 6))
+            now = 102000
+            val off = on.copy(powerState = 0, mileage = 1010.0, fuelTotalL = 11.0, mileageHevKm = 6)
+            db.openHelper.writableDatabase.execSQL("CREATE TRIGGER fail_expired_gap BEFORE UPDATE ON usage_coverage_gaps BEGIN SELECT RAISE(ABORT, 'injected'); END")
+            try { recorder.consume(off); fail("expected failure") } catch (_: android.database.SQLException) { }
+            assertTrue(db.tripDao().getAllSnapshot().isEmpty())
+            db.openHelper.writableDatabase.execSQL("DROP TRIGGER fail_expired_gap")
+            recorder.consume(off)
+            assertEquals(2L, db.usageCoverageGapDao().forDrive("drive").single().affectedMetrics)
+        } finally { db.close() }
+    }
     @Test fun `native finalization transfers fuel after checkpoint close`() = runTest {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
         try {
