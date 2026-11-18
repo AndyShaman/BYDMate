@@ -1405,8 +1405,10 @@ class TrackingService : Service(), LocationListener {
         val stoppedPolling = pollingJob
         stoppedPolling?.cancel()
         if (::usageBinding.isInitialized) {
+            val binding = usageBinding
+            binding.stopPublishing()
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                try { withTimeout(4000L) { stoppedPolling?.join(); usageBinding.stop() } }
+                try { withTimeout(4000L) { stoppedPolling?.join(); binding.stop() } }
                 catch (e: Exception) { Log.w(TAG, "Usage shutdown failed or timed out", e) }
             }
         }

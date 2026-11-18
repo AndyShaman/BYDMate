@@ -237,6 +237,121 @@ class HybridUsageRepositoryTest {
             assertTrue(repo.recorded(1500, 3000, input).metrics.getValue(UsageMetric.FUEL).hasUnknown)
         } finally { db.close() }
     }
+    @Test fun `synthetic duplicate live frames dedupe and conflicting point frames are partial`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val writer = UsageCheckpointWriter(checkpoint().copy(status = "ACTIVE", endTs = null))
+            val first = writer.observe(UsageObservationFrame("run", 0, 1000, 0.0, 10.0, null, null))
+            val second = writer.observe(UsageObservationFrame("run", 1000, 2000, 0.0, 11.0, null, null))
+            val leg = UsageLiveLeg(second.checkpoint, second.snapshot)
+            val input = UsageLiveMetrics(second.snapshot, second.snapshot, listOf(leg, leg.copy()))
+            val repo = HybridUsageRepository(db)
+            val deduped = repo.recordedOverall(input).metrics.getValue(UsageMetric.FUEL)
+            assertEquals(1.0, deduped.amount, 0.0)
+            assertNull(deduped.per100Km())
+            val point = UsageLiveLeg(first.checkpoint, first.snapshot)
+            val branch = UsageCheckpointWriter(checkpoint().copy(status = "ACTIVE", endTs = null))
+                .observe(UsageObservationFrame("other", 0, 1000, 0.0, 20.0, null, null))
+            val conflict = repo.recordedOverall(input.copy(legs = listOf(point, UsageLiveLeg(branch.checkpoint, branch.snapshot))))
+            assertTrue(conflict.metrics.getValue(UsageMetric.FUEL).hasUnknown)
+            assertFalse(conflict.metrics.getValue(UsageMetric.FUEL).amountKnown)
+            assertTrue(ReconciliationReason.CONFLICTING_LIVE_FRAMES in conflict.reasons.getValue(UsageMetric.FUEL))
+        } finally { db.close() }
+    }
+
+    @Test fun `synthetic whole drive and active leg share the producer cut and require proof for broader imports`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val prior = checkpoint().copy(fuelKnownSubtotal = 2.0)
+            db.usageCheckpointDao().upsert(prior)
+            val writer = UsageCheckpointWriter(checkpoint().copy(legId = "next", startTs = 31_000, endTs = null, status = "ACTIVE"))
+            writer.observe(UsageObservationFrame("run", 30_000, 31_000, 10.0, 10.0, 3.0, null))
+            val saved = writer.observe(UsageObservationFrame("run", 31_000, 32_000, 10.1, 11.0, 3.0, null))
+            db.usageCheckpointDao().upsert(saved.checkpoint)
+            for (tick in listOf(41_000L, 51_000L)) {
+                writer.observe(UsageObservationFrame("run", tick, tick + 1000, 10.1, 11.0, 3.0, null))
+            }
+            val observation = UsageObservationFrame("run", 61_000, 62_000, 10.2, 12.0, 3.0, null)
+            val live = writer.observe(observation)
+            val input = UsageLiveMetrics(live.snapshot.copy(legId = null), live.snapshot,
+                listOf(UsageLiveLeg(prior.copy(fuelKnownSubtotal = 99.0), saved.snapshot), UsageLiveLeg(live.checkpoint, live.snapshot)),
+                observation = observation)
+            val repo = HybridUsageRepository(db)
+            val current = repo.currentDrive(input, 61_100)!!
+            assertEquals(4.0, current.wholeDrive.metrics.getValue(UsageMetric.FUEL).amount, 0.0)
+            assertEquals(2.0, current.currentLeg!!.metrics.getValue(UsageMetric.FUEL).amount, 0.0)
+            val cut = current.cut!!
+            assertEquals(live.checkpoint.frameRevision, cut.checkpoint.frameRevision)
+            assertEquals(observation, cut.observation)
+            assertEquals(UsageCutBaseline.CHECKPOINT, cut.baselines.getValue(UsageMetric.FUEL))
+            assertEquals(UsageCutBaseline.UNAVAILABLE, cut.baselines.getValue(UsageMetric.ENGINE_DISTANCE))
+            assertNull(repo.currentDrive(input, 76_001)!!.cut)
+            assertNull(repo.currentDrive(input.copy(observation = null), 61_100)!!.cut)
+            assertNull(repo.currentDrive(input.copy(observation = observation.copy(fuelLitres = 99.0)), 61_100)!!.cut)
+
+            db.tripDao().insert(TripEntity(startTs = 1000, endTs = 2000, usageDriveId = "d", usageLegId = "l",
+                observedEvidence = prior.toObservedTripEvidence()))
+            db.usageCoverageGapDao().insert(UsageCoverageGapEntity("retired", null, "d", 1000, 2000, 0, "checkpoint_expired", legId = "l"))
+            db.usageCheckpointDao().delete("d", "l")
+            val retired = repo.currentDrive(input, 61_100)!!.wholeDrive.metrics.getValue(UsageMetric.FUEL)
+            assertEquals(4.0, retired.amount, 0.0)
+            assertFalse(retired.hasUnknown)
+
+            val importedId = db.tripDao().insert(TripEntity(startTs = 30_000, endTs = 63_000, usageDriveId = "d",
+                usageLegId = "next", source = com.bydmate.app.data.trips.TripSource.ENERGYDATA, fuelLiters = 8.0))
+            db.usageCheckpointDao().upsert(saved.checkpoint.copy(fuelOwnership = "TRIP", fuelOwningTripId = importedId))
+            val crossing = repo.currentDrive(input, 61_100)!!
+            assertFalse(crossing.currentLeg!!.metrics.getValue(UsageMetric.FUEL).amountKnown)
+            assertEquals(UsageCutBaseline.REQUIRES_SOURCE_PROOF, crossing.cut!!.baselines.getValue(UsageMetric.FUEL))
+            assertEquals(UsageCutBaseline.CHECKPOINT, crossing.cut.baselines.getValue(UsageMetric.ELECTRICITY))
+            val imported = db.tripDao().getById(importedId)!!
+            db.tripDao().update(imported.copy(endTs = observation.wallMs))
+            val crossingStart = repo.currentDrive(input, 61_100)!!
+            assertEquals(UsageCutBaseline.REQUIRES_SOURCE_PROOF, crossingStart.cut!!.baselines.getValue(UsageMetric.FUEL))
+            db.tripDao().deleteById(importedId)
+            db.usageCoverageGapDao().insert(UsageCoverageGapEntity("delete", null, "d", 31_000, 62_000, 7, "trip_deleted", legId = "next"))
+            val deleted = repo.currentDrive(input, 61_100)!!
+            assertNull(deleted.cut)
+            val remainingFuel = deleted.wholeDrive.metrics.getValue(UsageMetric.FUEL)
+            assertEquals(2.0, remainingFuel.amount, 0.0)
+            assertFalse(remainingFuel.hasUnknown)
+        } finally { db.close() }
+    }
+
+    @Test fun `a delayed old service start and publication cannot replace a newer lease`() {
+        val bridge = UsageLiveBridge()
+        val delayed = bridge.newServiceRun()
+        val active = bridge.newServiceRun()
+        active.start()
+        delayed.start()
+        assertSame(active, bridge.publications.value!!.owner)
+        val pending = bridge.newServiceRun()
+        bridge.invalidate()
+        pending.start()
+        active.publish(null)
+        assertNull(bridge.publications.value)
+        val restarted = bridge.newServiceRun()
+        restarted.start()
+        active.close()
+        assertSame(restarted, bridge.publications.value!!.owner)
+    }
+
+    @Test fun `synthetic equal frame keeps fresh cut after diagnostic-only Room update`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val writer = UsageCheckpointWriter(checkpoint().copy(status = "ACTIVE", endTs = null))
+            writer.observe(UsageObservationFrame("run", 0, 1000, 0.0, 10.0, null, null))
+            val observation = UsageObservationFrame("run", 1000, 2000, 0.0, 10.0, null, null)
+            val frame = writer.observe(observation)
+            db.usageCheckpointDao().upsert(frame.checkpoint.copy(lastRejectionReason = "EXPIRED"))
+            val live = UsageLiveMetrics(frame.snapshot, frame.snapshot, listOf(UsageLiveLeg(frame.checkpoint, frame.snapshot)),
+                observation = observation)
+            val current = HybridUsageRepository(db).currentDrive(live, 1000)!!
+            assertEquals(observation, current.cut?.observation)
+            assertFalse(current.currentLeg!!.metrics.getValue(UsageMetric.FUEL).hasUnknown)
+        } finally { db.close() }
+    }
+
     private fun checkpoint() = UsageCheckpointEntity(driveId = "d", legId = "l", installationId = "i", generation = 1,
         startTs = 1000, endTs = 2000, odometerStartProvenance = "missing", odometerEndProvenance = "missing",
         status = "CLOSED", recordingSource = "native", fuelOwnership = "CHECKPOINT", electricOwnership = "CHECKPOINT", engineDistanceProvenance = "unknown")

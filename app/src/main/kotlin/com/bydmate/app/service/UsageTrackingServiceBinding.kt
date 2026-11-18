@@ -6,6 +6,7 @@ import com.bydmate.app.data.local.database.AppDatabase
 import com.bydmate.app.data.loop.TimedSnapshot
 import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.data.repository.AdaptiveUsageRepository
+import com.bydmate.app.data.repository.UsageLiveBridge
 import com.bydmate.app.data.repository.UsageProfileRepository
 import com.bydmate.app.data.trips.TripRecorder
 import com.bydmate.app.data.usage.UsageTrackingCoordinator
@@ -18,8 +19,11 @@ import kotlinx.coroutines.sync.withLock
 class UsageTrackingServiceBinding(
     private val recorder: TripRecorder,
     private val coordinator: UsageTrackingCoordinator,
+    private val publication: UsageLiveBridge.ServiceRun?,
     private val reportFailure: (Exception) -> Unit,
 ) {
+    constructor(recorder: TripRecorder, coordinator: UsageTrackingCoordinator, reportFailure: (Exception) -> Unit) :
+        this(recorder, coordinator, null, reportFailure)
     companion object { fun enabled(kind: VehicleKind) = kind == VehicleKind.HYBRID }
     private val mutex = Mutex()
     private var started = false
@@ -30,7 +34,11 @@ class UsageTrackingServiceBinding(
         try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { reportFailure(e) }
     }
     private suspend fun start() {
-        if (!started) protect { coordinator.startRun(); started = true }
+        if (!started) protect {
+            publication?.start()
+            coordinator.startRun()
+            started = true
+        }
     }
     suspend fun coldStart(kind: VehicleKind) = mutex.withLock {
         if (enabled(kind)) start()
@@ -46,7 +54,7 @@ class UsageTrackingServiceBinding(
         if (freshForRun) {
             protect {
                 coordinator.sample(sample, session, source == TripRecorder.Source.PASSIVE,
-                    recorder.hybridLastOnMs.takeIf { wasOn && !recorder.hybridIgnitionOn }, recorder.hybridIgnitionOn, recorder.hybridFreshOnEvidence)
+                    passiveIgnitionOn = recorder.hybridIgnitionOn, freshOnEvidence = recorder.hybridFreshOnEvidence)
                 if (wasOn && !recorder.hybridIgnitionOn && session != null) {
                     val end = if (source == TripRecorder.Source.NATIVE) recorder.hybridLastNativeEndMs ?: recorder.hybridLastOnMs else recorder.hybridLastOnMs
                     if (end != null) {
@@ -60,7 +68,12 @@ class UsageTrackingServiceBinding(
         }
     }
     suspend fun disconnect() = mutex.withLock { if (started) protect { coordinator.disconnect() } }
-    suspend fun stop() = mutex.withLock { if (started) protect { coordinator.stopRun(); started = false } }
+    fun stopPublishing() { publication?.close() }
+
+    suspend fun stop() {
+        stopPublishing()
+        mutex.withLock { if (started) protect { coordinator.stopRun(); started = false } }
+    }
 }
 
 class UsageTrackingServiceBindingFactory(
@@ -68,10 +81,14 @@ class UsageTrackingServiceBindingFactory(
     private val db: AppDatabase,
     private val profiles: UsageProfileRepository,
     private val recorder: TripRecorder,
+    private val bridge: UsageLiveBridge,
+    private val elapsed: () -> Long = SystemClock::elapsedRealtime,
+    private val wall: () -> Long = System::currentTimeMillis,
 ) {
     fun create(scope: CoroutineScope, reportFailure: (Exception) -> Unit): UsageTrackingServiceBinding {
-        val elapsed = SystemClock::elapsedRealtime
-        val repository = AdaptiveUsageRepository(db, profiles, { AdaptiveUsageRepository.installationId(context) }, elapsed, System::currentTimeMillis, scope)
-        return UsageTrackingServiceBinding(recorder, UsageTrackingCoordinator(repository, elapsed), reportFailure)
+        val publication = bridge.newServiceRun()
+        val repository = AdaptiveUsageRepository(db, profiles, { AdaptiveUsageRepository.installationId(context) },
+            elapsed, wall, scope, onLive = publication::publish)
+        return UsageTrackingServiceBinding(recorder, UsageTrackingCoordinator(repository, elapsed), publication, reportFailure)
     }
 }

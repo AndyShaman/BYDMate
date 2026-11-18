@@ -1,5 +1,6 @@
 package com.bydmate.app.service
 
+import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.data.local.EnergyDataDeadDetector
@@ -9,15 +10,31 @@ import com.bydmate.app.data.local.dao.TripDao
 import com.bydmate.app.data.local.database.AppDatabase
 import com.bydmate.app.data.local.entity.TripEntity
 import com.bydmate.app.data.local.entity.LastStateEntity
+import com.bydmate.app.data.local.entity.UsageCoverageGapEntity
 import com.bydmate.app.data.loop.TimedSnapshot
 import com.bydmate.app.data.nativestack.VehicleKind
+import com.bydmate.app.data.remote.DiParsData
 import com.bydmate.app.data.remote.diParsData
 import com.bydmate.app.data.repository.AdaptiveUsageRepository
+import com.bydmate.app.data.repository.HybridUsageRepository
+import com.bydmate.app.data.repository.HybridUsageSnapshot
+import com.bydmate.app.data.repository.TripRepository
+import com.bydmate.app.data.repository.UsageLiveBridge
 import com.bydmate.app.data.repository.UsageProfileRepository
 import com.bydmate.app.data.trips.TripRecorder
+import com.bydmate.app.data.trips.TripSource
+import com.bydmate.app.data.usage.UsageMetric
 import com.bydmate.app.data.usage.UsageTrackingCoordinator
 import io.mockk.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -25,10 +42,95 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.concurrent.atomic.AtomicLong
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class UsageTrackingServiceBindingTest {
+    @Test fun `synthetic service factory publishes facts and Room writes refresh the same observer`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val scope = CoroutineScope(Job() + Dispatchers.Default)
+        try {
+            val elapsed = AtomicLong(999)
+            val state = mockk<LastStateDao>(relaxed = true)
+            coEvery { state.getCurrent() } returns null
+            val recorder = TripRecorder(mockk<TripDao>(relaxed = true), state,
+                mockk<EnergyDataReader> { every { isAvailable() } returns true },
+                mockk<EnergyDataDeadDetector>(relaxed = true), { 72.9 }, { elapsed.get() + 100_100 }, { VehicleKind.HYBRID })
+            val bridge = UsageLiveBridge()
+            val repo = HybridUsageRepository(db, bridge, elapsed::get)
+            val factory = UsageTrackingServiceBindingFactory(context, db, UsageProfileRepository(db), recorder,
+                bridge, elapsed::get, { elapsed.get() + 100_000 })
+            val binding = factory.create(scope) { throw it }
+            val updates = Channel<HybridUsageSnapshot>(32)
+            scope.launch { repo.observe().collect { updates.send(it) } }
+            suspend fun next(predicate: (HybridUsageSnapshot) -> Boolean): HybridUsageSnapshot =
+                withTimeout(5_000) {
+                    var update = updates.receive()
+                    while (!predicate(update)) update = updates.receive()
+                    update
+                }
+            val fuel = UsageMetric.FUEL
+            val on = diParsData(powerState = 2, mileage = 1000.0, soc = 60).copy(fuelTotalL = 10.0, totalElecConsumption = 50.0)
+            suspend fun send(to: UsageTrackingServiceBinding, time: Long, data: DiParsData, session: Long) {
+                elapsed.set(time)
+                to.consume(VehicleKind.HYBRID, TimedSnapshot(data, time, time + 100_000), session, null)
+            }
+            binding.coldStart(VehicleKind.HYBRID)
+            send(binding, 1000, on, 500)
+            send(binding, 2000, on.copy(fuelTotalL = 10.1), 500)
+            val measured = next { it.currentDrive?.cut?.observation?.monotonicMs == 2000L }.currentDrive!!
+            val drive = measured.driveId
+            assertEquals(0.1, measured.wholeDrive.metrics.getValue(fuel).amount, 0.00001)
+            send(binding, 3000, on.copy(powerState = 0, fuelTotalL = 11.0), 500)
+            val grace = next { it.currentDrive?.driveId == drive && it.currentDrive.cut == null }.currentDrive!!
+            assertEquals(102_000L, grace.observedThroughMs)
+            assertEquals(0.1, grace.wholeDrive.metrics.getValue(fuel).amount, 0.00001)
+
+            val trip = TripEntity(startTs = 1, endTs = 900, source = TripSource.ENERGYDATA)
+            val id = db.tripDao().insert(trip)
+            assertEquals(1, db.tripDao().attachCountersIfUnchanged(id, 1, 900, null, 3.0, null, 7.0, 10.0, null, null))
+            next { (it.recorded.metrics[fuel]?.amount ?: 0.0) > 3.0 }
+            TripRepository(db.tripDao(), db.tripPointDao(), db.tripTombstoneDao(), db)
+                .deleteTrip(trip.copy(id = id))
+            next { it.recorded.metrics[fuel]?.amount?.let { amount -> kotlin.math.abs(amount - 0.1) < 0.00001 } == true }
+
+            val electricity = UsageMetric.ELECTRICITY
+            assertFalse(repo.snapshot().currentDrive!!.wholeDrive.metrics.getValue(electricity).hasUnknown)
+            db.usageCoverageGapDao().insert(UsageCoverageGapEntity("gap", null, drive, 101_000, 102_000, 2, "DISCONNECT"))
+            next { it.currentDrive?.wholeDrive?.metrics?.get(electricity)?.hasUnknown == true }
+
+            val activeLeg = measured.currentLegId!!
+            val linked = TripEntity(startTs = 101_000, endTs = 102_000, usageDriveId = drive, usageLegId = activeLeg)
+            val linkedId = db.tripDao().insert(linked)
+            TripRepository(db.tripDao(), db.tripPointDao(), db.tripTombstoneDao(), db).deleteTrip(linked.copy(id = linkedId))
+            next { it.currentDrive == null && it.recorded.metrics[fuel]?.amountKnown != true }
+
+            val newer = factory.create(scope) { throw it }
+            newer.coldStart(VehicleKind.HYBRID)
+            send(newer, 4000, on, 600)
+            send(newer, 5000, on.copy(fuelTotalL = 10.3), 600)
+            val newDrive = next { it.currentDrive?.cut?.observation?.monotonicMs == 5000L }.currentDrive!!.driveId
+            assertNotEquals(drive, newDrive)
+            send(binding, 6000, on, 500)
+            binding.stop()
+            assertEquals(newDrive, repo.snapshot().currentDrive!!.driveId)
+            send(newer, 97_000, on.copy(powerState = 0), 600)
+            val completed = next { it.currentDrive?.completedAtMs != null }.currentDrive!!
+            assertEquals(105_000L, completed.completedAtMs)
+            assertEquals(105_000L, completed.observedThroughMs)
+            assertEquals(105_000L, completed.recordedThroughMs)
+            assertNull(completed.cut)
+            newer.stop()
+            next { it.currentDrive == null }
+            Unit
+        } finally {
+            scope.cancel()
+            db.close()
+        }
+    }
+
     @Test fun `only confirmed hybrid enables usage tracking`() {
         assertTrue(UsageTrackingServiceBinding.enabled(VehicleKind.HYBRID))
         assertFalse(UsageTrackingServiceBinding.enabled(VehicleKind.EV))

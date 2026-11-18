@@ -7,7 +7,9 @@ import kotlin.math.abs
 
 enum class ReconciliationSource { NATIVE, CAR }
 enum class UsageMetric { DISTANCE, DURATION, ELECTRICITY, FUEL, ENGINE_DISTANCE }
-enum class ReconciliationReason { AMBIGUOUS_PARTITION, AMBIGUOUS_AUTHORITATIVE_OVERLAP, AMBIGUOUS_NATIVE_OVERLAP, MISSING_OR_PARTIAL_METRIC }
+enum class ReconciliationReason { AMBIGUOUS_PARTITION, AMBIGUOUS_AUTHORITATIVE_OVERLAP, AMBIGUOUS_NATIVE_OVERLAP, MISSING_OR_PARTIAL_METRIC,
+    CONFLICTING_LIVE_FRAMES, UNPROVEN_LIVE_FRAME,
+}
 
 data class OdometerEdge(val km: Double?, val observed: Boolean)
 data class ReconciliationRecord(

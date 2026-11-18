@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.data.local.database.AppDatabase
 import com.bydmate.app.data.loop.TimedSnapshot
 import com.bydmate.app.data.remote.diParsData
+import com.bydmate.app.data.usage.UsageMetric
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -132,7 +133,31 @@ class UsageMetricIntegrationTest {
         } finally { db.close() }
     }
 
-    @Test fun `restart restores closed legs alongside recovered active leg`() = runTest {
+    @Test fun `synthetic unsampled final leg has no measured drive end`() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            var time = 1000L
+            val repo = AdaptiveUsageRepository(db, UsageProfileRepository(db), { "install" }, { time }, { time + 100_000 }, backgroundScope)
+            val data = diParsData(powerState = 2, mileage = 1000.0).copy(fuelTotalL = 10.0)
+            repo.startRun()
+            repo.openNative(500, 101_000)
+            repo.sample(TimedSnapshot(data, time, time + 100_000))
+            time += 1000
+            repo.sample(TimedSnapshot(data.copy(fuelTotalL = 10.1), time, time + 100_000))
+            repo.closeNative(101_000, 102_000)
+            repo.openNative(500, 103_000)
+            repo.closeNative(103_000, 104_000)
+            repo.closeDrive(500, 104_000)
+            val current = HybridUsageRepository(db).currentDrive(repo.state.value.live!!, time)!!
+            assertEquals(102_000L, current.observedThroughMs)
+            assertEquals(104_000L, current.recordedThroughMs)
+            assertEquals(null, current.completedAtMs)
+            assertEquals(true, current.wholeDrive.metrics.getValue(UsageMetric.FUEL).hasUnknown)
+            repo.stopRun()
+        } finally { db.close() }
+    }
+
+    @Test fun `synthetic restart restores closed legs alongside recovered active leg cut`() = runTest {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
         try {
             var time = 1000L
@@ -148,12 +173,21 @@ class UsageMetricIntegrationTest {
             first.sample(TimedSnapshot(data.copy(fuelTotalL = 10.1), time, time + 100_000))
             time += 1000; first.sample(TimedSnapshot(data.copy(fuelTotalL = 10.3), time, time + 100_000))
             first.stopRun(); time += 1000
+            val saved = db.usageCheckpointDao().get(active.driveId, active.legId)!!
             val resumed = repository(); resumed.startRun(); resumed.openNative(500, 103_000, true)
+            assertEquals(null, HybridUsageRepository(db).currentDrive(resumed.state.value.live!!, time)!!.cut)
             resumed.sample(TimedSnapshot(data.copy(fuelTotalL = 12.0), time, time + 100_000))
             val live = resumed.state.value.live!!
             assertEquals(setOf(closed.legId, active.legId), live.legs.map { it.checkpoint.legId }.toSet())
             assertEquals(0.3, live.drive.fuel.amount, 0.000001)
             assertEquals(0.2, live.currentLeg!!.fuel.amount, 0.000001)
+            val result = HybridUsageRepository(db).currentDrive(live, time)!!
+            val cut = result.cut!!
+            assertEquals(saved.frameWriterId, cut.checkpoint.frameBaseWriterId)
+            assertEquals(saved.frameRevision, cut.checkpoint.frameBaseRevision)
+            assertEquals(0.3, result.wholeDrive.metrics.getValue(UsageMetric.FUEL).amount, 0.000001)
+            assertEquals(0.2, result.currentLeg!!.metrics.getValue(UsageMetric.FUEL).amount, 0.000001)
+            assertEquals(true, result.currentLeg.metrics.getValue(UsageMetric.FUEL).hasUnknown)
             resumed.stopRun()
         } finally { db.close() }
     }

@@ -1,91 +1,313 @@
 package com.bydmate.app.data.repository
 
+import android.os.SystemClock
+import androidx.room.invalidationTrackerFlow
 import androidx.room.withTransaction
 import com.bydmate.app.data.local.database.AppDatabase
 import com.bydmate.app.data.local.entity.*
 import com.bydmate.app.data.trips.TripSource
 import com.bydmate.app.data.usage.*
 import com.bydmate.app.domain.usage.*
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.transformLatest
 
 /** The checkpoint frames and result come from the same database transaction. */
 data class RecordedUsageSnapshot(val result: UsageScopeResult, val checkpoints: List<UsageCheckpointEntity>,
     val gaps: List<UsageCoverageGapEntity> = emptyList(), val terminalCheckpoints: List<UsageCheckpointEntity> = emptyList())
 
-/** Factual recorded history. Live state can be merged with these records by the caller. */
-class HybridUsageRepository(private val db: AppDatabase) {
+data class HybridUsageSnapshot(val recorded: UsageScopeResult, val currentDrive: CurrentDriveUsage?)
+
+data class CurrentDriveUsage(
+    val driveId: String,
+    val startMs: Long,
+    val observedThroughMs: Long?,
+    val recordedThroughMs: Long?,
+    val completedAtMs: Long?,
+    val wholeDrive: UsageScopeResult,
+    val currentLegId: String?,
+    val currentLeg: UsageScopeResult?,
+    val cut: UsageDriveCut?,
+)
+
+enum class UsageCutBaseline { CHECKPOINT, REQUIRES_SOURCE_PROOF, UNAVAILABLE }
+
+/** CHECKPOINT permits comparison with a proven descendant of this observed bundle.
+ * A different source needs its own observed-bundle or raw boundary proof. */
+data class UsageDriveCut(
+    val observation: UsageObservationFrame,
+    val checkpoint: UsageCheckpointEntity,
+    val baselines: Map<UsageMetric, UsageCutBaseline>,
+    val wholeDriveBaselines: Map<UsageMetric, UsageCutBaseline>,
+)
+
+/** Factual scopes and producer observations, with ownership and retirement read from Room. */
+class HybridUsageRepository(
+    private val db: AppDatabase,
+    private val bridge: UsageLiveBridge = UsageLiveBridge(),
+    private val elapsed: () -> Long = SystemClock::elapsedRealtime,
+) {
     suspend fun recordedOverall(): UsageScopeResult = recorded(Long.MIN_VALUE, Long.MAX_VALUE)
     suspend fun recordedOverall(live: UsageLiveMetrics): UsageScopeResult = recorded(Long.MIN_VALUE, Long.MAX_VALUE, live)
     suspend fun recorded(fromMs: Long, toMs: Long): UsageScopeResult = recordedSnapshot(fromMs, toMs).result
     suspend fun recorded(fromMs: Long, toMs: Long, live: UsageLiveMetrics): UsageScopeResult = recordedSnapshot(fromMs, toMs, live).result
-    suspend fun recordedSnapshot(fromMs: Long, toMs: Long): RecordedUsageSnapshot = recordedSnapshotInternal(fromMs, toMs, null)
-    suspend fun recordedSnapshot(fromMs: Long, toMs: Long, live: UsageLiveMetrics): RecordedUsageSnapshot = recordedSnapshotInternal(fromMs, toMs, live)
-    private suspend fun recordedSnapshotInternal(fromMs: Long, toMs: Long, live: UsageLiveMetrics?): RecordedUsageSnapshot = db.withTransaction {
+    suspend fun recordedSnapshot(fromMs: Long, toMs: Long): RecordedUsageSnapshot = read(fromMs, toMs, null).first
+    suspend fun recordedSnapshot(fromMs: Long, toMs: Long, live: UsageLiveMetrics): RecordedUsageSnapshot = read(fromMs, toMs, live).first
+
+    suspend fun currentDrive(live: UsageLiveMetrics, nowElapsedMs: Long = elapsed()): CurrentDriveUsage? =
+        read(Long.MIN_VALUE, Long.MAX_VALUE, live, nowElapsedMs).second
+
+    suspend fun snapshot(fromMs: Long = Long.MIN_VALUE, toMs: Long = Long.MAX_VALUE): HybridUsageSnapshot {
+        while (true) {
+            val publication = bridge.publications.value
+            val result = snapshotFor(fromMs, toMs, publication?.live)
+            if (bridge.publications.value === publication) return result
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observe(fromMs: Long = Long.MIN_VALUE, toMs: Long = Long.MAX_VALUE): Flow<HybridUsageSnapshot> =
+        db.invalidationTrackerFlow("trips", "usage_checkpoints", "usage_coverage_gaps")
+            .combine(bridge.publications) { _, publication -> publication }
+            .transformLatest { publication ->
+                val result = snapshotFor(fromMs, toMs, publication?.live)
+                if (bridge.publications.value === publication) emit(result)
+            }
+            .buffer(0)
+            .distinctUntilChanged()
+
+    private suspend fun snapshotFor(fromMs: Long, toMs: Long, live: UsageLiveMetrics?): HybridUsageSnapshot {
+        val (recorded, current) = read(fromMs, toMs, live, elapsed())
+        val fresh = current?.cut?.observation?.isFresh(elapsed()) == true
+        return HybridUsageSnapshot(recorded.result, if (fresh) current else current?.copy(cut = null))
+    }
+
+    private suspend fun read(
+        fromMs: Long, toMs: Long, live: UsageLiveMetrics?, nowElapsedMs: Long? = null,
+    ): Pair<RecordedUsageSnapshot, CurrentDriveUsage?> = db.withTransaction {
         require(fromMs < toMs)
-        val trips = db.tripDao().getAllSnapshot()
         val checkpoints = db.usageCheckpointDao().all()
         val gaps = db.usageCoverageGapDao().all()
-        val retired = gaps.filter { it.reason == "trip_deleted" || it.reason == "checkpoint_expired" }
-            .mapNotNull { g -> g.legId?.let { g.driveId to it } }.toSet()
+        val deleted = gaps.filter { it.reason == "trip_deleted" }.mapNotNull { gap ->
+            gap.legId?.let { gap.driveId to it }
+        }.toSet()
+        val retired = deleted + gaps.filter { it.reason == "checkpoint_expired" }.mapNotNull { gap ->
+            gap.legId?.let { gap.driveId to it }
+        }
+        val trips = db.tripDao().getAllSnapshot().filterNot { (it.usageDriveId to it.usageLegId) in deleted }
         val eligible = setOf("ACTIVE", "CLOSED", "PENDING")
-        val active = checkpoints.filter { it.status.uppercase() in eligible && (it.driveId to it.legId) !in retired }.associateBy { it.driveId to it.legId }.toMutableMap()
-        val uncertain = mutableListOf<ScopeGap>()
-        // Duplicate frames for a leg have no proven ordering as a group.
-        live?.legs?.groupBy { it.checkpoint.driveId to it.checkpoint.legId }?.forEach { (key, legs) ->
-            val candidate = legs.singleOrNull()?.checkpoint ?: return@forEach
-            if (key in retired || candidate.status.uppercase() !in eligible) return@forEach
-            val stored = checkpoints.singleOrNull { (it.driveId to it.legId) == key }
-            if (stored != null && (stored.status.uppercase() !in eligible || stored.status.equals("CLOSED", true))) return@forEach
+        val storedByLeg = checkpoints.associateBy { it.driveId to it.legId }
+        val effective = storedByLeg.filter { (key, cp) -> cp.status.uppercase() in eligible && key !in retired }.toMutableMap()
+        val admitted = mutableMapOf<Pair<String, String>, UsageLiveLeg>()
+        val issues = mutableListOf<LiveFrameIssue>()
+        live?.legs?.groupBy { it.checkpoint.driveId to it.checkpoint.legId }?.forEach { (key, entries) ->
+            val stored = storedByLeg[key]
+            if (key in retired || (stored != null && !stored.status.equals("ACTIVE", true))) return@forEach
+            val candidates = entries.distinct()
+            if (candidates.size != 1) {
+                if (candidates.any { it.checkpoint.status.equals("ACTIVE", true) }) {
+                    issues += candidates.map { LiveFrameIssue(it.checkpoint, ReconciliationReason.CONFLICTING_LIVE_FRAMES) }
+                }
+                return@forEach
+            }
+            val leg = candidates.single()
+            val candidate = leg.checkpoint
+            if (!candidate.status.equals("ACTIVE", true) || candidate.endTs != null) return@forEach
+            val normalized = if (stored == null) candidate else candidate.withRecordedMetadata(stored)
+            if (stored != null && (normalized.startTs != stored.startTs || normalized.recordingSource != stored.recordingSource)) {
+                issues += LiveFrameIssue(candidate, ReconciliationReason.UNPROVEN_LIVE_FRAME)
+                return@forEach
+            }
             val base = stored ?: candidate.copy(frameRevision = 0, frameWriterId = null, frameBaseRevision = 0, frameBaseWriterId = null)
-            when (checkpointRelation(base, candidate)) {
+            when (checkpointRelation(base, normalized)) {
                 CheckpointRelation.LIVE_DESCENDANT -> {
-                    active[key] = if (stored == null) candidate else candidate.copy(
-                        fuelOwnership = stored.fuelOwnership, fuelOwningTripId = stored.fuelOwningTripId,
-                        electricOwnership = stored.electricOwnership, electricOwningTripId = stored.electricOwningTripId)
+                    effective[key] = normalized
+                    admitted[key] = leg.copy(checkpoint = normalized)
                 }
-                CheckpointRelation.UNPROVEN -> {
-                    val end = candidate.endTs ?: candidate.lastWallTs
-                    if (end != null && end > candidate.startTs) uncertain += ScopeGap(candidate.startTs, end, UsageMetric.entries.toSet(), candidate.driveId)
-                }
-                else -> Unit
+                CheckpointRelation.EQUIVALENT -> if (stored != null) admitted[key] = leg.copy(checkpoint = normalized)
+                CheckpointRelation.UNPROVEN -> issues += LiveFrameIssue(candidate, ReconciliationReason.UNPROVEN_LIVE_FRAME)
+                CheckpointRelation.STORED_DESCENDANT -> Unit
             }
         }
-        val effective = active.values.toList()
-        val records = trips.mapNotNull { trip -> tripRecord(trip, effective) } + effective.mapNotNull { checkpointRecord(it, trips) }
-        val scopeGaps = gaps.mapNotNull { gap ->
+        val frames = effective.values.toList()
+        val records = trips.mapNotNull { trip -> tripRecord(trip, frames) } + frames.mapNotNull { checkpointRecord(it, trips) }
+        val retainedGaps = gaps.filterNot { it.reason == "trip_deleted" }
+        val scopeGaps = retainedGaps.mapNotNull { gap ->
             val metrics = buildSet {
                 if (gap.affectedMetrics and 1L != 0L) add(UsageMetric.FUEL)
                 if (gap.affectedMetrics and 2L != 0L) add(UsageMetric.ELECTRICITY)
                 if (gap.affectedMetrics and 4L != 0L) add(UsageMetric.ENGINE_DISTANCE)
             }
-            if (gap.startTs < gap.endTs && metrics.isNotEmpty()) ScopeGap(gap.startTs, gap.endTs, metrics, gap.driveId) else null
+            if (gap.startTs >= gap.endTs || metrics.isEmpty()) return@mapNotNull null
+            gap to ScopeGap(gap.startTs, gap.endTs, metrics, gap.driveId)
         }
-        RecordedUsageSnapshot(UsageScopeAggregator().aggregate(records, fromMs, toMs, gaps = scopeGaps + uncertain), effective, gaps, checkpoints.filter { it.status.uppercase() !in eligible || (it.driveId to it.legId) in retired || it.status.equals("CLOSED", true) })
+        val recorded = RecordedUsageSnapshot(
+            UsageScopeAggregator().aggregate(records, fromMs, toMs, gaps = scopeGaps.map { it.second })
+                .withLiveIssues(issues.filter { it.overlaps(fromMs, toMs) }), frames, gaps,
+            checkpoints.filter { it.status.uppercase() !in eligible || (it.driveId to it.legId) in retired || it.status.equals("CLOSED", true) },
+        )
+        val current = if (live != null && nowElapsedMs != null) {
+            currentDriveFrom(live, nowElapsedMs, frames, admitted, records, scopeGaps, retainedGaps, issues)
+        } else null
+        recorded to current
     }
 }
+
+private fun UsageCheckpointEntity.withRecordedMetadata(stored: UsageCheckpointEntity): UsageCheckpointEntity {
+    val withOwners = copy(fuelOwnership = stored.fuelOwnership, fuelOwningTripId = stored.fuelOwningTripId,
+        electricOwnership = stored.electricOwnership, electricOwningTripId = stored.electricOwningTripId)
+    // Room can save diagnostic counts independently of the factual frame.
+    return if (frameRevision == stored.frameRevision) withOwners.copy(
+        freshRpmCount = stored.freshRpmCount, freshFuelCount = stored.freshFuelCount,
+        freshSocCount = stored.freshSocCount, freshHevCount = stored.freshHevCount,
+        samplingGapCount = stored.samplingGapCount, rejectionCountsJson = stored.rejectionCountsJson,
+        lastRejectionReason = stored.lastRejectionReason,
+    ) else withOwners
+}
+
+private data class LiveFrameIssue(val checkpoint: UsageCheckpointEntity, val reason: ReconciliationReason) {
+    fun overlaps(fromMs: Long, toMs: Long): Boolean {
+        val end = checkpoint.endTs ?: checkpoint.lastWallTs ?: checkpoint.startTs
+        return if (end > checkpoint.startTs) checkpoint.startTs < toMs && fromMs < end
+        else checkpoint.startTs >= fromMs && checkpoint.startTs < toMs
+    }
+}
+
+private fun UsageScopeResult.withLiveIssues(issues: List<LiveFrameIssue>): UsageScopeResult {
+    val liveReasons = issues.map { it.reason }.toSet()
+    if (liveReasons.isEmpty()) return this
+    return copy(metrics = UsageMetric.entries.associateWith { metrics[it]?.copy(hasUnknown = true) ?: coverage(null) },
+        reasons = UsageMetric.entries.associateWith { reasons[it].orEmpty() + liveReasons })
+}
+
+private fun aggregateDriveBounds(
+    records: List<ScopeRecord>, gaps: List<ScopeGap>, fromMs: Long, throughMs: Long?,
+): UsageScopeResult = if (throughMs != null && throughMs > fromMs) {
+    UsageScopeAggregator().aggregate(records, fromMs, throughMs, gaps = gaps)
+} else UsageScopeAggregator().aggregate(emptyList())
+
+private fun currentDriveFrom(
+    live: UsageLiveMetrics,
+    nowElapsedMs: Long,
+    frames: List<UsageCheckpointEntity>,
+    admitted: Map<Pair<String, String>, UsageLiveLeg>,
+    records: List<ScopeRecord>,
+    gaps: List<Pair<UsageCoverageGapEntity, ScopeGap>>,
+    storedGaps: List<UsageCoverageGapEntity>,
+    issues: List<LiveFrameIssue>,
+): CurrentDriveUsage? {
+    // The cached drive supplies identity only. All contributions come from canonical records.
+    val driveId = live.drive.driveId ?: return null
+    val requestedLeg = live.activeLegId
+    val driveFrames = frames.filter { it.driveId == driveId }
+    val driveRecords = records.filter { it.driveId == driveId }
+    val driveGaps = gaps.filter { (entity, _) -> entity.driveId == driveId }
+    val driveIssues = issues.filter { it.checkpoint.driveId == driveId }
+    val retirementGuards = storedGaps.filter { it.driveId == driveId && it.reason == "checkpoint_expired" }
+    val start = (driveFrames.map { it.startTs } + retirementGuards.map { it.startTs } +
+        driveIssues.map { it.checkpoint.startTs }).minOrNull() ?: return null
+    val observedThrough = driveFrames.mapNotNull { it.lastWallTs }.maxOrNull()
+    val recordedThrough = (driveFrames.mapNotNull { it.endTs ?: it.lastWallTs } + retirementGuards.map { it.endTs })
+        .maxOrNull()
+    val whole = aggregateDriveBounds(driveRecords, driveGaps.map { it.second }, start, recordedThrough)
+        .withLiveIssues(driveIssues)
+    val currentFrame = driveFrames.singleOrNull { it.legId == requestedLeg && it.status.equals("ACTIVE", true) }
+    val legIssues = driveIssues.filter { it.checkpoint.legId == requestedLeg }
+    val legRecords = driveRecords.filter { it.record.legId == requestedLeg }
+    val legStart = currentFrame?.startTs ?: legIssues.minOfOrNull { it.checkpoint.startTs }
+    val leg = legStart?.let { from ->
+        val legGaps = driveGaps.filter { (entity, _) -> entity.legId == null || entity.legId == requestedLeg }
+        aggregateDriveBounds(legRecords, legGaps.map { it.second }, from, currentFrame?.lastWallTs).withLiveIssues(legIssues)
+    }
+    val observation = live.observation
+    val accepted = requestedLeg?.let { admitted[driveId to it] }
+    val cut = if (leg != null && accepted != null && observation != null && observation.isFresh(nowElapsedMs) &&
+        observation.wallMs >= accepted.checkpoint.startTs && observation.matches(accepted)) {
+        UsageDriveCut(observation, accepted.checkpoint, cutBaselines(legRecords, leg, accepted.checkpoint, observation),
+            cutBaselines(driveRecords, whole, accepted.checkpoint, observation))
+    } else null
+    val completedAt = live.completedAtMs?.takeIf { end ->
+        driveFrames.any { it.legId == live.completedLegId && it.status.equals("CLOSED", true) && it.lastWallTs == end }
+    }
+    return CurrentDriveUsage(driveId, start, observedThrough, recordedThrough, completedAt, whole,
+        requestedLeg.takeIf { leg != null }, leg, cut)
+}
+
+private fun UsageObservationFrame.isFresh(nowElapsedMs: Long): Boolean =
+    nowElapsedMs >= monotonicMs && nowElapsedMs - monotonicMs <= UsagePolicy.MAX_SAMPLE_AGE_MS
+
+private fun UsageObservationFrame.matches(leg: UsageLiveLeg): Boolean {
+    val cp = leg.checkpoint
+    val snapshot = leg.snapshot
+    return cp.frameWriterId != null && cp.frameRevision == snapshot.frameRevision &&
+        cp.observationRunId == observationRunId && snapshot.observationRunId == observationRunId &&
+        cp.lastProducerMs == monotonicMs && snapshot.monotonicTimeMs == monotonicMs &&
+        cp.lastWallTs == wallMs && snapshot.wallTimeMs == wallMs &&
+        cp.driveId == snapshot.driveId && cp.legId == snapshot.legId &&
+        valid(odometerKm) == valid(cp.odometerEndKm) && valid(fuelLitres) == valid(cp.fuelLastCounter) &&
+        valid(electricKwh) == valid(cp.electricLastCounter) && valid(engineKm) == valid(cp.engineDistanceEnd)
+}
+
+private fun cutBaselines(
+    records: List<ScopeRecord>, result: UsageScopeResult, cp: UsageCheckpointEntity, observation: UsageObservationFrame,
+): Map<UsageMetric, UsageCutBaseline> = UsageMetric.entries.associateWith { metric ->
+    val checkpointId = checkpointRecordId(cp)
+    val observed = when (metric) {
+        UsageMetric.DISTANCE -> valid(observation.odometerKm) != null
+        UsageMetric.DURATION -> true
+        UsageMetric.FUEL -> valid(observation.fuelLitres) != null
+        UsageMetric.ELECTRICITY -> valid(observation.electricKwh) != null
+        UsageMetric.ENGINE_DISTANCE -> valid(observation.engineKm) != null
+    }
+    val selected = result.selectedIds[metric].orEmpty()
+    val alternative = records.any { scope ->
+        val record = scope.record
+        val crossesCut = record.startMs <= observation.wallMs && observation.wallMs < record.endMs
+        val overlapsLeg = record.legId == cp.legId &&
+            record.startMs < observation.wallMs && cp.startTs < record.endMs
+        record.id != checkpointId && record.metrics[metric]?.amountKnown == true && (crossesCut || overlapsLeg)
+    }
+    when {
+        !observed -> UsageCutBaseline.UNAVAILABLE
+        alternative -> UsageCutBaseline.REQUIRES_SOURCE_PROOF
+        checkpointId in selected -> UsageCutBaseline.CHECKPOINT
+        else -> UsageCutBaseline.UNAVAILABLE
+    }
+}
+
+private fun checkpointRecordId(cp: UsageCheckpointEntity) = "checkpoint:${cp.driveId}:${cp.legId}"
 
 private fun valid(n: Double?) = n?.takeIf { it.isFinite() && it >= 0 }
 private fun coverage(amount: Double?, km: Double? = null, ms: Long? = null, matched: Double? = null,
                      unknown: Boolean = true, provenance: ReadingProvenance = ReadingProvenance.MISSING): MetricCoverage {
     val a = valid(amount); val m = valid(matched); val k = valid(km)
     return MetricCoverage(a ?: 0.0, if (m != null) k ?: 0.0 else 0.0, ms?.takeIf { it >= 0 } ?: 0,
-        unknown || a == null || (m != null && k == null), provenance, a != null, if (k != null) m else null)
+        unknown || a == null || (m != null && k == null),
+        if (a == null) ReadingProvenance.MISSING else provenance, a != null, if (k != null) m else null)
 }
+private fun provenance(value: String?) =
+    ReadingProvenance.entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: ReadingProvenance.MISSING
+
 private fun edge(km: Double?, provenance: String?) = OdometerEdge(valid(km), provenance.equals("observed", true))
 private fun tripRecord(t: TripEntity, checkpoints: List<UsageCheckpointEntity>): ScopeRecord? {
     val end = t.endTs?.takeIf { it > t.startTs } ?: return null
     val cp = checkpoints.singleOrNull { it.driveId == t.usageDriveId && it.legId == t.usageLegId }
     val e = t.observedEvidence
-    fun metric(raw: Double?, observed: Double?, km: Double?, ms: Long?, matched: Double?, missing: Boolean?, blocked: Boolean): MetricCoverage {
+    fun metric(raw: Double?, observed: Double?, km: Double?, ms: Long?, matched: Double?, missing: Boolean?,
+               blocked: Boolean, observedProvenance: ReadingProvenance = ReadingProvenance.CONTINUOUS): MetricCoverage {
         if (valid(raw) != null) return coverage(raw, km, ms, matched, true, ReadingProvenance.TRIP_BOUNDARIES)
         if (blocked) return coverage(null)
-        return coverage(observed, km, ms, matched, missing != false, ReadingProvenance.CONTINUOUS)
+        return coverage(observed, km, ms, matched, missing != false, observedProvenance)
     }
     val metrics = mapOf(
         UsageMetric.DISTANCE to metric(t.distanceKm, e?.distanceKnownSubtotal, null, null, null, e?.distanceMissingInterval, valid(cp?.distanceKnownSubtotal) != null),
         UsageMetric.DURATION to coverage(e?.observedDurationMs?.toDouble() ?: (end - t.startTs).toDouble(), unknown = if (e?.observedDurationMs != null) e.durationMissingInterval != false else true, provenance = if (e?.observedDurationMs != null) ReadingProvenance.CONTINUOUS else ReadingProvenance.TRIP_BOUNDARIES),
         UsageMetric.FUEL to metric(t.fuelLiters, e?.fuelKnownSubtotal, if (t.fuelLiters != null) t.fuelCoveredKm else e?.fuelCoveredKm, if (t.fuelLiters != null) t.fuelCoveredMs else e?.fuelCoveredMs, if (t.fuelLiters != null) t.fuelDistanceMatchedAmount else e?.fuelDistanceMatchedAmount, e?.fuelMissingInterval, cp != null && cp.fuelOwnership != "TRIP" && valid(cp.fuelKnownSubtotal) != null),
         UsageMetric.ELECTRICITY to metric(t.kwhConsumed, e?.electricKnownSubtotal, if (t.kwhConsumed != null) t.electricCoveredKm else e?.electricCoveredKm, if (t.kwhConsumed != null) t.electricCoveredMs else e?.electricCoveredMs, if (t.kwhConsumed != null) t.electricDistanceMatchedAmount else e?.electricDistanceMatchedAmount, e?.electricMissingInterval, cp != null && cp.electricOwnership != "TRIP" && valid(cp.electricKnownSubtotal) != null),
-        UsageMetric.ENGINE_DISTANCE to metric(t.hevKm, e?.engineDistanceAmount, if (t.hevKm != null) t.engineCoveredKm else e?.engineDistanceCoveredKm, if (t.hevKm != null) t.engineCoveredMs else e?.engineDistanceCoveredMs, if (t.hevKm != null) t.engineDistanceMatchedAmount else e?.engineDistanceMatchedAmount, e?.engineDistanceProvenance != "CONTINUOUS", valid(cp?.engineDistanceAmount) != null)
+        UsageMetric.ENGINE_DISTANCE to metric(t.hevKm, e?.engineDistanceAmount, if (t.hevKm != null) t.engineCoveredKm else e?.engineDistanceCoveredKm, if (t.hevKm != null) t.engineCoveredMs else e?.engineDistanceCoveredMs, if (t.hevKm != null) t.engineDistanceMatchedAmount else e?.engineDistanceMatchedAmount, e?.engineDistanceProvenance != "CONTINUOUS", valid(cp?.engineDistanceAmount) != null, provenance(e?.engineDistanceProvenance))
     )
     val filtered = metrics.filterNot { (metric, value) -> !value.amountKnown && cp != null && when (metric) {
         UsageMetric.FUEL -> cp.fuelOwnership != "TRIP" && valid(cp.fuelKnownSubtotal) != null
@@ -106,13 +328,13 @@ private fun checkpointRecord(c: UsageCheckpointEntity, trips: List<TripEntity>):
         UsageMetric.DURATION to coverage(c.observedDurationMs?.toDouble(), unknown = c.durationMissingInterval, provenance = ReadingProvenance.CONTINUOUS),
         UsageMetric.FUEL to if (c.fuelOwnership == "TRIP") coverage(null) else coverage(c.fuelKnownSubtotal, c.fuelCoveredKm, c.fuelCoveredMs, c.fuelDistanceMatchedAmount, c.fuelMissingInterval, ReadingProvenance.CONTINUOUS),
         UsageMetric.ELECTRICITY to if (c.electricOwnership == "TRIP") coverage(null) else coverage(c.electricKnownSubtotal, c.electricCoveredKm, c.electricCoveredMs, c.electricDistanceMatchedAmount, c.electricMissingInterval, ReadingProvenance.CONTINUOUS),
-        UsageMetric.ENGINE_DISTANCE to coverage(c.engineDistanceAmount, c.engineDistanceCoveredKm, c.engineDistanceCoveredMs, c.engineDistanceMatchedAmount, c.engineDistanceProvenance != "CONTINUOUS", ReadingProvenance.CONTINUOUS)
+        UsageMetric.ENGINE_DISTANCE to coverage(c.engineDistanceAmount, c.engineDistanceCoveredKm, c.engineDistanceCoveredMs, c.engineDistanceMatchedAmount, c.engineDistanceProvenance != "CONTINUOUS", provenance(c.engineDistanceProvenance))
     )
     val filtered = metrics.filterNot { (metric, _) ->
         (metric == UsageMetric.FUEL && fuelOwned) ||
             (metric == UsageMetric.ELECTRICITY && electricOwned)
     }
-    return ScopeRecord(ReconciliationRecord("checkpoint:${c.driveId}:${c.legId}", ReconciliationSource.NATIVE, c.startTs, end,
+    return ScopeRecord(ReconciliationRecord(checkpointRecordId(c), ReconciliationSource.NATIVE, c.startTs, end,
         edge(c.odometerStartKm, c.odometerStartProvenance), edge(c.odometerEndKm, c.odometerEndProvenance), filtered, c.legId),
         c.driveId, c.frameRevision, authority = ScopeAuthority.CHECKPOINT)
 }
