@@ -195,4 +195,42 @@ class TripRepositoryDeleteTest {
         assertTrue(db.tripDao().getById(id) != null)
     }
 
+    @Test fun `deleting unbound trip does not claim unrelated overlapping expired gap`() = runBlocking {
+        val gap = com.bydmate.app.data.local.entity.UsageCoverageGapEntity(
+            id = "unbound", profileId = "p", driveId = "drive", legId = "leg", startTs = 1000, endTs = 2000,
+            affectedMetrics = 7, reason = "checkpoint_expired")
+        db.usageCoverageGapDao().insert(gap)
+        val id = db.tripDao().insert(TripEntity(startTs = 1000, endTs = 2000, bydId = 42))
+        repo.deleteTrip(TripEntity(id = id, startTs = 1000))
+        assertNull(db.tripDao().getById(id))
+        org.junit.Assert.assertEquals(gap, db.usageCoverageGapDao().forDrive("drive").single())
+    }
+
+    @Test fun `expired other leg keeps ambiguous window stored and excludes it while adjacent windows remain visible`() = runBlocking {
+        fun checkpoint(leg: String, start: Long, end: Long) = UsageCheckpointEntity(
+            driveId = "drive", legId = leg, installationId = "i", generation = 1, startTs = start, endTs = end,
+            odometerStartProvenance = "observed", odometerEndProvenance = "observed", status = "CLOSED",
+            fuelOwnership = "unknown", electricOwnership = "unknown", engineDistanceProvenance = "missing")
+        fun window(id: String, start: Long, end: Long) = DrivingUsageWindowEntity(
+            id = id, profileId = "p", driveId = "drive", source = "fuel", startTs = start, endTs = end,
+            distanceKm = 1.0, observedMs = 100, lowKm = 1.0, mediumKm = 0.0, highKm = 0.0,
+            stationaryMs = 0, movingMs = 100, temperatureMs = 0, energyProvenance = "observed", qualityFlags = 0, policyVersion = 1)
+        db.usageCheckpointDao().upsert(checkpoint("deleted", 1000, 2000))
+        db.usageCheckpointDao().upsert(checkpoint("other", 1500, 2500))
+        val id = db.tripDao().insert(TripEntity(startTs = 1000, endTs = 2000, usageDriveId = "drive", usageLegId = "deleted"))
+        assertTrue(db.drivingUsageWindowDao().insert(window("ambiguous", 1600, 1800)))
+        assertTrue(db.drivingUsageWindowDao().insert(window("touching", 2000, 2100)))
+        assertTrue(db.drivingUsageWindowDao().insert(window("other", 2100, 2300)))
+        com.bydmate.app.data.usage.UsageExpiry(db).expire(2500 + 48 * 60 * 60 * 1000L)
+        assertNull(db.usageCheckpointDao().get("drive", "deleted"))
+        assertNull(db.usageCheckpointDao().get("drive", "other"))
+        repo.deleteTrip(TripEntity(id = id, startTs = 1000))
+        org.junit.Assert.assertEquals(setOf("touching", "other"), db.drivingUsageWindowDao().all().map { it.id }.toSet())
+        db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM driving_usage_windows WHERE id = 'ambiguous'").use {
+            assertTrue(it.moveToFirst())
+            org.junit.Assert.assertEquals(1, it.getInt(0))
+        }
+        org.junit.Assert.assertEquals("checkpoint_expired", db.usageCoverageGapDao().forDrive("drive").single { it.legId == "other" }.reason)
+    }
+
 }
