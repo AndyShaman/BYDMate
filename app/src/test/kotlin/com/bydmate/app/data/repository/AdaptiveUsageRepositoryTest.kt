@@ -106,9 +106,12 @@ class AdaptiveUsageRepositoryTest {
             t = 32_000; repo.sample(frame())
             t = 33_000; repo.sample(frame())
             assertEquals(33_000L, repo.state.value.live!!.currentLeg!!.monotonicTimeMs)
+            val liveRevision = repo.state.value.live!!.legs.single().checkpoint.frameRevision
+            assertTrue(liveRevision > db.usageCheckpointDao().get(id.driveId, id.legId)!!.frameRevision)
             db.openHelper.writableDatabase.execSQL("DROP TRIGGER reject_checkpoint")
             repo.retry()
             assertEquals(33_000L, db.usageCheckpointDao().get(id.driveId, id.legId)!!.lastProducerMs)
+            assertEquals(liveRevision, db.usageCheckpointDao().get(id.driveId, id.legId)!!.frameRevision)
             t = 34_000; repo.sample(frame())
             repo.closeNative(100_000, 134_000)
             val closed = db.usageCheckpointDao().get(id.driveId, id.legId)!!

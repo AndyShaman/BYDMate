@@ -67,4 +67,8 @@ data class UsageCheckpointEntity(
     @ColumnInfo(name = "electric_distance_matched_amount") val electricDistanceMatchedAmount: Double? = null,
     @ColumnInfo(name = "engine_distance_matched_amount") val engineDistanceMatchedAmount: Double? = null,
     @ColumnInfo(name = "profile_id") val profileId: String? = null,
+    @ColumnInfo(name = "frame_revision", defaultValue = "0") val frameRevision: Long = 0,
+    @ColumnInfo(name = "frame_writer_id") val frameWriterId: String? = null,
+    @ColumnInfo(name = "frame_base_revision", defaultValue = "0") val frameBaseRevision: Long = 0,
+    @ColumnInfo(name = "frame_base_writer_id") val frameBaseWriterId: String? = null,
 )

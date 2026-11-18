@@ -11,20 +11,35 @@ interface UsageCheckpointDao {
         if (expiredCount(checkpoint.driveId, checkpoint.legId) == 0) insertOpenUnchecked(checkpoint)
     }
     /** Merge observations with ownership from the same transaction; never revive a retired row. */
-    @Transaction suspend fun updateObservation(checkpoint: UsageCheckpointEntity) {
+    @Transaction suspend fun updateObservation(checkpoint: UsageCheckpointEntity): Boolean =
         mergeActive(checkpoint, false)
-    }
-    @Transaction suspend fun closeObservation(checkpoint: UsageCheckpointEntity) {
+    @Transaction suspend fun closeObservation(checkpoint: UsageCheckpointEntity): Boolean =
         mergeActive(checkpoint, true)
-    }
-    @Transaction suspend fun mergeActive(checkpoint: UsageCheckpointEntity, terminal: Boolean) {
-        val current = get(checkpoint.driveId, checkpoint.legId) ?: return
-        if (!current.status.equals("ACTIVE", ignoreCase = true)) return
-        upsert(checkpoint.copy(
-            status = if (terminal) checkpoint.status else current.status, endTs = if (terminal) checkpoint.endTs else current.endTs,
+    /** False means the caller's cumulative branch is stale and must be reloaded. */
+    @Transaction suspend fun mergeActive(checkpoint: UsageCheckpointEntity, terminal: Boolean): Boolean {
+        val current = get(checkpoint.driveId, checkpoint.legId) ?: return false
+        if (!current.status.equals("ACTIVE", ignoreCase = true)) return false
+        if (checkpoint.installationId != current.installationId || checkpoint.profileId != current.profileId ||
+            checkpoint.generation < current.generation || checkpoint.frameRevision < current.frameRevision) return false
+        if (checkpoint.frameRevision > current.frameRevision && checkpoint.frameWriterId != current.frameWriterId &&
+            (checkpoint.frameBaseRevision != current.frameRevision || checkpoint.frameBaseWriterId != current.frameWriterId)) return false
+        val merged = checkpoint.copy(
+            status = current.status, endTs = current.endTs,
             fuelOwnership = current.fuelOwnership, fuelOwningTripId = current.fuelOwningTripId,
             electricOwnership = current.electricOwnership, electricOwningTripId = current.electricOwningTripId,
-        ))
+        )
+        val factual = merged.copy(freshRpmCount = current.freshRpmCount, freshFuelCount = current.freshFuelCount,
+            freshSocCount = current.freshSocCount, freshHevCount = current.freshHevCount,
+            samplingGapCount = current.samplingGapCount, rejectionCountsJson = current.rejectionCountsJson,
+            lastRejectionReason = current.lastRejectionReason)
+        if (current.frameRevision > 0 && checkpoint.frameRevision == current.frameRevision && factual != current) {
+            if (!terminal || checkpoint.frameWriterId != current.frameWriterId || checkpoint.generation != current.generation) return false
+            upsert(current.copy(status = checkpoint.status, endTs = checkpoint.endTs))
+            return true
+        }
+        upsert(merged.copy(status = if (terminal) checkpoint.status else current.status,
+            endTs = if (terminal) checkpoint.endTs else current.endTs))
+        return true
     }
     @Query("SELECT * FROM usage_checkpoints WHERE drive_id = :driveId AND leg_id = :legId") suspend fun get(driveId: String, legId: String): UsageCheckpointEntity?
     @Query("SELECT * FROM usage_checkpoints WHERE installation_id = :installationId AND start_ts = :startTs AND end_ts IS NULL LIMIT 2")

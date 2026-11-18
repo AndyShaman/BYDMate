@@ -7,11 +7,14 @@ import kotlin.math.abs
 /** Producer clocks and counter readings from one observation; no receipt-time substitution. */
 data class UsageObservationFrame(val observationRunId: String, val monotonicMs: Long, val wallMs: Long,
     val odometerKm: Double?, val fuelLitres: Double?, val electricKwh: Double?, val engineKm: Double?)
-data class UsageCheckpointResult(val checkpoint: UsageCheckpointEntity, val snapshot: UsageSnapshot)
+data class UsageCheckpointResult(val checkpoint: UsageCheckpointEntity, val snapshot: UsageSnapshot, val restoredBaseRevision: Long)
 
 /** One instance per leg. Restore from a checkpoint after process death; no counter edge is bridged across instances.
  * The caller persists the returned checkpoint atomically and owns identity and concurrency management. */
 class UsageCheckpointWriter(initial: UsageCheckpointEntity) {
+    private val restoredBaseRevision = initial.frameRevision
+    private val restoredBaseWriterId = initial.frameWriterId
+    private val writerId = java.util.UUID.randomUUID().toString()
     private var cp = initial
     private var previous: UsageObservationFrame? = null
     private var lastResult: UsageCheckpointResult? = null
@@ -25,8 +28,18 @@ class UsageCheckpointWriter(initial: UsageCheckpointEntity) {
     private fun valid(value: Double?) = value?.takeIf { it.isFinite() && it >= 0 }
     /** Update non-metric metadata without replacing the writer's counter state or producer clocks. */
     fun updateTemplate(template: UsageCheckpointEntity) {
-        require(template.driveId == cp.driveId && template.legId == cp.legId)
-        cp = template.copy(lastProducerMs = cp.lastProducerMs, lastWallTs = cp.lastWallTs)
+        require(template.driveId == cp.driveId && template.legId == cp.legId &&
+            template.installationId == cp.installationId && template.profileId == cp.profileId)
+        cp = template.copy(lastProducerMs = cp.lastProducerMs, lastWallTs = cp.lastWallTs, frameRevision = cp.frameRevision, frameWriterId = cp.frameWriterId, frameBaseRevision = cp.frameBaseRevision, frameBaseWriterId = cp.frameBaseWriterId)
+    }
+    /** Record a fresh discontinuity without comparing producer clocks across the gap. */
+    fun markDiscontinuity(template: UsageCheckpointEntity): UsageCheckpointEntity {
+        updateTemplate(template)
+        cp = cp.copy(frameRevision = Math.addExact(cp.frameRevision, 1), frameWriterId = writerId,
+            frameBaseRevision = restoredBaseRevision, frameBaseWriterId = restoredBaseWriterId)
+        previous = null
+        lastResult = null
+        return cp
     }
     fun observe(frame: UsageObservationFrame): UsageCheckpointResult {
         if (previous?.let { it.observationRunId == frame.observationRunId && frame.monotonicMs <= it.monotonicMs } == true) return lastResult!!
@@ -54,7 +67,7 @@ class UsageCheckpointWriter(initial: UsageCheckpointEntity) {
         val distanceTotal = if (km != null) (cp.distanceKnownSubtotal ?: 0.0) + km else cp.distanceKnownSubtotal
         val durationTotal = if (continuous) (cp.observedDurationMs ?: 0L) + dt else cp.observedDurationMs
         fun known(c: MetricCoverage) = c.amount.takeIf { c.amountKnown }
-        cp = cp.copy(lastProducerMs = frame.monotonicMs, lastWallTs = frame.wallMs, observationRunId = frame.observationRunId,
+        cp = cp.copy(frameRevision = Math.addExact(cp.frameRevision, 1), frameWriterId = writerId, frameBaseRevision = restoredBaseRevision, frameBaseWriterId = restoredBaseWriterId, lastProducerMs = frame.monotonicMs, lastWallTs = frame.wallMs, observationRunId = frame.observationRunId,
             odometerStartKm = cp.odometerStartKm ?: end, odometerEndKm = end,
             odometerStartProvenance = if (cp.odometerStartKm == null && end != null) "OBSERVED" else cp.odometerStartProvenance,
             odometerEndProvenance = if (end != null) "OBSERVED" else "MISSING",
@@ -71,8 +84,8 @@ class UsageCheckpointWriter(initial: UsageCheckpointEntity) {
             engineDistanceCoveredMs = engine.coverage.coveredMs, engineDistanceMatchedAmount = engine.coverage.distanceMatchedAmount,
             engineDistanceProvenance = if (engine.coverage.hasUnknown || restart) "INFERRED" else "CONTINUOUS")
         val snapshot = UsageSnapshot(frame.wallMs, frame.monotonicMs, distanceTotal ?: 0.0, durationTotal ?: 0,
-            fuel.coverage, electric.coverage, engine.coverage, distanceTotal != null, distanceUnknown, durationTotal != null, durationUnknown, cp.driveId, cp.legId, cp.observationRunId, cp.generation)
+            fuel.coverage, electric.coverage, engine.coverage, distanceTotal != null, distanceUnknown, durationTotal != null, durationUnknown, cp.driveId, cp.legId, cp.observationRunId, cp.generation, cp.frameRevision, restoredBaseRevision)
         previous = frame
-        return UsageCheckpointResult(cp, snapshot).also { lastResult = it }
+        return UsageCheckpointResult(cp, snapshot, restoredBaseRevision).also { lastResult = it }
     }
 }

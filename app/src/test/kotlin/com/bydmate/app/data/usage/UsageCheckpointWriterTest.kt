@@ -19,6 +19,20 @@ class UsageCheckpointWriterTest {
         fuelOwnership = "LIVE", electricOwnership = "PENDING", engineDistanceProvenance = "MISSING", fuelOwningTripId = 42)
     private fun frame(time: Long, odo: Double?, fuel: Double?, electric: Double? = 1.0, run: String = "run") =
         UsageObservationFrame(run, time, time + 1000, odo, fuel, electric, 2.0)
+    @Test fun frameRevisionSurvivesRecoveryAndIgnoresDuplicates() {
+        val writer = UsageCheckpointWriter(checkpoint())
+        val first = writer.observe(frame(0, 0.0, 10.0))
+        val second = writer.observe(frame(1000, 0.1, 11.0))
+        assertEquals(1L, first.checkpoint.frameRevision)
+        assertEquals(2L, second.checkpoint.frameRevision)
+        assertEquals(second, writer.observe(frame(1000, 0.1, 11.0)))
+        val resumed = UsageCheckpointWriter(second.checkpoint).observe(frame(1, 0.2, 20.0, run = "new"))
+        assertEquals(3L, resumed.checkpoint.frameRevision)
+        assertEquals(2L, resumed.restoredBaseRevision)
+        assertEquals(1.0, resumed.snapshot.fuel.amount, 0.0)
+        assertTrue(resumed.snapshot.fuel.hasUnknown)
+    }
+
     @Test fun missingMileageKeepsFuelTotalAndOnlyPairsObservedDistance() {
         val writer = UsageCheckpointWriter(checkpoint())
         writer.observe(frame(0, 0.0, 10.0))
@@ -62,6 +76,26 @@ class UsageCheckpointWriterTest {
         val bad = writer.observe(frame(3000, 0.3, 100.0))
         assertFalse(bad.snapshot.fuel.amountKnown)
         assertTrue(bad.snapshot.fuel.hasUnknown)
+    }
+
+    @Test fun staleBranchesCannotOverwriteCurrentFacts() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val dao = db.usageCheckpointDao()
+            val writer = UsageCheckpointWriter(checkpoint())
+            dao.insertOpen(checkpoint())
+            val first = writer.observe(frame(0, 0.0, 10.0)).checkpoint
+            val second = writer.observe(frame(1000, 0.1, 11.0)).checkpoint
+            dao.updateObservation(second)
+            assertFalse(dao.updateObservation(first))
+            assertEquals(second, dao.get("drive", "leg"))
+            assertFalse(dao.updateObservation(second.copy(fuelKnownSubtotal = 99.0)))
+            assertEquals(second, dao.get("drive", "leg"))
+            dao.updateObservation(second.copy(generation = 6, frameRevision = 3, fuelKnownSubtotal = 99.0))
+            assertEquals(second, dao.get("drive", "leg"))
+            dao.updateObservation(second.copy(frameWriterId = "rival", frameBaseRevision = 0, frameRevision = 3, fuelKnownSubtotal = 99.0))
+            assertEquals(second, dao.get("drive", "leg"))
+        } finally { db.close() }
     }
 
     @Test fun checkpointRoundTripsThroughRoom() = runBlocking {
