@@ -150,9 +150,11 @@ interface LastStateDao {
         SET on_ts = :ts,
             on_fuel_total = :fuelTotal,
             on_mileage_hev = :mileageHev,
-            on_mileage = :mileage
+            on_mileage = :mileage,
+            on_total_elec = :totalElec,
+            on_soc = :soc
         WHERE id = 1
         """
     )
-    suspend fun setLastOn(ts: Long, fuelTotal: Double?, mileageHev: Double?, mileage: Double?)
+    suspend fun setLastOn(ts: Long, fuelTotal: Double?, mileageHev: Double?, mileage: Double?, totalElec: Double?, soc: Int?)
 }

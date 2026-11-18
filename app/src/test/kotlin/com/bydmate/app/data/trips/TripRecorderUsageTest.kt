@@ -30,7 +30,7 @@ class TripRecorderUsageTest {
             }
             override suspend fun close(startMs: Long, endMs: Long) { calls += "close:$startMs:$endMs" }
         }
-        val on = diParsData(powerState = 2, mileage = 1000.0, soc = 60).copy(fuelTotalL = 10.0, mileageHevKm = 100)
+        val on = diParsData(powerState = 2, mileage = 1000.0, soc = 60).copy(fuelTotalL = 10.0, mileageHevKm = 100, totalElecConsumption = 100.0)
         rec.consume(on, hooks)
         now = 11_000; rec.consume(on, hooks)
         now = 102_000; rec.consume(on.copy(powerState = 0), hooks)
@@ -57,16 +57,18 @@ class TripRecorderUsageTest {
                 UsageLegIdentity("drive", "leg${++number}", startMs, false)
             override suspend fun close(startMs: Long, endMs: Long) = Unit
         }
-        val on = diParsData(powerState = 2, mileage = 1000.0, soc = 60).copy(fuelTotalL = 10.0, mileageHevKm = 100)
+        val on = diParsData(powerState = 2, mileage = 1000.0, soc = 60).copy(fuelTotalL = 10.0, mileageHevKm = 100, totalElecConsumption = 100.0)
         rec.consume(on, hooks)
-        now = 2_000; rec.consume(on.copy(fuelTotalL = 11.0), hooks)
-        available = true; now = 3_000; rec.consume(on.copy(fuelTotalL = 99.0), hooks)
+        now = 2_000; rec.consume(on.copy(fuelTotalL = 11.0, totalElecConsumption = 102.0, soc = 55), hooks)
+        available = true; now = 3_000; rec.consume(on.copy(fuelTotalL = 99.0, totalElecConsumption = 109.0, soc = 40), hooks)
         available = false; now = 4_000; rec.consume(on, hooks)
         val rows = mutableListOf<TripEntity>()
         coVerify(exactly = 1) { trips.insert(capture(rows)) }
         assertEquals(2_000L, rows.single().endTs)
         assertEquals("leg1", rows.single().usageLegId)
         assertEquals(11.0, rows.single().fuelTotalEnd!!, 0.0)
+        assertEquals(2.0, rows.single().kwhConsumed!!, 0.0)
+        assertEquals(55, rows.single().socEnd)
         assertEquals(4_000L, rec.open?.startTs)
     }
 

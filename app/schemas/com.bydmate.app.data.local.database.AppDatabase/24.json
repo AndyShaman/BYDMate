@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 24,
-    "identityHash": "64a54b0870eb41cac1adb9ceef421d0e",
+    "identityHash": "9bd82a68d9a5d7ca15e868adcd3027a6",
     "entities": [
       {
         "tableName": "trips",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `start_ts` INTEGER NOT NULL, `end_ts` INTEGER, `distance_km` REAL, `kwh_consumed` REAL, `kwh_per_100km` REAL, `soc_start` INTEGER, `soc_end` INTEGER, `temp_avg_c` REAL, `avg_speed_kmh` REAL, `bat_temp_avg` REAL, `bat_temp_max` REAL, `bat_temp_min` REAL, `cost` REAL, `exterior_temp` INTEGER, `exterior_temp_end` INTEGER, `odometer_start_km` REAL, `odometer_end_km` REAL, `source` TEXT NOT NULL DEFAULT 'live', `byd_id` INTEGER, `fuel_liters` REAL, `hev_km` REAL, `fuel_total_start` REAL, `fuel_total_end` REAL, `mileage_hev_start` REAL, `mileage_hev_end` REAL, `fuel_cost` REAL, `usage_drive_id` TEXT, `usage_leg_id` TEXT, `fuel_covered_km` REAL, `fuel_covered_ms` INTEGER, `electric_covered_km` REAL, `electric_covered_ms` INTEGER, `usage_coverage_flags` INTEGER, `fuel_distance_matched_amount` REAL, `electric_distance_matched_amount` REAL, `engine_distance_matched_amount` REAL, `engine_covered_km` REAL, `engine_covered_ms` INTEGER)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `start_ts` INTEGER NOT NULL, `end_ts` INTEGER, `distance_km` REAL, `kwh_consumed` REAL, `kwh_per_100km` REAL, `soc_start` INTEGER, `soc_end` INTEGER, `temp_avg_c` REAL, `avg_speed_kmh` REAL, `bat_temp_avg` REAL, `bat_temp_max` REAL, `bat_temp_min` REAL, `cost` REAL, `exterior_temp` INTEGER, `exterior_temp_end` INTEGER, `odometer_start_km` REAL, `odometer_end_km` REAL, `odometer_start_provenance` TEXT, `odometer_end_provenance` TEXT, `source` TEXT NOT NULL DEFAULT 'live', `byd_id` INTEGER, `fuel_liters` REAL, `hev_km` REAL, `fuel_total_start` REAL, `fuel_total_end` REAL, `mileage_hev_start` REAL, `mileage_hev_end` REAL, `fuel_cost` REAL, `usage_drive_id` TEXT, `usage_leg_id` TEXT, `fuel_covered_km` REAL, `fuel_covered_ms` INTEGER, `electric_covered_km` REAL, `electric_covered_ms` INTEGER, `usage_coverage_flags` INTEGER, `fuel_distance_matched_amount` REAL, `electric_distance_matched_amount` REAL, `engine_distance_matched_amount` REAL, `engine_covered_km` REAL, `engine_covered_ms` INTEGER)",
         "fields": [
           {
             "fieldPath": "id",
@@ -114,6 +114,18 @@
             "fieldPath": "odometerEndKm",
             "columnName": "odometer_end_km",
             "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "odometerStartProvenance",
+            "columnName": "odometer_start_provenance",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "odometerEndProvenance",
+            "columnName": "odometer_end_provenance",
+            "affinity": "TEXT",
             "notNull": false
           },
           {
@@ -1101,7 +1113,7 @@
       },
       {
         "tableName": "last_state",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `ts` INTEGER NOT NULL, `soc` INTEGER, `mileage` REAL, `total_elec` REAL, `ignition` INTEGER, `open_trip_id` INTEGER, `trip_start_ts` INTEGER, `trip_start_soc` INTEGER, `trip_start_mileage` REAL, `trip_start_total_elec` REAL, `trip_start_exterior_temp` INTEGER, `energydata_available` INTEGER NOT NULL, `trip_start_fuel_total` REAL, `trip_start_mileage_hev` REAL, `on_ts` INTEGER, `on_fuel_total` REAL, `on_mileage_hev` REAL, `on_mileage` REAL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `ts` INTEGER NOT NULL, `soc` INTEGER, `mileage` REAL, `total_elec` REAL, `ignition` INTEGER, `open_trip_id` INTEGER, `trip_start_ts` INTEGER, `trip_start_soc` INTEGER, `trip_start_mileage` REAL, `trip_start_total_elec` REAL, `trip_start_exterior_temp` INTEGER, `energydata_available` INTEGER NOT NULL, `trip_start_fuel_total` REAL, `trip_start_mileage_hev` REAL, `on_ts` INTEGER, `on_fuel_total` REAL, `on_mileage_hev` REAL, `on_mileage` REAL, `on_total_elec` REAL, `on_soc` INTEGER, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -1215,6 +1227,18 @@
             "fieldPath": "onMileage",
             "columnName": "on_mileage",
             "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "onTotalElec",
+            "columnName": "on_total_elec",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "onSoc",
+            "columnName": "on_soc",
+            "affinity": "INTEGER",
             "notNull": false
           }
         ],
@@ -2204,7 +2228,7 @@
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '64a54b0870eb41cac1adb9ceef421d0e')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '9bd82a68d9a5d7ca15e868adcd3027a6')"
     ]
   }
 }

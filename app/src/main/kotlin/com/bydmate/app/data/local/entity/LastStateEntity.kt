@@ -38,4 +38,6 @@ data class LastStateEntity(
     @ColumnInfo(name = "on_mileage_hev") val onMileageHev: Double? = null,
     /** DM-i only: odometer at [onTs], km; the baseline a resumed trip compares later ticks with. */
     @ColumnInfo(name = "on_mileage") val onMileage: Double? = null,
+    @ColumnInfo(name = "on_total_elec") val onTotalElec: Double? = null,
+    @ColumnInfo(name = "on_soc") val onSoc: Int? = null,
 )

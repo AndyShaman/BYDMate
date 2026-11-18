@@ -408,6 +408,10 @@ object AppModule {
 
     internal val MIGRATION_23_24 = object : Migration(23, 24) {
         override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE last_state ADD COLUMN on_total_elec REAL")
+            db.execSQL("ALTER TABLE last_state ADD COLUMN on_soc INTEGER")
+            db.execSQL("ALTER TABLE trips ADD COLUMN odometer_start_provenance TEXT")
+            db.execSQL("ALTER TABLE trips ADD COLUMN odometer_end_provenance TEXT")
             db.execSQL("ALTER TABLE trips ADD COLUMN fuel_distance_matched_amount REAL")
             db.execSQL("ALTER TABLE trips ADD COLUMN electric_distance_matched_amount REAL")
             db.execSQL("ALTER TABLE trips ADD COLUMN engine_distance_matched_amount REAL")

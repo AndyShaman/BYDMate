@@ -14,6 +14,19 @@ import org.robolectric.annotation.Config
 @Config(sdk = [29])
 class Migration23to24Test {
     @get:Rule val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), AppDatabase::class.java)
+    @Test fun `migration preserves old trip and leaves edge provenance unknown`() {
+        val name = "migration-trip-edge-provenance.db"
+        helper.createDatabase(name, 23).use { db ->
+            db.execSQL("INSERT INTO trips (id, start_ts, end_ts, odometer_start_km, odometer_end_km) VALUES (1, 100, 200, 10.0, 20.0)")
+        }
+        helper.runMigrationsAndValidate(name, 24, true, AppModule.MIGRATION_23_24).use { db ->
+            db.query("SELECT odometer_start_km, odometer_end_km, odometer_start_provenance, odometer_end_provenance FROM trips WHERE id=1").use { c ->
+                assertTrue(c.moveToFirst()); assertEquals(10.0, c.getDouble(0), 0.0); assertEquals(20.0, c.getDouble(1), 0.0)
+                assertTrue(c.isNull(2)); assertTrue(c.isNull(3))
+            }
+        }
+    }
+
     @Test fun `migration creates persistent observation diagnostics`() {
         val name = "migration-observation-diagnostics.db"
         helper.createDatabase(name, 23).close()

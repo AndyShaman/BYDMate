@@ -63,6 +63,33 @@ class TripRecorderHybridTest {
         return trip.captured
     }
 
+    @Test fun `hybrid close uses electric and SOC from last ON tick`() = runTest {
+        val rec = recorder(VehicleKind.HYBRID)
+        rec.at(0, hybrid(powerState = 2, fuel = 10.0).copy(totalElecConsumption = 100.0, soc = 80))
+        rec.at(10_000, hybrid(powerState = 2, mileage = 1010.0, fuel = 11.0).copy(totalElecConsumption = 102.0, soc = 75))
+        rec.at(120_000, hybrid(powerState = 0, mileage = 1010.0, fuel = 11.0).copy(totalElecConsumption = 109.0, soc = 40))
+        val trip = slot<TripEntity>()
+        coVerify(exactly = 1) { tripDao.insert(capture(trip)) }
+        assertEquals(2.0, trip.captured.kwhConsumed!!, 1e-9)
+        assertEquals(75, trip.captured.socEnd)
+    }
+
+    @Test fun `cold recovery uses only coherent saved ON electrical values`() = runTest {
+        for ((timestamp, expected) in listOf(20_000L to null, 10_000L to 2.0)) {
+            val dao = mockk<TripDao>(relaxed = true)
+            val state = mockk<LastStateDao>(relaxed = true)
+            coEvery { state.getCurrent() } returns LastStateEntity(ts = timestamp, soc = 75, totalElec = 102.0,
+                openTripId = 1, tripStartTs = 1_000, tripStartSoc = 80, tripStartTotalElec = 100.0, onTs = 10_000)
+            val rec = TripRecorder(dao, state, mockk<EnergyDataReader> { every { isAvailable() } returns false },
+                mockk<EnergyDataDeadDetector>(relaxed = true), { 72.9 }, { 1_000_000 }, { VehicleKind.HYBRID })
+            rec.reconcileColdStart()
+            val trip = slot<TripEntity>()
+            coVerify(exactly = 1) { dao.insert(capture(trip)) }
+            assertEquals(expected, trip.captured.kwhConsumed)
+            assertEquals(if (expected == null) null else 75, trip.captured.socEnd)
+        }
+    }
+
     @Test fun `a hybrid trip takes its litres and engine km from the counters at both edges`() = runTest {
         val trip = drive(
             recorder(VehicleKind.HYBRID),
@@ -201,8 +228,8 @@ class TripRecorderHybridTest {
         assertEquals(305.2, trip.captured.fuelTotalEnd!!, 1e-9)
         assertEquals(3850.0, trip.captured.mileageHevEnd!!, 1e-9)
         assertEquals(2.8, trip.captured.fuelLiters!!, 1e-9)
-        coVerify(exactly = 1) { lastState.setLastOn(10_000L, 305.2, 3850.0, 1040.0) }
-        coVerify(exactly = 0) { lastState.setLastOn(any(), 305.5, any(), any()) }
+        coVerify(exactly = 1) { lastState.setLastOn(10_000L, 305.2, 3850.0, 1040.0, any(), any()) }
+        coVerify(exactly = 0) { lastState.setLastOn(any(), 305.5, any(), any(), any(), any()) }
     }
 
     @Test fun `counters lost while the car still moves leave the trip without litres`() = runTest {
@@ -252,12 +279,12 @@ class TripRecorderHybridTest {
         assertEquals(305.2, trip.captured.fuelTotalEnd!!, 1e-9)
         assertEquals(2.8, trip.captured.fuelLiters!!, 1e-9)
         assertEquals(38.0, trip.captured.hevKm!!, 1e-9)
-        coVerify(exactly = 0) { lastState.setLastOn(30_000L, any(), any(), any()) }
+        coVerify(exactly = 0) { lastState.setLastOn(30_000L, any(), any(), any(), any(), any()) }
     }
 
     @Test fun `an ON tick with both counters null after parking keeps the readable tick at cold start`() = runTest {
         var written: Triple<Long, Double?, Double?>? = null
-        coEvery { lastState.setLastOn(any(), any(), any(), any()) } answers {
+        coEvery { lastState.setLastOn(any(), any(), any(), any(), any(), any()) } answers {
             written = Triple(firstArg(), secondArg(), thirdArg())
         }
         parkWithNullCounters(recorder(VehicleKind.HYBRID))   // then the process dies
@@ -289,8 +316,8 @@ class TripRecorderHybridTest {
         // 65 s after the last odometer growth, so the edge sees no sign of running on this tick.
         live.at(1_015_000L, hybrid(powerState = 0, rpm = 0, mileage = 1040.0, fuel = null, hev = null))
         coVerify(exactly = 1) { lastState.setOpenTripCounters(302.4, 3812.0) }
-        coVerify(exactly = 1) { lastState.setLastOn(950_000L, 305.2, 3850.0, 1040.0) }
-        coVerify(exactly = 0) { lastState.setLastOn(any(), null, any(), any()) }
+        coVerify(exactly = 1) { lastState.setLastOn(950_000L, 305.2, 3850.0, 1040.0, any(), any()) }
+        coVerify(exactly = 0) { lastState.setLastOn(any(), null, any(), any(), any(), any()) }
         coVerify(exactly = 0) { tripDao.insert(any()) }
 
         coEvery { lastState.getCurrent() } returns LastStateEntity(
@@ -402,7 +429,7 @@ class TripRecorderHybridTest {
             coVerify(exactly = 1) { dao.insert(capture(trip)) }
             assertEquals("kind=$kind", expected, trip.captured)
             coVerify(exactly = 0) { ls.setOpenTripCounters(any(), any()) }
-            coVerify(exactly = 0) { ls.setLastOn(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { ls.setLastOn(any(), any(), any(), any(), any(), any()) }
         }
     }
 
@@ -412,7 +439,7 @@ class TripRecorderHybridTest {
         rec.at(2_000, hybrid(powerState = 1, mileage = 110.0, fuel = 305.2, hev = 3820))
         val trip = slot<TripEntity>()
         coVerify(exactly = 1) { tripDao.insert(capture(trip)) }
-        coVerify(exactly = 0) { lastState.setLastOn(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { lastState.setLastOn(any(), any(), any(), any(), any(), any()) }
         assertNull(trip.captured.fuelLiters)
         assertNull(trip.captured.fuelTotalStart)
         assertNull(trip.captured.mileageHevEnd)

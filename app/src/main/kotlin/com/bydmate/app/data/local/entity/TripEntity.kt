@@ -32,6 +32,10 @@ data class TripEntity(
     @ColumnInfo(name = "odometer_start_km") val odometerStartKm: Double? = null,
     /** Odometer at the finish, km. */
     @ColumnInfo(name = "odometer_end_km") val odometerEndKm: Double? = null,
+    /** Null is legacy/unknown. Only "observed" may become OdometerEdge.observed=true.
+     * The history importer must mark derived starts "inferred" and missing edges "missing". */
+    @ColumnInfo(name = "odometer_start_provenance") val odometerStartProvenance: String? = null,
+    @ColumnInfo(name = "odometer_end_provenance") val odometerEndProvenance: String? = null,
     @ColumnInfo(name = "source", defaultValue = "live") val source: String = "live",
     @ColumnInfo(name = "byd_id") val bydId: Long? = null,
     // DM-i hybrid (#184), null on every EV trip. Litres and engine km come only from the car's

@@ -22,6 +22,11 @@ class ReadableOnTick {
     var odometerKm: Double? = null
         private set
 
+    var totalElec: Double? = null
+        private set
+    var soc: Int? = null
+        private set
+
     /** [isOnTick]: the car was on at [nowMs] by its own evidence. True when the edge moved here. */
     fun update(data: DiParsData, nowMs: Long, isOnTick: Boolean): Boolean {
         val fuel = data.fuelTotalL
@@ -35,16 +40,20 @@ class ReadableOnTick {
         mileageHevKm = hev
         mileageEvKm = data.mileageEvKm?.toDouble()
         odometerKm = data.mileage
+        totalElec = data.totalElecConsumption
+        soc = data.soc
         return true
     }
 
     /** A resumed trip: the edge the previous process left in last_state. */
-    fun seed(tickMs: Long, fuelTotalL: Double?, mileageHevKm: Double?, odometerKm: Double?) {
+    fun seed(tickMs: Long, fuelTotalL: Double?, mileageHevKm: Double?, odometerKm: Double?, totalElec: Double? = null, soc: Int? = null) {
         this.tickMs = tickMs
         this.fuelTotalL = fuelTotalL
         this.mileageHevKm = mileageHevKm
         this.mileageEvKm = null
         this.odometerKm = odometerKm
+        this.totalElec = totalElec
+        this.soc = soc
     }
 
     fun clear() {
@@ -53,5 +62,7 @@ class ReadableOnTick {
         mileageHevKm = null
         mileageEvKm = null
         odometerKm = null
+        totalElec = null
+        soc = null
     }
 }
