@@ -16,6 +16,10 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.util.UUID
 
+/** Per-leg ownership and measurements are retained together for later reset cuts. */
+data class UsageLiveLeg(val checkpoint: UsageCheckpointEntity, val snapshot: UsageSnapshot)
+data class UsageLiveMetrics(val drive: UsageSnapshot, val currentLeg: UsageSnapshot?, val legs: List<UsageLiveLeg>)
+
 /** Diagnostic output only; numeric predictions remain behind the hardware gate. */
 data class UsageCandidateDiagnostic(val reason: WithholdingReason?, val evidence: RangeEvidence?, val latestCompletedWindowAgeMs: Long?)
 data class AdaptiveUsageState(
@@ -26,6 +30,7 @@ data class AdaptiveUsageState(
     val installationMismatch: Boolean = false,
     val electric: UsageCandidateDiagnostic? = null,
     val petrol: UsageCandidateDiagnostic? = null,
+    val live: UsageLiveMetrics? = null,
 )
 
 /** Call boundaries and samples in producer order. No car reader is owned here. */
@@ -59,6 +64,40 @@ class AdaptiveUsageRepository(
     private var runDiagnostics: UsageDiagnostics? = null
     private var watermark = 0L
     private var checkpoint: UsageCheckpointEntity? = null
+    private var writer: UsageCheckpointWriter? = null
+    private val liveLegs = linkedMapOf<String, UsageLiveLeg>()
+    private fun setCheckpoint(value: UsageCheckpointEntity) {
+        if (liveLegs.values.firstOrNull()?.checkpoint?.driveId != value.driveId) liveLegs.clear()
+        checkpoint = value
+        writer = UsageCheckpointWriter(value)
+    }
+    private fun remember(value: UsageCheckpointEntity, snapshot: UsageSnapshot) {
+        liveLegs[value.legId] = UsageLiveLeg(value, snapshot)
+    }
+    private fun rememberMetadata(value: UsageCheckpointEntity) {
+        liveLegs[value.legId]?.let { leg ->
+            val snapshot = leg.snapshot
+            liveLegs[value.legId] = UsageLiveLeg(value, snapshot.copy(
+                fuel = snapshot.fuel.copy(hasUnknown = snapshot.fuel.hasUnknown || value.fuelMissingInterval),
+                electricity = snapshot.electricity.copy(hasUnknown = snapshot.electricity.hasUnknown || value.electricMissingInterval),
+                engineDistance = snapshot.engineDistance.copy(hasUnknown = snapshot.engineDistance.hasUnknown || value.engineDistanceProvenance != "CONTINUOUS"),
+                distanceHasUnknown = snapshot.distanceHasUnknown || value.distanceMissingInterval,
+                durationHasUnknown = snapshot.durationHasUnknown || value.durationMissingInterval))
+        }
+    }
+    private fun liveMetrics(): UsageLiveMetrics? {
+        val legs = liveLegs.values.toList()
+        if (legs.isEmpty()) return null
+        val drive = legs.map { it.snapshot }.reduce { a, b ->
+            b.copy(distanceKm = a.distanceKm + b.distanceKm, durationMs = a.durationMs + b.durationMs,
+                fuel = a.fuel + b.fuel, electricity = a.electricity + b.electricity,
+                engineDistance = a.engineDistance + b.engineDistance,
+                distanceKnown = a.distanceKnown || b.distanceKnown, distanceHasUnknown = a.distanceHasUnknown || b.distanceHasUnknown,
+                durationKnown = a.durationKnown || b.durationKnown, durationHasUnknown = a.durationHasUnknown || b.durationHasUnknown,
+                legId = null, generation = null)
+        }.copy(legId = null, generation = null)
+        return UsageLiveMetrics(drive, checkpoint?.let { liveLegs[it.legId]?.snapshot }, legs)
+    }
     private var lastClosed: UsageCheckpointEntity? = null
     private var lastClosedNative: UsageLegIdentity? = null
     private var lastAbandonedNative: UsageLegIdentity? = null
@@ -82,7 +121,7 @@ class AdaptiveUsageRepository(
     suspend fun startRun() = mutex.withLock {
         check(lifecycle == null)
         try {
-            incompleteSample = null
+            incompleteSample = null; liveLegs.clear(); writer = null
             install = installation(); run = UUID.randomUUID().toString(); watermark = elapsed(); lastPassiveElapsed = null; passiveMissingStart = false; lastClosed = null; lastClosedNative = null; lastAbandonedNative = null; lastClosedPassive = null; lastCompletedDrive = null; pendingGap = null
             runDiagnostics = UsageDiagnostics(run)
             profile = profiles.get(); lifecycle = UsageDriveLifecycle(install)
@@ -100,8 +139,8 @@ class AdaptiveUsageRepository(
     suspend fun stopRun() {
         observer?.cancelAndJoin(); timer?.cancelAndJoin(); expiry?.cancelAndJoin()
         mutex.withLock {
-            flush(); collector?.disconnect(); publish(); observer = null; timer = null; expiry = null
-            lifecycle = null; collector = null; checkpoint = null
+            flush(); collector?.disconnect(); checkpoint = null; writer = null; publish()
+            observer = null; timer = null; expiry = null; lifecycle = null; collector = null
         }
     }
     private fun resetSessions() { electricSession = AdaptiveRangeSession(AdaptiveRangeEstimator(wall), elapsed); petrolSession = AdaptiveRangeSession(AdaptiveRangeEstimator(wall), elapsed); historyReadAt = null }
@@ -162,9 +201,14 @@ class AdaptiveUsageRepository(
         lastCompletedDrive = null
         lastClosedPassive = null
         val previous = if (id.recovered) db.usageCheckpointDao().get(id.driveId, id.legId) else null
-        checkpoint = previous?.copy(generation = previous.generation + 1, observationRunId = run, fuelMissingInterval = true, electricMissingInterval = true)
-            ?: newCheckpoint(id, nativeOpenStartMs, resumed)
+        setCheckpoint(previous?.copy(generation = previous.generation + 1, observationRunId = run, fuelMissingInterval = true, electricMissingInterval = true)
+            ?: newCheckpoint(id, nativeOpenStartMs, resumed))
         val cp = checkpoint!!
+        if (id.recovered) {
+            db.usageCheckpointDao().forDrive(install, id.driveId).forEach { saved ->
+                saved.toLiveSnapshot()?.let { remember(saved, it) }
+            }
+        }
         if (resumed && pendingGap == null && compatible()) {
             pendingGap = PendingGap(id.driveId, profile!!.id, previous?.lastWallTs ?: nativeOpenStartMs, "RESTART")
         }
@@ -204,7 +248,7 @@ class AdaptiveUsageRepository(
             freshHevCount = runBefore.freshHevCount + diag.freshHevCount - before.freshHevCount,
             samplingGapCount = runBefore.samplingGapCount + diag.samplingGapCount - before.samplingGapCount, rejectionCounts = merge(runBefore.rejectionCounts))
         if (checkpoint == null && leg.nativeOpenStartMs == null && snapshot.measuredAtWallMs != null) {
-            checkpoint = newCheckpoint(leg, snapshot.measuredAtWallMs, passiveMissingStart)
+            setCheckpoint(newCheckpoint(leg, snapshot.measuredAtWallMs, passiveMissingStart))
             passiveMissingStart = false
         }
         val cp = checkpoint ?: run { publish(); return@withLock }
@@ -212,12 +256,28 @@ class AdaptiveUsageRepository(
         checkpoint = cp.copy(lastProducerMs = c.currentReading?.elapsedMs, lastWallTs = c.currentReading?.wallMs ?: cp.lastWallTs,
             fuelMissingInterval = cp.fuelMissingInterval || (update.fresh && snapshot.measuredAtWallMs == null),
             electricMissingInterval = cp.electricMissingInterval || (update.fresh && snapshot.measuredAtWallMs == null),
+            distanceMissingInterval = cp.distanceMissingInterval || (update.fresh && snapshot.measuredAtWallMs == null),
+            durationMissingInterval = cp.durationMissingInterval || (update.fresh && snapshot.measuredAtWallMs == null),
+            engineDistanceProvenance = if (update.fresh && snapshot.measuredAtWallMs == null) "INFERRED" else cp.engineDistanceProvenance,
             freshRpmCount = cp.freshRpmCount + diag.freshRpmCount - before.freshRpmCount,
             freshFuelCount = cp.freshFuelCount + diag.freshFuelCount - before.freshFuelCount,
             freshSocCount = cp.freshSocCount + diag.freshSocCount - before.freshSocCount,
             freshHevCount = cp.freshHevCount + diag.freshHevCount - before.freshHevCount,
             samplingGapCount = cp.samplingGapCount + diag.samplingGapCount - before.samplingGapCount,
             rejectionCountsJson = JSONObject(merge(oldRejections)).toString(), lastRejectionReason = update.rejections.lastOrNull() ?: cp.lastRejectionReason, observationRunId = run)
+        if (update.fresh && snapshot.measuredAtWallMs != null) {
+            val currentWriter = checkNotNull(writer)
+            currentWriter.updateTemplate(checkpoint!!)
+            val d = snapshot.data
+            val result = currentWriter.observe(UsageObservationFrame(run, snapshot.measuredAtElapsedMs, snapshot.measuredAtWallMs,
+                d.mileage, d.fuelTotalL, d.totalElecConsumption, d.mileageHevKm?.toDouble()))
+            checkpoint = result.checkpoint
+            remember(result.checkpoint, result.snapshot)
+        } else if (update.fresh && snapshot.measuredAtWallMs == null) {
+            // A frame without a wall timestamp cannot establish a continuous interval.
+            writer = UsageCheckpointWriter(checkpoint!!)
+            rememberMetadata(checkpoint!!)
+        }
         val updatedCp = checkpoint!!
         val rows = if (compatible()) update.windows.map { it.toEntity(run) } else emptyList()
         val observedProfile = profile
@@ -266,7 +326,7 @@ class AdaptiveUsageRepository(
         val id = activeId ?: UsageLegIdentity(cp.driveId, cp.legId, nativeOpenStartMs, true, true)
         val abandoned = cp.copy(status = "ABANDONED", endTs = null, fuelMissingInterval = true, electricMissingInterval = true)
         if (pendingGap == null && compatible()) pendingGap = PendingGap(id.driveId, profile!!.id, cp.lastWallTs ?: cp.startTs, "MODE_CHANGE")
-        if (activeId != null) checkpoint = null
+        if (activeId != null) { checkpoint = null; writer = null }; rememberMetadata(abandoned)
         lastClosed = abandoned
         lastAbandonedNative = id
         enqueue { db.usageCheckpointDao().upsert(abandoned) }
@@ -277,7 +337,7 @@ class AdaptiveUsageRepository(
         val cp = checkpoint ?: return
         val closed = cp.copy(endTs = endWallMs, status = "CLOSED")
         val gap = if (finishPendingGap) finishGap(cp.driveId, endWallMs) else null
-        checkpoint = null; lastClosed = closed
+        checkpoint = null; writer = null; rememberMetadata(closed); lastClosed = closed
         enqueue { db.withTransaction { db.usageCheckpointDao().upsert(closed); if (gap != null) db.usageCoverageGapDao().insert(gap) } }
     }
     suspend fun hasTrackedDrive(sessionStartMs: Long): Boolean = mutex.withLock {
@@ -296,7 +356,7 @@ class AdaptiveUsageRepository(
         lifecycle?.currentLeg?.takeIf { it.driveId == drive }?.let { leg ->
             if (leg.nativeOpenStartMs != null) lifecycle?.closeNative(leg.nativeOpenStartMs) else lifecycle?.closePassive()
         }
-        checkpoint = null; lastClosed = null; lastClosedNative = null; lastClosedPassive = null; lastCompletedDrive = drive to endWallMs
+        checkpoint = null; writer = null; rememberMetadata(finalCheckpoint); lastClosed = null; lastClosedNative = null; lastClosedPassive = null; lastCompletedDrive = drive to endWallMs
         enqueue { db.withTransaction { db.usageCheckpointDao().upsert(finalCheckpoint); if (pid != null) db.drivingUsageWindowDao().markDriveCompleted(pid, drive); if (gap != null) db.usageCoverageGapDao().insert(gap) } }
         publish()
     }
@@ -310,8 +370,9 @@ class AdaptiveUsageRepository(
         mutable.value = mutable.value.copy(current = null, condition = null, electric = null, petrol = null)
         checkpoint?.let { cp ->
             if (pendingGap == null && compatible() && cp.lastWallTs != null) pendingGap = PendingGap(cp.driveId, profile!!.id, cp.lastWallTs)
-            val updated = cp.copy(fuelMissingInterval = true, electricMissingInterval = true)
-            checkpoint = updated; enqueue { db.usageCheckpointDao().upsert(updated) }
+            val updated = cp.copy(fuelMissingInterval = true, electricMissingInterval = true,
+                distanceMissingInterval = true, durationMissingInterval = true, engineDistanceProvenance = "INFERRED")
+            checkpoint = updated; writer = UsageCheckpointWriter(updated); rememberMetadata(updated); enqueue { db.usageCheckpointDao().upsert(updated) }
         }
         publish()
     }
@@ -340,7 +401,7 @@ class AdaptiveUsageRepository(
             val fr = petrolSession.estimate(UsageSource.PETROL, windows, conditions, drive, null, reading?.fuelPercent, p.petrolReservePercent.takeIf { p.confirmed }, p.usableTankLiters, age, p.gaugeEligibility == FuelGaugeEligibility.APPROXIMATE, p.revision.toString(), p.id)
             e = UsageCandidateDiagnostic(er.reason, er.evidence, latestAge(UsageSource.ELECTRIC)); f = UsageCandidateDiagnostic(fr.reason, fr.evidence, latestAge(UsageSource.PETROL))
         }
-        mutable.value = AdaptiveUsageState(runDiagnostics, reading, c?.currentCondition, p, p != null && !compatible(), e, f)
+        mutable.value = AdaptiveUsageState(runDiagnostics, reading, c?.currentCondition, p, p != null && !compatible(), e, f, liveMetrics())
     }
 }
 
@@ -368,4 +429,19 @@ private fun DrivingUsageWindowEntity.toWindow(): DrivingUsageWindow? {
         socStart, socEnd, fuelLiters, minSoc, maxSoc, movingMs, electricKwh, provenance, policyVersion,
         temperatureSumCMs ?: 0.0, temperatureMs, startMonotonicMs, endMonotonicMs, profileId,
         WindowRejection.entries.filter { qualityFlags and (1L shl it.ordinal) != 0L }.toSet(), meanMovingSpeedKmh, driveCompleted)
+}
+
+/** Reconstruct only persisted subtotals. No counter edge is inferred across runs. */
+private fun UsageCheckpointEntity.toLiveSnapshot(): UsageSnapshot? {
+    val wall = lastWallTs ?: return null
+    val monotonic = lastProducerMs ?: return null
+    fun metric(amount: Double?, km: Double?, ms: Long?, missing: Boolean, matched: Double?) =
+        MetricCoverage(amount ?: 0.0, if (matched != null) km ?: 0.0 else 0.0, ms ?: 0,
+            missing || (amount != null && matched == null), amountKnown = amount != null, distanceMatchedAmount = matched)
+    return UsageSnapshot(wall, monotonic, distanceKnownSubtotal ?: 0.0, observedDurationMs ?: 0,
+        metric(fuelKnownSubtotal, fuelCoveredKm, fuelCoveredMs, fuelMissingInterval, fuelDistanceMatchedAmount),
+        metric(electricKnownSubtotal, electricCoveredKm, electricCoveredMs, electricMissingInterval, electricDistanceMatchedAmount),
+        metric(engineDistanceAmount, engineDistanceCoveredKm, engineDistanceCoveredMs, engineDistanceProvenance != "CONTINUOUS", engineDistanceMatchedAmount),
+        distanceKnownSubtotal != null, distanceMissingInterval, observedDurationMs != null, durationMissingInterval,
+        driveId, legId, observationRunId, generation)
 }

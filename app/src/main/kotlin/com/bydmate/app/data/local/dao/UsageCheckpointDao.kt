@@ -11,5 +11,7 @@ interface UsageCheckpointDao {
     suspend fun findNativeOpenForInstallationAndStart(installationId: String, startTs: Long): List<UsageCheckpointEntity>
     @Query("SELECT * FROM usage_checkpoints WHERE installation_id = :installationId AND start_ts = :startTs AND recording_source = 'native' AND UPPER(status) NOT IN ('SUPPRESSED', 'ABANDONED') LIMIT 2")
     suspend fun findForInstallationAndStart(installationId: String, startTs: Long): List<UsageCheckpointEntity>
+    @Query("SELECT * FROM usage_checkpoints WHERE installation_id = :installationId AND drive_id = :driveId AND UPPER(status) IN ('ACTIVE', 'CLOSED') ORDER BY start_ts, leg_id")
+    suspend fun forDrive(installationId: String, driveId: String): List<UsageCheckpointEntity>
     @Query("DELETE FROM usage_checkpoints WHERE drive_id = :driveId AND leg_id = :legId") suspend fun delete(driveId: String, legId: String)
 }

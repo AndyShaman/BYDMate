@@ -23,6 +23,11 @@ class UsageCheckpointWriter(initial: UsageCheckpointEntity) {
     private var engine = state(cp.engineDistanceAmount, cp.engineDistanceCoveredKm, cp.engineDistanceCoveredMs,
         cp.engineDistanceProvenance != "CONTINUOUS", cp.engineDistanceMatchedAmount)
     private fun valid(value: Double?) = value?.takeIf { it.isFinite() && it >= 0 }
+    /** Update non-metric metadata without replacing the writer's counter state or producer clocks. */
+    fun updateTemplate(template: UsageCheckpointEntity) {
+        require(template.driveId == cp.driveId && template.legId == cp.legId)
+        cp = template.copy(lastProducerMs = cp.lastProducerMs, lastWallTs = cp.lastWallTs)
+    }
     fun observe(frame: UsageObservationFrame): UsageCheckpointResult {
         if (previous?.let { it.observationRunId == frame.observationRunId && frame.monotonicMs <= it.monotonicMs } == true) return lastResult!!
         val p = previous
