@@ -20,6 +20,8 @@ abstract class DrivingUsageWindowDao {
 
     @Query("SELECT * FROM driving_usage_windows ORDER BY end_ts, id")
     abstract suspend fun all(): List<DrivingUsageWindowEntity>
+    @Query("UPDATE driving_usage_windows SET drive_completed = 1 WHERE profile_id = :profileId AND drive_id = :driveId")
+    abstract suspend fun markDriveCompleted(profileId: String, driveId: String): Int
     @Query("DELETE FROM driving_usage_windows WHERE end_ts < :cutoff")
     protected abstract suspend fun deleteOlderThan(cutoff: Long)
     @Query("DELETE FROM driving_usage_windows WHERE id IN (SELECT id FROM driving_usage_windows ORDER BY end_ts DESC, id DESC LIMIT -1 OFFSET :maxRows)")

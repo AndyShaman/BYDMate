@@ -36,4 +36,18 @@ class DrivingUsageWindowDaoTest {
             assertEquals(listOf("c"), dao.all().map { it.id })
         } finally { db.close() }
     }
+    @Test fun `completion is scoped to profile and drive and speed round trips`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val dao = db.drivingUsageWindowDao()
+            fun window(id: String, profile: String, drive: String) = DrivingUsageWindowEntity(id = id, profileId = profile, driveId = drive, source = "electric", startTs = 0, endTs = 10, distanceKm = 1.0, observedMs = 1000, lowKm = 1.0, mediumKm = 0.0, highKm = 0.0, stationaryMs = 0, movingMs = 1000, temperatureMs = 0, energyProvenance = "observed", qualityFlags = 0, policyVersion = 1, meanMovingSpeedKmh = 42.5)
+            dao.insert(window("a", "p", "d")); dao.insert(window("b", "other", "d")); dao.insert(window("c", "p", "other"))
+            assertEquals(1, dao.markDriveCompleted("p", "d"))
+            val rows = dao.all().associateBy { it.id }
+            assertTrue(rows.getValue("a").driveCompleted)
+            assertFalse(rows.getValue("b").driveCompleted); assertFalse(rows.getValue("c").driveCompleted)
+            assertEquals(42.5, rows.getValue("a").meanMovingSpeedKmh!!, 0.0)
+        } finally { db.close() }
+    }
+
 }

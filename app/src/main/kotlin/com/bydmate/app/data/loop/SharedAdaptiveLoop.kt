@@ -27,7 +27,7 @@ import javax.inject.Singleton
  * ([SystemClock.elapsedRealtime]). The time is set once, where the snapshot is produced, so a
  * replay to a later subscriber (a service restarted in the same process) keeps the old time.
  */
-data class TimedSnapshot(val data: DiParsData, val measuredAtElapsedMs: Long)
+data class TimedSnapshot(val data: DiParsData, val measuredAtElapsedMs: Long, val measuredAtWallMs: Long? = null)
 
 /**
  * Single owner of NativeParsReader. All read consumers subscribe to [flow].
@@ -42,6 +42,7 @@ class SharedAdaptiveLoop constructor(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val cadence: CadenceConfig = CadenceConfig.default(),
     private val elapsedNow: () -> Long = SystemClock::elapsedRealtime,
+    private val wallNow: () -> Long = System::currentTimeMillis,
 ) {
     private val _flow = MutableSharedFlow<DiParsData>(
         replay = 1, extraBufferCapacity = 0,
@@ -81,6 +82,7 @@ class SharedAdaptiveLoop constructor(
         while (true) {
             // Taken before the read: the snapshot is never younger than this.
             val readStartedAt = elapsedNow()
+            val readStartedWallAt = wallNow()
             val data = runCatching { parsReader.fetch() }.getOrNull()
             if (data == null) {
                 consecutiveNull++
@@ -92,7 +94,7 @@ class SharedAdaptiveLoop constructor(
             }
             consecutiveNull = 0
             _connected.value = true
-            _samples.emit(TimedSnapshot(data, readStartedAt))
+            _samples.emit(TimedSnapshot(data, readStartedAt, readStartedWallAt))
             _flow.emit(data)
             runCatching { persistSnapshot(data) }
                 .onFailure { Log.w(TAG, "persistSnapshot failed, loop continues", it) }

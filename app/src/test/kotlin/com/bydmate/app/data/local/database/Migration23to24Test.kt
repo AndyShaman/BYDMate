@@ -14,6 +14,44 @@ import org.robolectric.annotation.Config
 @Config(sdk = [29])
 class Migration23to24Test {
     @get:Rule val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), AppDatabase::class.java)
+    @Test fun `migration creates persistent observation diagnostics`() {
+        val name = "migration-observation-diagnostics.db"
+        helper.createDatabase(name, 23).close()
+        helper.runMigrationsAndValidate(name, 24, true, AppModule.MIGRATION_23_24).use { db ->
+            db.execSQL("""INSERT INTO usage_checkpoints (drive_id, leg_id, installation_id, generation, start_ts,
+                odometer_start_provenance, odometer_end_provenance, status, fuel_ownership,
+                electric_ownership, engine_distance_provenance)
+                VALUES ('defaults','l','i',1,10,'missing','missing','active','unknown','unknown','missing')""")
+            db.query("SELECT fresh_rpm_count, fresh_fuel_count, fresh_soc_count, fresh_hev_count, sampling_gap_count, rejection_counts_json, last_rejection_reason, observation_run_id FROM usage_checkpoints WHERE drive_id = 'defaults'").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(listOf  (0, 0, 0, 0, 0), (0..4).map(c::getInt))
+                assertEquals("{}", c.getString(5))
+                assertTrue(c.isNull(6)); assertTrue(c.isNull(7))
+            }
+            db.execSQL("""INSERT INTO usage_checkpoints (drive_id, leg_id, installation_id, generation, start_ts,
+                odometer_start_provenance, odometer_end_provenance, status, fuel_ownership,
+                electric_ownership, engine_distance_provenance, fresh_rpm_count, fresh_fuel_count,
+                fresh_soc_count, fresh_hev_count, sampling_gap_count, rejection_counts_json,
+                last_rejection_reason, observation_run_id)
+                VALUES ('d','l','i',1,10,'missing','missing','active','unknown','unknown',
+                'missing',2,3,4,5,6,'{"GAP":6}','GAP','run')""")
+            db.query("SELECT fresh_rpm_count, fresh_fuel_count, fresh_soc_count, fresh_hev_count, sampling_gap_count, rejection_counts_json, last_rejection_reason, observation_run_id FROM usage_checkpoints WHERE drive_id = 'd'").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(listOf(2, 3, 4, 5, 6), (0..4).map(c::getInt))
+                assertEquals("{\"GAP\":6}", c.getString(5))
+                assertEquals("GAP", c.getString(6))
+                assertEquals("run", c.getString(7))
+            }
+            db.execSQL("""INSERT INTO driving_usage_windows (id, profile_id, drive_id, source, start_ts, end_ts,
+                distance_km, observed_ms, low_km, medium_km, high_km, stationary_ms, moving_ms,
+                temperature_ms, energy_provenance, quality_flags, policy_version, mean_moving_speed_kmh)
+                VALUES ('w','p','d','electric',10,20,5,1000,5,0,0,0,1000,0,'missing',0,1,42.5)""")
+            db.query("SELECT mean_moving_speed_kmh FROM driving_usage_windows WHERE id = 'w'").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(42.5, c.getDouble(0), 0.0)
+            }
+        }
+    }
     @Test fun `migration preserves trips counters settings and tariffs with unknown coverage`() {
         val name = "migration-23-24.db"
         helper.createDatabase(name, 23).use { db ->

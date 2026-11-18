@@ -5,5 +5,7 @@ import com.bydmate.app.data.local.entity.UsageCheckpointEntity
 interface UsageCheckpointDao {
     @Upsert suspend fun upsert(checkpoint: UsageCheckpointEntity)
     @Query("SELECT * FROM usage_checkpoints WHERE drive_id = :driveId AND leg_id = :legId") suspend fun get(driveId: String, legId: String): UsageCheckpointEntity?
+    @Query("SELECT * FROM usage_checkpoints WHERE installation_id = :installationId AND start_ts = :startTs AND end_ts IS NULL LIMIT 2")
+    suspend fun findOpenForInstallationAndStart(installationId: String, startTs: Long): List<UsageCheckpointEntity>
     @Query("DELETE FROM usage_checkpoints WHERE drive_id = :driveId AND leg_id = :legId") suspend fun delete(driveId: String, legId: String)
 }

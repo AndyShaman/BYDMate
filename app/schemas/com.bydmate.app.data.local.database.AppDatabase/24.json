@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 24,
-    "identityHash": "fd460b885c02dd84db30b7b101149b49",
+    "identityHash": "632b7b8792aa5987f64237d12eeb9cfb",
     "entities": [
       {
         "tableName": "trips",
@@ -1432,7 +1432,7 @@
       },
       {
         "tableName": "driving_usage_windows",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `profile_id` TEXT NOT NULL, `drive_id` TEXT NOT NULL, `source` TEXT NOT NULL, `start_ts` INTEGER NOT NULL, `end_ts` INTEGER NOT NULL, `distance_km` REAL NOT NULL, `observed_ms` INTEGER NOT NULL, `low_km` REAL NOT NULL, `medium_km` REAL NOT NULL, `high_km` REAL NOT NULL, `stationary_ms` INTEGER NOT NULL, `moving_ms` INTEGER NOT NULL, `temperature_sum_c_ms` REAL, `temperature_ms` INTEGER NOT NULL, `soc_start` INTEGER, `soc_end` INTEGER, `min_soc` INTEGER, `max_soc` INTEGER, `drive_completed` INTEGER NOT NULL DEFAULT 0, `fuel_liters` REAL, `electric_kwh` REAL, `energy_provenance` TEXT NOT NULL, `quality_flags` INTEGER NOT NULL, `policy_version` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `profile_id` TEXT NOT NULL, `drive_id` TEXT NOT NULL, `source` TEXT NOT NULL, `start_ts` INTEGER NOT NULL, `end_ts` INTEGER NOT NULL, `distance_km` REAL NOT NULL, `observed_ms` INTEGER NOT NULL, `low_km` REAL NOT NULL, `medium_km` REAL NOT NULL, `high_km` REAL NOT NULL, `stationary_ms` INTEGER NOT NULL, `moving_ms` INTEGER NOT NULL, `mean_moving_speed_kmh` REAL, `temperature_sum_c_ms` REAL, `temperature_ms` INTEGER NOT NULL, `soc_start` INTEGER, `soc_end` INTEGER, `min_soc` INTEGER, `max_soc` INTEGER, `drive_completed` INTEGER NOT NULL DEFAULT 0, `fuel_liters` REAL, `electric_kwh` REAL, `energy_provenance` TEXT NOT NULL, `quality_flags` INTEGER NOT NULL, `policy_version` INTEGER NOT NULL, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -1511,6 +1511,12 @@
             "columnName": "moving_ms",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "meanMovingSpeedKmh",
+            "columnName": "mean_moving_speed_kmh",
+            "affinity": "REAL",
+            "notNull": false
           },
           {
             "fieldPath": "temperatureSumCMs",
@@ -1638,7 +1644,7 @@
       },
       {
         "tableName": "usage_checkpoints",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`drive_id` TEXT NOT NULL, `leg_id` TEXT NOT NULL, `installation_id` TEXT NOT NULL, `generation` INTEGER NOT NULL, `start_ts` INTEGER NOT NULL, `end_ts` INTEGER, `odometer_start_km` REAL, `odometer_end_km` REAL, `odometer_start_provenance` TEXT NOT NULL, `odometer_end_provenance` TEXT NOT NULL, `status` TEXT NOT NULL, `last_producer_ms` INTEGER, `last_wall_ts` INTEGER, `fuel_first_counter` REAL, `fuel_last_counter` REAL, `fuel_known_subtotal` REAL, `fuel_covered_km` REAL, `fuel_covered_ms` INTEGER, `fuel_missing_interval` INTEGER NOT NULL DEFAULT 0, `fuel_ownership` TEXT NOT NULL, `fuel_owning_trip_id` INTEGER, `electric_first_counter` REAL, `electric_last_counter` REAL, `electric_known_subtotal` REAL, `electric_covered_km` REAL, `electric_covered_ms` INTEGER, `electric_missing_interval` INTEGER NOT NULL DEFAULT 0, `electric_ownership` TEXT NOT NULL, `electric_owning_trip_id` INTEGER, `engine_distance_start` REAL, `engine_distance_end` REAL, `engine_distance_amount` REAL, `engine_distance_covered_km` REAL, `engine_distance_covered_ms` INTEGER, `engine_distance_provenance` TEXT NOT NULL, `latest_soc` INTEGER, `latest_rpm` INTEGER, `latest_fuel_counter` REAL, `low_km` REAL, `medium_km` REAL, `high_km` REAL, `stationary_ms` INTEGER, `moving_ms` INTEGER, `temperature_sum_c_ms` REAL, `temperature_ms` INTEGER, PRIMARY KEY(`drive_id`, `leg_id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`drive_id` TEXT NOT NULL, `leg_id` TEXT NOT NULL, `installation_id` TEXT NOT NULL, `generation` INTEGER NOT NULL, `start_ts` INTEGER NOT NULL, `end_ts` INTEGER, `odometer_start_km` REAL, `odometer_end_km` REAL, `odometer_start_provenance` TEXT NOT NULL, `odometer_end_provenance` TEXT NOT NULL, `status` TEXT NOT NULL, `last_producer_ms` INTEGER, `last_wall_ts` INTEGER, `fuel_first_counter` REAL, `fuel_last_counter` REAL, `fuel_known_subtotal` REAL, `fuel_covered_km` REAL, `fuel_covered_ms` INTEGER, `fuel_missing_interval` INTEGER NOT NULL DEFAULT 0, `fuel_ownership` TEXT NOT NULL, `fuel_owning_trip_id` INTEGER, `electric_first_counter` REAL, `electric_last_counter` REAL, `electric_known_subtotal` REAL, `electric_covered_km` REAL, `electric_covered_ms` INTEGER, `electric_missing_interval` INTEGER NOT NULL DEFAULT 0, `electric_ownership` TEXT NOT NULL, `electric_owning_trip_id` INTEGER, `engine_distance_start` REAL, `engine_distance_end` REAL, `engine_distance_amount` REAL, `engine_distance_covered_km` REAL, `engine_distance_covered_ms` INTEGER, `engine_distance_provenance` TEXT NOT NULL, `latest_soc` INTEGER, `latest_rpm` INTEGER, `latest_fuel_counter` REAL, `low_km` REAL, `medium_km` REAL, `high_km` REAL, `stationary_ms` INTEGER, `moving_ms` INTEGER, `temperature_sum_c_ms` REAL, `temperature_ms` INTEGER, `fresh_rpm_count` INTEGER NOT NULL DEFAULT 0, `fresh_fuel_count` INTEGER NOT NULL DEFAULT 0, `fresh_soc_count` INTEGER NOT NULL DEFAULT 0, `fresh_hev_count` INTEGER NOT NULL DEFAULT 0, `sampling_gap_count` INTEGER NOT NULL DEFAULT 0, `rejection_counts_json` TEXT NOT NULL DEFAULT '{}', `last_rejection_reason` TEXT, `observation_run_id` TEXT, PRIMARY KEY(`drive_id`, `leg_id`))",
         "fields": [
           {
             "fieldPath": "driveId",
@@ -1911,6 +1917,60 @@
             "columnName": "temperature_ms",
             "affinity": "INTEGER",
             "notNull": false
+          },
+          {
+            "fieldPath": "freshRpmCount",
+            "columnName": "fresh_rpm_count",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "freshFuelCount",
+            "columnName": "fresh_fuel_count",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "freshSocCount",
+            "columnName": "fresh_soc_count",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "freshHevCount",
+            "columnName": "fresh_hev_count",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "samplingGapCount",
+            "columnName": "sampling_gap_count",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "rejectionCountsJson",
+            "columnName": "rejection_counts_json",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'{}'"
+          },
+          {
+            "fieldPath": "lastRejectionReason",
+            "columnName": "last_rejection_reason",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "observationRunId",
+            "columnName": "observation_run_id",
+            "affinity": "TEXT",
+            "notNull": false
           }
         ],
         "primaryKey": {
@@ -2045,7 +2105,7 @@
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'fd460b885c02dd84db30b7b101149b49')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '632b7b8792aa5987f64237d12eeb9cfb')"
     ]
   }
 }

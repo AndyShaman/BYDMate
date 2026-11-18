@@ -17,6 +17,7 @@ data class DrivingUsageWindowEntity(
     @ColumnInfo(name = "high_km") val highKm: Double,
     @ColumnInfo(name = "stationary_ms") val stationaryMs: Long,
     @ColumnInfo(name = "moving_ms") val movingMs: Long,
+    @ColumnInfo(name = "mean_moving_speed_kmh") val meanMovingSpeedKmh: Double? = null,
     @ColumnInfo(name = "temperature_sum_c_ms") val temperatureSumCMs: Double? = null,
     @ColumnInfo(name = "temperature_ms") val temperatureMs: Long,
     @ColumnInfo(name = "soc_start") val socStart: Int? = null,

@@ -49,4 +49,13 @@ data class UsageCheckpointEntity(
     @ColumnInfo(name = "moving_ms") val movingMs: Long? = null,
     @ColumnInfo(name = "temperature_sum_c_ms") val temperatureSumCMs: Double? = null,
     @ColumnInfo(name = "temperature_ms") val temperatureMs: Long? = null,
+    @ColumnInfo(name = "fresh_rpm_count", defaultValue = "0") val freshRpmCount: Int = 0,
+    @ColumnInfo(name = "fresh_fuel_count", defaultValue = "0") val freshFuelCount: Int = 0,
+    @ColumnInfo(name = "fresh_soc_count", defaultValue = "0") val freshSocCount: Int = 0,
+    @ColumnInfo(name = "fresh_hev_count", defaultValue = "0") val freshHevCount: Int = 0,
+    @ColumnInfo(name = "sampling_gap_count", defaultValue = "0") val samplingGapCount: Int = 0,
+    @ColumnInfo(name = "rejection_counts_json", defaultValue = "'{}'") val rejectionCountsJson: String = "{}",
+    @ColumnInfo(name = "last_rejection_reason") val lastRejectionReason: String? = null,
+    @ColumnInfo(name = "observation_run_id") val observationRunId: String? = null,
+
 )
