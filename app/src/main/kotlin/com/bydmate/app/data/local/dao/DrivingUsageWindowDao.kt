@@ -24,7 +24,7 @@ abstract class DrivingUsageWindowDao {
     abstract suspend fun markDriveCompleted(profileId: String, driveId: String): Int
     @Query("DELETE FROM driving_usage_windows WHERE end_ts < :cutoff")
     protected abstract suspend fun deleteOlderThan(cutoff: Long)
-    @Query("DELETE FROM driving_usage_windows WHERE id IN (SELECT id FROM driving_usage_windows ORDER BY end_ts DESC, id DESC LIMIT -1 OFFSET :maxRows)")
+    @Query("DELETE FROM driving_usage_windows WHERE id IN (SELECT id FROM driving_usage_windows ORDER BY end_ts DESC, id ASC LIMIT -1 OFFSET :maxRows)")
     protected abstract suspend fun trim(maxRows: Int)
     @Query("DELETE FROM driving_usage_windows")
     abstract suspend fun deleteAll()

@@ -50,6 +50,14 @@ class Migration23to24Test {
                 assertTrue(c.moveToFirst())
                 assertEquals(42.5, c.getDouble(0), 0.0)
             }
+            db.query("SELECT start_monotonic_ms, end_monotonic_ms, observation_run_id FROM driving_usage_windows WHERE id = 'w'").use { c ->
+                assertTrue(c.moveToFirst())
+                assertTrue(c.isNull(0)); assertTrue(c.isNull(1)); assertTrue(c.isNull(2))
+            }
+            db.execSQL("UPDATE driving_usage_windows SET start_monotonic_ms=123, end_monotonic_ms=456, observation_run_id='run' WHERE id='w'")
+            db.query("SELECT start_monotonic_ms, end_monotonic_ms, observation_run_id FROM driving_usage_windows WHERE id = 'w'").use { c ->
+                assertTrue(c.moveToFirst()); assertEquals(123L, c.getLong(0)); assertEquals(456L, c.getLong(1)); assertEquals("run", c.getString(2))
+            }
         }
     }
     @Test fun `migration preserves trips counters settings and tariffs with unknown coverage`() {

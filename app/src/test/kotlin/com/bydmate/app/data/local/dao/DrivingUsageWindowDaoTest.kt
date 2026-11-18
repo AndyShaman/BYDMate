@@ -14,6 +14,15 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class DrivingUsageWindowDaoTest {
+    @Test fun `retention follows model tie ordering`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val dao = db.drivingUsageWindowDao()
+            fun window(id: String) = DrivingUsageWindowEntity(id = id, profileId = "p", driveId = id, source = "ELECTRIC", startTs = 0, endTs = 10, distanceKm = 5.0, observedMs = 1000, lowKm = 5.0, mediumKm = 0.0, highKm = 0.0, stationaryMs = 0, movingMs = 1000, temperatureMs = 0, energyProvenance = "MISSING", qualityFlags = 0, policyVersion = 1)
+            dao.insert(window("a")); dao.insert(window("b")); dao.retain(0, 1)
+            assertEquals(listOf("a"), dao.all().map { it.id })
+        } finally { db.close() }
+    }
     @Test fun `duplicates and overlaps are rejected and retention removes oldest deterministically`() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
         try {

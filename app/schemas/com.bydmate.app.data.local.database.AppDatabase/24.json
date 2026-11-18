@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 24,
-    "identityHash": "632b7b8792aa5987f64237d12eeb9cfb",
+    "identityHash": "08e0174a072008b3112cd116fc84c912",
     "entities": [
       {
         "tableName": "trips",
@@ -1432,7 +1432,7 @@
       },
       {
         "tableName": "driving_usage_windows",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `profile_id` TEXT NOT NULL, `drive_id` TEXT NOT NULL, `source` TEXT NOT NULL, `start_ts` INTEGER NOT NULL, `end_ts` INTEGER NOT NULL, `distance_km` REAL NOT NULL, `observed_ms` INTEGER NOT NULL, `low_km` REAL NOT NULL, `medium_km` REAL NOT NULL, `high_km` REAL NOT NULL, `stationary_ms` INTEGER NOT NULL, `moving_ms` INTEGER NOT NULL, `mean_moving_speed_kmh` REAL, `temperature_sum_c_ms` REAL, `temperature_ms` INTEGER NOT NULL, `soc_start` INTEGER, `soc_end` INTEGER, `min_soc` INTEGER, `max_soc` INTEGER, `drive_completed` INTEGER NOT NULL DEFAULT 0, `fuel_liters` REAL, `electric_kwh` REAL, `energy_provenance` TEXT NOT NULL, `quality_flags` INTEGER NOT NULL, `policy_version` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `profile_id` TEXT NOT NULL, `drive_id` TEXT NOT NULL, `source` TEXT NOT NULL, `start_ts` INTEGER NOT NULL, `end_ts` INTEGER NOT NULL, `start_monotonic_ms` INTEGER, `end_monotonic_ms` INTEGER, `observation_run_id` TEXT, `distance_km` REAL NOT NULL, `observed_ms` INTEGER NOT NULL, `low_km` REAL NOT NULL, `medium_km` REAL NOT NULL, `high_km` REAL NOT NULL, `stationary_ms` INTEGER NOT NULL, `moving_ms` INTEGER NOT NULL, `mean_moving_speed_kmh` REAL, `temperature_sum_c_ms` REAL, `temperature_ms` INTEGER NOT NULL, `soc_start` INTEGER, `soc_end` INTEGER, `min_soc` INTEGER, `max_soc` INTEGER, `drive_completed` INTEGER NOT NULL DEFAULT 0, `fuel_liters` REAL, `electric_kwh` REAL, `energy_provenance` TEXT NOT NULL, `quality_flags` INTEGER NOT NULL, `policy_version` INTEGER NOT NULL, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -1469,6 +1469,24 @@
             "columnName": "end_ts",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "startMonotonicMs",
+            "columnName": "start_monotonic_ms",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "endMonotonicMs",
+            "columnName": "end_monotonic_ms",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "observationRunId",
+            "columnName": "observation_run_id",
+            "affinity": "TEXT",
+            "notNull": false
           },
           {
             "fieldPath": "distanceKm",
@@ -2105,7 +2123,7 @@
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '632b7b8792aa5987f64237d12eeb9cfb')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '08e0174a072008b3112cd116fc84c912')"
     ]
   }
 }

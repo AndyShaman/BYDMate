@@ -49,7 +49,7 @@ class UsageProfileRepository @Inject constructor(private val db: AppDatabase) {
                 (previous?.gaugeEligibility != FuelGaugeEligibility.APPROXIMATE || previous.usableTankLiters != profile.usableTankLiters)) {
                 require(acceptApproximateGauge)
             }
-            if (previous != null && previous.id != profile.id) {
+            if (previous != null && (previous.id != profile.id || previous.installationId != profile.installationId)) {
                 require(confirmedVehicleChange && profile.confirmed)
                 db.drivingUsageWindowDao().deleteAll()
             }
