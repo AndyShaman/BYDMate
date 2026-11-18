@@ -30,5 +30,7 @@ interface UsageCheckpointDao {
     suspend fun findForInstallationAndStart(installationId: String, startTs: Long): List<UsageCheckpointEntity>
     @Query("SELECT * FROM usage_checkpoints WHERE installation_id = :installationId AND drive_id = :driveId AND UPPER(status) IN ('ACTIVE', 'CLOSED') ORDER BY start_ts, leg_id")
     suspend fun forDrive(installationId: String, driveId: String): List<UsageCheckpointEntity>
+    @Query("UPDATE usage_checkpoints SET status = 'SUPPRESSED' WHERE drive_id = :driveId AND leg_id = :legId")
+    suspend fun suppress(driveId: String, legId: String): Int
     @Query("DELETE FROM usage_checkpoints WHERE drive_id = :driveId AND leg_id = :legId") suspend fun delete(driveId: String, legId: String)
 }

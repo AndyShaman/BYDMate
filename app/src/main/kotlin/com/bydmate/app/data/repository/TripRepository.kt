@@ -48,6 +48,15 @@ class TripRepository @Inject constructor(
     suspend fun deleteTrip(trip: TripEntity) {
         db.withTransaction {
             val current = tripDao.getById(trip.id) ?: return@withTransaction
+            val driveId = current.usageDriveId
+            val legId = current.usageLegId
+            if (driveId != null && legId != null) {
+                val checkpoint = db.usageCheckpointDao().get(driveId, legId)
+                if (checkpoint != null) {
+                    db.usageCheckpointDao().suppress(driveId, legId)
+                    db.drivingUsageWindowDao().deleteOverlapping(driveId, legId, checkpoint.startTs, checkpoint.endTs ?: Long.MAX_VALUE)
+                }
+            }
             current.bydId?.let { tripTombstoneDao.insert(TripTombstoneEntity(it)) }
             tripPointDao.deleteByTripId(trip.id)
             tripDao.deleteById(trip.id)
