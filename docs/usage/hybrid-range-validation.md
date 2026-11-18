@@ -26,6 +26,8 @@ For each supplied recording, record its file path, app version, vehicle identity
 
 Evaluate the approved thresholds without changing them to make a recording pass. Count rejected windows by reason. Report how often ordinary short trips produce no accepted window. Battery depletion during engine-assisted driving still belongs in factual usage, but does not prove electric-only range behavior.
 
+The current energydata importer derives its start odometer through `OdometerMarks` from finish minus distance. That start is inferred, not an observed boundary. It cannot establish the strict imported-row/checkpoint match required by the approved design. Preserve this distinction when reviewing exported history; a non-null start value alone does not prove a match.
+
 ## Accounting acceptance
 
 Verify known zero versus unknown, stationary fuel use, missing counters, restart, charging and refuelling, independent Trip A/B resets, and transitions between native recording and saved car history. A saved car trip and overlapping native fragments must contribute only once. Confirm that late fuel attachment does not erase electrical usage or count distance twice.
