@@ -32,10 +32,10 @@ data class UsageProfile(
 class UsageProfileRepository @Inject constructor(private val db: AppDatabase) {
     private val dao = db.settingsDao()
     private val key = "usage_profile_v1"
-    suspend fun get(): UsageProfile? = dao.get(key)?.let(::decode)
-    fun observe(): Flow<UsageProfile?> = dao.observe(key).map { it?.let(::decode) }
+    suspend fun get(): UsageProfile? = dao.get(key)?.takeIf(String::isNotBlank)?.let(::decode)
+    fun observe(): Flow<UsageProfile?> = dao.observe(key).map { it?.takeIf(String::isNotBlank)?.let(::decode) }
 
-    suspend fun save(profile: UsageProfile, confirmedVehicleChange: Boolean = false, acceptApproximateGauge: Boolean = false) {
+    suspend fun save(profile: UsageProfile, acceptApproximateGauge: Boolean = false) {
         require(runCatching { UUID.fromString(profile.id) }.isSuccess)
         require(profile.installationId.isNotBlank() && profile.revision >= 0)
         require(profile.batteryReservePercent == null || profile.batteryReservePercent in 0..99)
@@ -49,13 +49,50 @@ class UsageProfileRepository @Inject constructor(private val db: AppDatabase) {
                 (previous?.gaugeEligibility != FuelGaugeEligibility.APPROXIMATE || previous.usableTankLiters != profile.usableTankLiters)) {
                 require(acceptApproximateGauge)
             }
-            if (previous != null && (previous.id != profile.id || previous.installationId != profile.installationId)) {
-                require(confirmedVehicleChange && profile.confirmed)
-                db.drivingUsageWindowDao().deleteAll()
+            if (previous == null) {
+                require(!profile.confirmed || !db.drivingUsageWindowDao().hasProfile(profile.id))
+            } else {
+                require(previous.id == profile.id && previous.installationId == profile.installationId)
+                require(!profile.confirmed || previous.confirmed)
+                require(profile.revision > previous.revision)
             }
-            if (previous != null && previous.id == profile.id) require(profile.revision > previous.revision)
             dao.set(SettingEntity(key, encode(profile)))
         }
+    }
+
+    /**
+     * Adopt one explicitly chosen vehicle's completed learning history. Keep the configured
+     * capacity and reserves, but require new gauge validation for a newly bound profile.
+     * Coverage gaps keep the original observation identity for trip reconciliation.
+     */
+    suspend fun confirmSameVehicle(
+        installationId: String,
+        expectedProfile: UsageProfile?,
+        historyProfileId: String,
+    ): UsageProfile = db.withTransaction {
+        require(installationId.isNotBlank() && historyProfileId.isNotBlank())
+        check(get() == expectedProfile) { "Vehicle profile changed before confirmation" }
+        val windows = db.drivingUsageWindowDao()
+        require(historyProfileId == expectedProfile?.id || windows.hasProfile(historyProfileId))
+        val newId = UUID.randomUUID().toString()
+        val profile = expectedProfile?.copy(
+            id = newId,
+            installationId = installationId,
+            revision = 1,
+            confirmed = true,
+            gaugeEligibility = null,
+            gaugeDisabledReason = null,
+            gaugeValidatedAt = null,
+        ) ?: UsageProfile(newId, installationId, 1, true, null, null, null, null, null, null, UsageConditions.AUTO)
+        windows.rebindCompleted(historyProfileId, profile.id)
+        dao.set(SettingEntity(key, encode(profile)))
+        profile
+    }
+
+    suspend fun confirmNewVehicle(expectedProfile: UsageProfile?) = db.withTransaction {
+        check(get() == expectedProfile) { "Vehicle profile changed before confirmation" }
+        db.drivingUsageWindowDao().deleteAll()
+        dao.set(SettingEntity(key, ""))
     }
 
     private fun encode(p: UsageProfile): String = JSONObject().apply {

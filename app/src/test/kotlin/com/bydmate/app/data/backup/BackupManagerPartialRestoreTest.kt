@@ -119,8 +119,8 @@ class BackupManagerPartialRestoreTest {
             assertEquals("live", setting(db, "trip1_reset_ts"))
             assertEquals("live-token", setting(db, "tg_backup_token"))
             assertEquals("live", setting(db, "last_known_soc"))
-            // History untouched: the open trip still points at the live one.
-            assertEquals(1L, text(db, "SELECT open_trip_id FROM last_state")!!.toLong())
+            // Restore also invalidates this head unit's open trip.
+            assertNull(text(db, "SELECT open_trip_id FROM last_state"))
         }
         assertEquals("archive", prefs("automation").getString("pref", null))
     }
@@ -202,7 +202,7 @@ class BackupManagerPartialRestoreTest {
             held = false
         }
         var closedWhileHeld: Boolean? = null
-        every { appDatabase.close() } answers { closedWhileHeld = held }
+        every { appDatabase.closeForRestore() } answers { closedWhileHeld = held }
         val zip = BackupFixtures.archive(archiveDbBytes(setOf(BackupPart.TABLES)), setOf(BackupPart.TABLES))
 
         manager().restore(zip, BackupPart.ALL)

@@ -1,6 +1,7 @@
 package com.bydmate.app.service
 
 import android.content.Context
+import java.util.UUID
 
 /**
  * Holds the current widget-session anchor across process restarts.
@@ -37,6 +38,8 @@ class SessionPersistence(context: Context) {
     private val prefs = context.applicationContext
         .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    private val restoreGeneration = prefs.getString(KEY_RESTORE_GENERATION, null)
+
     // Bookkeeping for the save() write-gate below -- identity/ts of the last
     // write that actually reached disk.
     private var lastWrittenSessionStartedAt: Long? = null
@@ -44,16 +47,16 @@ class SessionPersistence(context: Context) {
     private var lastWrittenMileageStart: Double? = null
     private var lastWrittenElecStart: Double? = null
 
-    fun load(): PersistedSession? {
-        if (!prefs.contains(KEY_STARTED_AT)) return null
+    fun load(): PersistedSession? = synchronized(prefs) {
+        if (restoreGeneration != prefs.getString(KEY_RESTORE_GENERATION, null) || !prefs.contains(KEY_STARTED_AT)) return@synchronized null
         val ts = prefs.getLong(KEY_STARTED_AT, 0L)
         val last = prefs.getLong(KEY_LAST_ACTIVE_TS, 0L)
-        if (ts <= 0L) return null
+        if (ts <= 0L) return@synchronized null
         val mileageStartKm = if (prefs.contains(KEY_MILEAGE_START_KM_V2_BITS))
             Double.fromBits(prefs.getLong(KEY_MILEAGE_START_KM_V2_BITS, 0L)) else null
         val elecStartKwh = if (prefs.contains(KEY_ELEC_START_KWH_V2_BITS))
             Double.fromBits(prefs.getLong(KEY_ELEC_START_KWH_V2_BITS, 0L)) else null
-        return PersistedSession(
+        PersistedSession(
             sessionStartedAt = ts,
             lastActiveTs = last,
             mileageStartKm = mileageStartKm,
@@ -78,7 +81,8 @@ class SessionPersistence(context: Context) {
         lastActiveTs: Long,
         mileageStartKm: Double? = null,
         elecStartKwh: Double? = null,
-    ) {
+    ) = synchronized(prefs) {
+        if (restoreGeneration != prefs.getString(KEY_RESTORE_GENERATION, null)) return@synchronized
         // Force-write when the session identity changes or when a baseline first
         // becomes available (null -> non-null); otherwise apply the granularity gate.
         val baselinesChanged =
@@ -104,7 +108,8 @@ class SessionPersistence(context: Context) {
             .apply()
     }
 
-    fun clear() {
+    fun clear() = synchronized(prefs) {
+        if (restoreGeneration != prefs.getString(KEY_RESTORE_GENERATION, null)) return@synchronized
         // Reset in-memory write-gate so the next session's first save is immediate.
         lastWrittenSessionStartedAt = null
         lastWrittenTs = 0L
@@ -125,6 +130,17 @@ class SessionPersistence(context: Context) {
 
     companion object {
         private const val PREFS_NAME = "bydmate_widget_session"
+        private const val KEY_RESTORE_GENERATION = "restore_generation"
+
+        internal fun invalidateForRestore(context: Context) {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            synchronized(prefs) {
+                check(prefs.edit().clear().putString(KEY_RESTORE_GENERATION, UUID.randomUUID().toString()).commit()) {
+                    "Could not invalidate the previous tracking session"
+                }
+            }
+        }
+
         private const val KEY_STARTED_AT = "session_started_at"
         private const val KEY_LAST_ACTIVE_TS = "last_active_ts"
         // v2 baseline keys: raw long bits of the Double so no decimal precision is lost.

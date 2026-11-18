@@ -2,6 +2,8 @@ package com.bydmate.app.data.local.database
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import kotlinx.coroutines.CancellationException
 import com.bydmate.app.data.local.dao.BatterySnapshotDao
 import com.bydmate.app.data.local.dao.ChargeDao
 import com.bydmate.app.data.local.dao.ChargePointDao
@@ -69,6 +71,46 @@ import com.bydmate.app.data.local.dao.*
 
 @Database(version = ...) annotation above. */
         const val SCHEMA_VERSION = 24
+    }
+
+    private val openLock = Any()
+    private var retiredForRestore = false
+    private val guardedOpenHelper: SupportSQLiteOpenHelper by lazy {
+        val delegate = super.openHelper
+        object : SupportSQLiteOpenHelper by delegate {
+            override val writableDatabase
+                get() = synchronized(openLock) {
+                    checkRestoreState()
+                    delegate.writableDatabase
+                }
+
+            override val readableDatabase
+                get() = synchronized(openLock) {
+                    checkRestoreState()
+                    delegate.readableDatabase
+                }
+        }
+    }
+
+    override val openHelper: SupportSQLiteOpenHelper get() = guardedOpenHelper
+
+    // Closing the framework helper alone permits old references to reopen the new file.
+    internal fun closeForRestore() {
+        synchronized(openLock) { retiredForRestore = true }
+        try {
+            close()
+        } catch (failure: Exception) {
+            reopenAfterFailedRestore()
+            throw failure
+        }
+    }
+
+    internal fun reopenAfterFailedRestore() {
+        synchronized(openLock) { retiredForRestore = false }
+    }
+
+    private fun checkRestoreState() {
+        if (retiredForRestore) throw CancellationException("Database closed for configuration restore")
     }
 
     abstract fun drivingUsageWindowDao(): DrivingUsageWindowDao

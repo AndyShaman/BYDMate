@@ -1183,7 +1183,7 @@ class SettingsViewModelTest {
         val file = File("/sdcard/Download/bydmate_backup_1.zip")
         val parts = setOf(com.bydmate.app.data.backup.BackupPart.TABLES)
         val calls = java.util.concurrent.atomic.AtomicInteger()
-        backupManager = mockk { every { restore(file, parts) } answers { calls.incrementAndGet(); error("broken") } }
+        backupManager = mockk { every { restoreAndRestart(file, parts, any(), any()) } answers { calls.incrementAndGet(); error("broken") } }
         val vm = buildViewModel().apply { ioDispatcher = testDispatcher }
 
         vm.restoreConfig(file, parts)

@@ -79,6 +79,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import com.bydmate.app.data.vehicle.DumpFidsResult
@@ -2843,9 +2844,13 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") internal construc
         viewModelScope.launch(ioDispatcher) {
             _uiState.update { it.copy(configStatus = appStrings.get(R.string.settings_export_in_progress)) }
             try {
-                backupManager.restore(file, parts)
-                restartApp()
+                backupManager.restoreAndRestart(file, parts,
+                    stopTracking = { runBlocking { TrackingService.stopForRestore(appContext) } },
+                    restart = ::restartApp,
+                )
             } catch (e: Exception) {
+                runCatching { TrackingService.resumeAfterFailedRestore(appContext) }
+                    .onFailure { Log.w(TAG, "Could not resume tracking after restore failure", it) }
                 _uiState.update {
                     it.copy(configStatus = appStrings.get(R.string.settings_error_with_message, e.message ?: "?"))
                 }
@@ -3173,15 +3178,14 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") internal construc
      * FLAG_ACTIVITY_CLEAR_TASK terminates all existing activities before the new launch.
      */
     private fun restartApp() {
-        val intent = appContext.packageManager
-            .getLaunchIntentForPackage(appContext.packageName)
-            ?.apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-            }
-        if (intent != null) {
-            appContext.startActivity(intent)
+        try {
+            val intent = appContext.packageManager
+                .getLaunchIntentForPackage(appContext.packageName)
+                ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            if (intent != null) appContext.startActivity(intent)
+        } finally {
+            Runtime.getRuntime().exit(0)
         }
-        Runtime.getRuntime().exit(0)
     }
 
     fun downloadUpdate() {

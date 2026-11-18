@@ -44,6 +44,12 @@ abstract class DrivingUsageWindowDao {
     protected abstract suspend fun deleteOlderThan(cutoff: Long)
     @Query("DELETE FROM driving_usage_windows WHERE id IN (SELECT id FROM driving_usage_windows ORDER BY end_ts DESC, id ASC LIMIT -1 OFFSET :maxRows)")
     protected abstract suspend fun trim(maxRows: Int)
+    @Query("SELECT EXISTS(SELECT 1 FROM driving_usage_windows WHERE profile_id = :profileId)")
+    abstract suspend fun hasProfile(profileId: String): Boolean
+
+    @Query("UPDATE driving_usage_windows SET profile_id = :newId WHERE profile_id = :previousId AND drive_completed = 1")
+    abstract suspend fun rebindCompleted(previousId: String, newId: String)
+
     @Query("DELETE FROM driving_usage_windows")
     abstract suspend fun deleteAll()
     @Transaction

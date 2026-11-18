@@ -18,7 +18,7 @@ class UsageLiveBridge @Inject constructor() {
 
     internal fun newServiceRun(): ServiceRun = synchronized(lock) { ServiceRun(++issued) }
 
-    /** Step 7B can invalidate issued leases before replacing history or runtime state. */
+    /** Retire every issued lease before restoring history or runtime state. */
     internal fun invalidate() {
         synchronized(lock) {
             activated = issued

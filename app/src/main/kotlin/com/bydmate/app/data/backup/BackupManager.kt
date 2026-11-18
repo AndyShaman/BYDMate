@@ -13,9 +13,11 @@ import com.bydmate.app.cluster.ClusterProjectionManager
 import com.bydmate.app.data.automation.AutomationEngine
 import com.bydmate.app.data.autoservice.AdbRestorePreferencesImpl
 import com.bydmate.app.data.local.database.AppDatabase
+import com.bydmate.app.data.repository.UsageLiveBridge
 import com.bydmate.app.hud.HudAmapClusterLoop
 import com.bydmate.app.hud.HudController
 import com.bydmate.app.service.A11yRecoveryGate
+import com.bydmate.app.service.SessionPersistence
 import com.bydmate.app.split.SplitPreferencesImpl
 import com.bydmate.app.util.AppStrings
 import com.bydmate.app.voice.AudioCapture
@@ -70,6 +72,7 @@ class BackupManager(
     private val prefsFileNames: List<String>,
     /** Per-file keys that stay on this device: never exported, never overwritten by a restore. */
     private val excludedPrefsKeys: Map<String, Set<String>> = emptyMap(),
+    private val usageLiveBridge: UsageLiveBridge = UsageLiveBridge(),
 ) {
 
     companion object {
@@ -525,6 +528,9 @@ class BackupManager(
         return manifestParts(JSONObject(manifestJson))
     }
 
+    internal fun restore(file: File, parts: Set<BackupPart> = BackupPart.ALL) =
+        restoreAndRestart(file, parts, stopTracking = {}, restart = {})
+
     /**
      * Restore [parts] of the app state from a previously exported backup zip.
      *
@@ -535,12 +541,17 @@ class BackupManager(
      * Order is deliberate: everything is validated BEFORE the destructive replace
      * so a corrupt or incompatible zip never touches the live database.
      *
-     * After this function returns the caller MUST restart the process so that
-     * Room opens the replaced DB file fresh.
+     * Stop tracking immediately before the swap, then restart the process so Room opens
+     * the replaced database and the reset owner reads both anchors from it.
      *
      * Serialized end to end: two restores share the temp files and the swap.
      */
-    fun restore(file: File, parts: Set<BackupPart> = BackupPart.ALL) {
+    internal fun restoreAndRestart(
+        file: File,
+        parts: Set<BackupPart>,
+        stopTracking: () -> Unit,
+        restart: () -> Unit,
+    ) {
         synchronized(restoreLock) {
             // Read straight from the public Download folder via the File API: on some firmwares
             // (Yuan Plus, DiLink 3.0) the ACTION_OPEN_DOCUMENT handler returns a URI without a
@@ -602,14 +613,21 @@ class BackupManager(
                     .use {
                         it.execSQL("UPDATE automation_rules SET last_triggered_at = NULL")
                         BackupDatabaseFiles.clearUsageCheckpoints(it)
+                        if (it.rawQuery("SELECT 1 FROM last_state LIMIT 1", null).use { row -> row.moveToFirst() }) {
+                            it.execSQL("DELETE FROM last_state")
+                        }
                     }
                 // Under the export lock: an auto backup running at this moment must not
                 // checkpoint or read the database while it is closed and swapped.
-                synchronized(exportLock) { swapIn(tmpDbFile, prefsMap) }
+                try {
+                    synchronized(exportLock) { swapIn(tmpDbFile, prefsMap, stopTracking) }
+                } finally {
+                    BackupDatabaseFiles.deleteWithSideFiles(tmpDbFile)
+                }
             } else {
-                mergeAndSwap(tmpDbFile, selected, prefsMap.takeIf { BackupPart.SETTINGS in selected })
+                mergeAndSwap(tmpDbFile, selected, prefsMap.takeIf { BackupPart.SETTINGS in selected }, stopTracking)
             }
-            // Caller is responsible for restarting the process after this returns.
+            restart()
         }
     }
 
@@ -619,7 +637,12 @@ class BackupManager(
      * Replaces [selected] parts of a copy of the live database with the same parts of [archiveFile],
      * then swaps the copy in. Room migrates an older archive first, so both sides share one schema.
      */
-    private fun mergeAndSwap(archiveFile: File, selected: Set<BackupPart>, prefsMap: Map<String, Map<String, Any?>>?) {
+    private fun mergeAndSwap(
+        archiveFile: File,
+        selected: Set<BackupPart>,
+        prefsMap: Map<String, Map<String, Any?>>?,
+        stopTracking: () -> Unit,
+    ) {
         val mergedFile = File(archiveFile.parentFile, "bydmate.db.merge.tmp")
         try {
             BackupDatabaseFiles.migrate(context, archiveFile, strings)
@@ -631,10 +654,9 @@ class BackupManager(
                     mergedFile.writeBytes(bytes)
                     BackupDatabaseFiles.merge(mergedFile, archiveFile, selected, strings)
                 }
-                // Residual window: a writer that starts between the end of that transaction and
-                // the close in swapIn commits to the old file and is lost. The process restarts
-                // right after the restore.
-                swapIn(mergedFile, prefsMap)
+                // Validate the entire merge before stopping tracking. Any writes made after the
+                // snapshot land in the old database; the tracking jobs finish before the swap.
+                swapIn(mergedFile, prefsMap, stopTracking)
             }
         } finally {
             BackupDatabaseFiles.deleteWithSideFiles(archiveFile)
@@ -646,16 +668,20 @@ class BackupManager(
      * DESTRUCTIVE PART — only reached once the backup is fully validated. Caller holds [exportLock].
      * [prefsMap] null = SharedPreferences stay as they are.
      */
-    private fun swapIn(dbFile: File, prefsMap: Map<String, Map<String, Any?>>?) {
+    private fun swapIn(dbFile: File, prefsMap: Map<String, Map<String, Any?>>?, stopTracking: () -> Unit) {
         val targetDbFile = context.getDatabasePath("bydmate.db")
         val dbDir = targetDbFile.parentFile
+
+        stopTracking()
+        usageLiveBridge.invalidate()
+        SessionPersistence.invalidateForRestore(context)
 
         // Mark the next start as the first one after a restore BEFORE anything is replaced,
         // so a process death mid-restore still runs PostRestoreCheck (overlay, models).
         PostRestoreCheck.markPending(context)
 
         // 3. Close the database so we can safely replace the file.
-        appDatabase.close()
+        appDatabase.closeForRestore()
 
         // 4. Swap the validated temp file in via an atomic rename. The live bydmate.db
         //    is never absent: it is replaced atomically. If rename fails the original is
@@ -668,6 +694,7 @@ class BackupManager(
         //    already changed, so no later step may throw past the caller's restart. File
         //    deletes below do not throw, and the prefs loop is best-effort (see below).
         if (!dbFile.renameTo(targetDbFile)) {
+            appDatabase.reopenAfterFailedRestore()
             dbFile.delete()
             throw IllegalStateException(strings.get(R.string.backup_error_swap_failed))
         }

@@ -1,5 +1,7 @@
 package com.bydmate.app.data.backup
 
+import com.bydmate.app.data.repository.SettingsRepository
+
 /**
  * The three independent parts of a configuration archive (#238). [id] is the value stored in the
  * manifest `parts` array and in the `auto_backup_parts` / `manual_backup_parts` settings.
@@ -55,9 +57,7 @@ object BackupParts {
         "migration_v2_4_17_done",
         "insight_cache_v2_migration_done",
         "migration_v281_data_source_done",
-    ) + (1..2).flatMap { n ->
-        listOf("reset_ts", "corr_km", "corr_kwh", "corr_ms", "corr_excl").map { "trip${n}_$it" }
-    }
+    ) + (1..2).flatMap(SettingsRepository::tripResetKeys)
 
     /** Secrets and the addresses they are sent to. */
     val KEYS_SETTINGS_KEYS: Set<String> = setOf(

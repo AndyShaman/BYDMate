@@ -29,6 +29,7 @@ class SessionPersistenceTest {
         every { editor.apply() } answers { writeCount[0]++ }
         val prefs = mockk<SharedPreferences>()
         every { prefs.edit() } returns editor
+        every { prefs.getString("restore_generation", null) } returns null
         val ctx = mockk<Context>()
         every { ctx.applicationContext } returns ctx
         every { ctx.getSharedPreferences(any(), any()) } returns prefs
@@ -84,6 +85,7 @@ class SessionPersistenceTest {
         every { editor.apply() } returns Unit
         val prefs = mockk<SharedPreferences>()
         every { prefs.edit() } returns editor
+        every { prefs.getString("restore_generation", null) } returns null
         every { prefs.getLong(any(), any()) } answers {
             (store[firstArg<String>()] as? Long) ?: secondArg<Long>()
         }

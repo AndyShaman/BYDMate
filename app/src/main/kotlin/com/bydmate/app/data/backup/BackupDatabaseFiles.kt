@@ -69,8 +69,13 @@ internal object BackupDatabaseFiles {
                 // An archive of v3.17.5 or older carries when each rule last fired on the source
                 // device: a later clock there would hold cooldown rules back here.
                 if (BackupPart.SETTINGS in selected) db.execSQL("UPDATE main.automation_rules SET last_triggered_at = NULL")
-                // The open trip of the live state points into the history just replaced.
-                if (BackupPart.TABLES in selected) db.execSQL("UPDATE last_state SET open_trip_id = NULL")
+                // A fresh recorder must start at a new observation after any restore.
+                db.execSQL("""
+                    UPDATE last_state SET open_trip_id = NULL, trip_start_ts = NULL, trip_start_soc = NULL,
+                        trip_start_mileage = NULL, trip_start_total_elec = NULL, trip_start_exterior_temp = NULL,
+                        trip_start_fuel_total = NULL, trip_start_mileage_hev = NULL, on_ts = NULL,
+                        on_fuel_total = NULL, on_mileage_hev = NULL, on_mileage = NULL, on_total_elec = NULL, on_soc = NULL
+                """.trimIndent())
                 // This connection does not enforce foreign keys, and quick_check does not look at
                 // them: an orphan row would reach Room, which does. Throwing rolls the merge back.
                 val orphans = db.rawQuery("PRAGMA main.foreign_key_check", null).use { it.count }

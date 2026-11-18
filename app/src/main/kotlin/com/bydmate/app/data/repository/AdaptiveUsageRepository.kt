@@ -250,7 +250,7 @@ class AdaptiveUsageRepository(
         if (c.currentReading == null) clearPoint()
     }
     private suspend fun enqueue(op: suspend () -> Unit) { pending.event(op); flush() }
-    private fun compatible() = profile != null && profile!!.installationId == install
+    private fun compatible() = profile?.let { it.confirmed && it.installationId == install } == true
     private fun currentCollector() = checkNotNull(collector) { "startRun required" }
     suspend fun priorNativeIdentity(nativeOpenStartMs: Long): UsageLegIdentity? = mutex.withLock {
         flush()
@@ -372,7 +372,9 @@ class AdaptiveUsageRepository(
         val gap = if (update.fresh && snapshot.measuredAtWallMs != null) finishGap(leg.driveId, snapshot.measuredAtWallMs) else null
         val write: suspend () -> Unit = { db.withTransaction {
             val activeProfile = profiles.get()
-            if (activeProfile?.id == observedProfile?.id && activeProfile?.installationId == install) rows.forEach { db.drivingUsageWindowDao().insert(it) }
+            if (activeProfile == observedProfile && activeProfile?.confirmed == true && activeProfile.installationId == install) {
+                rows.forEach { db.drivingUsageWindowDao().insert(it) }
+            }
             if (gap != null) db.usageCoverageGapDao().insert(gap)
             saveObservation(updatedCp)
         }; lastCheckpointWrite = elapsed() }
@@ -495,7 +497,10 @@ class AdaptiveUsageRepository(
             else -> c?.currentCondition?.conditions
         }
         var e: UsageCandidateDiagnostic? = null; var f: UsageCandidateDiagnostic? = null
-        if (p != null && compatible() && conditions != null) {
+        if (p != null && !p.confirmed && p.installationId == install) {
+            e = UsageCandidateDiagnostic(WithholdingReason.MISSING_CONFIGURATION, null, null)
+            f = e
+        } else if (p != null && compatible() && conditions != null) {
             val now = elapsed()
             if (historyReadAt == null || now < historyReadAt!! || now - historyReadAt!! >= UsagePolicy.EVALUATION_INTERVAL_MS) {
                 history = db.drivingUsageWindowDao().all().mapNotNull { it.toWindow() }; historyReadAt = now
@@ -510,7 +515,7 @@ class AdaptiveUsageRepository(
             val fr = petrolSession.estimate(UsageSource.PETROL, windows, conditions, drive, null, reading?.fuelPercent, p.petrolReservePercent.takeIf { p.confirmed }, p.usableTankLiters, age, p.gaugeEligibility == FuelGaugeEligibility.APPROXIMATE, p.revision.toString(), p.id)
             e = UsageCandidateDiagnostic(er.reason, er.evidence, latestAge(UsageSource.ELECTRIC)); f = UsageCandidateDiagnostic(fr.reason, fr.evidence, latestAge(UsageSource.PETROL))
         }
-        mutable.value = AdaptiveUsageState(runDiagnostics, reading, c?.currentCondition, p, p != null && !compatible(), e, f, live, checkpointWriteRejected)
+        mutable.value = AdaptiveUsageState(runDiagnostics, reading, c?.currentCondition, p, p != null && p.installationId != install, e, f, live, checkpointWriteRejected)
     }
 }
 

@@ -723,12 +723,14 @@ object AppModule {
         @ApplicationContext ctx: Context,
         db: AppDatabase,
         strings: com.bydmate.app.util.AppStrings,
+        usageLiveBridge: com.bydmate.app.data.repository.UsageLiveBridge,
     ): BackupManager = BackupManager(
         context = ctx,
         appDatabase = db,
         strings = strings,
         prefsFileNames = BackupManager.PREFS_FILES,
         excludedPrefsKeys = BackupManager.EXCLUDED_PREFS_KEYS,
+        usageLiveBridge = usageLiveBridge,
     )
 
     @Provides

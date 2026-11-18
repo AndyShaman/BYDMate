@@ -72,8 +72,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.File
 import javax.inject.Inject
@@ -144,6 +146,7 @@ class TrackingService : Service(), LocationListener {
     @Inject lateinit var lastStateDao: com.bydmate.app.data.local.dao.LastStateDao
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var stoppingForRestore = false
     private var pollingJob: Job? = null
     // Trigger 2 for the ADB restore: Android refuses to enable wireless debugging without a
     // Wi-Fi connection, so a Wi-Fi network appearing is the moment a blocked attempt can run.
@@ -564,8 +567,40 @@ class TrackingService : Service(), LocationListener {
         fun steeringKeyAssigned(keyCode: Int): Boolean =
             instance?.automationEngine?.steeringKeyCodes?.value?.contains(keyCode) == true
 
+        // Access the job list on Main, where Android starts and stops the service.
+        private val stoppingJobs = mutableSetOf<Job>()
+        private var resumeTrackingOnFailure = false
+        @Volatile internal var restoreInProgress = false
+            private set
+
+        internal suspend fun stopForRestore(context: Context) {
+            val jobs = withContext(Dispatchers.Main) {
+                restoreInProgress = true
+                resumeTrackingOnFailure = instance != null
+                stoppingJobs.removeAll(Job::isCompleted)
+                instance?.let { service ->
+                    service.stoppingForRestore = true
+                    service.serviceScope.cancel()
+                    stoppingJobs += checkNotNull(service.serviceScope.coroutineContext[Job])
+                }
+                stop(context)
+                stoppingJobs.filterNot(Job::isCompleted)
+            }
+            // Never swap the database while a poll or a previously scheduled shutdown can write.
+            withTimeout(5000L) { jobs.joinAll() }
+        }
+
+        internal suspend fun resumeAfterFailedRestore(context: Context) = withContext(Dispatchers.Main) {
+            if (restoreInProgress) {
+                restoreInProgress = false
+                if (resumeTrackingOnFailure) start(context, AutostartTrace.TRIGGER_ACTIVITY)
+                resumeTrackingOnFailure = false
+            }
+        }
+
         /** [trigger] names the entry point for the trace (see [AutostartTrace]). */
         fun start(context: Context, trigger: String) {
+            if (restoreInProgress) return
             val intent = Intent(context, TrackingService::class.java)
                 .putExtra(AutostartTrace.EXTRA_TRIGGER, trigger)
             context.startForegroundService(intent)
@@ -578,6 +613,11 @@ class TrackingService : Service(), LocationListener {
 
     override fun onCreate() {
         super.onCreate()
+        if (restoreInProgress) {
+            stoppingForRestore = true
+            stopSelf()
+            return
+        }
         remoteDiagnosticsControl.start()
         Log.i(TAG, "onCreate: starting TrackingService")
         Trace.event(TraceArea.APP, "service-start")
@@ -1027,6 +1067,7 @@ class TrackingService : Service(), LocationListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (stoppingForRestore) return START_NOT_STICKY
         // n=1 is the command that follows onCreate; later ones hit an already running service.
         Trace.event(TraceArea.APP, "service-trigger",
             "trigger" to AutostartTrace.startTrigger(intent != null, intent?.getStringExtra(AutostartTrace.EXTRA_TRIGGER)),
@@ -1397,6 +1438,13 @@ class TrackingService : Service(), LocationListener {
     }
 
     override fun onDestroy() {
+        if (!::sessionPersistence.isInitialized && stoppingForRestore) {
+            serviceScope.cancel()
+            super.onDestroy()
+            return
+        }
+        stoppingJobs.removeAll(Job::isCompleted)
+        stoppingJobs += checkNotNull(serviceScope.coroutineContext[Job])
         remoteDiagnosticsControl.stop()
         Log.i(TAG, "onDestroy: stopping TrackingService")
         Trace.event(TraceArea.APP, "service-stop")
@@ -1407,9 +1455,11 @@ class TrackingService : Service(), LocationListener {
         if (::usageBinding.isInitialized) {
             val binding = usageBinding
             binding.stopPublishing()
-            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                try { withTimeout(4000L) { stoppedPolling?.join(); binding.stop() } }
-                catch (e: Exception) { Log.w(TAG, "Usage shutdown failed or timed out", e) }
+            if (!stoppingForRestore) {
+                stoppingJobs += CoroutineScope(Dispatchers.IO).launch {
+                    try { withTimeout(4000L) { stoppedPolling?.join(); binding.stop() } }
+                    catch (e: Exception) { Log.w(TAG, "Usage shutdown failed or timed out", e) }
+                }
             }
         }
         hudController.stop()
@@ -1419,7 +1469,7 @@ class TrackingService : Service(), LocationListener {
         // next process can resume the session. The ignition-off branch in
         // updateSessionState is the only place that clears prefs.
 
-        finishTripOnShutdown()
+        if (!stoppingForRestore) stoppingJobs += finishTripOnShutdown()
 
         alicePollingManager.stop()
         blindSpotController.stop()
@@ -1454,7 +1504,7 @@ class TrackingService : Service(), LocationListener {
         adbVerdictMonitor.onServiceStopped()
 
         // Auto-restart via WorkManager (like BydConnect AutoRestartReceiver)
-        try {
+        if (!stoppingForRestore) try {
             val request = OneTimeWorkRequestBuilder<ServiceStartWorker>()
                 .setInputData(workDataOf(AutostartTrace.KEY_WORKER_SOURCE to AutostartTrace.SOURCE_SERVICE_DESTROYED))
                 .build()
@@ -1472,22 +1522,13 @@ class TrackingService : Service(), LocationListener {
         super.onDestroy()
     }
 
-    private fun finishTripOnShutdown() {
-        // Force-end active trip/charge sessions asynchronously
-        // Android gives ~5 seconds after onDestroy before killing process
-        val shutdownScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        shutdownScope.launch {
-            try {
-                withTimeout(4000L) {
-                    val lastData = _lastData.value
-                    val lastLoc = _lastLocation.value
-                    tripTracker.forceEnd(lastData, lastLoc)
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Graceful shutdown: ${e.message}")
-            }
+    private fun finishTripOnShutdown() = CoroutineScope(Dispatchers.IO).launch {
+        // Android gives ~5 seconds after onDestroy before killing the process.
+        try {
+            withTimeout(4000L) { tripTracker.forceEnd(_lastData.value, _lastLocation.value) }
+        } catch (e: Exception) {
+            Log.w(TAG, "Graceful shutdown: ${e.message}")
         }
-
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {

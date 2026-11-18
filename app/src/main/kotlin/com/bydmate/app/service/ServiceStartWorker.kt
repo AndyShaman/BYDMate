@@ -27,6 +27,7 @@ class ServiceStartWorker(
     }
 
     override suspend fun doWork(): Result {
+        if (TrackingService.restoreInProgress) return Result.retry()
         Log.i(TAG, "Starting TrackingService via WorkManager")
         ChainLog.append(applicationContext, "Worker doWork started")
         val trigger = AutostartTrace.workerTrigger(inputData.getString(AutostartTrace.KEY_WORKER_SOURCE))

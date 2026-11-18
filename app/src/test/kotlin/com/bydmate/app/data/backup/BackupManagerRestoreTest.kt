@@ -121,11 +121,14 @@ class BackupManagerRestoreTest {
     fun `restore from file swaps db and applies prefs`() {
         val prefs = context.getSharedPreferences("automation", Context.MODE_PRIVATE)
         prefs.edit().putString("stale_key", "old").commit()
-        val (zip, dbBytes) = backupZip()
+        val (zip, _) = backupZip()
 
         BackupManager(context, appDatabase, AppStrings(context), listOf("automation")).restore(zip)
 
-        assertArrayEquals(dbBytes, context.getDatabasePath("bydmate.db").readBytes())
+        BackupFixtures.withDb(context.getDatabasePath("bydmate.db")) { db ->
+            assertEquals("src", BackupFixtures.text(db, "SELECT source FROM trips"))
+            assertEquals(0, BackupFixtures.count(db, "last_state"))
+        }
         assertEquals("yes", prefs.getString("restored_key", null))
         assertTrue(!prefs.contains("stale_key"))
     }
@@ -144,12 +147,12 @@ class BackupManagerRestoreTest {
     @Test
     fun `a second restore waits until the first one has swapped its database in`() {
         val (first, _) = backupZip(name = "first")
-        val (second, secondBytes) = backupZip(name = "second")
+        val (second, _) = backupZip(name = "second")
         val closing = CountDownLatch(1)
         val release = CountDownLatch(1)
         val closes = AtomicInteger()
         // The first restore stops inside its swap, with its temp file not yet renamed.
-        every { appDatabase.close() } answers {
+        every { appDatabase.closeForRestore() } answers {
             if (closes.incrementAndGet() == 1) {
                 closing.countDown()
                 release.await(5, TimeUnit.SECONDS)
@@ -168,7 +171,10 @@ class BackupManagerRestoreTest {
         b.join(5_000)
 
         assertEquals(emptyMap<String, Throwable>(), errors.toMap())
-        assertArrayEquals(secondBytes, context.getDatabasePath("bydmate.db").readBytes())
+        BackupFixtures.withDb(context.getDatabasePath("bydmate.db")) { db ->
+            assertEquals("second", BackupFixtures.text(db, "SELECT source FROM trips"))
+            assertEquals(0, BackupFixtures.count(db, "last_state"))
+        }
     }
 
     private fun prefs(name: String) = context.getSharedPreferences(name, Context.MODE_PRIVATE)
