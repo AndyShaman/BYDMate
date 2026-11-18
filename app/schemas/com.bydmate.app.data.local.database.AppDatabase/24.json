@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 24,
-    "identityHash": "9a0db74a5b20fcb74e8d693bd2448673",
+    "identityHash": "81cab10d588aeb50c6b8c3c471088dc8",
     "entities": [
       {
         "tableName": "trips",
@@ -2256,7 +2256,7 @@
       },
       {
         "tableName": "usage_coverage_gaps",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `profile_id` TEXT, `drive_id` TEXT NOT NULL, `start_ts` INTEGER NOT NULL, `end_ts` INTEGER NOT NULL, `affected_metrics` INTEGER NOT NULL, `reason` TEXT NOT NULL, `related_trip_id` INTEGER, `leg_id` TEXT, `odometer_start_km` REAL, `odometer_end_km` REAL, `odometer_start_provenance` TEXT, `odometer_end_provenance` TEXT, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `profile_id` TEXT, `drive_id` TEXT NOT NULL, `start_ts` INTEGER NOT NULL, `end_ts` INTEGER NOT NULL, `affected_metrics` INTEGER NOT NULL, `reason` TEXT NOT NULL, `related_trip_id` INTEGER, `leg_id` TEXT, `recording_source` TEXT, `installation_id` TEXT, `odometer_start_km` REAL, `odometer_end_km` REAL, `odometer_start_provenance` TEXT, `odometer_end_provenance` TEXT, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -2309,6 +2309,18 @@
           {
             "fieldPath": "legId",
             "columnName": "leg_id",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "recordingSource",
+            "columnName": "recording_source",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "installationId",
+            "columnName": "installation_id",
             "affinity": "TEXT",
             "notNull": false
           },
@@ -2378,7 +2390,7 @@
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '9a0db74a5b20fcb74e8d693bd2448673')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '81cab10d588aeb50c6b8c3c471088dc8')"
     ]
   }
 }

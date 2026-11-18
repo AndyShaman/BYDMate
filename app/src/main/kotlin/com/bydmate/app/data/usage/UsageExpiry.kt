@@ -59,7 +59,7 @@ class UsageExpiry(private val db: AppDatabase) {
                 val missing = (if (fuelComplete) 0L else 1L) or (if (electricComplete) 0L else 2L) or (if (engineComplete) 0L else 4L)
                 db.usageCoverageGapDao().insert(UsageCoverageGapEntity(
                     id = UUID.randomUUID().toString(), profileId = checkpoint.profileId, driveId = checkpoint.driveId,
-                    startTs = checkpoint.startTs, endTs = checkpoint.endTs!!, affectedMetrics = missing,
+                    startTs = checkpoint.startTs, endTs = checkpoint.endTs!!, recordingSource = checkpoint.recordingSource, installationId = checkpoint.installationId, affectedMetrics = missing,
                     reason = "checkpoint_expired", legId = checkpoint.legId, relatedTripId = trip.id,
                     odometerStartKm = checkpoint.odometerStartKm, odometerEndKm = checkpoint.odometerEndKm,
                     odometerStartProvenance = checkpoint.odometerStartProvenance, odometerEndProvenance = checkpoint.odometerEndProvenance,
@@ -70,7 +70,7 @@ class UsageExpiry(private val db: AppDatabase) {
             if (transferred) continue
             db.usageCoverageGapDao().insert(UsageCoverageGapEntity(
                 id = UUID.randomUUID().toString(), profileId = checkpoint.profileId, driveId = checkpoint.driveId,
-                startTs = checkpoint.startTs, endTs = checkpoint.endTs!!, affectedMetrics = 7,
+                startTs = checkpoint.startTs, endTs = checkpoint.endTs!!, recordingSource = checkpoint.recordingSource, installationId = checkpoint.installationId, affectedMetrics = 7,
                 reason = "checkpoint_expired", legId = checkpoint.legId,
                 odometerStartKm = checkpoint.odometerStartKm, odometerEndKm = checkpoint.odometerEndKm,
                 odometerStartProvenance = checkpoint.odometerStartProvenance,

@@ -461,7 +461,7 @@ object AppModule {
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_usage_checkpoints_drive_id` ON `usage_checkpoints` (`drive_id`)")
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_usage_checkpoints_start_ts` ON `usage_checkpoints` (`start_ts`)")
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_usage_checkpoints_end_ts` ON `usage_checkpoints` (`end_ts`)")
-            db.execSQL("CREATE TABLE IF NOT EXISTS `usage_coverage_gaps` (`id` TEXT NOT NULL, `profile_id` TEXT, `drive_id` TEXT NOT NULL, `start_ts` INTEGER NOT NULL, `end_ts` INTEGER NOT NULL, `affected_metrics` INTEGER NOT NULL, `reason` TEXT NOT NULL, `related_trip_id` INTEGER, `leg_id` TEXT, `odometer_start_km` REAL, `odometer_end_km` REAL, `odometer_start_provenance` TEXT, `odometer_end_provenance` TEXT, PRIMARY KEY(`id`))")
+            db.execSQL("CREATE TABLE IF NOT EXISTS `usage_coverage_gaps` (`id` TEXT NOT NULL, `profile_id` TEXT, `drive_id` TEXT NOT NULL, `start_ts` INTEGER NOT NULL, `end_ts` INTEGER NOT NULL, `affected_metrics` INTEGER NOT NULL, `reason` TEXT NOT NULL, `related_trip_id` INTEGER, `leg_id` TEXT, `recording_source` TEXT, `installation_id` TEXT, `odometer_start_km` REAL, `odometer_end_km` REAL, `odometer_start_provenance` TEXT, `odometer_end_provenance` TEXT, PRIMARY KEY(`id`))")
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_usage_coverage_gaps_drive_id` ON `usage_coverage_gaps` (`drive_id`)")
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_usage_coverage_gaps_start_ts` ON `usage_coverage_gaps` (`start_ts`)")
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_usage_coverage_gaps_end_ts` ON `usage_coverage_gaps` (`end_ts`)")
