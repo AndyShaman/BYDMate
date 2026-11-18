@@ -57,4 +57,14 @@ class UsageScopeAggregatorTest {
         assertEquals(4.0, result.metrics.getValue(UsageMetric.ENGINE_DISTANCE).amount, 0.0)
     }
 
+    @Test fun explicitLiveAuthorityReplacesOnlyProvenCheckpointMetrics() {
+        val checkpoint = record("cp", ReconciliationSource.NATIVE, 0, 10, "leg", mapOf(UsageMetric.DISTANCE to c(10.0), UsageMetric.FUEL to c(1.0)))
+        val live = record("live", ReconciliationSource.NATIVE, 0, 15, "leg", mapOf(UsageMetric.DISTANCE to c(15.0), UsageMetric.ELECTRICITY to c(3.0)))
+            .copy(supersedes = mapOf(UsageMetric.DISTANCE to setOf("cp")))
+        val result = UsageScopeAggregator().aggregate(listOf(checkpoint, live))
+        assertEquals(15.0, result.metrics.getValue(UsageMetric.DISTANCE).amount, 0.0)
+        assertEquals(1.0, result.metrics.getValue(UsageMetric.FUEL).amount, 0.0)
+        assertEquals(3.0, result.metrics.getValue(UsageMetric.ELECTRICITY).amount, 0.0)
+    }
+
 }

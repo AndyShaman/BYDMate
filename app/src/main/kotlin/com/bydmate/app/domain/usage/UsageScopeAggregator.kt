@@ -12,6 +12,8 @@ data class ScopeRecord(
     val driveId: String?,
     val generation: Long? = null,
     val snapshot: UsageSnapshot? = null,
+    /** Adapter-proven cumulative replacements, per metric, within one leg and generation. */
+    val supersedes: Map<UsageMetric, Set<String>> = emptyMap(),
 )
 
 data class ScopeGap(val startMs: Long, val endMs: Long, val metrics: Set<UsageMetric>, val driveId: String? = null) {
@@ -43,7 +45,20 @@ class UsageScopeAggregator(private val reconciler: UsageReconciler = UsageReconc
         val retained = relevant.filterNot { it.record.legId in deletedLegIds }
         val included = retained.filter { it.record.startMs >= fromMs && it.record.endMs <= toMs }
         val crossing = retained - included.toSet()
-        val selection = reconciler.selectMetrics(included.map { it.record })
+        val byId = included.associateBy { it.record.id }
+        val replaced = mutableMapOf<String, MutableSet<UsageMetric>>()
+        for (newer in included) for ((metric, ids) in newer.supersedes) for (id in ids) {
+            val older = byId[id] ?: continue
+            require(newer.record.id != id && newer.driveId != null && newer.driveId == older.driveId &&
+                newer.record.legId != null && newer.record.legId == older.record.legId &&
+                newer.generation != null && newer.generation == older.generation &&
+                newer.record.startMs == older.record.startMs && newer.record.endMs >= older.record.endMs &&
+                newer.record.metrics[metric]?.amountKnown == true && older.record.metrics.containsKey(metric))
+            replaced.getOrPut(id) { mutableSetOf() }.add(metric)
+        }
+        val selection = reconciler.selectMetrics(included.map { item ->
+            item.record.copy(metrics = item.record.metrics - replaced[item.record.id].orEmpty())
+        })
         val partial = crossing.flatMap { it.record.metrics.keys }.toSet() +
             gaps.filter { (driveId == null || it.driveId == driveId) && it.startMs < toMs && fromMs < it.endMs }.flatMap { it.metrics } +
             selection.reasons.keys
