@@ -11,6 +11,26 @@ data class UsageRoomBinding(val trip: TripEntity, val checkpoint: UsageCheckpoin
 
 /** Binds and reconciles a trip and checkpoint in one transaction. */
 class UsageRoomReconciler(private val db: AppDatabase) {
+    /** Retry a finalized row when its checkpoint arrives after the row. */
+    suspend fun reconcileCheckpoint(driveId: String, legId: String, installationId: String) = db.withTransaction {
+        val cp = db.usageCheckpointDao().get(driveId, legId) ?: return@withTransaction
+        if (cp.installationId != installationId || cp.status != "CLOSED" || cp.endTs == null) return@withTransaction
+        val candidates = db.tripDao().getAllSnapshot().filter { trip ->
+            if (trip.endTs == null) false
+            else if (trip.usageDriveId == driveId && trip.usageLegId == legId) true
+            else if (trip.usageDriveId != null || trip.usageLegId != null) false
+            else if (trip.source == TripSource.NATIVE_POLLING) cp.recordingSource.equals("native", true) && trip.startTs == cp.startTs
+            else if (trip.source == TripSource.ENERGYDATA && trip.endTs > trip.startTs && cp.endTs > cp.startTs) {
+                fun record(id: String, start: Long, end: Long, startKm: Double?, endKm: Double?, startProvenance: String?, endProvenance: String?, source: ReconciliationSource) =
+                    ReconciliationRecord(id, source, start, end, OdometerEdge(startKm, startProvenance == "observed"), OdometerEdge(endKm, endProvenance == "observed"))
+                val row = record("trip", trip.startTs, trip.endTs, trip.odometerStartKm, trip.odometerEndKm, trip.odometerStartProvenance, trip.odometerEndProvenance, ReconciliationSource.CAR)
+                val checkpoint = record("checkpoint", cp.startTs, cp.endTs, cp.odometerStartKm, cp.odometerEndKm, cp.odometerStartProvenance, cp.odometerEndProvenance, ReconciliationSource.NATIVE)
+                UsageReconciler().matchImported(row, listOf(checkpoint)) is BindingDecision.Bound
+            } else false
+        }
+        candidates.singleOrNull()?.let { reconcileTrip(it.id, installationId) }
+    }
+
     /** Supply the current drive ID to distinguish an interrupted active native checkpoint. */
     suspend fun reconcileTrip(tripId: Long, installationId: String, currentDriveId: String? = null): UsageRoomBinding? = db.withTransaction {
         var trip = db.tripDao().getById(tripId) ?: return@withTransaction null

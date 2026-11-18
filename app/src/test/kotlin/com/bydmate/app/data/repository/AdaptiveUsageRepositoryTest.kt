@@ -29,6 +29,42 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class AdaptiveUsageRepositoryTest {
+    @Test fun `checkpoint close reconciles a finalized row already written`() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val repo = AdaptiveUsageRepository(db, UsageProfileRepository(db), { "install" }, { 1000L }, { 101000L }, backgroundScope)
+            repo.startRun()
+            val leg = repo.openNative(500, 100000)
+            val id = db.tripDao().insert(com.bydmate.app.data.local.entity.TripEntity(
+                startTs = 100000, endTs = 102000, source = "native_polling", usageDriveId = leg.driveId,
+                usageLegId = leg.legId, fuelLiters = 1.0, fuelCoveredMs = 2000))
+            repo.closeNative(100000, 102000)
+            val cp = checkNotNull(db.usageCheckpointDao().get(leg.driveId, leg.legId))
+            assertEquals("TRIP", cp.fuelOwnership)
+            assertEquals(id, cp.fuelOwningTripId)
+            repo.stopRun()
+        } finally { db.close() }
+    }
+    @Test fun `failed checkpoint handoff rolls close back and retries without replay`() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val repo = AdaptiveUsageRepository(db, UsageProfileRepository(db), { "install" }, { 1000L }, { 101000L }, backgroundScope)
+            repo.startRun()
+            val leg = repo.openNative(500, 100000)
+            val id = db.tripDao().insert(com.bydmate.app.data.local.entity.TripEntity(
+                startTs = 100000, endTs = 102000, source = "native_polling", usageDriveId = leg.driveId,
+                usageLegId = leg.legId, fuelLiters = 1.0, fuelCoveredMs = 2000))
+            db.openHelper.writableDatabase.execSQL("CREATE TRIGGER reject_handoff BEFORE UPDATE ON usage_checkpoints WHEN NEW.fuel_ownership = 'TRIP' BEGIN SELECT RAISE(ABORT, 'injected'); END")
+            try { repo.closeNative(100000, 102000); fail("expected failure") } catch (_: android.database.sqlite.SQLiteException) { }
+            assertEquals("ACTIVE", db.usageCheckpointDao().get(leg.driveId, leg.legId)!!.status)
+            db.openHelper.writableDatabase.execSQL("DROP TRIGGER reject_handoff")
+            repo.retry()
+            val cp = checkNotNull(db.usageCheckpointDao().get(leg.driveId, leg.legId))
+            assertEquals("CLOSED", cp.status)
+            assertEquals(id, cp.fuelOwningTripId)
+            repo.stopRun()
+        } finally { db.close() }
+    }
     @Test fun `observations coalesce after failed writes and flush at thirty seconds`() = runTest {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
         try {

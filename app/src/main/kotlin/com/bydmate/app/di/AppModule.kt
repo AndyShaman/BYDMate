@@ -613,6 +613,8 @@ object AppModule {
     @Singleton
     @Suppress("LongParameterList") // one parameter per injected dependency
     fun provideTripRecorder(
+        @ApplicationContext context: Context,
+        db: AppDatabase,
         tripDao: TripDao,
         lastStateDao: LastStateDao,
         energyDataReader: EnergyDataReader,
@@ -626,6 +628,7 @@ object AppModule {
         deadDetector = deadDetector,
         batteryCapacityKwh = { settingsRepository.getBatteryCapacity() },
         kind = { vehicleKindMonitor.kind.value },
+        writeHybridTrip = { trip -> com.bydmate.app.data.usage.UsageTripWriter(db) { com.bydmate.app.data.repository.AdaptiveUsageRepository.installationId(context) }.insert(trip) },
     )
 
     @Provides

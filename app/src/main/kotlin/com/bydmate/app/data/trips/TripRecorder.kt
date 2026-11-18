@@ -26,6 +26,7 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
     private val now: () -> Long = { System.currentTimeMillis() },
     /** Car type; every DM-i branch below is behind HYBRID, EV and UNKNOWN take the old path. */
     private val kind: () -> VehicleKind = { VehicleKind.UNKNOWN },
+    private val writeHybridTrip: suspend (TripEntity) -> Long = { tripDao.insert(it) },
 ) {
     interface UsageHooks {
         suspend fun open(startMs: Long, resumed: Boolean): UsageLegIdentity?
@@ -285,7 +286,7 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
         if (hooks != null) usage {
             if (sourceSwitchEdge != null) hooks.sourceChanged(open.startTs, endTs) else hooks.close(open.startTs, endTs)
         }
-        tripDao.insert(
+        insertFinalized(
             TripEntity(
                 startTs = open.startTs,
                 // The hybrid edge drops OFF_AFTER_MS after the car stopped; the trip ends at the
@@ -323,6 +324,9 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
         endEdge.clear()
         lastStateDao.clearOpenTrip()
     }
+
+    private suspend fun insertFinalized(trip: TripEntity): Long =
+        if (kind() == VehicleKind.HYBRID) writeHybridTrip(trip) else tripDao.insert(trip)
 
     /** Call once before subscribing to the loop. */
     suspend fun reconcileColdStart(hooks: UsageHooks? = null) {
@@ -365,7 +369,7 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
                 state.tripStartFuelTotal, lastOn?.onFuelTotal, state.tripStartMileageHev, lastOn?.onMileageHev, distance,
             )
             val prior = hooks?.let { usage { it.prior(state.tripStartTs) } }
-            tripDao.insert(
+            insertFinalized(
                 TripEntity(
                     startTs = state.tripStartTs,
                     usageDriveId = prior?.driveId,

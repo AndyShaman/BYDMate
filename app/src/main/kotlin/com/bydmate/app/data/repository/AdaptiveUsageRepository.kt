@@ -346,7 +346,7 @@ class AdaptiveUsageRepository(
         val closed = cp.copy(endTs = endWallMs, status = "CLOSED")
         val gap = if (finishPendingGap) finishGap(cp.driveId, endWallMs) else null
         checkpoint = null; writer = null; rememberMetadata(closed); lastClosed = closed
-        enqueue { db.withTransaction { db.usageCheckpointDao().closeObservation(closed); if (gap != null) db.usageCoverageGapDao().insert(gap) } }
+        enqueue { db.withTransaction { db.usageCheckpointDao().closeObservation(closed); UsageRoomReconciler(db).reconcileCheckpoint(closed.driveId, closed.legId, install); if (gap != null) db.usageCoverageGapDao().insert(gap) } }
     }
     suspend fun hasTrackedDrive(sessionStartMs: Long): Boolean = mutex.withLock {
         flush()
@@ -365,7 +365,7 @@ class AdaptiveUsageRepository(
             if (leg.nativeOpenStartMs != null) lifecycle?.closeNative(leg.nativeOpenStartMs) else lifecycle?.closePassive()
         }
         checkpoint = null; writer = null; rememberMetadata(finalCheckpoint); lastClosed = null; lastClosedNative = null; lastClosedPassive = null; lastCompletedDrive = drive to endWallMs
-        enqueue { db.withTransaction { db.usageCheckpointDao().closeObservation(finalCheckpoint); if (pid != null) db.drivingUsageWindowDao().markDriveCompleted(pid, drive); if (gap != null) db.usageCoverageGapDao().insert(gap) } }
+        enqueue { db.withTransaction { db.usageCheckpointDao().closeObservation(finalCheckpoint); UsageRoomReconciler(db).reconcileCheckpoint(finalCheckpoint.driveId, finalCheckpoint.legId, install); if (pid != null) db.drivingUsageWindowDao().markDriveCompleted(pid, drive); if (gap != null) db.usageCoverageGapDao().insert(gap) } }
         publish()
     }
     private fun finishGap(driveId: String, end: Long): UsageCoverageGapEntity? {

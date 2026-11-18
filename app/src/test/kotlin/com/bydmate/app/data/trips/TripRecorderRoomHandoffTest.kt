@@ -1,0 +1,55 @@
+package com.bydmate.app.data.trips
+
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.bydmate.app.data.local.database.AppDatabase
+import com.bydmate.app.data.local.EnergyDataReader
+import com.bydmate.app.data.local.EnergyDataDeadDetector
+import com.bydmate.app.data.local.dao.LastStateDao
+import com.bydmate.app.data.nativestack.VehicleKind
+import com.bydmate.app.data.remote.diParsData
+import com.bydmate.app.data.repository.AdaptiveUsageRepository
+import com.bydmate.app.data.repository.UsageProfileRepository
+import com.bydmate.app.data.usage.UsageLegIdentity
+import com.bydmate.app.data.usage.UsageTripWriter
+import io.mockk.*
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29])
+class TripRecorderRoomHandoffTest {
+    @Test fun `native finalization transfers fuel after checkpoint close`() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            var now = 1000L
+            val repo = AdaptiveUsageRepository(db, UsageProfileRepository(db), { "install" }, { now }, { now }, backgroundScope)
+            repo.startRun()
+            val state = mockk<LastStateDao>(relaxed = true)
+            coEvery { state.openTrip(any(), any(), any(), any(), any(), any()) } returns 1
+            val writer = UsageTripWriter(db) { "install" }
+            val recorder = TripRecorder(db.tripDao(), state, mockk<EnergyDataReader> { every { isAvailable() } returns false },
+                mockk<EnergyDataDeadDetector>(relaxed = true), { 72.9 }, { now }, { VehicleKind.HYBRID },
+                writeHybridTrip = { writer.insert(it) })
+            var leg: UsageLegIdentity? = null
+            val hooks = object : TripRecorder.UsageHooks {
+                override suspend fun open(startMs: Long, resumed: Boolean) = repo.openNative(500, startMs).also { leg = it }
+                override suspend fun close(startMs: Long, endMs: Long) { repo.closeNative(startMs, endMs) }
+            }
+            val on = diParsData(powerState = 2, mileage = 1000.0, soc = 60).copy(fuelTotalL = 10.0)
+            recorder.consume(on, hooks)
+            now = 11_000; recorder.consume(on.copy(mileage = 1010.0, fuelTotalL = 11.0), hooks)
+            now = 102_000; recorder.consume(on.copy(powerState = 0, mileage = 1010.0, fuelTotalL = 11.0), hooks)
+            val row = db.tripDao().getAllSnapshot().single()
+            val cp = db.usageCheckpointDao().get(leg!!.driveId, leg!!.legId)!!
+            assertEquals(1.0, row.fuelLiters!!, 0.0)
+            assertEquals("TRIP", cp.fuelOwnership)
+            assertEquals(row.id, cp.fuelOwningTripId)
+            repo.stopRun()
+        } finally { db.close() }
+    }
+}
