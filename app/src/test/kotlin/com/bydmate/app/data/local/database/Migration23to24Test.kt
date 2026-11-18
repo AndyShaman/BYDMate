@@ -42,6 +42,9 @@ class Migration23to24Test {
             db.query("SELECT distance_known_subtotal, observed_duration_ms, distance_missing_interval, duration_missing_interval, fuel_distance_matched_amount, electric_distance_matched_amount, engine_distance_matched_amount FROM usage_checkpoints WHERE drive_id = 'defaults'").use { c ->
                 assertTrue(c.moveToFirst()); assertEquals(12.5, c.getDouble(0), 0.0); assertEquals(1000, c.getInt(1)); assertEquals(1, c.getInt(2)); assertEquals(1, c.getInt(3)); assertEquals(0.5, c.getDouble(4), 0.0); assertEquals(1.5, c.getDouble(5), 0.0); assertEquals(2.5, c.getDouble(6), 0.0)
             }
+            db.query("SELECT profile_id FROM usage_checkpoints WHERE drive_id = 'defaults'").use { c -> assertTrue(c.moveToFirst()); assertTrue(c.isNull(0)) }
+            db.execSQL("INSERT INTO usage_coverage_gaps (id, drive_id, start_ts, end_ts, affected_metrics, reason) VALUES ('g','d',10,20,7,'unknown')")
+            db.query("SELECT profile_id, leg_id FROM usage_coverage_gaps WHERE id='g'").use { c -> assertTrue(c.moveToFirst()); assertTrue(c.isNull(0)); assertTrue(c.isNull(1)) }
             db.query("SELECT recording_source FROM usage_checkpoints WHERE drive_id = 'defaults'").use { c -> assertTrue(c.moveToFirst()); assertEquals("unknown", c.getString(0)) }
             db.query("SELECT fresh_rpm_count, fresh_fuel_count, fresh_soc_count, fresh_hev_count, sampling_gap_count, rejection_counts_json, last_rejection_reason, observation_run_id FROM usage_checkpoints WHERE drive_id = 'defaults'").use { c ->
                 assertTrue(c.moveToFirst())

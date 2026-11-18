@@ -66,4 +66,5 @@ data class UsageCheckpointEntity(
     @ColumnInfo(name = "fuel_distance_matched_amount") val fuelDistanceMatchedAmount: Double? = null,
     @ColumnInfo(name = "electric_distance_matched_amount") val electricDistanceMatchedAmount: Double? = null,
     @ColumnInfo(name = "engine_distance_matched_amount") val engineDistanceMatchedAmount: Double? = null,
+    @ColumnInfo(name = "profile_id") val profileId: String? = null,
 )

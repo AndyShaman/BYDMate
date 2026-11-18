@@ -161,7 +161,7 @@ class AdaptiveUsageRepository(
             mutex.withLock { expireReading(); publish() }
         }
     }
-    private suspend fun prune() { db.drivingUsageWindowDao().retain(wall() - UsagePolicy.MAX_HISTORY_AGE_DAYS * 86_400_000L); lastPrune = wall() }
+    private suspend fun prune() { com.bydmate.app.data.usage.UsageExpiry(db).expire(wall()); db.drivingUsageWindowDao().retain(wall() - UsagePolicy.MAX_HISTORY_AGE_DAYS * 86_400_000L); lastPrune = wall() }
     private suspend fun flush() {
         pending.drain { it() }
     }
@@ -216,7 +216,7 @@ class AdaptiveUsageRepository(
         publish(); id
     }
     private fun newCheckpoint(id: UsageLegIdentity, start: Long, missing: Boolean) = UsageCheckpointEntity(
-        driveId = id.driveId, legId = id.legId, installationId = install, generation = 0, startTs = start,
+        driveId = id.driveId, legId = id.legId, installationId = install, generation = 0, profileId = profile?.id, startTs = start,
         odometerStartProvenance = "MISSING", odometerEndProvenance = "MISSING", status = "ACTIVE",
         recordingSource = if (id.nativeOpenStartMs != null) "native" else "passive",
         fuelOwnership = "UNKNOWN", electricOwnership = "UNKNOWN", engineDistanceProvenance = "MISSING",
