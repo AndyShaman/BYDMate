@@ -76,6 +76,7 @@ class HistoryImporterCountersTest {
         counterSnapshotDao = counters,
         counterSnapshotWriter = com.bydmate.app.data.trips.CounterSnapshotWriter(db.counterSnapshotDao()),
         lastStateDao = db.lastStateDao(),
+        db = db,
     )
 
     private suspend fun insertTrip(kwh: Double? = 6.0, source: String = "energydata"): Long =
@@ -99,6 +100,35 @@ class HistoryImporterCountersTest {
         db.tariffPeriodDao().update(db.tariffPeriodDao().getAllAsc().single().copy(fuelPricePerLiter = price))
     }
 
+    @Test fun `late counters transfer fuel ownership to a bound imported trip`() = runBlocking {
+        val installation = com.bydmate.app.data.repository.AdaptiveUsageRepository.installationId(ApplicationProvider.getApplicationContext())
+        db.usageCheckpointDao().upsert(com.bydmate.app.data.local.entity.UsageCheckpointEntity(
+            driveId = "drive", legId = "leg", installationId = installation, generation = 0,
+            startTs = start, endTs = end, odometerStartProvenance = "observed", odometerEndProvenance = "observed",
+            status = "CLOSED", recordingSource = "native", fuelOwnership = "CHECKPOINT", electricOwnership = "CHECKPOINT", engineDistanceProvenance = "CONTINUOUS"))
+        val id = db.tripDao().insert(TripEntity(startTs = start, endTs = end, distanceKm = 40.0, source = "energydata",
+            usageDriveId = "drive", usageLegId = "leg"))
+        snapshot(start, 302.4, 3812.0); snapshot(end, 305.2, 3850.0)
+        importer(VehicleKind.HYBRID).attachCounters()
+        assertEquals(id, db.usageCheckpointDao().get("drive", "leg")!!.fuelOwningTripId)
+    }
+    @Test fun `failed late counter handoff rolls back and next attachment retries`() = runBlocking {
+        val installation = com.bydmate.app.data.repository.AdaptiveUsageRepository.installationId(ApplicationProvider.getApplicationContext())
+        db.usageCheckpointDao().upsert(com.bydmate.app.data.local.entity.UsageCheckpointEntity(
+            driveId = "drive", legId = "leg", installationId = installation, generation = 0,
+            startTs = start, endTs = end, odometerStartProvenance = "observed", odometerEndProvenance = "observed",
+            status = "CLOSED", recordingSource = "native", fuelOwnership = "CHECKPOINT", electricOwnership = "CHECKPOINT", engineDistanceProvenance = "CONTINUOUS"))
+        val id = db.tripDao().insert(TripEntity(startTs = start, endTs = end, distanceKm = 40.0, source = "energydata",
+            usageDriveId = "drive", usageLegId = "leg"))
+        snapshot(start, 302.4, 3812.0); snapshot(end, 305.2, 3850.0)
+        db.openHelper.writableDatabase.execSQL("CREATE TRIGGER reject_handoff BEFORE UPDATE ON usage_checkpoints WHEN NEW.fuel_ownership = 'TRIP' BEGIN SELECT RAISE(ABORT, 'injected'); END")
+        importer(VehicleKind.HYBRID).attachCounters()
+        assertNull(trip(id).fuelLiters)
+        db.openHelper.writableDatabase.execSQL("DROP TRIGGER reject_handoff")
+        importer(VehicleKind.HYBRID).attachCounters()
+        assertEquals(2.8, trip(id).fuelLiters!!, 1e-9)
+        assertEquals(id, db.usageCheckpointDao().get("drive", "leg")!!.fuelOwningTripId)
+    }
     @Test fun `a snapshot pair inside the window gives the trip its litres`() = runBlocking {
         val id = insertTrip()
         snapshot(start - 60_000L, 302.4, 3812.0)

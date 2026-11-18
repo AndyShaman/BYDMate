@@ -2,6 +2,10 @@ package com.bydmate.app.data.local
 
 import android.content.Context
 import android.util.Log
+import androidx.room.withTransaction
+import com.bydmate.app.data.local.database.AppDatabase
+import com.bydmate.app.data.usage.UsageRoomReconciler
+import com.bydmate.app.data.repository.AdaptiveUsageRepository
 import com.bydmate.app.data.local.dao.CounterSnapshotDao
 import com.bydmate.app.data.local.dao.IdleDrainDao
 import com.bydmate.app.data.local.dao.LastStateDao
@@ -49,7 +53,28 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
     private val counterSnapshotDao: CounterSnapshotDao,
     private val counterSnapshotWriter: CounterSnapshotWriter,
     private val lastStateDao: LastStateDao,
+    private val db: AppDatabase? = null,
 ) {
+    private suspend fun <T> hybridWrite(block: suspend () -> Pair<T, Long?>): T {
+        val database = db
+        if (vehicleKind.kind.value != VehicleKind.HYBRID || database == null) return block().first
+        return database.withTransaction {
+            val (result, id) = block()
+            if (id != null) UsageRoomReconciler(database).reconcileTrip(id, AdaptiveUsageRepository.installationId(context))
+            result
+        }
+    }
+
+    private suspend fun insertImportedTrip(trip: TripEntity): Long = hybridWrite {
+        val id = tripRepository.insertTrip(trip)
+        id to id
+    }
+
+    private suspend fun updateImportedTrip(snapshot: TripEntity, updated: TripEntity): Boolean = hybridWrite {
+        val changed = tripRepository.updateImportedTrip(snapshot, updated)
+        changed to snapshot.id.takeIf { changed }
+    }
+
     companion object {
         private const val TAG = "HistoryImporter"
         private const val MIN_TRIP_DURATION_SEC = 30L
@@ -202,7 +227,7 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
                     existingByTime.socStart, existingByTime.socEnd, capacity)
                 if (kwh != byd.electricityKwh) implausibleKwh++
                 val per100 = TripEnergySanity.per100For(kwh, byd.tripKm)
-                check(tripRepository.updateImportedTrip(existingByTime, existingByTime.copy(
+                check(updateImportedTrip(existingByTime, existingByTime.copy(
                     source = "energydata",
                     bydId = byd.id,
                     distanceKm = byd.tripKm,
@@ -270,7 +295,7 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
             if (kwh != byd.electricityKwh) implausibleKwh++
             val kwhPer100km = TripEnergySanity.per100For(kwh, byd.tripKm)
 
-            tripRepository.insertTrip(
+            insertImportedTrip(
                 TripEntity(
                     startTs = startTsMs,
                     endTs = endTsMs,
@@ -357,7 +382,7 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
                 val sane = saneKwh(
                     trip.bydId, raw, trip.distanceKm, trip.socStart, trip.socEnd, capacity)
                 if (sane == raw) continue
-                check(tripRepository.updateImportedTrip(trip, trip.copy(
+                check(updateImportedTrip(trip, trip.copy(
                     kwhConsumed = sane,
                     kwhPer100km = TripEnergySanity.per100For(sane, trip.distanceKm),
                     cost = null // will be recalculated by calculateMissingCosts()
@@ -467,12 +492,20 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
                 val start = counterSnapshotDao.nearest(trip.startTs, COUNTER_EDGE_WINDOW_MS) ?: continue
                 val end = counterSnapshotDao.nearest(endTs, COUNTER_EDGE_WINDOW_MS) ?: continue
                 if (end.ts <= start.ts) continue
-                attached += tripDao.attachCountersIfUnchanged(
-                    trip.id, trip.startTs, endTs, trip.distanceKm,
-                    TripFuel.liters(start.fuelTotal, end.fuelTotal),
-                    TripFuel.hevKm(start.mileageHev, end.mileageHev, trip.distanceKm),
-                    start.fuelTotal, end.fuelTotal, start.mileageHev, end.mileageHev,
-                )
+                val liters = TripFuel.liters(start.fuelTotal, end.fuelTotal)
+                attached += hybridWrite {
+                    val before = tripDao.getById(trip.id)
+                    val changed = tripDao.attachCountersIfUnchanged(
+                        trip.id, trip.startTs, endTs, trip.distanceKm, liters,
+                        TripFuel.hevKm(start.mileageHev, end.mileageHev, trip.distanceKm),
+                        start.fuelTotal, end.fuelTotal, start.mileageHev, end.mileageHev,
+                    )
+                    if (changed != 0 && liters != null && before != null && before.fuelLiters == null &&
+                        before.fuelTotalStart == null && before.fuelTotalEnd == null) {
+                        tripDao.setFuelCoverageIfCountersMatch(trip.id, start.fuelTotal, end.fuelTotal, end.ts - start.ts)
+                    }
+                    changed to trip.id.takeIf { changed != 0 }
+                }
             }
             Log.d(TAG, "attachCounters: $attached trips")
         } catch (e: Exception) {
@@ -517,7 +550,7 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
                         byd.id, byd.electricityKwh, byd.tripKm,
                         match.socStart, match.socEnd, capacity)
                     val per100 = TripEnergySanity.per100For(kwh, byd.tripKm)
-                    check(tripRepository.updateImportedTrip(match, match.copy(
+                    check(updateImportedTrip(match, match.copy(
                         source = "energydata",
                         bydId = byd.id,
                         distanceKm = byd.tripKm,
@@ -531,7 +564,7 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
                         byd.id, byd.electricityKwh, byd.tripKm, null, null, capacity)
                     val kwhPer100km = TripEnergySanity.per100For(kwh, byd.tripKm)
 
-                    tripRepository.insertTrip(TripEntity(
+                    insertImportedTrip(TripEntity(
                         startTs = startTsMs,
                         endTs = endTsMs,
                         distanceKm = byd.tripKm,
@@ -680,7 +713,7 @@ class HistoryImporter @Inject @Suppress("LongParameterList") constructor( // Hil
 
                 // Only update if values actually differ
                 if (oldKwh != newKwh) {
-                    check(tripRepository.updateImportedTrip(trip, trip.copy(
+                    check(updateImportedTrip(trip, trip.copy(
                         kwhConsumed = newKwh,
                         kwhPer100km = newPer100,
                         cost = null // will be recalculated by calculateMissingCosts()

@@ -39,6 +39,11 @@ interface TripDao {
     suspend fun attachCountersIfUnchanged(id: Long, startTs: Long, endTs: Long, distanceKm: Double?,
         liters: Double?, hevKm: Double?, fuelStart: Double?, fuelEnd: Double?, hevStart: Double?, hevEnd: Double?): Int
 
+    @Query("""UPDATE trips SET fuel_covered_ms = :coveredMs
+        WHERE id = :id AND fuel_covered_ms IS NULL AND fuel_liters IS NOT NULL
+          AND fuel_total_start IS :fuelStart AND fuel_total_end IS :fuelEnd""")
+    suspend fun setFuelCoverageIfCountersMatch(id: Long, fuelStart: Double?, fuelEnd: Double?, coveredMs: Long): Int
+
     @Query("SELECT * FROM trips ORDER BY start_ts DESC")
     fun getAll(): Flow<List<TripEntity>>
 
