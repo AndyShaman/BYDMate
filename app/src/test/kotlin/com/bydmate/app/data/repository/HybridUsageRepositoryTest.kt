@@ -87,6 +87,50 @@ class HybridUsageRepositoryTest {
             assertTrue(fuel.hasUnknown)
         } finally { db.close() }
     }
+    @Test fun `idle fuel keeps matched zero distance while missing electricity stays unknown`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            db.usageCheckpointDao().upsert(checkpoint().copy(fuelKnownSubtotal = 0.4, fuelCoveredKm = 0.0,
+                fuelCoveredMs = 1000, fuelDistanceMatchedAmount = 0.4))
+            val result = HybridUsageRepository(db).recordedOverall()
+            val fuel = result.metrics.getValue(UsageMetric.FUEL)
+            assertEquals(0.4, fuel.amount, 0.0)
+            assertNull(fuel.per100Km())
+            assertFalse(result.metrics.getValue(UsageMetric.ELECTRICITY).amountKnown)
+        } finally { db.close() }
+    }
+    @Test fun `suppressed checkpoints do not contribute`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            db.usageCheckpointDao().upsert(checkpoint().copy(status = "SUPPRESSED", fuelKnownSubtotal = 1.0))
+            assertFalse(HybridUsageRepository(db).recordedOverall().metrics.containsKey(UsageMetric.FUEL))
+        } finally { db.close() }
+    }
+    @Test fun `engine distance is independent of fuel ownership`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            db.tripDao().insert(TripEntity(startTs = 1000, endTs = 2000, fuelLiters = 1.0,
+                usageDriveId = "d", usageLegId = "l"))
+            db.usageCheckpointDao().upsert(checkpoint().copy(engineDistanceAmount = 3.0,
+                engineDistanceProvenance = "CONTINUOUS"))
+            val result = HybridUsageRepository(db).recordedOverall()
+            assertEquals(1.0, result.metrics.getValue(UsageMetric.FUEL).amount, 0.0)
+            assertEquals(3.0, result.metrics.getValue(UsageMetric.ENGINE_DISTANCE).amount, 0.0)
+        } finally { db.close() }
+    }
+    @Test fun `final native metrics and checkpoint are counted once`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            db.tripDao().insert(TripEntity(startTs = 1000, endTs = 2000, source = "native_polling", distanceKm = 10.0,
+                kwhConsumed = 2.0, usageDriveId = "d", usageLegId = "l"))
+            db.usageCheckpointDao().upsert(checkpoint().copy(distanceKnownSubtotal = 10.0,
+                electricKnownSubtotal = 2.0, fuelKnownSubtotal = 1.0))
+            val result = HybridUsageRepository(db).recordedOverall()
+            assertEquals(10.0, result.metrics.getValue(UsageMetric.DISTANCE).amount, 0.0)
+            assertEquals(2.0, result.metrics.getValue(UsageMetric.ELECTRICITY).amount, 0.0)
+            assertEquals(1.0, result.metrics.getValue(UsageMetric.FUEL).amount, 0.0)
+        } finally { db.close() }
+    }
     private fun checkpoint() = UsageCheckpointEntity(driveId = "d", legId = "l", installationId = "i", generation = 1,
         startTs = 1000, endTs = 2000, odometerStartProvenance = "missing", odometerEndProvenance = "missing",
         status = "CLOSED", recordingSource = "native", fuelOwnership = "CHECKPOINT", electricOwnership = "CHECKPOINT", engineDistanceProvenance = "unknown")
