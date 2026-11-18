@@ -59,4 +59,11 @@ data class UsageCheckpointEntity(
     @ColumnInfo(name = "last_rejection_reason") val lastRejectionReason: String? = null,
     @ColumnInfo(name = "observation_run_id") val observationRunId: String? = null,
 
+    @ColumnInfo(name = "distance_known_subtotal") val distanceKnownSubtotal: Double? = null,
+    @ColumnInfo(name = "observed_duration_ms") val observedDurationMs: Long? = null,
+    @ColumnInfo(name = "distance_missing_interval", defaultValue = "0") val distanceMissingInterval: Boolean = false,
+    @ColumnInfo(name = "duration_missing_interval", defaultValue = "0") val durationMissingInterval: Boolean = false,
+    @ColumnInfo(name = "fuel_distance_matched_amount") val fuelDistanceMatchedAmount: Double? = null,
+    @ColumnInfo(name = "electric_distance_matched_amount") val electricDistanceMatchedAmount: Double? = null,
+    @ColumnInfo(name = "engine_distance_matched_amount") val engineDistanceMatchedAmount: Double? = null,
 )

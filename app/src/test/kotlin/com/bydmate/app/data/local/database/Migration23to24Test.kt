@@ -22,6 +22,13 @@ class Migration23to24Test {
                 odometer_start_provenance, odometer_end_provenance, status, fuel_ownership,
                 electric_ownership, engine_distance_provenance)
                 VALUES ('defaults','l','i',1,10,'missing','missing','active','unknown','unknown','missing')""")
+            db.query("SELECT distance_known_subtotal, observed_duration_ms, distance_missing_interval, duration_missing_interval, fuel_distance_matched_amount, electric_distance_matched_amount, engine_distance_matched_amount FROM usage_checkpoints WHERE drive_id = 'defaults'").use { c ->
+                assertTrue(c.moveToFirst()); assertTrue(c.isNull(0)); assertTrue(c.isNull(1)); assertEquals(0, c.getInt(2)); assertEquals(0, c.getInt(3)); (4..6).forEach { assertTrue(c.isNull(it)) }
+            }
+            db.execSQL("UPDATE usage_checkpoints SET distance_known_subtotal=12.5, observed_duration_ms=1000, distance_missing_interval=1, duration_missing_interval=1, fuel_distance_matched_amount=0.5, electric_distance_matched_amount=1.5, engine_distance_matched_amount=2.5 WHERE drive_id='defaults'")
+            db.query("SELECT distance_known_subtotal, observed_duration_ms, distance_missing_interval, duration_missing_interval, fuel_distance_matched_amount, electric_distance_matched_amount, engine_distance_matched_amount FROM usage_checkpoints WHERE drive_id = 'defaults'").use { c ->
+                assertTrue(c.moveToFirst()); assertEquals(12.5, c.getDouble(0), 0.0); assertEquals(1000, c.getInt(1)); assertEquals(1, c.getInt(2)); assertEquals(1, c.getInt(3)); assertEquals(0.5, c.getDouble(4), 0.0); assertEquals(1.5, c.getDouble(5), 0.0); assertEquals(2.5, c.getDouble(6), 0.0)
+            }
             db.query("SELECT recording_source FROM usage_checkpoints WHERE drive_id = 'defaults'").use { c -> assertTrue(c.moveToFirst()); assertEquals("unknown", c.getString(0)) }
             db.query("SELECT fresh_rpm_count, fresh_fuel_count, fresh_soc_count, fresh_hev_count, sampling_gap_count, rejection_counts_json, last_rejection_reason, observation_run_id FROM usage_checkpoints WHERE drive_id = 'defaults'").use { c ->
                 assertTrue(c.moveToFirst())
@@ -72,6 +79,9 @@ class Migration23to24Test {
         }
         helper.runMigrationsAndValidate(name, 24, true, AppModule.MIGRATION_23_24).use { db ->
             db.query("SELECT count(*), sum(distance_km), sum(fuel_liters), count(fuel_covered_km) FROM trips").use { c -> c.moveToFirst(); assertEquals(2, c.getInt(0)); assertEquals(52.0, c.getDouble(1), 0.0); assertEquals(4.0, c.getDouble(2), 0.0); assertEquals(0, c.getInt(3)) }
+            db.query("SELECT fuel_distance_matched_amount, electric_distance_matched_amount, engine_distance_matched_amount, engine_covered_km, engine_covered_ms FROM trips").use { c ->
+                while (c.moveToNext()) (0..4).forEach { assertTrue(c.isNull(it)) }
+            }
             db.query("SELECT value FROM settings WHERE `key` = 'trip1_reset_ts'").use { c -> c.moveToFirst(); assertEquals("123", c.getString(0)) }
             db.query("SELECT fuel_total FROM counter_snapshots").use { c -> c.moveToFirst(); assertEquals(42.0, c.getDouble(0), 0.0) }
             db.query("SELECT home_rate FROM tariff_periods").use { c -> c.moveToFirst(); assertEquals(0.2, c.getDouble(0), 0.0) }

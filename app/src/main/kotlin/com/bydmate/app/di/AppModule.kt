@@ -408,6 +408,11 @@ object AppModule {
 
     internal val MIGRATION_23_24 = object : Migration(23, 24) {
         override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE trips ADD COLUMN fuel_distance_matched_amount REAL")
+            db.execSQL("ALTER TABLE trips ADD COLUMN electric_distance_matched_amount REAL")
+            db.execSQL("ALTER TABLE trips ADD COLUMN engine_distance_matched_amount REAL")
+            db.execSQL("ALTER TABLE trips ADD COLUMN engine_covered_km REAL")
+            db.execSQL("ALTER TABLE trips ADD COLUMN engine_covered_ms INTEGER")
             db.execSQL("ALTER TABLE trips ADD COLUMN usage_drive_id TEXT")
             db.execSQL("ALTER TABLE trips ADD COLUMN usage_leg_id TEXT")
             db.execSQL("ALTER TABLE trips ADD COLUMN fuel_covered_km REAL")
@@ -423,6 +428,13 @@ object AppModule {
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_driving_usage_windows_end_ts` ON `driving_usage_windows` (`end_ts`)")
             db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_driving_usage_windows_profile_id_drive_id_source_start_ts_end_ts` ON `driving_usage_windows` (`profile_id`, `drive_id`, `source`, `start_ts`, `end_ts`)")
             db.execSQL("CREATE TABLE IF NOT EXISTS `usage_checkpoints` (`drive_id` TEXT NOT NULL, `leg_id` TEXT NOT NULL, `installation_id` TEXT NOT NULL, `generation` INTEGER NOT NULL, `start_ts` INTEGER NOT NULL, `end_ts` INTEGER, `odometer_start_km` REAL, `odometer_end_km` REAL, `odometer_start_provenance` TEXT NOT NULL, `odometer_end_provenance` TEXT NOT NULL, `status` TEXT NOT NULL, `recording_source` TEXT NOT NULL DEFAULT 'unknown', `last_producer_ms` INTEGER, `last_wall_ts` INTEGER, `fuel_first_counter` REAL, `fuel_last_counter` REAL, `fuel_known_subtotal` REAL, `fuel_covered_km` REAL, `fuel_covered_ms` INTEGER, `fuel_missing_interval` INTEGER NOT NULL DEFAULT 0, `fuel_ownership` TEXT NOT NULL, `fuel_owning_trip_id` INTEGER, `electric_first_counter` REAL, `electric_last_counter` REAL, `electric_known_subtotal` REAL, `electric_covered_km` REAL, `electric_covered_ms` INTEGER, `electric_missing_interval` INTEGER NOT NULL DEFAULT 0, `electric_ownership` TEXT NOT NULL, `electric_owning_trip_id` INTEGER, `engine_distance_start` REAL, `engine_distance_end` REAL, `engine_distance_amount` REAL, `engine_distance_covered_km` REAL, `engine_distance_covered_ms` INTEGER, `engine_distance_provenance` TEXT NOT NULL, `latest_soc` INTEGER, `latest_rpm` INTEGER, `latest_fuel_counter` REAL, `low_km` REAL, `medium_km` REAL, `high_km` REAL, `stationary_ms` INTEGER, `moving_ms` INTEGER, `temperature_sum_c_ms` REAL, `temperature_ms` INTEGER, `fresh_rpm_count` INTEGER NOT NULL DEFAULT 0, `fresh_fuel_count` INTEGER NOT NULL DEFAULT 0, `fresh_soc_count` INTEGER NOT NULL DEFAULT 0, `fresh_hev_count` INTEGER NOT NULL DEFAULT 0, `sampling_gap_count` INTEGER NOT NULL DEFAULT 0, `rejection_counts_json` TEXT NOT NULL DEFAULT '{}', `last_rejection_reason` TEXT, `observation_run_id` TEXT, PRIMARY KEY(`drive_id`, `leg_id`))")
+            db.execSQL("ALTER TABLE usage_checkpoints ADD COLUMN distance_known_subtotal REAL")
+            db.execSQL("ALTER TABLE usage_checkpoints ADD COLUMN observed_duration_ms INTEGER")
+            db.execSQL("ALTER TABLE usage_checkpoints ADD COLUMN distance_missing_interval INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE usage_checkpoints ADD COLUMN duration_missing_interval INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE usage_checkpoints ADD COLUMN fuel_distance_matched_amount REAL")
+            db.execSQL("ALTER TABLE usage_checkpoints ADD COLUMN electric_distance_matched_amount REAL")
+            db.execSQL("ALTER TABLE usage_checkpoints ADD COLUMN engine_distance_matched_amount REAL")
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_usage_checkpoints_drive_id` ON `usage_checkpoints` (`drive_id`)")
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_usage_checkpoints_start_ts` ON `usage_checkpoints` (`start_ts`)")
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_usage_checkpoints_end_ts` ON `usage_checkpoints` (`end_ts`)")

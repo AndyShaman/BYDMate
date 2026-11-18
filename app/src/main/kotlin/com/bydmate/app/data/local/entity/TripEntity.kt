@@ -53,4 +53,9 @@ data class TripEntity(
     @ColumnInfo(name = "electric_covered_km") val electricCoveredKm: Double? = null,
     @ColumnInfo(name = "electric_covered_ms") val electricCoveredMs: Long? = null,
     @ColumnInfo(name = "usage_coverage_flags") val usageCoverageFlags: Long? = null,
+    @ColumnInfo(name = "fuel_distance_matched_amount") val fuelDistanceMatchedAmount: Double? = null,
+    @ColumnInfo(name = "electric_distance_matched_amount") val electricDistanceMatchedAmount: Double? = null,
+    @ColumnInfo(name = "engine_distance_matched_amount") val engineDistanceMatchedAmount: Double? = null,
+    @ColumnInfo(name = "engine_covered_km") val engineCoveredKm: Double? = null,
+    @ColumnInfo(name = "engine_covered_ms") val engineCoveredMs: Long? = null,
 )

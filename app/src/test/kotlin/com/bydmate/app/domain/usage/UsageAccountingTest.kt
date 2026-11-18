@@ -4,6 +4,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class UsageAccountingTest {
+    @Test fun unmatchedFuelDoesNotInflateDistanceMatchedRate() {
+        val state = MetricCounterState().observe(10.0, 0.0, 0)
+            .observe(11.0, 0.0, 1000, distanceKnown = false)
+            .observe(12.0, 0.0, 1000, distanceKnown = false)
+            .observe(13.0, 10.0, 1000)
+        assertEquals(3.0, state.coverage.amount, 0.0)
+        assertEquals(1.0, state.coverage.distanceMatchedAmount!!, 0.0)
+        assertEquals(10.0, state.coverage.per100Km()!!, 0.0)
+        assertFalse(MetricCounterState().coverage.amountKnown)
+        assertTrue(MetricCounterState().observe(1.0, 0.0, 0).observe(1.0, 0.0, 1).coverage.amountKnown)
+    }
+    @Test fun idleFuelContributesToNextDistanceRate() {
+        val state = MetricCounterState().observe(10.0, 0.0, 0).observe(10.1, 0.0, 1000).observe(11.1, 10.0, 1000)
+        assertEquals(11.0, state.coverage.per100Km()!!, 1e-9)
+    }
     @Test fun syntheticPartialFuelUsesCoveredDistance() {
         val metric = MetricCoverage(amount = 5.0, coveredKm = 100.0, coveredMs = 10_000, hasUnknown = true)
         assertEquals(5.0, metric.per100Km()!!, 0.00001)

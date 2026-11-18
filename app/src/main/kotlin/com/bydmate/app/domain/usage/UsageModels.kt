@@ -88,7 +88,9 @@ data class DrivingUsageWindow(
 )
 data class UsageSnapshot(val wallTimeMs: Long, val monotonicTimeMs: Long, val distanceKm: Double,
     val durationMs: Long, val fuel: MetricCoverage, val electricity: MetricCoverage,
-    val engineDistance: MetricCoverage)
+    val engineDistance: MetricCoverage, val distanceKnown: Boolean = true, val distanceHasUnknown: Boolean = false,
+    val durationKnown: Boolean = true, val durationHasUnknown: Boolean = false,
+    val driveId: String? = null, val legId: String? = null, val observationRunId: String? = null, val generation: Long? = null)
 data class RangeEvidence(val evidence: Evidence, val basis: ConditionsBasis, val windows: Int, val drives: Int, val coveredKm: Double)
 data class RangeEstimate(val kilometres: Double?, val consumption: Double?, val evidence: RangeEvidence?, val reason: WithholdingReason?, val historicalVariationKm: ClosedFloatingPointRange<Double>? = null)
 
