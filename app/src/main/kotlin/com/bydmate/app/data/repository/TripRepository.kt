@@ -34,7 +34,10 @@ class TripRepository @Inject constructor(
     }
 
     suspend fun updateTrip(trip: TripEntity) {
-        tripDao.update(trip)
+        db.withTransaction {
+            val current = tripDao.getById(trip.id) ?: return@withTransaction
+            tripDao.update(trip.copy(observedEvidence = current.observedEvidence))
+        }
         invalidateEmaCache()
     }
 

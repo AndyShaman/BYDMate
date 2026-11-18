@@ -1,6 +1,7 @@
 package com.bydmate.app.data.local.entity
 
 import androidx.room.ColumnInfo
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -62,4 +63,5 @@ data class TripEntity(
     @ColumnInfo(name = "engine_distance_matched_amount") val engineDistanceMatchedAmount: Double? = null,
     @ColumnInfo(name = "engine_covered_km") val engineCoveredKm: Double? = null,
     @ColumnInfo(name = "engine_covered_ms") val engineCoveredMs: Long? = null,
+    @Embedded(prefix = "observed_") val observedEvidence: ObservedTripEvidence? = null,
 )

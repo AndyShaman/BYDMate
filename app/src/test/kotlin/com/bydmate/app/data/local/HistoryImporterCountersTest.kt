@@ -291,6 +291,20 @@ class HistoryImporterCountersTest {
         assertEquals(2, db.tripDao().getCount())
     }
 
+    @Test fun `late full counters preserve separate observed evidence`() = runBlocking {
+        val id = insertTrip()
+        val evidence = com.bydmate.app.data.local.entity.ObservedTripEvidence(fuelKnownSubtotal = 0.0,
+            fuelCoveredKm = 0.0, fuelCoveredMs = 1000, fuelDistanceMatchedAmount = 0.0, fuelMissingInterval = true)
+        db.tripDao().update(trip(id).copy(observedEvidence = evidence, usageDriveId = "drive", usageLegId = "leg"))
+        snapshot(start, 302.4, 3812.0)
+        snapshot(end, 305.2, 3850.0)
+        importer(VehicleKind.HYBRID).attachCounters()
+        assertEquals(2.8, trip(id).fuelLiters!!, 1e-9)
+        assertEquals(evidence, trip(id).observedEvidence)
+        assertEquals("drive", trip(id).usageDriveId)
+        assertEquals("leg", trip(id).usageLegId)
+    }
+
     @Test fun `existing fuel without baseline survives while missing engine distance attaches`() = runBlocking {
         val id = insertTrip()
         db.tripDao().update(trip(id).copy(fuelLiters = 7.0))

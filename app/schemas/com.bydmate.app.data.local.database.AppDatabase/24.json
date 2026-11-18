@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 24,
-    "identityHash": "f61b075633eb60637d59617efda88da4",
+    "identityHash": "9a0db74a5b20fcb74e8d693bd2448673",
     "entities": [
       {
         "tableName": "trips",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `start_ts` INTEGER NOT NULL, `end_ts` INTEGER, `distance_km` REAL, `kwh_consumed` REAL, `kwh_per_100km` REAL, `soc_start` INTEGER, `soc_end` INTEGER, `temp_avg_c` REAL, `avg_speed_kmh` REAL, `bat_temp_avg` REAL, `bat_temp_max` REAL, `bat_temp_min` REAL, `cost` REAL, `exterior_temp` INTEGER, `exterior_temp_end` INTEGER, `odometer_start_km` REAL, `odometer_end_km` REAL, `odometer_start_provenance` TEXT, `odometer_end_provenance` TEXT, `source` TEXT NOT NULL DEFAULT 'live', `byd_id` INTEGER, `fuel_liters` REAL, `hev_km` REAL, `fuel_total_start` REAL, `fuel_total_end` REAL, `mileage_hev_start` REAL, `mileage_hev_end` REAL, `fuel_cost` REAL, `usage_drive_id` TEXT, `usage_leg_id` TEXT, `fuel_covered_km` REAL, `fuel_covered_ms` INTEGER, `electric_covered_km` REAL, `electric_covered_ms` INTEGER, `usage_coverage_flags` INTEGER, `fuel_distance_matched_amount` REAL, `electric_distance_matched_amount` REAL, `engine_distance_matched_amount` REAL, `engine_covered_km` REAL, `engine_covered_ms` INTEGER)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `start_ts` INTEGER NOT NULL, `end_ts` INTEGER, `distance_km` REAL, `kwh_consumed` REAL, `kwh_per_100km` REAL, `soc_start` INTEGER, `soc_end` INTEGER, `temp_avg_c` REAL, `avg_speed_kmh` REAL, `bat_temp_avg` REAL, `bat_temp_max` REAL, `bat_temp_min` REAL, `cost` REAL, `exterior_temp` INTEGER, `exterior_temp_end` INTEGER, `odometer_start_km` REAL, `odometer_end_km` REAL, `odometer_start_provenance` TEXT, `odometer_end_provenance` TEXT, `source` TEXT NOT NULL DEFAULT 'live', `byd_id` INTEGER, `fuel_liters` REAL, `hev_km` REAL, `fuel_total_start` REAL, `fuel_total_end` REAL, `mileage_hev_start` REAL, `mileage_hev_end` REAL, `fuel_cost` REAL, `usage_drive_id` TEXT, `usage_leg_id` TEXT, `fuel_covered_km` REAL, `fuel_covered_ms` INTEGER, `electric_covered_km` REAL, `electric_covered_ms` INTEGER, `usage_coverage_flags` INTEGER, `fuel_distance_matched_amount` REAL, `electric_distance_matched_amount` REAL, `engine_distance_matched_amount` REAL, `engine_covered_km` REAL, `engine_covered_ms` INTEGER, `observed_fuel_known_subtotal` REAL, `observed_fuel_covered_km` REAL, `observed_fuel_covered_ms` INTEGER, `observed_fuel_missing_interval` INTEGER, `observed_fuel_distance_matched_amount` REAL, `observed_electric_known_subtotal` REAL, `observed_electric_covered_km` REAL, `observed_electric_covered_ms` INTEGER, `observed_electric_missing_interval` INTEGER, `observed_electric_distance_matched_amount` REAL, `observed_engine_distance_amount` REAL, `observed_engine_distance_covered_km` REAL, `observed_engine_distance_covered_ms` INTEGER, `observed_engine_distance_provenance` TEXT, `observed_engine_distance_matched_amount` REAL, `observed_distance_known_subtotal` REAL, `observed_duration_ms` INTEGER, `observed_distance_missing_interval` INTEGER, `observed_duration_missing_interval` INTEGER)",
         "fields": [
           {
             "fieldPath": "id",
@@ -252,6 +252,120 @@
           {
             "fieldPath": "engineCoveredMs",
             "columnName": "engine_covered_ms",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "observedEvidence.fuelKnownSubtotal",
+            "columnName": "observed_fuel_known_subtotal",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "observedEvidence.fuelCoveredKm",
+            "columnName": "observed_fuel_covered_km",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "observedEvidence.fuelCoveredMs",
+            "columnName": "observed_fuel_covered_ms",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "observedEvidence.fuelMissingInterval",
+            "columnName": "observed_fuel_missing_interval",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "observedEvidence.fuelDistanceMatchedAmount",
+            "columnName": "observed_fuel_distance_matched_amount",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "observedEvidence.electricKnownSubtotal",
+            "columnName": "observed_electric_known_subtotal",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "observedEvidence.electricCoveredKm",
+            "columnName": "observed_electric_covered_km",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "observedEvidence.electricCoveredMs",
+            "columnName": "observed_electric_covered_ms",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "observedEvidence.electricMissingInterval",
+            "columnName": "observed_electric_missing_interval",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "observedEvidence.electricDistanceMatchedAmount",
+            "columnName": "observed_electric_distance_matched_amount",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "observedEvidence.engineDistanceAmount",
+            "columnName": "observed_engine_distance_amount",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "observedEvidence.engineDistanceCoveredKm",
+            "columnName": "observed_engine_distance_covered_km",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "observedEvidence.engineDistanceCoveredMs",
+            "columnName": "observed_engine_distance_covered_ms",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "observedEvidence.engineDistanceProvenance",
+            "columnName": "observed_engine_distance_provenance",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "observedEvidence.engineDistanceMatchedAmount",
+            "columnName": "observed_engine_distance_matched_amount",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "observedEvidence.distanceKnownSubtotal",
+            "columnName": "observed_distance_known_subtotal",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "observedEvidence.observedDurationMs",
+            "columnName": "observed_duration_ms",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "observedEvidence.distanceMissingInterval",
+            "columnName": "observed_distance_missing_interval",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "observedEvidence.durationMissingInterval",
+            "columnName": "observed_duration_missing_interval",
             "affinity": "INTEGER",
             "notNull": false
           }
@@ -2264,7 +2378,7 @@
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f61b075633eb60637d59617efda88da4')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '9a0db74a5b20fcb74e8d693bd2448673')"
     ]
   }
 }

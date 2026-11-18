@@ -98,6 +98,9 @@ class Migration23to24Test {
             db.query("SELECT fuel_distance_matched_amount, electric_distance_matched_amount, engine_distance_matched_amount, engine_covered_km, engine_covered_ms FROM trips").use { c ->
                 while (c.moveToNext()) (0..4).forEach { assertTrue(c.isNull(it)) }
             }
+            db.query("SELECT observed_fuel_known_subtotal, observed_fuel_missing_interval, observed_electric_known_subtotal, observed_engine_distance_provenance, observed_distance_known_subtotal, observed_duration_ms FROM trips").use { c ->
+                while (c.moveToNext()) for (i in 0 until c.columnCount) assertTrue(c.isNull(i))
+            }
             db.query("SELECT value FROM settings WHERE `key` = 'trip1_reset_ts'").use { c -> c.moveToFirst(); assertEquals("123", c.getString(0)) }
             db.query("SELECT fuel_total FROM counter_snapshots").use { c -> c.moveToFirst(); assertEquals(42.0, c.getDouble(0), 0.0) }
             db.query("SELECT home_rate FROM tariff_periods").use { c -> c.moveToFirst(); assertEquals(0.2, c.getDouble(0), 0.0) }
