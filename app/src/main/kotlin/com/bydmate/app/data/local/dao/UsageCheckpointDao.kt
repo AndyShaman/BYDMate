@@ -43,5 +43,7 @@ interface UsageCheckpointDao {
     suspend fun suppress(driveId: String, legId: String): Int
     @Query("SELECT * FROM usage_checkpoints WHERE UPPER(status) = 'CLOSED' AND end_ts IS NOT NULL AND end_ts <= :cutoff AND end_ts > start_ts AND fuel_owning_trip_id IS NULL AND electric_owning_trip_id IS NULL")
     suspend fun unownedClosedBefore(cutoff: Long): List<UsageCheckpointEntity>
+    @Query("SELECT * FROM usage_checkpoints WHERE UPPER(status) = 'CLOSED' AND end_ts IS NOT NULL AND end_ts <= :cutoff AND end_ts > start_ts")
+    suspend fun closedBefore(cutoff: Long): List<UsageCheckpointEntity>
     @Query("DELETE FROM usage_checkpoints WHERE drive_id = :driveId AND leg_id = :legId") suspend fun delete(driveId: String, legId: String)
 }

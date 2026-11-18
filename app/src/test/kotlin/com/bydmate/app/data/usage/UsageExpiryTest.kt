@@ -90,4 +90,69 @@ class UsageExpiryTest {
         } finally { db.close() }
     }
 
+    @Test fun `bound partial evidence transfers atomically before expiry`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val cp = UsageCheckpointEntity(driveId = "d", legId = "l", installationId = "i", generation = 1,
+                startTs = 1000, endTs = 2000, odometerStartProvenance = "missing", odometerEndProvenance = "missing",
+                status = "CLOSED", recordingSource = "native", fuelOwnership = "CHECKPOINT", electricOwnership = "UNKNOWN",
+                fuelKnownSubtotal = 0.0, fuelCoveredMs = 1000, fuelMissingInterval = true, engineDistanceProvenance = "unknown")
+            db.usageCheckpointDao().upsert(cp)
+            val id = db.tripDao().insert(com.bydmate.app.data.local.entity.TripEntity(startTs = 1000, endTs = 2000,
+                source = "native_polling", usageDriveId = "d", usageLegId = "l"))
+            db.openHelper.writableDatabase.execSQL("CREATE TRIGGER fail_checkpoint_delete BEFORE DELETE ON usage_checkpoints BEGIN SELECT RAISE(ABORT, 'test'); END")
+            try { UsageExpiry(db).expire(2000 + 48 * 60 * 60 * 1000L); fail("expected failure") } catch (_: android.database.SQLException) { }
+            assertNull(db.tripDao().getById(id)!!.observedEvidence)
+            assertEquals(cp, db.usageCheckpointDao().get("d", "l"))
+            assertTrue(db.usageCoverageGapDao().forDrive("d").isEmpty())
+            db.openHelper.writableDatabase.execSQL("DROP TRIGGER fail_checkpoint_delete")
+            UsageExpiry(db).expire(2000 + 48 * 60 * 60 * 1000L)
+            val trip = db.tripDao().getById(id)!!
+            assertEquals(0.0, trip.observedEvidence!!.fuelKnownSubtotal!!, 0.0)
+            assertNull(trip.fuelLiters)
+            assertNull(db.usageCheckpointDao().get("d", "l"))
+            assertEquals(1, db.usageCoverageGapDao().forDrive("d").size)
+        } finally { db.close() }
+    }
+
+    @Test fun `bound imported evidence leaves full counter attachment available`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val cp = UsageCheckpointEntity(driveId = "d", legId = "l", installationId = "i", generation = 1,
+                startTs = 1000, endTs = 2000, odometerStartProvenance = "observed", odometerEndProvenance = "observed",
+                status = "CLOSED", recordingSource = "passive", fuelOwnership = "CHECKPOINT", electricOwnership = "UNKNOWN",
+                fuelKnownSubtotal = 0.2, fuelCoveredMs = 500, fuelMissingInterval = true, engineDistanceProvenance = "unknown")
+            db.usageCheckpointDao().upsert(cp)
+            val id = db.tripDao().insert(com.bydmate.app.data.local.entity.TripEntity(startTs = 1000, endTs = 2000,
+                source = "energydata", usageDriveId = "d", usageLegId = "l"))
+            UsageExpiry(db).expire(2000 + 48 * 60 * 60 * 1000L)
+            val before = db.tripDao().getById(id)!!
+            assertEquals(0.2, before.observedEvidence!!.fuelKnownSubtotal!!, 0.0)
+            assertNull(before.fuelLiters)
+            assertEquals(1, db.tripDao().attachCountersIfUnchanged(id, 1000, 2000, null, 2.0, null, 10.0, 12.0, null, null))
+            val after = db.tripDao().getById(id)!!
+            assertEquals(2.0, after.fuelLiters!!, 0.0)
+            assertEquals(before.observedEvidence, after.observedEvidence)
+        } finally { db.close() }
+    }
+
+    @Test fun `complete owned metrics do not create missing metric gaps`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val id = db.tripDao().insert(com.bydmate.app.data.local.entity.TripEntity(startTs = 1000, endTs = 2000,
+                source = "native_polling", usageDriveId = "d", usageLegId = "l", fuelLiters = 0.0, fuelCoveredMs = 1000,
+                kwhConsumed = 1.0, electricCoveredMs = 1000, hevKm = 0.0))
+            val unrelated = db.tripDao().insert(com.bydmate.app.data.local.entity.TripEntity(startTs = 3000, endTs = 4000))
+            val other = db.tripDao().getById(unrelated)
+            db.usageCheckpointDao().upsert(UsageCheckpointEntity(driveId = "d", legId = "l", installationId = "i", generation = 1,
+                startTs = 1000, endTs = 2000, odometerStartProvenance = "missing", odometerEndProvenance = "missing",
+                status = "CLOSED", recordingSource = "native", fuelOwnership = "TRIP", fuelOwningTripId = id,
+                electricOwnership = "TRIP", electricOwningTripId = id, engineDistanceProvenance = "unknown"))
+            UsageExpiry(db).expire(2000 + 48 * 60 * 60 * 1000L)
+            assertNull(db.usageCheckpointDao().get("d", "l"))
+            assertEquals(0L, db.usageCoverageGapDao().forDrive("d").single().affectedMetrics)
+            assertEquals(other, db.tripDao().getById(unrelated))
+        } finally { db.close() }
+    }
+
 }
