@@ -8,22 +8,49 @@ import com.bydmate.app.data.usage.*
 import com.bydmate.app.domain.usage.*
 
 /** The checkpoint frames and result come from the same database transaction. */
-data class RecordedUsageSnapshot(val result: UsageScopeResult, val checkpoints: List<UsageCheckpointEntity>)
+data class RecordedUsageSnapshot(val result: UsageScopeResult, val checkpoints: List<UsageCheckpointEntity>,
+    val gaps: List<UsageCoverageGapEntity> = emptyList(), val terminalCheckpoints: List<UsageCheckpointEntity> = emptyList())
 
 /** Factual recorded history. Live state can be merged with these records by the caller. */
 class HybridUsageRepository(private val db: AppDatabase) {
     suspend fun recordedOverall(): UsageScopeResult = recorded(Long.MIN_VALUE, Long.MAX_VALUE)
+    suspend fun recordedOverall(live: UsageLiveMetrics): UsageScopeResult = recorded(Long.MIN_VALUE, Long.MAX_VALUE, live)
     suspend fun recorded(fromMs: Long, toMs: Long): UsageScopeResult = recordedSnapshot(fromMs, toMs).result
-    suspend fun recordedSnapshot(fromMs: Long, toMs: Long): RecordedUsageSnapshot = db.withTransaction {
+    suspend fun recorded(fromMs: Long, toMs: Long, live: UsageLiveMetrics): UsageScopeResult = recordedSnapshot(fromMs, toMs, live).result
+    suspend fun recordedSnapshot(fromMs: Long, toMs: Long): RecordedUsageSnapshot = recordedSnapshotInternal(fromMs, toMs, null)
+    suspend fun recordedSnapshot(fromMs: Long, toMs: Long, live: UsageLiveMetrics): RecordedUsageSnapshot = recordedSnapshotInternal(fromMs, toMs, live)
+    private suspend fun recordedSnapshotInternal(fromMs: Long, toMs: Long, live: UsageLiveMetrics?): RecordedUsageSnapshot = db.withTransaction {
         require(fromMs < toMs)
         val trips = db.tripDao().getAllSnapshot()
         val checkpoints = db.usageCheckpointDao().all()
         val gaps = db.usageCoverageGapDao().all()
         val retired = gaps.filter { it.reason == "trip_deleted" || it.reason == "checkpoint_expired" }
             .mapNotNull { g -> g.legId?.let { g.driveId to it } }.toSet()
-        val active = checkpoints.filter { it.status.uppercase() in setOf("ACTIVE", "CLOSED", "PENDING") &&
-            (it.driveId to it.legId) !in retired }
-        val records = trips.mapNotNull { trip -> tripRecord(trip, active) } + active.mapNotNull { checkpointRecord(it, trips) }
+        val eligible = setOf("ACTIVE", "CLOSED", "PENDING")
+        val active = checkpoints.filter { it.status.uppercase() in eligible && (it.driveId to it.legId) !in retired }.associateBy { it.driveId to it.legId }.toMutableMap()
+        val uncertain = mutableListOf<ScopeGap>()
+        // Duplicate frames for a leg have no proven ordering as a group.
+        live?.legs?.groupBy { it.checkpoint.driveId to it.checkpoint.legId }?.forEach { (key, legs) ->
+            val candidate = legs.singleOrNull()?.checkpoint ?: return@forEach
+            if (key in retired || candidate.status.uppercase() !in eligible) return@forEach
+            val stored = checkpoints.singleOrNull { (it.driveId to it.legId) == key }
+            if (stored != null && (stored.status.uppercase() !in eligible || stored.status.equals("CLOSED", true))) return@forEach
+            val base = stored ?: candidate.copy(frameRevision = 0, frameWriterId = null, frameBaseRevision = 0, frameBaseWriterId = null)
+            when (checkpointRelation(base, candidate)) {
+                CheckpointRelation.LIVE_DESCENDANT -> {
+                    active[key] = if (stored == null) candidate else candidate.copy(
+                        fuelOwnership = stored.fuelOwnership, fuelOwningTripId = stored.fuelOwningTripId,
+                        electricOwnership = stored.electricOwnership, electricOwningTripId = stored.electricOwningTripId)
+                }
+                CheckpointRelation.UNPROVEN -> {
+                    val end = candidate.endTs ?: candidate.lastWallTs
+                    if (end != null && end > candidate.startTs) uncertain += ScopeGap(candidate.startTs, end, UsageMetric.entries.toSet(), candidate.driveId)
+                }
+                else -> Unit
+            }
+        }
+        val effective = active.values.toList()
+        val records = trips.mapNotNull { trip -> tripRecord(trip, effective) } + effective.mapNotNull { checkpointRecord(it, trips) }
         val scopeGaps = gaps.mapNotNull { gap ->
             val metrics = buildSet {
                 if (gap.affectedMetrics and 1L != 0L) add(UsageMetric.FUEL)
@@ -32,7 +59,7 @@ class HybridUsageRepository(private val db: AppDatabase) {
             }
             if (gap.startTs < gap.endTs && metrics.isNotEmpty()) ScopeGap(gap.startTs, gap.endTs, metrics, gap.driveId) else null
         }
-        RecordedUsageSnapshot(UsageScopeAggregator().aggregate(records, fromMs, toMs, gaps = scopeGaps), active)
+        RecordedUsageSnapshot(UsageScopeAggregator().aggregate(records, fromMs, toMs, gaps = scopeGaps + uncertain), effective, gaps, checkpoints.filter { it.status.uppercase() !in eligible || (it.driveId to it.legId) in retired || it.status.equals("CLOSED", true) })
     }
 }
 

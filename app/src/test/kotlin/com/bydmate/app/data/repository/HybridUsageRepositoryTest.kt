@@ -4,7 +4,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.data.local.database.AppDatabase
 import com.bydmate.app.data.local.entity.*
-import com.bydmate.app.data.usage.UsageMetric
+import com.bydmate.app.data.usage.*
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -165,6 +165,76 @@ class HybridUsageRepositoryTest {
             assertEquals(10.0, result.metrics.getValue(UsageMetric.DISTANCE).amount, 0.0)
             assertEquals(2.0, result.metrics.getValue(UsageMetric.ELECTRICITY).amount, 0.0)
             assertEquals(1.0, result.metrics.getValue(UsageMetric.FUEL).amount, 0.0)
+        } finally { db.close() }
+    }
+    @Test fun `live descendant replaces stored cumulative frame`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val writer = UsageCheckpointWriter(checkpoint().copy(status = "ACTIVE", endTs = null))
+            writer.observe(UsageObservationFrame("run", 0, 1000, 0.0, 0.0, null, null))
+            val stored = writer.observe(UsageObservationFrame("run", 1000, 2000, 0.1, 1.0, null, null))
+            val live = writer.observe(UsageObservationFrame("run", 2000, 3000, 0.2, 2.0, null, null))
+            db.usageCheckpointDao().upsert(stored.checkpoint)
+            val metrics = UsageLiveMetrics(live.snapshot, live.snapshot, listOf(UsageLiveLeg(live.checkpoint, live.snapshot)))
+            val result = HybridUsageRepository(db).recordedOverall(metrics)
+            assertEquals(2.0, result.metrics.getValue(UsageMetric.FUEL).amount, 0.0)
+        } finally { db.close() }
+    }
+    @Test fun `restored writer retains subtotal and marks unknown tail`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val w = UsageCheckpointWriter(checkpoint().copy(status = "ACTIVE", endTs = null))
+            w.observe(UsageObservationFrame("a", 0, 1000, 0.0, 0.0, null, null))
+            val saved = w.observe(UsageObservationFrame("a", 1000, 2000, 0.1, 1.0, null, null))
+            db.usageCheckpointDao().upsert(saved.checkpoint)
+            val resumed = UsageCheckpointWriter(saved.checkpoint).observe(UsageObservationFrame("b", 0, 3000, 0.2, 3.0, null, null))
+            val result = HybridUsageRepository(db).recordedOverall(UsageLiveMetrics(resumed.snapshot, resumed.snapshot, listOf(UsageLiveLeg(resumed.checkpoint, resumed.snapshot))))
+            assertEquals(1.0, result.metrics.getValue(UsageMetric.FUEL).amount, 0.0)
+            assertTrue(result.metrics.getValue(UsageMetric.FUEL).hasUnknown)
+        } finally { db.close() }
+    }
+    @Test fun `stale and unrelated frames cannot replace stored frame`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val w = UsageCheckpointWriter(checkpoint().copy(status = "ACTIVE", endTs = null))
+            val first = w.observe(UsageObservationFrame("a", 0, 1000, 0.0, 0.0, null, null))
+            val saved = w.observe(UsageObservationFrame("a", 1000, 2000, 0.1, 1.0, null, null))
+            db.usageCheckpointDao().upsert(saved.checkpoint)
+            val branch = UsageCheckpointWriter(first.checkpoint).observe(UsageObservationFrame("b", 0, 3000, 0.2, 4.0, null, null))
+            for (frame in listOf(first, branch)) {
+                val result = HybridUsageRepository(db).recordedOverall(UsageLiveMetrics(frame.snapshot, frame.snapshot, listOf(UsageLiveLeg(frame.checkpoint, frame.snapshot))))
+                assertEquals(1.0, result.metrics.getValue(UsageMetric.FUEL).amount, 0.0)
+            }
+        } finally { db.close() }
+    }
+    @Test fun `stored owner and deletion guard win over live frame`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val w = UsageCheckpointWriter(checkpoint().copy(status = "ACTIVE", endTs = null))
+            w.observe(UsageObservationFrame("a", 0, 1000, 0.0, 0.0, null, null))
+            val saved = w.observe(UsageObservationFrame("a", 1000, 2000, 0.1, 1.0, null, null))
+            val live = w.observe(UsageObservationFrame("a", 2000, 3000, 0.2, 2.0, null, null))
+            val id = db.tripDao().insert(TripEntity(startTs = 1000, endTs = 3000, usageDriveId = "d", usageLegId = "l", fuelLiters = 4.0))
+            db.usageCheckpointDao().upsert(saved.checkpoint.copy(fuelOwnership = "TRIP", fuelOwningTripId = id))
+            val input = UsageLiveMetrics(live.snapshot, live.snapshot, listOf(UsageLiveLeg(live.checkpoint, live.snapshot)))
+            val repo = HybridUsageRepository(db)
+            assertEquals(4.0, repo.recordedOverall(input).metrics.getValue(UsageMetric.FUEL).amount, 0.0)
+            db.usageCoverageGapDao().insert(UsageCoverageGapEntity("g", null, "d", 1000, 3000, 0, "trip_deleted", legId = "l"))
+            assertTrue(repo.recordedSnapshot(0, 4000, input).checkpoints.isEmpty())
+        } finally { db.close() }
+    }
+    @Test fun `observed fuel survives live electricity and period crossing stays partial`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            db.tripDao().insert(TripEntity(startTs = 1000, endTs = 3000, usageDriveId = "d", usageLegId = "l", observedEvidence = ObservedTripEvidence(fuelKnownSubtotal = 1.5)))
+            val w = UsageCheckpointWriter(checkpoint().copy(status = "ACTIVE", endTs = null))
+            val saved = w.observe(UsageObservationFrame("a", 0, 1000, 0.0, null, 0.0, null))
+            val live = w.observe(UsageObservationFrame("a", 1000, 2000, 0.1, null, 1.0, null))
+            db.usageCheckpointDao().upsert(saved.checkpoint)
+            val input = UsageLiveMetrics(live.snapshot, live.snapshot, listOf(UsageLiveLeg(live.checkpoint, live.snapshot)))
+            val repo = HybridUsageRepository(db)
+            assertEquals(1.5, repo.recordedOverall(input).metrics.getValue(UsageMetric.FUEL).amount, 0.0)
+            assertTrue(repo.recorded(1500, 3000, input).metrics.getValue(UsageMetric.FUEL).hasUnknown)
         } finally { db.close() }
     }
     private fun checkpoint() = UsageCheckpointEntity(driveId = "d", legId = "l", installationId = "i", generation = 1,
