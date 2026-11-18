@@ -41,6 +41,7 @@ interface UsageCheckpointDao {
             endTs = if (terminal) checkpoint.endTs else current.endTs))
         return true
     }
+    @Query("SELECT * FROM usage_checkpoints") suspend fun all(): List<UsageCheckpointEntity>
     @Query("SELECT * FROM usage_checkpoints WHERE drive_id = :driveId AND leg_id = :legId") suspend fun get(driveId: String, legId: String): UsageCheckpointEntity?
     @Query("SELECT * FROM usage_checkpoints WHERE installation_id = :installationId AND start_ts = :startTs AND end_ts IS NULL LIMIT 2")
     suspend fun findOpenForInstallationAndStart(installationId: String, startTs: Long): List<UsageCheckpointEntity>
