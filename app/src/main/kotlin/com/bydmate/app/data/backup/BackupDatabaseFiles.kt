@@ -58,13 +58,14 @@ internal object BackupDatabaseFiles {
 
     /**
      * Replaces [selected] parts of [target] with the same parts of [archive]; both share one schema.
-     * The runtime tables and keys of [target] stay as they are.
+     * The runtime tables and keys of [target] stay as they are, except usage checkpoints.
      */
     fun merge(target: File, archive: File, selected: Set<BackupPart>, strings: AppStrings) {
         SQLiteDatabase.openDatabase(target.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
             db.execSQL("ATTACH DATABASE ? AS archive", arrayOf(archive.path))
             inTransaction(db) {
                 selected.forEach { replacePart(db, it) }
+                clearUsageCheckpoints(db)
                 // An archive of v3.17.5 or older carries when each rule last fired on the source
                 // device: a later clock there would hold cooldown rules back here.
                 if (BackupPart.SETTINGS in selected) db.execSQL("UPDATE main.automation_rules SET last_triggered_at = NULL")
@@ -77,6 +78,15 @@ internal object BackupDatabaseFiles {
             }
             db.execSQL("DETACH DATABASE archive")
             check(quickCheck(db)) { strings.get(R.string.backup_error_merge_integrity) }
+        }
+    }
+
+    /** Older full archives can predate this table; never create or migrate it here. */
+    fun clearUsageCheckpoints(db: SQLiteDatabase) {
+        val exists = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'usage_checkpoints'", null)
+            .use { it.moveToFirst() }
+        if (exists && db.rawQuery("SELECT 1 FROM usage_checkpoints LIMIT 1", null).use { it.moveToFirst() }) {
+            db.execSQL("DELETE FROM usage_checkpoints")
         }
     }
 

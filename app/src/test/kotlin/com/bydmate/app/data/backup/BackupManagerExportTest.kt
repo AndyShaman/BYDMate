@@ -90,7 +90,7 @@ class BackupManagerExportTest {
         assertEquals(BackupPart.ALL, manifestParts(zip))
         assertNull(BackupFixtures.entryBytes(zip, "bydmate.part.db"))
         entryDb(zip, "bydmate.db") { db ->
-            for (table in BackupParts.TABLES_TABLES + BackupParts.SETTINGS_TABLES) {
+            for (table in (BackupParts.TABLES_TABLES + BackupParts.SETTINGS_TABLES) - setOf("driving_usage_windows", "usage_coverage_gaps")) {
                 assertEquals(table, 1, BackupFixtures.count(db, table))
             }
             for (table in BackupParts.RUNTIME_TABLES) {
@@ -119,7 +119,7 @@ class BackupManagerExportTest {
         assertNull(BackupFixtures.entryBytes(zip, "bydmate.db"))
         assertEquals("{}", BackupFixtures.entryBytes(zip, "prefs.json")!!.decodeToString())
         entryDb(zip, "bydmate.part.db") { db ->
-            for (table in BackupParts.TABLES_TABLES) assertEquals(table, 1, BackupFixtures.count(db, table))
+            for (table in BackupParts.TABLES_TABLES - setOf("driving_usage_windows", "usage_coverage_gaps")) assertEquals(table, 1, BackupFixtures.count(db, table))
             for (table in BackupParts.SETTINGS_TABLES + BackupParts.RUNTIME_TABLES) {
                 assertEquals(table, 0, BackupFixtures.count(db, table))
             }

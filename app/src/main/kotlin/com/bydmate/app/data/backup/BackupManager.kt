@@ -599,7 +599,10 @@ class BackupManager(
                 // An archive of v3.17.5 or older carries when each rule last fired on the source
                 // device: a later clock there would hold cooldown rules back here.
                 SQLiteDatabase.openDatabase(tmpDbFile.path, null, SQLiteDatabase.OPEN_READWRITE)
-                    .use { it.execSQL("UPDATE automation_rules SET last_triggered_at = NULL") }
+                    .use {
+                        it.execSQL("UPDATE automation_rules SET last_triggered_at = NULL")
+                        BackupDatabaseFiles.clearUsageCheckpoints(it)
+                    }
                 // Under the export lock: an auto backup running at this moment must not
                 // checkpoint or read the database while it is closed and swapped.
                 synchronized(exportLock) { swapIn(tmpDbFile, prefsMap) }

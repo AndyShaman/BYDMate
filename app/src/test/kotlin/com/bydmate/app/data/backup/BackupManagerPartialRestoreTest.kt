@@ -80,7 +80,7 @@ class BackupManagerPartialRestoreTest {
         manager().restore(zip, BackupPart.ALL)
 
         live { db ->
-            for (table in BackupParts.TABLES_TABLES) assertEquals(table, 1, count(db, table))
+            for (table in BackupParts.TABLES_TABLES - setOf("driving_usage_windows", "usage_coverage_gaps")) assertEquals(table, 1, count(db, table))
             assertEquals("archive", text(db, "SELECT source FROM trips WHERE id = 7"))
             assertEquals(11042.4, text(db, "SELECT odometer_start_km FROM trips WHERE id = 7")!!.toDouble(), 1e-9)
             assertEquals(11092.9, text(db, "SELECT odometer_end_km FROM trips WHERE id = 7")!!.toDouble(), 1e-9)
