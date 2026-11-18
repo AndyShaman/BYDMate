@@ -22,6 +22,7 @@ class Migration23to24Test {
                 odometer_start_provenance, odometer_end_provenance, status, fuel_ownership,
                 electric_ownership, engine_distance_provenance)
                 VALUES ('defaults','l','i',1,10,'missing','missing','active','unknown','unknown','missing')""")
+            db.query("SELECT recording_source FROM usage_checkpoints WHERE drive_id = 'defaults'").use { c -> assertTrue(c.moveToFirst()); assertEquals("unknown", c.getString(0)) }
             db.query("SELECT fresh_rpm_count, fresh_fuel_count, fresh_soc_count, fresh_hev_count, sampling_gap_count, rejection_counts_json, last_rejection_reason, observation_run_id FROM usage_checkpoints WHERE drive_id = 'defaults'").use { c ->
                 assertTrue(c.moveToFirst())
                 assertEquals(listOf  (0, 0, 0, 0, 0), (0..4).map(c::getInt))

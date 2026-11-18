@@ -15,6 +15,7 @@ data class UsageCheckpointEntity(
     @ColumnInfo(name = "odometer_start_provenance") val odometerStartProvenance: String,
     @ColumnInfo(name = "odometer_end_provenance") val odometerEndProvenance: String,
     @ColumnInfo(name = "status") val status: String,
+    @ColumnInfo(name = "recording_source", defaultValue = "'unknown'") val recordingSource: String = "unknown",
     @ColumnInfo(name = "last_producer_ms") val lastProducerMs: Long? = null,
     @ColumnInfo(name = "last_wall_ts") val lastWallTs: Long? = null,
     @ColumnInfo(name = "fuel_first_counter") val fuelFirstCounter: Double? = null,

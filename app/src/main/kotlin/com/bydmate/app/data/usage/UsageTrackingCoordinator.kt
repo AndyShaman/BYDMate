@@ -1,0 +1,121 @@
+package com.bydmate.app.data.usage
+
+import com.bydmate.app.data.loop.TimedSnapshot
+import com.bydmate.app.data.repository.AdaptiveUsageRepository
+import com.bydmate.app.data.trips.TripRecorder
+import com.bydmate.app.domain.usage.UsagePolicy
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** One ordered stream shared by recorder boundary callbacks and service observations. */
+class UsageTrackingCoordinator(private val repository: AdaptiveUsageRepository, private val elapsed: () -> Long) {
+    private val mutex = Mutex()
+    private val pending = ArrayDeque<suspend () -> Unit>()
+    private val opens = mutableMapOf<Pair<Long, Long>, UsageLegIdentity>()
+    private val openQueued = mutableSetOf<Pair<Long, Long>>()
+    private val missedOpens = mutableSetOf<Pair<Long, Long>>()
+    private val closeQueued = mutableSetOf<Triple<Long, Long, Long>>()
+    private var watermark = 0L
+    private var running = false
+
+    suspend fun startRun() = mutex.withLock {
+        watermark = elapsed()
+        repository.startRun()
+        pending.clear(); opens.clear(); openQueued.clear(); closeQueued.clear(); missedOpens.clear()
+        running = true
+    }
+
+    private suspend fun drain() {
+        repository.retry()
+        while (pending.isNotEmpty()) {
+            pending.first().invoke()
+            pending.removeFirst()
+        }
+    }
+    private suspend fun attempt() {
+        try { drain() } catch (e: CancellationException) { throw e } catch (_: Exception) { /* retained for retry */ }
+    }
+    private suspend fun queue(operation: suspend () -> Unit) = mutex.withLock {
+        if (!running) return@withLock
+        pending.addLast(operation)
+        attempt()
+    }
+
+    /** Call after the recorder has consumed this same sample; passive is its returned source. */
+    suspend fun sample(snapshot: TimedSnapshot, sessionStartMs: Long?, passive: Boolean) = queue {
+        if (!passive) repository.closePassive()
+        repository.sample(snapshot, sessionStartMs, passive)
+    }
+
+    /** Make hooks for the same producer sample and existing service session start. */
+    fun hooks(sessionStartMs: Long, snapshot: TimedSnapshot): TripRecorder.UsageHooks = object : TripRecorder.UsageHooks {
+        override suspend fun open(startMs: Long, resumed: Boolean): UsageLegIdentity? = mutex.withLock {
+            if (!running) return@withLock null
+            val key = sessionStartMs to startMs
+            val age = elapsed() - snapshot.measuredAtElapsedMs
+            if (snapshot.measuredAtWallMs == null || snapshot.measuredAtElapsedMs < watermark || age !in 0..UsagePolicy.MAX_SAMPLE_AGE_MS) {
+                missedOpens.add(key)
+                return@withLock null
+            }
+            if (key !in opens && openQueued.add(key)) {
+                pending.addLast {
+                    repository.closePassive()
+                    opens[key] = repository.openNative(sessionStartMs, startMs, resumed || key in missedOpens)
+                    openQueued.remove(key)
+                }
+            }
+            attempt()
+            opens[key]
+        }
+        override suspend fun close(startMs: Long, endMs: Long) = mutex.withLock {
+            if (!running) return@withLock
+            val closeKey = Triple(sessionStartMs, startMs, endMs)
+            if (closeQueued.add(closeKey)) pending.addLast {
+                repository.closeNative(startMs, endMs)
+                opens.remove(sessionStartMs to startMs)
+                closeQueued.remove(closeKey)
+            }
+            attempt()
+        }
+        override suspend fun sourceChanged(startMs: Long, endMs: Long) = mutex.withLock {
+            if (!running) return@withLock
+            val closeKey = Triple(sessionStartMs, startMs, endMs)
+            if (closeQueued.add(closeKey)) pending.addLast {
+                repository.closeNative(startMs, endMs, modeChange = true)
+                opens.remove(sessionStartMs to startMs)
+                closeQueued.remove(closeKey)
+            }
+            attempt()
+        }
+        override suspend fun abandon(startMs: Long) = mutex.withLock {
+            if (!running) return@withLock
+            pending.addLast {
+                repository.abandonNative(startMs)
+                opens.remove(sessionStartMs to startMs)
+            }
+            attempt()
+        }
+        override suspend fun prior(startMs: Long): UsageLegIdentity? = mutex.withLock {
+            try { drain(); repository.priorNativeIdentity(startMs) }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        }
+    }
+    /** Cold finalization looks up only an already persisted identity, without a new session. */
+    fun priorHooks(): TripRecorder.UsageHooks = object : TripRecorder.UsageHooks {
+        override suspend fun open(startMs: Long, resumed: Boolean): UsageLegIdentity? = null
+        override suspend fun close(startMs: Long, endMs: Long) = Unit
+        override suspend fun prior(startMs: Long): UsageLegIdentity? = mutex.withLock {
+            try { drain(); repository.priorNativeIdentity(startMs) }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        }
+    }
+    suspend fun closePassive() = queue { repository.closePassive() }
+    suspend fun disconnect() = queue { repository.disconnect() }
+    suspend fun closeDrive(sessionStartMs: Long, endMs: Long) = queue {
+        if (repository.hasTrackedDrive(sessionStartMs)) repository.closeDrive(sessionStartMs, endMs)
+    }
+    /** Fail to the caller if anything remains pending. */
+    suspend fun flush() = mutex.withLock { drain() }
+    suspend fun stopRun() = mutex.withLock { drain(); repository.stopRun(); running = false }
+}
