@@ -58,4 +58,48 @@ class UsageReconcilerTest {
         assertEquals("row", result.getValue(UsageMetric.DISTANCE).owningTripId)
         assertEquals(com.bydmate.app.domain.usage.Ownership.PENDING, result.getValue(UsageMetric.FUEL).ownership)
     }
+    @Test fun canonicalMetricsKeepPendingFuelUntilCarFuelArrives() {
+        val distance = MetricCoverage(100.0, 100.0, 100, false)
+        val electricity = MetricCoverage(12.0, 90.0, 90, false, distanceMatchedAmount = 11.0)
+        val fuel1 = MetricCoverage(2.0, 40.0, 50, false)
+        val fuel2 = MetricCoverage(3.0, 50.0, 50, true)
+        val car = record("car", 0, 100, source = ReconciliationSource.CAR, metrics = mapOf(UsageMetric.DISTANCE to distance, UsageMetric.ELECTRICITY to electricity))
+        val n1 = record("n1", 0, 50, metrics = mapOf(UsageMetric.DISTANCE to distance, UsageMetric.FUEL to fuel1))
+        val n2 = record("n2", 50, 100, metrics = mapOf(UsageMetric.FUEL to fuel2))
+        val selected = reconciler.selectMetrics(listOf(car, n1, n2))
+        assertEquals(mapOf("car" to distance), selected.contributions.getValue(UsageMetric.DISTANCE))
+        assertEquals(mapOf("car" to electricity), selected.contributions.getValue(UsageMetric.ELECTRICITY))
+        assertEquals(mapOf("n1" to fuel1, "n2" to fuel2), selected.contributions.getValue(UsageMetric.FUEL))
+        val fuel = MetricCoverage(5.0, 90.0, 100, false)
+        val late = reconciler.selectMetrics(listOf(car.copy(metrics = car.metrics + (UsageMetric.FUEL to fuel)), n1, n2))
+        assertEquals(mapOf("car" to fuel), late.contributions.getValue(UsageMetric.FUEL))
+    }
+
+    @Test fun canonicalMetricsWithholdAmbiguityAndKeepKnownZero() {
+        val zero = MetricCoverage(0.0, 0.0, 100, false)
+        val unknown = MetricCoverage(0.0, 0.0, 100, true, amountKnown = false)
+        val car = record("car", 25, 75, source = ReconciliationSource.CAR, metrics = mapOf(UsageMetric.FUEL to zero))
+        val native = record("native", 0, 100, metrics = mapOf(UsageMetric.FUEL to zero, UsageMetric.ELECTRICITY to unknown))
+        val result = reconciler.selectMetrics(listOf(car, native))
+        assertEquals(mapOf("car" to zero), result.contributions.getValue(UsageMetric.FUEL))
+        assertTrue(ReconciliationReason.AMBIGUOUS_PARTITION in result.reasons.getValue(UsageMetric.FUEL))
+        assertFalse(result.contributions.containsKey(UsageMetric.ELECTRICITY))
+        assertNull(zero.per100Km())
+        val fullCar = car.copy(startMs = 0, endMs = 100)
+        assertEquals(mapOf("car" to zero), reconciler.selectMetrics(listOf(fullCar, native)).contributions.getValue(UsageMetric.FUEL))
+        val unknownCar = fullCar.copy(metrics = mapOf(UsageMetric.FUEL to unknown))
+        assertEquals(mapOf("native" to zero), reconciler.selectMetrics(listOf(unknownCar, native)).contributions.getValue(UsageMetric.FUEL))
+        val overlap = reconciler.selectMetrics(listOf(car, car.copy(id = "car2", startMs = 50, endMs = 125)))
+        assertTrue(overlap.contributions[UsageMetric.FUEL].isNullOrEmpty())
+        assertTrue(ReconciliationReason.AMBIGUOUS_AUTHORITATIVE_OVERLAP in overlap.reasons.getValue(UsageMetric.FUEL))
+    }
+
+    @Test fun canonicalMetricsChooseFinalizedNativeForExplicitSameLeg() {
+        val checkpointFuel = MetricCoverage(1.0, 10.0, 100, false)
+        val rowFuel = MetricCoverage(2.0, 10.0, 100, false)
+        val checkpoint = record("checkpoint", 0, 100, metrics = mapOf(UsageMetric.FUEL to checkpointFuel)).copy(legId = "leg")
+        val row = record("row", 0, 100, metrics = mapOf(UsageMetric.FUEL to rowFuel)).copy(legId = "leg", finalized = true)
+        assertEquals(mapOf("row" to rowFuel), reconciler.selectMetrics(listOf(checkpoint, row)).contributions.getValue(UsageMetric.FUEL))
+    }
+
 }
