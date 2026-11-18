@@ -212,4 +212,44 @@ class UsageExpiryTest {
         }
     }
 
+    @Test fun `unfinished bound row stays unchanged when closed checkpoint expires`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val old = com.bydmate.app.data.local.entity.ObservedTripEvidence(fuelKnownSubtotal = 0.4, fuelCoveredMs = 500)
+            val id = db.tripDao().insert(com.bydmate.app.data.local.entity.TripEntity(startTs = 1000, endTs = null,
+                source = "native_polling", usageDriveId = "d", usageLegId = "l", observedEvidence = old))
+            val before = db.tripDao().getById(id)
+            db.usageCheckpointDao().upsert(UsageCheckpointEntity(driveId = "d", legId = "l", installationId = "i", generation = 1,
+                startTs = 1000, endTs = 2000, odometerStartProvenance = "missing", odometerEndProvenance = "missing",
+                status = "CLOSED", recordingSource = "native", fuelOwnership = "CHECKPOINT", electricOwnership = "UNKNOWN",
+                fuelKnownSubtotal = 1.0, engineDistanceProvenance = "unknown"))
+            UsageExpiry(db).expire(2000 + 48 * 60 * 60 * 1000L)
+            assertEquals(before, db.tripDao().getById(id))
+            assertNull(db.usageCheckpointDao().get("d", "l"))
+            val gap = db.usageCoverageGapDao().forDrive("d").single()
+            assertEquals(7L, gap.affectedMetrics)
+            assertNull(gap.relatedTripId)
+            db.usageCheckpointDao().insertOpen(UsageCheckpointEntity(driveId = "d", legId = "l", installationId = "i", generation = 2,
+                startTs = 1000, odometerStartProvenance = "missing", odometerEndProvenance = "missing",
+                status = "ACTIVE", recordingSource = "native", fuelOwnership = "UNKNOWN", electricOwnership = "UNKNOWN", engineDistanceProvenance = "unknown"))
+            assertNull(db.usageCheckpointDao().get("d", "l"))
+        } finally { db.close() }
+    }
+
+    @Test fun `conflicting owner cannot claim candidate during expiry`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val id = db.tripDao().insert(com.bydmate.app.data.local.entity.TripEntity(startTs = 1000, endTs = 2000, source = "native_polling"))
+            val before = db.tripDao().getById(id)
+            db.usageCheckpointDao().upsert(UsageCheckpointEntity(driveId = "d", legId = "l", installationId = "i", generation = 1,
+                startTs = 1000, endTs = 2000, odometerStartProvenance = "missing", odometerEndProvenance = "missing",
+                status = "CLOSED", recordingSource = "native", fuelOwnership = "TRIP", fuelOwningTripId = id + 99,
+                electricOwnership = "UNKNOWN", engineDistanceProvenance = "unknown"))
+            UsageExpiry(db).expire(2000 + 48 * 60 * 60 * 1000L)
+            assertEquals(before, db.tripDao().getById(id))
+            assertNull(db.usageCheckpointDao().get("d", "l"))
+            assertNull(db.usageCoverageGapDao().forDrive("d").single().relatedTripId)
+        } finally { db.close() }
+    }
+
 }

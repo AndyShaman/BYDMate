@@ -18,12 +18,12 @@ class UsageExpiry(private val db: AppDatabase) {
             val trips = db.tripDao().getAllSnapshot()
             val bound = trips.filter { it.usageDriveId == checkpoint.driveId && it.usageLegId == checkpoint.legId }
             val trip = bound.singleOrNull()
-            if (trip != null) {
-                if (UsageRoomReconciler(db).reconcileTrip(trip.id, checkpoint.installationId) == null) continue
-                checkpoint = db.usageCheckpointDao().get(candidate.driveId, candidate.legId) ?: continue
+            val transferred = if (trip != null) run transfer@ {
                 if (trip.endTs == null || checkpoint.recordingSource.lowercase() !in setOf("native", "passive") ||
                     (checkpoint.fuelOwningTripId != null && checkpoint.fuelOwningTripId != trip.id) ||
-                    (checkpoint.electricOwningTripId != null && checkpoint.electricOwningTripId != trip.id)) continue
+                    (checkpoint.electricOwningTripId != null && checkpoint.electricOwningTripId != trip.id)) return@transfer false
+                if (UsageRoomReconciler(db).reconcileTrip(trip.id, checkpoint.installationId) == null) return@transfer false
+                checkpoint = db.usageCheckpointDao().get(candidate.driveId, candidate.legId) ?: return@transfer false
                 val incoming = checkpoint.toObservedTripEvidence()
                 val old = trip.observedEvidence
                 // Preserve an existing source bundle for each metric; alternatives are never summed.
@@ -65,8 +65,9 @@ class UsageExpiry(private val db: AppDatabase) {
                     odometerStartProvenance = checkpoint.odometerStartProvenance, odometerEndProvenance = checkpoint.odometerEndProvenance,
                 ))
                 db.usageCheckpointDao().delete(checkpoint.driveId, checkpoint.legId)
-                continue
-            }
+                true
+            } else false
+            if (transferred) continue
             db.usageCoverageGapDao().insert(UsageCoverageGapEntity(
                 id = UUID.randomUUID().toString(), profileId = checkpoint.profileId, driveId = checkpoint.driveId,
                 startTs = checkpoint.startTs, endTs = checkpoint.endTs!!, affectedMetrics = 7,

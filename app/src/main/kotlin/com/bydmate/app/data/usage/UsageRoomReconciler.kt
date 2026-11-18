@@ -54,6 +54,10 @@ class UsageRoomReconciler(private val db: AppDatabase) {
                 }
                 else -> null
             } ?: return@withTransaction null
+            if ((prior.fuelOwningTripId != null && prior.fuelOwningTripId != trip.id) ||
+                (prior.electricOwningTripId != null && prior.electricOwningTripId != trip.id) ||
+                prior.recordingSource.lowercase() !in setOf("native", "passive") ||
+                (trip.source != TripSource.ENERGYDATA && !prior.recordingSource.equals("native", true))) return@withTransaction null
             if (db.tripDao().countOtherTripsWithUsageIdentity(prior.driveId, prior.legId, tripId) != 0) return@withTransaction null
             trip = trip.copy(usageDriveId = prior.driveId, usageLegId = prior.legId)
             db.tripDao().update(trip)
