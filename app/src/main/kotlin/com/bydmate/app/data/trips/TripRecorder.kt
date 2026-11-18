@@ -37,6 +37,14 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
 
     enum class Source { NATIVE, PASSIVE }
 
+    /** Result of the most recent hybrid ignition observation, including passive source ticks. */
+    var hybridIgnitionOn: Boolean = false
+        private set
+    var hybridLastOnMs: Long? = null
+        private set
+    var hybridLastNativeEndMs: Long? = null
+        private set
+
     private suspend fun <T> usage(block: suspend () -> T): T? = try {
         block()
     } catch (e: CancellationException) {
@@ -90,7 +98,12 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
 
     suspend fun consume(data: DiParsData, hooks: UsageHooks? = null): Source {
         val previousNativeEdge = lastNativeEdge
+        hybridLastNativeEndMs = null
         val ignitionOn = ignitionOn(data)
+        if (kind() == VehicleKind.HYBRID) {
+            hybridIgnitionOn = ignitionOn
+            hybridLastOnMs = hybridEdge.lastOnMs.takeIf { it > 0 }
+        }
         // Issue #63: feed the dead-leftover detector on every tick, even while passive —
         // it is the only component that can flip this device to native recording.
         deadDetector.onTick(ignitionOn, data.mileage)
@@ -258,6 +271,9 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
         val endTs = if (kind() == VehicleKind.HYBRID) {
             edgeMs ?: hybridEdge.lastOnMs.takeIf { it >= open.startTs } ?: now()
         } else now()
+        if (kind() == VehicleKind.HYBRID) {
+            hybridLastNativeEndMs = edgeMs ?: hybridEdge.lastOnMs.takeIf { it >= open.startTs }
+        }
         if (hooks != null) usage {
             if (sourceSwitchEdge != null) hooks.sourceChanged(open.startTs, endTs) else hooks.close(open.startTs, endTs)
         }

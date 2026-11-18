@@ -26,6 +26,10 @@ class UsageTrackingCoordinator(private val repository: AdaptiveUsageRepository, 
         running = true
     }
 
+    /** Equal millisecond timestamps cannot prove the producer read began after this run. */
+    fun isAfterRunStart(snapshot: TimedSnapshot): Boolean = running && snapshot.measuredAtElapsedMs > watermark &&
+        elapsed() - snapshot.measuredAtElapsedMs in 0..UsagePolicy.MAX_SAMPLE_AGE_MS
+
     private suspend fun drain() {
         repository.retry()
         while (pending.isNotEmpty()) {
@@ -43,9 +47,9 @@ class UsageTrackingCoordinator(private val repository: AdaptiveUsageRepository, 
     }
 
     /** Call after the recorder has consumed this same sample; passive is its returned source. */
-    suspend fun sample(snapshot: TimedSnapshot, sessionStartMs: Long?, passive: Boolean) = queue {
+    suspend fun sample(snapshot: TimedSnapshot, sessionStartMs: Long?, passive: Boolean, passiveEndWallMs: Long? = null, passiveIgnitionOn: Boolean? = null) = queue {
         if (!passive) repository.closePassive()
-        repository.sample(snapshot, sessionStartMs, passive)
+        repository.sample(snapshot, sessionStartMs, passive, passiveEndWallMs, passiveIgnitionOn)
     }
 
     /** Make hooks for the same producer sample and existing service session start. */

@@ -81,14 +81,21 @@ class AdaptiveUsageRepository(
 
     suspend fun startRun() = mutex.withLock {
         check(lifecycle == null)
-        incompleteSample = null
-        install = installation(); run = UUID.randomUUID().toString(); watermark = elapsed(); lastPassiveElapsed = null; passiveMissingStart = false; lastClosed = null; lastClosedNative = null; lastAbandonedNative = null; lastClosedPassive = null; lastCompletedDrive = null; pendingGap = null
-        runDiagnostics = UsageDiagnostics(run)
-        profile = profiles.get(); lifecycle = UsageDriveLifecycle(install)
-        collector = UsageObservationCollector(watermark, run, profile?.id ?: "")
-        prune(); publish()
-        observer = scope.launch { profiles.observe().collect { mutex.withLock { refreshProfile(); publish() } } }
-        timer = scope.launch { while (isActive) { tick(); mutex.withLock { expireReading(); runCatching { flush() }; if (wall() - lastPrune >= 86_400_000L) runCatching { prune() }; publish() } } }
+        try {
+            incompleteSample = null
+            install = installation(); run = UUID.randomUUID().toString(); watermark = elapsed(); lastPassiveElapsed = null; passiveMissingStart = false; lastClosed = null; lastClosedNative = null; lastAbandonedNative = null; lastClosedPassive = null; lastCompletedDrive = null; pendingGap = null
+            runDiagnostics = UsageDiagnostics(run)
+            profile = profiles.get(); lifecycle = UsageDriveLifecycle(install)
+            collector = UsageObservationCollector(watermark, run, profile?.id ?: "")
+            prune(); publish()
+            observer = scope.launch { profiles.observe().collect { mutex.withLock { refreshProfile(); publish() } } }
+            timer = scope.launch { while (isActive) { tick(); mutex.withLock { expireReading(); runCatching { flush() }; if (wall() - lastPrune >= 86_400_000L) runCatching { prune() }; publish() } } }
+        } catch (failure: Throwable) {
+            observer?.cancel(); timer?.cancel(); expiry?.cancel()
+            observer = null; timer = null; expiry = null
+            lifecycle = null; collector = null; checkpoint = null
+            throw failure
+        }
     }
     suspend fun stopRun() {
         observer?.cancelAndJoin(); timer?.cancelAndJoin(); expiry?.cancelAndJoin()
@@ -170,7 +177,7 @@ class AdaptiveUsageRepository(
         recordingSource = if (id.nativeOpenStartMs != null) "native" else "passive",
         fuelOwnership = "UNKNOWN", electricOwnership = "UNKNOWN", engineDistanceProvenance = "MISSING",
         fuelMissingInterval = missing, electricMissingInterval = missing, observationRunId = run)
-    suspend fun sample(snapshot: TimedSnapshot, sessionStartMs: Long? = null, passive: Boolean = false) = mutex.withLock {
+    suspend fun sample(snapshot: TimedSnapshot, sessionStartMs: Long? = null, passive: Boolean = false, passiveEndWallMs: Long? = null, passiveIgnitionOn: Boolean? = null) = mutex.withLock {
         flush(); refreshProfile()
         val sampleKey = Triple(snapshot, sessionStartMs, passive)
         if (incompleteSample == sampleKey) { incompleteSample = null; publish(); return@withLock }
@@ -180,9 +187,9 @@ class AdaptiveUsageRepository(
         if (passive && (timestamp < watermark || elapsed() - timestamp !in 0..UsagePolicy.MAX_SAMPLE_AGE_MS)) return@withLock
         if (passive && sessionStartMs != null && (lastPassiveElapsed == null || timestamp > lastPassiveElapsed!!) && (snapshot.measuredAtWallMs != null || life.currentLeg == null)) {
             lastPassiveElapsed = timestamp
-            val change = life.observePassive(sessionStartMs, snapshot.data, snapshot.measuredAtElapsedMs)
+            val change = life.observePassive(sessionStartMs, snapshot.data, snapshot.measuredAtElapsedMs, passiveIgnitionOn)
             change.opened?.let { passiveMissingStart = snapshot.measuredAtWallMs == null; lastCompletedDrive = null; lastClosedPassive = null }
-            change.closed?.let { closeLeg(checkNotNull(snapshot.measuredAtWallMs)) }
+            change.closed?.let { closeLeg(passiveEndWallMs ?: checkNotNull(snapshot.measuredAtWallMs)) }
         }
         val leg = life.currentLeg ?: return@withLock
         val c = currentCollector(); val before = c.diagnostics; val update = c.accept(snapshot, elapsed(), wall(), leg)

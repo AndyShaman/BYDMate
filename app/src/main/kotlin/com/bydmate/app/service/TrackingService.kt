@@ -114,6 +114,8 @@ class TrackingService : Service(), LocationListener {
     @Inject lateinit var odometerMarks: com.bydmate.app.data.repository.OdometerMarks
     @Inject lateinit var sharedAdaptiveLoop: com.bydmate.app.data.loop.SharedAdaptiveLoop
     @Inject lateinit var tripRecorder: com.bydmate.app.data.trips.TripRecorder
+    @Inject lateinit var usageBindingFactory: UsageTrackingServiceBindingFactory
+    private lateinit var usageBinding: UsageTrackingServiceBinding
     @Inject lateinit var tripCounterResets: com.bydmate.app.data.trips.TripCounterResets
     @Inject lateinit var helperBootstrap: com.bydmate.app.data.vehicle.HelperBootstrap
     @Inject lateinit var fidCatalogManager: FidCatalogManager
@@ -1400,7 +1402,14 @@ class TrackingService : Service(), LocationListener {
         Trace.event(TraceArea.APP, "service-stop")
         com.bydmate.app.ui.widget.WidgetController.detach("service_destroy")
         ChainLog.append(this, "TrackingService onDestroy")
-        pollingJob?.cancel()
+        val stoppedPolling = pollingJob
+        stoppedPolling?.cancel()
+        if (::usageBinding.isInitialized) {
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                try { withTimeout(4000L) { stoppedPolling?.join(); usageBinding.stop() } }
+                catch (e: Exception) { Log.w(TAG, "Usage shutdown failed or timed out", e) }
+            }
+        }
         hudController.stop()
         ConsumptionAggregator.reset()
         // NOTE: do NOT null out _sessionStartedAt or clear SessionPersistence here.
@@ -1523,6 +1532,7 @@ class TrackingService : Service(), LocationListener {
 
     private fun startPolling() {
         Log.i(TAG, "Starting polling via SharedAdaptiveLoop")
+        usageBinding = usageBindingFactory.create(serviceScope) { Log.w(TAG, "Usage tracking failed", it) }
         pollingJob = serviceScope.launch {
             // The cold-start reconciliation decides by the car type whether the open trip gets
             // litres; onServiceStart loads the cached type concurrently.
@@ -1535,7 +1545,7 @@ class TrackingService : Service(), LocationListener {
                 .onFailure { Log.w(TAG, "CounterSnapshotWriter.onColdStart failed", it) }
             // Cold-start reconciliation BEFORE subscribing — so we never receive
             // a tick into a stale open trip from a previous session.
-            runCatching { tripRecorder.reconcileColdStart() }
+            runCatching { usageBinding.coldStart(vehicleKindMonitor.kind.value) }
                 .onFailure { Log.w(TAG, "Cold-start reconciliation failed", it) }
 
             sharedAdaptiveLoop.start(serviceScope)
@@ -1543,6 +1553,7 @@ class TrackingService : Service(), LocationListener {
             launch {
                 sharedAdaptiveLoop.connected.collect { connected ->
                     _vehicleDataConnected.value = connected
+                    if (!connected) usageBinding.disconnect()
                 }
             }
 
@@ -1673,7 +1684,9 @@ class TrackingService : Service(), LocationListener {
                     tripTracker.onData(data, loc)
 
                     val nowMs = System.currentTimeMillis()
+                    val previousSessionId = _sessionStartedAt.value
                     val sessionId = updateSessionState(nowMs, data)
+                    val endedSessionId = previousSessionId?.takeIf { sessionId == null }
 
                     odometerBuffer.onSample(
                         mileage = data.mileage,
@@ -1759,7 +1772,7 @@ class TrackingService : Service(), LocationListener {
                     maybeSendIternioTelemetry(data, nowMs)
 
                     // Native trip recorder (writes only when energydata absent — i.e. Song/Atto/non-Leopard3)
-                    runCatching { tripRecorder.consume(data) }
+                    runCatching { usageBinding.consume(vehicleKindMonitor.kind.value, sample, sessionId, endedSessionId) }
                         .onFailure { Log.w(TAG, "TripRecorder.consume failed", it) }
                     // DM-i counter snapshots for the energydata trips; no-op unless HYBRID.
                     runCatching { counterSnapshotWriter.onTick(data, vehicleKindMonitor.kind.value, nowMs) }

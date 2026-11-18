@@ -21,9 +21,9 @@ class UsageDriveLifecycle(private val installationId: String, private val nextId
         return (matches.singleOrNull()?.identity?.copy(recovered = true) ?: UsageLegIdentity(drive, nextId(), nativeOpenStartMs, false)).copy(missingInterval = resumed).also { current = it }
     }
     fun closeNative(nativeOpenStartMs: Long): UsageLegIdentity? = current?.takeIf { it.nativeOpenStartMs == nativeOpenStartMs }?.also { current = null }
-    fun observePassive(sessionStartMs: Long, data: DiParsData, elapsedMs: Long): UsageLifecycleChange {
+    fun observePassive(sessionStartMs: Long, data: DiParsData, elapsedMs: Long, ignitionOn: Boolean? = null): UsageLifecycleChange {
         if (current?.nativeOpenStartMs != null) return UsageLifecycleChange()
-        val on = passiveEdge.update(data, elapsedMs)
+        val on = ignitionOn ?: passiveEdge.update(data, elapsedMs)
         if (on && current == null) return UsageLegIdentity(driveId(sessionStartMs), nextId(), null, false).let { current = it; UsageLifecycleChange(opened = it) }
         if (!on && current != null) return UsageLifecycleChange(closed = current).also { current = null }
         return UsageLifecycleChange()
