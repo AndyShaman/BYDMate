@@ -5,6 +5,7 @@ import com.bydmate.app.data.repository.AdaptiveUsageRepository
 import com.bydmate.app.data.trips.TripRecorder
 import com.bydmate.app.domain.usage.UsagePolicy
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -18,11 +19,12 @@ class UsageTrackingCoordinator(private val repository: AdaptiveUsageRepository, 
     private val closeQueued = mutableSetOf<Triple<Long, Long, Long>>()
     private var watermark = 0L
     private var running = false
+    private var samplingGapPending = false
 
     suspend fun startRun() = mutex.withLock {
         watermark = elapsed()
         repository.startRun()
-        pending.clear(); opens.clear(); openQueued.clear(); closeQueued.clear(); missedOpens.clear()
+        pending.clear(); opens.clear(); openQueued.clear(); closeQueued.clear(); missedOpens.clear(); samplingGapPending = false
         running = true
     }
 
@@ -30,8 +32,23 @@ class UsageTrackingCoordinator(private val repository: AdaptiveUsageRepository, 
     fun isAfterRunStart(snapshot: TimedSnapshot): Boolean = running && snapshot.measuredAtElapsedMs > watermark &&
         elapsed() - snapshot.measuredAtElapsedMs in 0..UsagePolicy.MAX_SAMPLE_AGE_MS
 
+    private fun requiredSlots() = if (samplingGapPending) 2 else 1
+    private fun addPending(operation: suspend () -> Unit) {
+        check(pending.size + requiredSlots() <= 256) { "Usage coordinator queue is full" }
+        if (samplingGapPending) {
+            pending.addLast { repository.disconnect() }
+            samplingGapPending = false
+        }
+        pending.addLast(operation)
+    }
+    private suspend fun awaitBoundarySpace() {
+        while (pending.size + requiredSlots() > 256) {
+            attempt()
+            if (pending.size + requiredSlots() > 256) delay(1000)
+        }
+    }
+
     private suspend fun drain() {
-        repository.retry()
         while (pending.isNotEmpty()) {
             pending.first().invoke()
             pending.removeFirst()
@@ -42,14 +59,29 @@ class UsageTrackingCoordinator(private val repository: AdaptiveUsageRepository, 
     }
     private suspend fun queue(operation: suspend () -> Unit) = mutex.withLock {
         if (!running) return@withLock
-        pending.addLast(operation)
+        awaitBoundarySpace()
+        addPending(operation)
         attempt()
     }
 
     /** Call after the recorder has consumed this same sample; passive is its returned source. */
-    suspend fun sample(snapshot: TimedSnapshot, sessionStartMs: Long?, passive: Boolean, passiveEndWallMs: Long? = null, passiveIgnitionOn: Boolean? = null, freshOnEvidence: Boolean = true) = queue {
-        if (!passive) repository.closePassive()
-        repository.sample(snapshot, sessionStartMs, passive, passiveEndWallMs, passiveIgnitionOn, freshOnEvidence)
+    suspend fun sample(snapshot: TimedSnapshot, sessionStartMs: Long?, passive: Boolean, passiveEndWallMs: Long? = null, passiveIgnitionOn: Boolean? = null, freshOnEvidence: Boolean = true) = mutex.withLock {
+        if (!running) return@withLock
+        if (pending.isNotEmpty()) attempt()
+        if (pending.isNotEmpty()) {
+            samplingGapPending = true
+            error("Usage boundary is pending; observation was not accepted")
+        }
+        if (pending.size + (if (samplingGapPending) 2 else 1) > 256) attempt()
+        if (pending.size + (if (samplingGapPending) 2 else 1) > 256) {
+            samplingGapPending = true
+            error("Usage coordinator queue is full; observation was not accepted")
+        }
+        addPending {
+            if (!passive) repository.closePassive()
+            repository.sample(snapshot, sessionStartMs, passive, passiveEndWallMs, passiveIgnitionOn, freshOnEvidence)
+        }
+        attempt()
     }
 
     /** Make hooks for the same producer sample and existing service session start. */
@@ -62,8 +94,10 @@ class UsageTrackingCoordinator(private val repository: AdaptiveUsageRepository, 
                 missedOpens.add(key)
                 return@withLock null
             }
-            if (key !in opens && openQueued.add(key)) {
-                pending.addLast {
+            if (key !in opens && key !in openQueued) {
+                awaitBoundarySpace()
+                openQueued.add(key)
+                addPending {
                     repository.closePassive()
                     opens[key] = repository.openNative(sessionStartMs, startMs, resumed || key in missedOpens)
                     openQueued.remove(key)
@@ -75,26 +109,35 @@ class UsageTrackingCoordinator(private val repository: AdaptiveUsageRepository, 
         override suspend fun close(startMs: Long, endMs: Long) = mutex.withLock {
             if (!running) return@withLock
             val closeKey = Triple(sessionStartMs, startMs, endMs)
-            if (closeQueued.add(closeKey)) pending.addLast {
+            if (closeKey !in closeQueued) {
+                awaitBoundarySpace()
+                closeQueued.add(closeKey)
+                addPending {
                 repository.closeNative(startMs, endMs)
                 opens.remove(sessionStartMs to startMs)
                 closeQueued.remove(closeKey)
+                }
             }
             attempt()
         }
         override suspend fun sourceChanged(startMs: Long, endMs: Long) = mutex.withLock {
             if (!running) return@withLock
             val closeKey = Triple(sessionStartMs, startMs, endMs)
-            if (closeQueued.add(closeKey)) pending.addLast {
+            if (closeKey !in closeQueued) {
+                awaitBoundarySpace()
+                closeQueued.add(closeKey)
+                addPending {
                 repository.closeNative(startMs, endMs, modeChange = true)
                 opens.remove(sessionStartMs to startMs)
                 closeQueued.remove(closeKey)
+                }
             }
             attempt()
         }
         override suspend fun abandon(startMs: Long) = mutex.withLock {
             if (!running) return@withLock
-            pending.addLast {
+            awaitBoundarySpace()
+            addPending {
                 repository.abandonNative(startMs)
                 opens.remove(sessionStartMs to startMs)
             }
@@ -119,7 +162,13 @@ class UsageTrackingCoordinator(private val repository: AdaptiveUsageRepository, 
     suspend fun closeDrive(sessionStartMs: Long, endMs: Long) = queue {
         if (repository.hasTrackedDrive(sessionStartMs)) repository.closeDrive(sessionStartMs, endMs)
     }
+    private suspend fun queueGapBeforeFlush() {
+        if (samplingGapPending) {
+            awaitBoundarySpace()
+            addPending { }
+        }
+    }
     /** Fail to the caller if anything remains pending. */
-    suspend fun flush() = mutex.withLock { drain() }
-    suspend fun stopRun() = mutex.withLock { drain(); repository.stopRun(); running = false }
+    suspend fun flush() = mutex.withLock { queueGapBeforeFlush(); drain(); repository.retry() }
+    suspend fun stopRun() = mutex.withLock { queueGapBeforeFlush(); drain(); repository.retry(); repository.stopRun(); running = false }
 }

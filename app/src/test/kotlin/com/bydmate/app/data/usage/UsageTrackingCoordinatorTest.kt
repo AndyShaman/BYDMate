@@ -8,6 +8,11 @@ import com.bydmate.app.data.repository.UsageProfileRepository
 import com.bydmate.app.data.loop.TimedSnapshot
 import com.bydmate.app.data.remote.diParsData
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import io.mockk.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -17,6 +22,29 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class UsageTrackingCoordinatorTest {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun `full coordinator rejects a sample and waits to retain the boundary`() = runTest {
+        val repo = mockk<AdaptiveUsageRepository>(relaxed = true)
+        var failing = true
+        var completedDisconnects = 0
+        coEvery { repo.disconnect() } coAnswers {
+            if (failing) throw IllegalStateException("injected")
+            completedDisconnects++
+        }
+        val coordinator = UsageTrackingCoordinator(repo) { 1000 }
+        coordinator.startRun()
+        val sample = TimedSnapshot(diParsData(powerState = 2), 1000, 101_000)
+        repeat(256) { coordinator.disconnect() }
+        assertTrue(runCatching { coordinator.sample(sample, 500, false) }.isFailure)
+        val boundary = launch { coordinator.disconnect() }
+        runCurrent()
+        assertFalse(boundary.isCompleted)
+        failing = false
+        advanceTimeBy(1000); runCurrent()
+        assertTrue(boundary.isCompleted)
+        assertEquals(258, completedDisconnects) // queued boundaries, overflow gap, requested boundary
+        coordinator.stopRun()
+    }
     @Test fun `passive to native retains drive and closes passive without completing drive`() = runTest {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
         try {
@@ -136,19 +164,25 @@ class UsageTrackingCoordinatorTest {
         } finally { db.close() }
     }
 
-    @Test fun `retrying failed sample does not process the producer observation twice`() = runTest {
+    @Test fun `failed checkpoint writes do not block or replay subsequent samples`() = runTest {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
         try {
-            val repo = AdaptiveUsageRepository(db, UsageProfileRepository(db), { "install" }, { 1000 }, { 101_000 }, backgroundScope)
-            val coordinator = UsageTrackingCoordinator(repo, { 1000 })
+            var now = 1000L
+            val repo = AdaptiveUsageRepository(db, UsageProfileRepository(db), { "install" }, { now }, { now + 100_000 }, backgroundScope)
+            val coordinator = UsageTrackingCoordinator(repo, { now })
             coordinator.startRun()
-            val sample = TimedSnapshot(diParsData(powerState = 2, soc = 80, mileage = 100.0), 1000, 101_000)
-            coordinator.hooks(500, sample).open(101_000, false)
+            val first = TimedSnapshot(diParsData(powerState = 2, soc = 80, mileage = 100.0), now, now + 100_000)
+            val leg = coordinator.hooks(500, first).open(101_000, false)!!
+            coordinator.sample(first, 500, passive = false)
             db.openHelper.writableDatabase.execSQL("CREATE TRIGGER reject_sample BEFORE UPDATE ON usage_checkpoints BEGIN SELECT RAISE(ABORT, 'injected'); END")
-            coordinator.sample(sample, 500, passive = false)
+            now = 31_000
+            coordinator.sample(TimedSnapshot(first.data, now, now + 100_000), 500, passive = false)
+            now = 32_000
+            coordinator.sample(TimedSnapshot(first.data, now, now + 100_000), 500, passive = false)
+            assertEquals(3, repo.state.value.diagnostics?.freshSocCount)
             db.openHelper.writableDatabase.execSQL("DROP TRIGGER reject_sample")
             coordinator.flush()
-            assertEquals(1, repo.state.value.diagnostics?.freshSocCount)
+            assertEquals(32_000L, db.usageCheckpointDao().get(leg.driveId, leg.legId)!!.lastProducerMs)
             assertNull(repo.state.value.diagnostics?.rejectionCounts?.get("NON_INCREASING"))
             coordinator.stopRun()
         } finally { db.close() }

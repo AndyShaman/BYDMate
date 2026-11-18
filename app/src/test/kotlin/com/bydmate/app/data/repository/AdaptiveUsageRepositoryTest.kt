@@ -29,6 +29,32 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class AdaptiveUsageRepositoryTest {
+    @Test fun `observations coalesce after failed writes and flush at thirty seconds`() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            var t = 1000L
+            val repo = AdaptiveUsageRepository(db, UsageProfileRepository(db), { "install" }, { t }, { t + 100_000 }, backgroundScope)
+            repo.startRun()
+            val id = repo.openNative(500, 100_000)
+            fun frame() = TimedSnapshot(diParsData(soc = 80, speed = 36, mileage = t / 10_000.0, chargeGunState = 1, powerState = 2).copy(engineRpm = 0, fuelTotalL = 0.0), t, t + 100_000)
+            t = 2000; repo.sample(frame())
+            assertNull(db.usageCheckpointDao().get(id.driveId, id.legId)!!.lastProducerMs)
+            db.openHelper.writableDatabase.execSQL("CREATE TRIGGER reject_checkpoint BEFORE UPDATE ON usage_checkpoints BEGIN SELECT RAISE(ABORT, 'injected'); END")
+            t = 31_000; repo.sample(frame())
+            t = 32_000; repo.sample(frame())
+            t = 33_000; repo.sample(frame())
+            assertEquals(33_000L, repo.state.value.live!!.currentLeg!!.monotonicTimeMs)
+            db.openHelper.writableDatabase.execSQL("DROP TRIGGER reject_checkpoint")
+            repo.retry()
+            assertEquals(33_000L, db.usageCheckpointDao().get(id.driveId, id.legId)!!.lastProducerMs)
+            t = 34_000; repo.sample(frame())
+            repo.closeNative(100_000, 134_000)
+            val closed = db.usageCheckpointDao().get(id.driveId, id.legId)!!
+            assertEquals(34_000L, closed.lastProducerMs)
+            assertEquals("CLOSED", closed.status)
+            repo.stopRun()
+        } finally { db.close() }
+    }
     @Test fun `passive leg closes before native leg without completing drive`() = runTest {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
         try {
@@ -182,6 +208,7 @@ class AdaptiveUsageRepositoryTest {
             repo.sample(TimedSnapshot(data, t, t + 100_000)); repo.closeNative(100_000, 102_000)
             val second = repo.openNative(500, 102_000); t += 1000
             repo.sample(TimedSnapshot(data, t, t + 100_000))
+            repo.retry()
             assertEquals(2, db.usageCheckpointDao().get(first.driveId, first.legId)!!.freshSocCount)
             assertEquals(1, db.usageCheckpointDao().get(second.driveId, second.legId)!!.freshSocCount)
             repo.stopRun()
@@ -342,7 +369,7 @@ class AdaptiveUsageRepositoryTest {
                 repo.sample(TimedSnapshot(diParsData(soc = 80 - i / 10, speed = 36, mileage = i / 10.0, chargeGunState = 1, powerState = 2).copy(engineRpm = 0, fuelTotalL = 0.0, mileageHevKm = 0), t, t + 100_000))
             }
             t = 500_000
-            assertTrue(runCatching { repo.sample(TimedSnapshot(diParsData(soc = 75, speed = 36, mileage = 5.0, chargeGunState = 1, powerState = 2).copy(engineRpm = 0, fuelTotalL = 0.0, mileageHevKm = 0), t, t + 100_000)) }.isFailure)
+            repo.sample(TimedSnapshot(diParsData(soc = 75, speed = 36, mileage = 5.0, chargeGunState = 1, powerState = 2).copy(engineRpm = 0, fuelTotalL = 0.0, mileageHevKm = 0), t, t + 100_000))
             assertTrue(db.drivingUsageWindowDao().all().isEmpty())
             db.openHelper.writableDatabase.execSQL("DROP TRIGGER reject_window")
             repo.retry(); repo.retry()

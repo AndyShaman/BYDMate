@@ -111,7 +111,8 @@ class UsageTrackingServiceBindingTest {
                 mockk<EnergyDataReader> { every { isAvailable() } returns false },
                 mockk<EnergyDataDeadDetector>(relaxed = true), { 72.9 }, { wall }, { VehicleKind.HYBRID })
             val repo = AdaptiveUsageRepository(db, UsageProfileRepository(db), { "install" }, { elapsed }, { wall }, backgroundScope)
-            val binding = UsageTrackingServiceBinding(recorder, UsageTrackingCoordinator(repo) { elapsed }) { throw it }
+            val coordinator = UsageTrackingCoordinator(repo) { elapsed }
+            val binding = UsageTrackingServiceBinding(recorder, coordinator) { throw it }
             binding.coldStart(VehicleKind.HYBRID)
             elapsed++
             val on = diParsData(powerState = 2, mileage = 1000.0, soc = 60).copy(fuelTotalL = 10.0)
@@ -124,12 +125,14 @@ class UsageTrackingServiceBindingTest {
             tick(on.copy(fuelTotalL = 10.1))
             tick(on.copy(powerState = 0, fuelTotalL = 11.0))
             tick(on.copy(powerState = 0, fuelTotalL = 12.0))
+            coordinator.flush()
             val grace = db.usageCheckpointDao().get(leg.driveId, leg.legId)!!
             assertEquals(0.1, grace.fuelKnownSubtotal!!, 0.00001)
             assertEquals(1000L, grace.observedDurationMs)
             assertEquals(4, grace.freshFuelCount)
             tick(on.copy(fuelTotalL = 12.1))
             tick(on.copy(fuelTotalL = 12.2))
+            coordinator.flush()
             val resumed = db.usageCheckpointDao().get(leg.driveId, leg.legId)!!
             assertEquals(0.2, resumed.fuelKnownSubtotal!!, 0.00001)
             assertEquals(2000L, resumed.observedDurationMs)

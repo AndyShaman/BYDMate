@@ -4,6 +4,23 @@ import com.bydmate.app.data.local.entity.UsageCheckpointEntity
 @Dao
 interface UsageCheckpointDao {
     @Upsert suspend fun upsert(checkpoint: UsageCheckpointEntity)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertOpen(checkpoint: UsageCheckpointEntity)
+    /** Merge observations with ownership from the same transaction; never revive a retired row. */
+    @Transaction suspend fun updateObservation(checkpoint: UsageCheckpointEntity) {
+        mergeActive(checkpoint, false)
+    }
+    @Transaction suspend fun closeObservation(checkpoint: UsageCheckpointEntity) {
+        mergeActive(checkpoint, true)
+    }
+    @Transaction suspend fun mergeActive(checkpoint: UsageCheckpointEntity, terminal: Boolean) {
+        val current = get(checkpoint.driveId, checkpoint.legId) ?: return
+        if (!current.status.equals("ACTIVE", ignoreCase = true)) return
+        upsert(checkpoint.copy(
+            status = if (terminal) checkpoint.status else current.status, endTs = if (terminal) checkpoint.endTs else current.endTs,
+            fuelOwnership = current.fuelOwnership, fuelOwningTripId = current.fuelOwningTripId,
+            electricOwnership = current.electricOwnership, electricOwningTripId = current.electricOwningTripId,
+        ))
+    }
     @Query("SELECT * FROM usage_checkpoints WHERE drive_id = :driveId AND leg_id = :legId") suspend fun get(driveId: String, legId: String): UsageCheckpointEntity?
     @Query("SELECT * FROM usage_checkpoints WHERE installation_id = :installationId AND start_ts = :startTs AND end_ts IS NULL LIMIT 2")
     suspend fun findOpenForInstallationAndStart(installationId: String, startTs: Long): List<UsageCheckpointEntity>
