@@ -72,4 +72,22 @@ class UsageExpiryTest {
         } finally { db.close() }
     }
 
+    @Test fun `ambiguous overlapping trips remain untouched while checkpoint expires`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val cp = UsageCheckpointEntity(driveId = "d", legId = "l", installationId = "i", generation = 1,
+                startTs = 1000, endTs = 2000, odometerStartProvenance = "missing", odometerEndProvenance = "missing",
+                status = "CLOSED", recordingSource = "native", fuelOwnership = "CHECKPOINT", electricOwnership = "UNKNOWN",
+                fuelKnownSubtotal = 1.0, engineDistanceProvenance = "unknown")
+            db.usageCheckpointDao().upsert(cp)
+            db.tripDao().insert(com.bydmate.app.data.local.entity.TripEntity(startTs = 1000, endTs = 2100, source = "native_polling"))
+            db.tripDao().insert(com.bydmate.app.data.local.entity.TripEntity(startTs = 1000, endTs = 2100, source = "native_polling"))
+            val trips = db.tripDao().getAllSnapshot()
+            UsageExpiry(db).expire(2000 + 48 * 60 * 60 * 1000L)
+            assertNull(db.usageCheckpointDao().get("d", "l"))
+            assertEquals(trips, db.tripDao().getAllSnapshot())
+            assertEquals(7L, db.usageCoverageGapDao().forDrive("d").single().affectedMetrics)
+        } finally { db.close() }
+    }
+
 }
