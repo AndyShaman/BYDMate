@@ -46,7 +46,7 @@ class UsageTrackingServiceBinding(
         if (freshForRun) {
             protect {
                 coordinator.sample(sample, session, source == TripRecorder.Source.PASSIVE,
-                    recorder.hybridLastOnMs.takeIf { wasOn && !recorder.hybridIgnitionOn }, recorder.hybridIgnitionOn)
+                    recorder.hybridLastOnMs.takeIf { wasOn && !recorder.hybridIgnitionOn }, recorder.hybridIgnitionOn, recorder.hybridFreshOnEvidence)
                 if (wasOn && !recorder.hybridIgnitionOn && session != null) {
                     val end = if (source == TripRecorder.Source.NATIVE) recorder.hybridLastNativeEndMs ?: recorder.hybridLastOnMs else recorder.hybridLastOnMs
                     if (end != null) {

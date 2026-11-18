@@ -25,11 +25,15 @@ class HybridIgnitionEdge {
         lastOnMs = nowMs
     }
 
+    var freshOnEvidence: Boolean = false
+        private set
+
     fun update(data: DiParsData, nowMs: Long): Boolean {
         val rpm = data.engineRpm
         // Fed on every tick, so the window is full when powerState and rpm fall silent.
         val grew = odometerGrew(data.mileage, nowMs)
         val evidence = data.powerState == 2 || (rpm != null && rpm > 0) || grew
+        freshOnEvidence = evidence
         if (evidence) {
             on = true
             lastOnMs = nowMs

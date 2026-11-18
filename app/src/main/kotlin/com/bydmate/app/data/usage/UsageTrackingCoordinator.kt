@@ -47,9 +47,9 @@ class UsageTrackingCoordinator(private val repository: AdaptiveUsageRepository, 
     }
 
     /** Call after the recorder has consumed this same sample; passive is its returned source. */
-    suspend fun sample(snapshot: TimedSnapshot, sessionStartMs: Long?, passive: Boolean, passiveEndWallMs: Long? = null, passiveIgnitionOn: Boolean? = null) = queue {
+    suspend fun sample(snapshot: TimedSnapshot, sessionStartMs: Long?, passive: Boolean, passiveEndWallMs: Long? = null, passiveIgnitionOn: Boolean? = null, freshOnEvidence: Boolean = true) = queue {
         if (!passive) repository.closePassive()
-        repository.sample(snapshot, sessionStartMs, passive, passiveEndWallMs, passiveIgnitionOn)
+        repository.sample(snapshot, sessionStartMs, passive, passiveEndWallMs, passiveIgnitionOn, freshOnEvidence)
     }
 
     /** Make hooks for the same producer sample and existing service session start. */

@@ -100,6 +100,45 @@ class UsageTrackingServiceBindingTest {
         } finally { db.close() }
     }
 
+    @Test fun `grace samples keep diagnostics but do not extend measured drive`() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            var elapsed = 999L; var wall = 101000L
+            val state = mockk<LastStateDao>(relaxed = true)
+            coEvery { state.getCurrent() } returns null
+            coEvery { state.openTrip(any(), any(), any(), any(), any(), any()) } returns 1
+            val recorder = TripRecorder(mockk<TripDao>(relaxed = true), state,
+                mockk<EnergyDataReader> { every { isAvailable() } returns false },
+                mockk<EnergyDataDeadDetector>(relaxed = true), { 72.9 }, { wall }, { VehicleKind.HYBRID })
+            val repo = AdaptiveUsageRepository(db, UsageProfileRepository(db), { "install" }, { elapsed }, { wall }, backgroundScope)
+            val binding = UsageTrackingServiceBinding(recorder, UsageTrackingCoordinator(repo) { elapsed }) { throw it }
+            binding.coldStart(VehicleKind.HYBRID)
+            elapsed++
+            val on = diParsData(powerState = 2, mileage = 1000.0, soc = 60).copy(fuelTotalL = 10.0)
+            suspend fun tick(data: com.bydmate.app.data.remote.DiParsData) {
+                binding.consume(VehicleKind.HYBRID, TimedSnapshot(data, elapsed, wall), 500, null)
+                elapsed += 1000; wall += 1000
+            }
+            tick(on)
+            val leg = db.usageCheckpointDao().findForInstallationAndStart("install", 101000).single()
+            tick(on.copy(fuelTotalL = 10.1))
+            tick(on.copy(powerState = 0, fuelTotalL = 11.0))
+            tick(on.copy(powerState = 0, fuelTotalL = 12.0))
+            val grace = db.usageCheckpointDao().get(leg.driveId, leg.legId)!!
+            assertEquals(0.1, grace.fuelKnownSubtotal!!, 0.00001)
+            assertEquals(1000L, grace.observedDurationMs)
+            assertEquals(4, grace.freshFuelCount)
+            tick(on.copy(fuelTotalL = 12.1))
+            tick(on.copy(fuelTotalL = 12.2))
+            val resumed = db.usageCheckpointDao().get(leg.driveId, leg.legId)!!
+            assertEquals(0.2, resumed.fuelKnownSubtotal!!, 0.00001)
+            assertEquals(2000L, resumed.observedDurationMs)
+            assertTrue(resumed.fuelMissingInterval)
+            assertTrue(resumed.durationMissingInterval)
+            binding.stop()
+        } finally { db.close() }
+    }
+
     @Test fun `pre run replay stays unknown then a fresh sample opens missing coverage`() = runTest {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
         try {

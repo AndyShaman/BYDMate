@@ -221,7 +221,7 @@ class AdaptiveUsageRepository(
         recordingSource = if (id.nativeOpenStartMs != null) "native" else "passive",
         fuelOwnership = "UNKNOWN", electricOwnership = "UNKNOWN", engineDistanceProvenance = "MISSING",
         fuelMissingInterval = missing, electricMissingInterval = missing, observationRunId = run)
-    suspend fun sample(snapshot: TimedSnapshot, sessionStartMs: Long? = null, passive: Boolean = false, passiveEndWallMs: Long? = null, passiveIgnitionOn: Boolean? = null) = mutex.withLock {
+    suspend fun sample(snapshot: TimedSnapshot, sessionStartMs: Long? = null, passive: Boolean = false, passiveEndWallMs: Long? = null, passiveIgnitionOn: Boolean? = null, freshOnEvidence: Boolean = true) = mutex.withLock {
         flush(); refreshProfile()
         val sampleKey = Triple(snapshot, sessionStartMs, passive)
         if (incompleteSample == sampleKey) { incompleteSample = null; publish(); return@withLock }
@@ -265,7 +265,7 @@ class AdaptiveUsageRepository(
             freshHevCount = cp.freshHevCount + diag.freshHevCount - before.freshHevCount,
             samplingGapCount = cp.samplingGapCount + diag.samplingGapCount - before.samplingGapCount,
             rejectionCountsJson = JSONObject(merge(oldRejections)).toString(), lastRejectionReason = update.rejections.lastOrNull() ?: cp.lastRejectionReason, observationRunId = run)
-        if (update.fresh && snapshot.measuredAtWallMs != null) {
+        if (update.fresh && snapshot.measuredAtWallMs != null && freshOnEvidence) {
             val currentWriter = checkNotNull(writer)
             currentWriter.updateTemplate(checkpoint!!)
             val d = snapshot.data
@@ -273,7 +273,7 @@ class AdaptiveUsageRepository(
                 d.mileage, d.fuelTotalL, d.totalElecConsumption, d.mileageHevKm?.toDouble()))
             checkpoint = result.checkpoint
             remember(result.checkpoint, result.snapshot)
-        } else if (update.fresh && snapshot.measuredAtWallMs == null) {
+        } else if (update.fresh && (snapshot.measuredAtWallMs == null || !freshOnEvidence)) {
             // A frame without a wall timestamp cannot establish a continuous interval.
             writer = UsageCheckpointWriter(checkpoint!!)
             rememberMetadata(checkpoint!!)

@@ -38,6 +38,7 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
     enum class Source { NATIVE, PASSIVE }
 
     /** Result of the most recent hybrid ignition observation, including passive source ticks. */
+    val hybridFreshOnEvidence: Boolean get() = hybridEdge.freshOnEvidence
     var hybridIgnitionOn: Boolean = false
         private set
     var hybridLastOnMs: Long? = null
@@ -84,7 +85,7 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
         if (kind() == VehicleKind.HYBRID) {
             val nowMs = now()
             val on = hybridEdge.update(data, nowMs)
-            if (endEdge.update(data, nowMs, isOnTick = on && hybridEdge.lastOnMs == nowMs)) {
+            if (endEdge.update(data, nowMs, isOnTick = hybridEdge.freshOnEvidence)) {
                 // Kept in last_state too, where the next cold start finds the trip's end edge.
                 lastStateDao.setLastOn(nowMs, endEdge.fuelTotalL, endEdge.mileageHevKm, endEdge.odometerKm)
             }
