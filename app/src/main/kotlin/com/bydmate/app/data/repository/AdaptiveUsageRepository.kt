@@ -61,8 +61,9 @@ class AdaptiveUsageRepository(
     private var checkpoint: UsageCheckpointEntity? = null
     private var lastClosed: UsageCheckpointEntity? = null
     private var lastClosedNative: UsageLegIdentity? = null
+    private var lastClosedPassive: UsageLegIdentity? = null
     private var lastCompletedDrive: Pair<String, Long>? = null
-    private data class PendingGap(val driveId: String, val profileId: String, val start: Long)
+    private data class PendingGap(val driveId: String, val profileId: String, val start: Long, val reason: String = "DISCONNECT")
     private var pendingGap: PendingGap? = null
     private var passiveMissingStart = false
     private var lastPassiveElapsed: Long? = null
@@ -78,7 +79,7 @@ class AdaptiveUsageRepository(
 
     suspend fun startRun() = mutex.withLock {
         check(lifecycle == null)
-        install = installation(); run = UUID.randomUUID().toString(); watermark = elapsed(); lastPassiveElapsed = null; passiveMissingStart = false; lastClosed = null; lastClosedNative = null; lastCompletedDrive = null; pendingGap = null
+        install = installation(); run = UUID.randomUUID().toString(); watermark = elapsed(); lastPassiveElapsed = null; passiveMissingStart = false; lastClosed = null; lastClosedNative = null; lastClosedPassive = null; lastCompletedDrive = null; pendingGap = null
         runDiagnostics = UsageDiagnostics(run)
         profile = profiles.get(); lifecycle = UsageDriveLifecycle(install)
         collector = UsageObservationCollector(watermark, run, profile?.id ?: "")
@@ -142,6 +143,7 @@ class AdaptiveUsageRepository(
         }
         val id = checkNotNull(lifecycle).openNative(sessionStartMs, nativeOpenStartMs, matches, resumed)
         lastCompletedDrive = null
+        lastClosedPassive = null
         val previous = if (id.recovered) db.usageCheckpointDao().get(id.driveId, id.legId) else null
         checkpoint = previous?.copy(generation = previous.generation + 1, observationRunId = run, fuelMissingInterval = true, electricMissingInterval = true)
             ?: newCheckpoint(id, nativeOpenStartMs, resumed)
@@ -163,7 +165,7 @@ class AdaptiveUsageRepository(
         if (passive && sessionStartMs != null && (lastPassiveElapsed == null || timestamp > lastPassiveElapsed!!) && (snapshot.measuredAtWallMs != null || life.currentLeg == null)) {
             lastPassiveElapsed = timestamp
             val change = life.observePassive(sessionStartMs, snapshot.data, snapshot.measuredAtElapsedMs)
-            change.opened?.let { passiveMissingStart = snapshot.measuredAtWallMs == null; lastCompletedDrive = null }
+            change.opened?.let { passiveMissingStart = snapshot.measuredAtWallMs == null; lastCompletedDrive = null; lastClosedPassive = null }
             change.closed?.let { closeLeg(checkNotNull(snapshot.measuredAtWallMs)) }
         }
         val leg = life.currentLeg ?: return@withLock
@@ -184,7 +186,9 @@ class AdaptiveUsageRepository(
         }
         val cp = checkpoint ?: run { publish(); return@withLock }
         val oldRejections = safeRejectionCounts(cp.rejectionCountsJson)
-        checkpoint = cp.copy(lastProducerMs = c.currentReading?.elapsedMs, lastWallTs = c.currentReading?.wallMs,
+        checkpoint = cp.copy(lastProducerMs = c.currentReading?.elapsedMs, lastWallTs = c.currentReading?.wallMs ?: cp.lastWallTs,
+            fuelMissingInterval = cp.fuelMissingInterval || (update.fresh && snapshot.measuredAtWallMs == null),
+            electricMissingInterval = cp.electricMissingInterval || (update.fresh && snapshot.measuredAtWallMs == null),
             freshRpmCount = cp.freshRpmCount + diag.freshRpmCount - before.freshRpmCount,
             freshFuelCount = cp.freshFuelCount + diag.freshFuelCount - before.freshFuelCount,
             freshSocCount = cp.freshSocCount + diag.freshSocCount - before.freshSocCount,
@@ -203,15 +207,28 @@ class AdaptiveUsageRepository(
         } }
         publish()
     }
+    /** Close only the passive leg on a recorder mode change; the drive remains open. */
+    suspend fun closePassive(): UsageLegIdentity? = mutex.withLock {
+        flush()
+        val id = checkNotNull(lifecycle).closePassive() ?: return@withLock lastClosedPassive
+        lastClosedPassive = id
+        val cp = checkpoint
+        checkpoint = cp?.copy(fuelMissingInterval = true, electricMissingInterval = true)
+        val gap = cp?.lastWallTs?.let { start -> profile?.takeIf { compatible() }?.let { PendingGap(id.driveId, it.id, start, "MODE_CHANGE") } }
+        if (pendingGap == null) pendingGap = gap
+        cp?.lastWallTs?.let { closeLeg(it, finishPendingGap = false) }
+        publish()
+        id
+    }
     suspend fun closeNative(nativeOpenStartMs: Long, endWallMs: Long): UsageLegIdentity? = mutex.withLock {
         flush(); val id = checkNotNull(lifecycle).closeNative(nativeOpenStartMs) ?: return@withLock lastClosedNative?.takeIf { it.nativeOpenStartMs == nativeOpenStartMs && lastClosed?.endTs == endWallMs }
         lastClosedNative = id
         closeLeg(endWallMs); publish(); id
     }
-    private suspend fun closeLeg(endWallMs: Long) {
+    private suspend fun closeLeg(endWallMs: Long, finishPendingGap: Boolean = true) {
         val cp = checkpoint ?: return
         val closed = cp.copy(endTs = endWallMs, status = "CLOSED")
-        val gap = finishGap(cp.driveId, endWallMs)
+        val gap = if (finishPendingGap) finishGap(cp.driveId, endWallMs) else null
         checkpoint = null; lastClosed = closed
         enqueue { db.withTransaction { db.usageCheckpointDao().upsert(closed); if (gap != null) db.usageCoverageGapDao().insert(gap) } }
     }
@@ -225,14 +242,14 @@ class AdaptiveUsageRepository(
         lifecycle?.currentLeg?.takeIf { it.driveId == drive }?.let { leg ->
             if (leg.nativeOpenStartMs != null) lifecycle?.closeNative(leg.nativeOpenStartMs) else lifecycle?.closePassive()
         }
-        checkpoint = null; lastClosed = null; lastClosedNative = null; lastCompletedDrive = drive to endWallMs
+        checkpoint = null; lastClosed = null; lastClosedNative = null; lastClosedPassive = null; lastCompletedDrive = drive to endWallMs
         enqueue { db.withTransaction { db.usageCheckpointDao().upsert(cp.copy(endTs = endWallMs, status = "CLOSED")); if (pid != null) db.drivingUsageWindowDao().markDriveCompleted(pid, drive); if (gap != null) db.usageCoverageGapDao().insert(gap) } }
         publish()
     }
     private fun finishGap(driveId: String, end: Long): UsageCoverageGapEntity? {
         val start = pendingGap?.takeIf { it.driveId == driveId && end >= it.start } ?: return null
         pendingGap = null
-        return UsageCoverageGapEntity(UUID.randomUUID().toString(), start.profileId, driveId, start.start, end, 7, "DISCONNECT")
+        return UsageCoverageGapEntity(UUID.randomUUID().toString(), start.profileId, driveId, start.start, end, 7, start.reason)
     }
     suspend fun disconnect() = mutex.withLock {
         expiry?.cancel(); expiry = null; currentCollector().disconnect(); resetSessions()

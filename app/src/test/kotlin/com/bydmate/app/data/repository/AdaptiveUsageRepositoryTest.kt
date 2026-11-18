@@ -29,6 +29,97 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class AdaptiveUsageRepositoryTest {
+    @Test fun `passive leg closes before native leg without completing drive`() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            var t = 1000L
+            val repo = AdaptiveUsageRepository(db, UsageProfileRepository(db), { "install" }, { t }, { t + 100_000 }, backgroundScope)
+            val data = diParsData(soc = 80, speed = 36, mileage = 0.0, chargeGunState = 1, powerState = 2)
+            repo.startRun()
+            repo.sample(TimedSnapshot(data, t, t + 100_000), 500, passive = true)
+            val passive = checkNotNull(repo.closePassive())
+            t += 1000
+            val native = repo.openNative(500, 102_000)
+            assertEquals(UsageDriveLifecycle("install").driveId(500), native.driveId)
+            val closed = checkNotNull(db.usageCheckpointDao().get(passive.driveId, passive.legId))
+            assertEquals("CLOSED", closed.status)
+            assertTrue(closed.fuelMissingInterval)
+            assertTrue(closed.electricMissingInterval)
+            assertEquals(passive.driveId, native.driveId)
+            assertNotEquals(passive.legId, native.legId)
+            assertNull(repo.closePassive())
+            repo.stopRun()
+        } finally { db.close() }
+    }
+    @Test fun `passive to native handoff records unknown coverage between observed edges`() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            var t = 1000L
+            val profiles = UsageProfileRepository(db)
+            profiles.save(UsageProfile("00000000-0000-0000-0000-000000000001", "install", 1, true, 10, null, null, null, null, null, UsageConditions.AUTO))
+            val repo = AdaptiveUsageRepository(db, profiles, { "install" }, { t }, { t + 100_000 }, backgroundScope)
+            val data = diParsData(soc = 80, speed = 36, mileage = 0.0, chargeGunState = 1, powerState = 2)
+            repo.startRun()
+            repo.sample(TimedSnapshot(data, t, t + 100_000), 500, passive = true)
+            val passive = checkNotNull(repo.closePassive())
+            t = 5000
+            repo.openNative(500, 105_000)
+            repo.sample(TimedSnapshot(data, t, t + 100_000))
+            val gap = db.usageCoverageGapDao().forDrive(passive.driveId).single()
+            assertEquals(101_000L, gap.startTs)
+            assertEquals(105_000L, gap.endTs)
+            assertEquals("MODE_CHANGE", gap.reason)
+            repo.stopRun()
+        } finally { db.close() }
+    }
+    @Test fun `passive close retains last observed wall boundary after null wall sample`() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            var t = 1000L
+            val repo = AdaptiveUsageRepository(db, UsageProfileRepository(db), { "install" }, { t }, { t + 100_000 }, backgroundScope)
+            val data = diParsData(soc = 80, speed = 36, mileage = 0.0, chargeGunState = 1, powerState = 2)
+            repo.startRun()
+            repo.sample(TimedSnapshot(data, t, 101_000), 500, passive = true)
+            t = 2000
+            repo.sample(TimedSnapshot(data, t, null), 500, passive = true)
+            val leg = checkNotNull(repo.closePassive())
+            val checkpoint = checkNotNull(db.usageCheckpointDao().get(leg.driveId, leg.legId))
+            assertEquals("CLOSED", checkpoint.status)
+            assertEquals(101_000L, checkpoint.endTs)
+            assertTrue(checkpoint.fuelMissingInterval)
+            assertTrue(checkpoint.electricMissingInterval)
+            repo.stopRun()
+        } finally { db.close() }
+    }
+    @Test fun `whole drive close clears passive retry identity`() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val repo = AdaptiveUsageRepository(db, UsageProfileRepository(db), { "install" }, { 1000 }, { 101_000 }, backgroundScope)
+            val data = diParsData(soc = 80, speed = 36, mileage = 0.0, chargeGunState = 1, powerState = 2)
+            repo.startRun()
+            repo.sample(TimedSnapshot(data, 1000, 101_000), 500, passive = true)
+            repo.closePassive()
+            repo.closeDrive(500, 101_000)
+            assertNull(repo.closePassive())
+            repo.stopRun()
+        } finally { db.close() }
+    }
+    @Test fun `failed passive close returns the same identity after retry`() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val repo = AdaptiveUsageRepository(db, UsageProfileRepository(db), { "install" }, { 1000 }, { 101_000 }, backgroundScope)
+            val data = diParsData(soc = 80, speed = 36, mileage = 0.0, chargeGunState = 1, powerState = 2)
+            repo.startRun()
+            repo.sample(TimedSnapshot(data, 1000, 101_000), 500, passive = true)
+            val original = db.usageCheckpointDao().findOpenForInstallationAndStart("install", 101_000).single()
+            db.openHelper.writableDatabase.execSQL("CREATE TRIGGER reject_passive_close BEFORE UPDATE ON usage_checkpoints BEGIN SELECT RAISE(ABORT, 'injected'); END")
+            assertTrue(runCatching { repo.closePassive() }.isFailure)
+            db.openHelper.writableDatabase.execSQL("DROP TRIGGER reject_passive_close")
+            repo.retry()
+            assertEquals(original.legId, repo.closePassive()?.legId)
+            repo.stopRun()
+        } finally { db.close() }
+    }
     @Test fun `disconnect records missing coverage through the next producer wall time`() = runTest {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
         try {
@@ -217,6 +308,9 @@ class AdaptiveUsageRepositoryTest {
             repo.startRun(); assertEquals(2000, dao.all().size); assertFalse(dao.all().any { it.id == "9999" || it.id == "0" })
             dao.insert(window(9998, now - 90L * 86_400_000 + 1000))
             runCurrent(); advanceTimeBy(86_401_000); ticks.send(Unit); runCurrent()
+            kotlinx.coroutines.withContext(Dispatchers.IO) {
+                withTimeout(5_000) { while (dao.all().any { it.id == "9998" }) kotlinx.coroutines.delay(10) }
+            }
             assertFalse(dao.all().any { it.id == "9998" })
             repo.stopRun()
         } finally { db.close() }
