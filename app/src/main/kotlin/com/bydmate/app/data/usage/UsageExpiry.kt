@@ -17,7 +17,6 @@ class UsageExpiry(private val db: AppDatabase) {
             checkpoint = db.usageCheckpointDao().get(candidate.driveId, candidate.legId) ?: continue
             val trips = db.tripDao().getAllSnapshot()
             val bound = trips.filter { it.usageDriveId == checkpoint.driveId && it.usageLegId == checkpoint.legId }
-            if (bound.size > 1) continue
             val trip = bound.singleOrNull()
             if (trip != null) {
                 if (UsageRoomReconciler(db).reconcileTrip(trip.id, checkpoint.installationId) == null) continue
@@ -68,17 +67,6 @@ class UsageExpiry(private val db: AppDatabase) {
                 db.usageCheckpointDao().delete(checkpoint.driveId, checkpoint.legId)
                 continue
             }
-            if (checkpoint.fuelOwningTripId != null || checkpoint.electricOwningTripId != null) continue
-            val overlaps = trips.count {
-                it.startTs < checkpoint.endTs!! && (it.endTs == null || it.endTs > checkpoint.startTs)
-            }
-            // A single candidate may be bindable; preserve its evidence until the
-            // bound-checkpoint transfer is available. Multiple candidates are ambiguous.
-            val duplicateNativeCandidates = checkpoint.recordingSource.equals("native", true) && trips.count {
-                it.source == "native_polling" && it.startTs == checkpoint.startTs && it.endTs != null &&
-                    it.usageDriveId == null && it.usageLegId == null
-            } > 1
-            if (overlaps > 0 && !duplicateNativeCandidates) continue
             db.usageCoverageGapDao().insert(UsageCoverageGapEntity(
                 id = UUID.randomUUID().toString(), profileId = checkpoint.profileId, driveId = checkpoint.driveId,
                 startTs = checkpoint.startTs, endTs = checkpoint.endTs!!, affectedMetrics = 7,

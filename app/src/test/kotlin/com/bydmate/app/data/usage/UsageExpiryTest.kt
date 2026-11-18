@@ -155,4 +155,61 @@ class UsageExpiryTest {
         } finally { db.close() }
     }
 
+    @Test fun `unproven inferred overlap expires without changing any trip`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val cp = UsageCheckpointEntity(driveId = "d", legId = "l", installationId = "i", generation = 1,
+                startTs = 1000, endTs = 2000, odometerStartKm = 10.0, odometerEndKm = 12.0,
+                odometerStartProvenance = "observed", odometerEndProvenance = "observed", status = "CLOSED",
+                recordingSource = "passive", fuelOwnership = "CHECKPOINT", electricOwnership = "UNKNOWN",
+                fuelKnownSubtotal = 1.0, engineDistanceProvenance = "unknown")
+            db.usageCheckpointDao().upsert(cp)
+            db.tripDao().insert(com.bydmate.app.data.local.entity.TripEntity(startTs = 1000, endTs = 2000,
+                source = "energydata", odometerStartKm = 10.0, odometerEndKm = 12.0,
+                odometerStartProvenance = "inferred", odometerEndProvenance = "inferred"))
+            db.tripDao().insert(com.bydmate.app.data.local.entity.TripEntity(startTs = 5000, endTs = 6000))
+            val before = db.tripDao().getAllSnapshot()
+            UsageExpiry(db).expire(2000 + 48 * 60 * 60 * 1000L)
+            assertNull(db.usageCheckpointDao().get("d", "l"))
+            assertEquals(before, db.tripDao().getAllSnapshot())
+            val gap = db.usageCoverageGapDao().forDrive("d").single()
+            assertEquals(7L, gap.affectedMetrics)
+            assertEquals(10.0, gap.odometerStartKm!!, 0.0)
+            assertNull(gap.relatedTripId)
+        } finally { db.close() }
+    }
+
+    @Test fun `prior native and observed imported candidates bind at expiry preserving prior metric bundle`() = runBlocking {
+        for (source in listOf("native_polling", "energydata")) {
+            val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+            try {
+                val old = com.bydmate.app.data.local.entity.ObservedTripEvidence(fuelKnownSubtotal = 0.4,
+                    fuelCoveredKm = 3.0, fuelCoveredMs = 500, fuelMissingInterval = true, fuelDistanceMatchedAmount = 0.3)
+                val id = db.tripDao().insert(com.bydmate.app.data.local.entity.TripEntity(startTs = 1000, endTs = 2000,
+                    source = source, odometerStartKm = 10.0, odometerEndKm = 12.0,
+                    odometerStartProvenance = "observed", odometerEndProvenance = "observed", observedEvidence = old))
+                db.usageCheckpointDao().upsert(UsageCheckpointEntity(driveId = "d", legId = "l", installationId = "i", generation = 1,
+                    startTs = 1000, endTs = 2000, odometerStartKm = 10.0, odometerEndKm = 12.0,
+                    odometerStartProvenance = "observed", odometerEndProvenance = "observed", status = "CLOSED",
+                    recordingSource = if (source == "energydata") "passive" else "native", fuelOwnership = "UNKNOWN", electricOwnership = "CHECKPOINT",
+                    electricKnownSubtotal = 1.2, electricCoveredMs = 800, electricMissingInterval = true, engineDistanceProvenance = "unknown"))
+                UsageExpiry(db).expire(2000 + 48 * 60 * 60 * 1000L)
+                val trip = db.tripDao().getById(id)!!
+                assertEquals("d", trip.usageDriveId)
+                assertEquals("l", trip.usageLegId)
+                val evidence = trip.observedEvidence!!
+                assertEquals(old.fuelKnownSubtotal, evidence.fuelKnownSubtotal)
+                assertEquals(old.fuelCoveredKm, evidence.fuelCoveredKm)
+                assertEquals(old.fuelCoveredMs, evidence.fuelCoveredMs)
+                assertEquals(old.fuelMissingInterval, evidence.fuelMissingInterval)
+                assertEquals(old.fuelDistanceMatchedAmount, evidence.fuelDistanceMatchedAmount)
+                assertEquals(1.2, evidence.electricKnownSubtotal!!, 0.0)
+                assertEquals(800L, evidence.electricCoveredMs)
+                assertNull(trip.fuelLiters)
+                assertNull(db.usageCheckpointDao().get("d", "l"))
+                assertEquals(id, db.usageCoverageGapDao().forDrive("d").single().relatedTripId)
+            } finally { db.close() }
+        }
+    }
+
 }
