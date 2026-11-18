@@ -197,6 +197,15 @@ interface TripDao {
         """
     )
     fun observeCounterStats(from: Long, sessionStart: Long): Flow<TripCounterStats>
+    /** Attach measured coverage without replacing unrelated columns from a stale entity. */
+    @Query("""UPDATE trips SET usage_drive_id = :driveId, usage_leg_id = :legId,
+        fuel_covered_km = :fuelKm, fuel_covered_ms = :fuelMs,
+        electric_covered_km = :electricKm, electric_covered_ms = :electricMs,
+        usage_coverage_flags = :flags WHERE id = :id
+        AND (usage_drive_id IS NULL OR usage_drive_id = :driveId)
+        AND (usage_leg_id IS NULL OR usage_leg_id = :legId)""")
+    suspend fun attachUsageCoverage(id: Long, driveId: String, legId: String, fuelKm: Double?, fuelMs: Long?, electricKm: Double?, electricMs: Long?, flags: Long?): Int
+
 }
 
 data class TripSummary(

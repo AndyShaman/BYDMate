@@ -479,6 +479,25 @@ open class SettingsRepository @Inject constructor(
         "trip${n}_corr_excl" to if (state.excludeStraddling) "1" else "0",
     ))
 
+    /** Coherent reset anchor and cumulative metric cuts for one snapshot generation. */
+    suspend fun setUsageTripResetState(n: Int, state: TripResetState, generation: Long,
+        fuelLiters: Double?, electricKwh: Double?, fuelCoveredKm: Double?, fuelCoveredMs: Long?,
+        electricCoveredKm: Double?, electricCoveredMs: Long?, lastChargeId: String?,
+        fuelDriveId: String?, fuelLegId: String?, electricDriveId: String?, electricLegId: String?) {
+        require(n in 1..2 && generation >= 0)
+        setStrings(mapOf(
+            "trip${n}_reset_ts" to state.resetTs.toString(), "trip${n}_corr_km" to state.corrKm.toString(),
+            "trip${n}_corr_kwh" to state.corrKwh.toString(), "trip${n}_corr_ms" to state.corrMs.toString(),
+            "trip${n}_corr_excl" to if (state.excludeStraddling) "1" else "0",
+            "trip${n}_usage_generation" to generation.toString(), "trip${n}_fuel_cut" to (fuelLiters?.toString() ?: ""),
+            "trip${n}_electric_cut" to (electricKwh?.toString() ?: ""), "trip${n}_fuel_covered_km" to (fuelCoveredKm?.toString() ?: ""),
+            "trip${n}_fuel_covered_ms" to (fuelCoveredMs?.toString() ?: ""), "trip${n}_electric_covered_km" to (electricCoveredKm?.toString() ?: ""),
+            "trip${n}_electric_covered_ms" to (electricCoveredMs?.toString() ?: ""), "trip${n}_last_charge_id" to (lastChargeId ?: ""),
+            "trip${n}_fuel_drive_id" to (fuelDriveId ?: ""), "trip${n}_fuel_leg_id" to (fuelLegId ?: ""),
+            "trip${n}_electric_drive_id" to (electricDriveId ?: ""), "trip${n}_electric_leg_id" to (electricLegId ?: "")
+        ))
+    }
+
     /** Trip 1/2 auto-reset after charging (#235); unknown or absent value = OFF. */
     suspend fun getTripAutoResetMode(n: Int): TripAutoResetMode =
         TripAutoResetMode.fromKey(settingsDao.get("trip${n}_auto_reset"))

@@ -1,0 +1,39 @@
+package com.bydmate.app.data.local.dao
+
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.bydmate.app.data.local.database.AppDatabase
+import com.bydmate.app.data.local.entity.DrivingUsageWindowEntity
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29])
+class DrivingUsageWindowDaoTest {
+    @Test fun `duplicates and overlaps are rejected and retention removes oldest deterministically`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        try {
+            val trips = db.tripDao()
+            val tripId = trips.insert(com.bydmate.app.data.local.entity.TripEntity(startTs = 0, distanceKm = 12.0))
+            assertEquals(1, trips.attachUsageCoverage(tripId, "d", "leg", 10.0, 1000, null, null, 1))
+            assertEquals(10.0, trips.getById(tripId)!!.fuelCoveredKm!!, 0.0)
+            assertEquals(0, trips.attachUsageCoverage(tripId, "other", "leg", 1.0, 100, null, null, 1))
+            assertEquals(12.0, trips.getById(tripId)!!.distanceKm!!, 0.0)
+            val dao = db.drivingUsageWindowDao()
+            fun window(id: String, start: Long, end: Long) = DrivingUsageWindowEntity(id = id, profileId = "p", driveId = "d", source = "electric", startTs = start, endTs = end, distanceKm = 5.0, observedMs = 1000, lowKm = 5.0, mediumKm = 0.0, highKm = 0.0, stationaryMs = 0, movingMs = 1000, temperatureMs = 0, energyProvenance = "observed", qualityFlags = 0, policyVersion = 1)
+            assertTrue(dao.insert(window("a", 0, 10)))
+            assertFalse(dao.insert(window("a", 0, 10)))
+            assertFalse(dao.insert(window("overlap", 5, 15)))
+            assertTrue(dao.insert(window("b", 10, 20)))
+            assertTrue(dao.insert(window("c", 20, 30)))
+            dao.retain(0, 2)
+            assertEquals(listOf("b", "c"), dao.all().map { it.id })
+            dao.retain(25, 2)
+            assertEquals(listOf("c"), dao.all().map { it.id })
+        } finally { db.close() }
+    }
+}

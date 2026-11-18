@@ -7,7 +7,7 @@ import androidx.room.PrimaryKey
 
 @Entity(
     tableName = "trips",
-    indices = [Index(value = ["start_ts"]), Index(value = ["byd_id"])]
+    indices = [Index(value = ["start_ts"]), Index(value = ["byd_id"]), Index(value = ["usage_drive_id", "usage_leg_id"]), Index(value = ["end_ts"])]
 )
 data class TripEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -46,4 +46,11 @@ data class TripEntity(
     @ColumnInfo(name = "mileage_hev_end") val mileageHevEnd: Double? = null,
     /** Fuel part of [cost]; null while the price per litre is not set. */
     @ColumnInfo(name = "fuel_cost") val fuelCost: Double? = null,
+    @ColumnInfo(name = "usage_drive_id") val usageDriveId: String? = null,
+    @ColumnInfo(name = "usage_leg_id") val usageLegId: String? = null,
+    @ColumnInfo(name = "fuel_covered_km") val fuelCoveredKm: Double? = null,
+    @ColumnInfo(name = "fuel_covered_ms") val fuelCoveredMs: Long? = null,
+    @ColumnInfo(name = "electric_covered_km") val electricCoveredKm: Double? = null,
+    @ColumnInfo(name = "electric_covered_ms") val electricCoveredMs: Long? = null,
+    @ColumnInfo(name = "usage_coverage_flags") val usageCoverageFlags: Long? = null,
 )

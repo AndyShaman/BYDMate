@@ -35,6 +35,9 @@ import com.bydmate.app.data.local.entity.TripPointEntity
 import com.bydmate.app.data.local.entity.TripTombstoneEntity
 import com.bydmate.app.data.local.entity.VehicleWriteLogEntity
 
+import com.bydmate.app.data.local.entity.*
+import com.bydmate.app.data.local.dao.*
+
 @Database(
     entities = [
         TripEntity::class,
@@ -52,18 +55,25 @@ import com.bydmate.app.data.local.entity.VehicleWriteLogEntity
         VehicleWriteLogEntity::class,
         TripTombstoneEntity::class,
         TariffPeriodEntity::class,
-        CounterSnapshotEntity::class
+        CounterSnapshotEntity::class,
+        DrivingUsageWindowEntity::class, UsageCheckpointEntity::class, UsageCoverageGapEntity::class
     ],
-    version = 23,
+    version = 24,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
 
     companion object {
-        /** Current Room schema version. Must match the @Database(version = ...) annotation above. */
-        const val SCHEMA_VERSION = 23
+        /** Current Room schema version. Must match the import com.bydmate.app.data.local.entity.*
+import com.bydmate.app.data.local.dao.*
+
+@Database(version = ...) annotation above. */
+        const val SCHEMA_VERSION = 24
     }
 
+    abstract fun drivingUsageWindowDao(): DrivingUsageWindowDao
+    abstract fun usageCheckpointDao(): UsageCheckpointDao
+    abstract fun usageCoverageGapDao(): UsageCoverageGapDao
     abstract fun tripDao(): TripDao
     abstract fun tripPointDao(): TripPointDao
     abstract fun chargeDao(): ChargeDao
