@@ -53,6 +53,17 @@ class TripRepositoryDeleteTest {
         assertFalse("no tombstone must be written for a live trip", db.tripTombstoneDao().exists(0L))
     }
 
+    @Test fun `delete uses current promoted identity instead of stale UI copy`() = runBlocking {
+        val stale = TripEntity(startTs = 2500L, source = "live")
+        val id = db.tripDao().insert(stale)
+        db.tripDao().update(stale.copy(id = id, source = "energydata", bydId = 84L))
+
+        repo.deleteTrip(stale.copy(id = id))
+
+        assertNull(db.tripDao().getById(id))
+        assertTrue("promoted car identity must be tombstoned", db.tripTombstoneDao().exists(84L))
+    }
+
     @Test fun `tombstone is present and trip is gone after atomic delete`() = runBlocking {
         val id = db.tripDao().insert(TripEntity(startTs = 3000L, bydId = 99L))
         // Insert a trip, then delete atomically. End state: trip gone, tombstone present.

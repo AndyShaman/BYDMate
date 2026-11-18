@@ -47,7 +47,8 @@ class TripRepository @Inject constructor(
      */
     suspend fun deleteTrip(trip: TripEntity) {
         db.withTransaction {
-            trip.bydId?.let { tripTombstoneDao.insert(TripTombstoneEntity(it)) }
+            val current = tripDao.getById(trip.id) ?: return@withTransaction
+            current.bydId?.let { tripTombstoneDao.insert(TripTombstoneEntity(it)) }
             tripPointDao.deleteByTripId(trip.id)
             tripDao.deleteById(trip.id)
         }

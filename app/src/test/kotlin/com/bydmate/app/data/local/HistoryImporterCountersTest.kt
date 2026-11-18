@@ -283,6 +283,22 @@ class HistoryImporterCountersTest {
         assertEquals(t, trip(id))
     }
 
+    @Test fun `pricing a stale snapshot does not overwrite later fuel or store stale cost`() = runBlocking {
+        setFuelPrice(2.55)
+        val id = insertTrip(kwh = 6.0)
+        val stale = trip(id)
+        db.tripDao().update(stale.copy(fuelLiters = 2.8, usageDriveId = "drive", fuelCoveredKm = 20.0))
+        val calculator = CostCalculator(db.tariffPeriodDao(), db.chargeDao(), db.tripDao(), settings)
+
+        calculator.priceUncostedTrips(listOf(stale))
+
+        val current = trip(id)
+        assertEquals(2.8, current.fuelLiters!!, 1e-9)
+        assertEquals("drive", current.usageDriveId)
+        assertEquals(20.0, current.fuelCoveredKm!!, 1e-9)
+        assertNull("stale inputs must not be priced", current.cost)
+    }
+
     @Test fun `a trip that already has both cost parts is not offered again`() = runBlocking {
         db.tripDao().insert(
             TripEntity(startTs = start, endTs = end, distanceKm = 40.0, kwhConsumed = 6.0, fuelLiters = 2.8,

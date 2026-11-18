@@ -15,6 +15,15 @@ interface TripDao {
     @Update
     suspend fun update(trip: TripEntity)
 
+    /** Apply prices only while every trip input used by the calculation is unchanged. */
+    @Query("""UPDATE trips SET cost = :cost, fuel_cost = :fuelCost
+        WHERE id = :id AND start_ts = :startTs AND kwh_consumed IS :kwh
+          AND fuel_liters IS :liters AND cost IS :oldCost AND fuel_cost IS :oldFuelCost""")
+    suspend fun updatePricesIfUnchanged(
+        id: Long, startTs: Long, kwh: Double?, liters: Double?, oldCost: Double?,
+        oldFuelCost: Double?, cost: Double?, fuelCost: Double?,
+    ): Int
+
     @Query("SELECT * FROM trips ORDER BY start_ts DESC")
     fun getAll(): Flow<List<TripEntity>>
 

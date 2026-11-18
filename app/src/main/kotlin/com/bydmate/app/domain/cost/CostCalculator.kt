@@ -147,8 +147,10 @@ class CostCalculator @Inject constructor(
             val fuelCost = fuelCost(trip, period.fuelPricePerLiter)
             val cost = if (fuelCost == null) electricityCost else (electricityCost ?: 0.0) + fuelCost
             if (trip.cost != cost || trip.fuelCost != fuelCost) {
-                tripDao.update(trip.copy(cost = cost, fuelCost = fuelCost))
-                updated++
+                updated += tripDao.updatePricesIfUnchanged(
+                    trip.id, trip.startTs, trip.kwhConsumed, trip.fuelLiters,
+                    trip.cost, trip.fuelCost, cost, fuelCost,
+                )
             }
         }
         return updated
@@ -182,12 +184,15 @@ class CostCalculator @Inject constructor(
             val electricityCost = trip.cost
                 ?: if (kwh != null && period != null) kwh * tripRate(period, trip.startTs, timeline) else null
             val fuelCost = fuelCost(trip, period?.fuelPricePerLiter)
-            when {
-                fuelCost != null -> tripDao.update(trip.copy(cost = (electricityCost ?: 0.0) + fuelCost, fuelCost = fuelCost))
-                electricityCost != null -> tripDao.update(trip.copy(cost = electricityCost))
+            val cost = when {
+                fuelCost != null -> (electricityCost ?: 0.0) + fuelCost
+                electricityCost != null -> electricityCost
                 else -> continue
             }
-            priced++
+            priced += tripDao.updatePricesIfUnchanged(
+                trip.id, trip.startTs, trip.kwhConsumed, trip.fuelLiters,
+                trip.cost, trip.fuelCost, cost, fuelCost ?: trip.fuelCost,
+            )
         }
         Log.i(TAG, "priced uncosted trips=$priced")
         return priced
