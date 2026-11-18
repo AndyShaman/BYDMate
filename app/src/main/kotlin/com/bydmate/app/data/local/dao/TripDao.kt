@@ -24,6 +24,21 @@ interface TripDao {
         oldFuelCost: Double?, cost: Double?, fuelCost: Double?,
     ): Int
 
+    /** Attach only counter-owned fields while the selected trip boundaries remain current. */
+    @Query("""UPDATE trips SET
+        fuel_liters = CASE WHEN fuel_liters IS NULL AND fuel_total_start IS NULL AND fuel_total_end IS NULL THEN :liters ELSE fuel_liters END,
+        fuel_total_start = CASE WHEN fuel_liters IS NULL AND fuel_total_start IS NULL AND fuel_total_end IS NULL THEN :fuelStart ELSE fuel_total_start END,
+        fuel_total_end = CASE WHEN fuel_liters IS NULL AND fuel_total_start IS NULL AND fuel_total_end IS NULL THEN :fuelEnd ELSE fuel_total_end END,
+        hev_km = CASE WHEN hev_km IS NULL AND mileage_hev_start IS NULL AND mileage_hev_end IS NULL THEN :hevKm ELSE hev_km END,
+        mileage_hev_start = CASE WHEN hev_km IS NULL AND mileage_hev_start IS NULL AND mileage_hev_end IS NULL THEN :hevStart ELSE mileage_hev_start END,
+        mileage_hev_end = CASE WHEN hev_km IS NULL AND mileage_hev_start IS NULL AND mileage_hev_end IS NULL THEN :hevEnd ELSE mileage_hev_end END
+        WHERE id = :id AND source = 'energydata' AND start_ts = :startTs
+          AND end_ts = :endTs AND distance_km IS :distanceKm
+          AND ((fuel_liters IS NULL AND fuel_total_start IS NULL AND fuel_total_end IS NULL)
+            OR (hev_km IS NULL AND mileage_hev_start IS NULL AND mileage_hev_end IS NULL))""")
+    suspend fun attachCountersIfUnchanged(id: Long, startTs: Long, endTs: Long, distanceKm: Double?,
+        liters: Double?, hevKm: Double?, fuelStart: Double?, fuelEnd: Double?, hevStart: Double?, hevEnd: Double?): Int
+
     @Query("SELECT * FROM trips ORDER BY start_ts DESC")
     fun getAll(): Flow<List<TripEntity>>
 
@@ -64,7 +79,7 @@ interface TripDao {
      */
     @Query("""
         SELECT * FROM trips
-        WHERE source = 'energydata' AND fuel_total_start IS NULL AND end_ts IS NOT NULL
+        WHERE source = 'energydata' AND (fuel_total_start IS NULL OR mileage_hev_start IS NULL) AND end_ts IS NOT NULL
           AND start_ts >= :sinceTs
     """)
     suspend fun getEnergyDataTripsWithoutCounters(sinceTs: Long): List<TripEntity>
@@ -118,7 +133,9 @@ interface TripDao {
 
     /** Odometer fill that never overwrites: a row whose odometer became known meanwhile is left alone. */
     @Query("""
-        UPDATE trips SET odometer_start_km = :startKm, odometer_end_km = :endKm
+        UPDATE trips SET odometer_start_km = :startKm, odometer_end_km = :endKm,
+            odometer_start_provenance = CASE WHEN :startKm IS NULL THEN 'missing' ELSE 'inferred' END,
+            odometer_end_provenance = CASE WHEN :endKm IS NULL THEN 'missing' ELSE 'observed' END
         WHERE id = :id AND odometer_start_km IS NULL AND odometer_end_km IS NULL
     """)
     suspend fun fillOdometerIfEmpty(id: Long, startKm: Double?, endKm: Double?): Int

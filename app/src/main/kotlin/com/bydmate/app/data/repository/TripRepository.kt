@@ -38,6 +38,27 @@ class TripRepository @Inject constructor(
         invalidateEmaCache()
     }
 
+    /** Apply importer-owned fields only when the calculation inputs still match. */
+    suspend fun updateImportedTrip(snapshot: TripEntity, updated: TripEntity): Boolean {
+        val changed = db.withTransaction {
+            val current = tripDao.getById(snapshot.id) ?: return@withTransaction false
+            if (current.startTs != snapshot.startTs || current.endTs != snapshot.endTs ||
+                current.source != snapshot.source || current.bydId != snapshot.bydId ||
+                current.distanceKm != snapshot.distanceKm || current.kwhConsumed != snapshot.kwhConsumed ||
+                current.socStart != snapshot.socStart || current.socEnd != snapshot.socEnd ||
+                current.odometerStartKm != snapshot.odometerStartKm || current.odometerEndKm != snapshot.odometerEndKm ||
+                current.odometerStartProvenance != snapshot.odometerStartProvenance ||
+                current.odometerEndProvenance != snapshot.odometerEndProvenance) return@withTransaction false
+            tripDao.update(current.copy(source = updated.source, bydId = updated.bydId,
+                distanceKm = updated.distanceKm, kwhConsumed = updated.kwhConsumed,
+                kwhPer100km = updated.kwhPer100km,
+                cost = if (updated.kwhConsumed != snapshot.kwhConsumed) null else current.cost))
+            true
+        }
+        if (changed) invalidateEmaCache()
+        return changed
+    }
+
     /**
      * Manual trip delete (issue #81): remove the trip and its GPS points; for
      * energydata-backed trips also drop a tombstone so import paths never resurrect it.

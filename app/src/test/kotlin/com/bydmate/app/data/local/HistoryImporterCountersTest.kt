@@ -15,6 +15,7 @@ import com.bydmate.app.data.nativestack.kindMonitor
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.domain.cost.CostCalculator
 import io.mockk.mockk
+import io.mockk.coEvery
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -56,10 +57,13 @@ class HistoryImporterCountersTest {
         db.close()
     }
 
-    private fun importer(kind: VehicleKind) = HistoryImporter(
+    private fun importer(kind: VehicleKind, counters: com.bydmate.app.data.local.dao.CounterSnapshotDao = db.counterSnapshotDao(),
+        reader: EnergyDataReader = mockk(relaxed = true),
+        repository: com.bydmate.app.data.repository.TripRepository = mockk(relaxed = true),
+        marks: com.bydmate.app.data.repository.OdometerMarks = mockk(relaxed = true)) = HistoryImporter(
         context = ApplicationProvider.getApplicationContext(),
-        energyDataReader = mockk(relaxed = true),
-        tripRepository = mockk(relaxed = true),
+        energyDataReader = reader,
+        tripRepository = repository,
         tripDao = db.tripDao(),
         tripPointDao = mockk(relaxed = true),
         idleDrainDao = mockk(relaxed = true),
@@ -67,9 +71,9 @@ class HistoryImporterCountersTest {
         lastSessionRepository = mockk(relaxed = true),
         tripTombstoneDao = mockk(relaxed = true),
         costCalculator = CostCalculator(db.tariffPeriodDao(), db.chargeDao(), db.tripDao(), settings),
-        odometerMarks = mockk(relaxed = true),
+        odometerMarks = marks,
         vehicleKind = kindMonitor(kind),
-        counterSnapshotDao = db.counterSnapshotDao(),
+        counterSnapshotDao = counters,
         counterSnapshotWriter = com.bydmate.app.data.trips.CounterSnapshotWriter(db.counterSnapshotDao()),
         lastStateDao = db.lastStateDao(),
     )
@@ -110,6 +114,131 @@ class HistoryImporterCountersTest {
         assertEquals(305.2, t.fuelTotalEnd!!, 1e-9)
         assertEquals(3812.0, t.mileageHevStart!!, 1e-9)
         assertEquals(3850.0, t.mileageHevEnd!!, 1e-9)
+    }
+
+    @Test fun `late counter attachment preserves concurrent electric identity and coverage`() = runBlocking {
+        val id = insertTrip()
+        snapshot(start, 302.4, 3812.0)
+        snapshot(end, 305.2, 3850.0)
+        val counters = mockk<com.bydmate.app.data.local.dao.CounterSnapshotDao>()
+        var first = true
+        coEvery { counters.nearest(any(), any()) } coAnswers {
+            if (first) {
+                first = false
+                val current = trip(id)
+                db.tripDao().update(current.copy(kwhConsumed = 9.0, usageDriveId = "drive", usageLegId = "leg", electricCoveredKm = 30.0))
+            }
+            db.counterSnapshotDao().nearest(firstArg(), secondArg())
+        }
+
+        importer(VehicleKind.HYBRID, counters).attachCounters()
+
+        val current = trip(id)
+        assertEquals(2.8, current.fuelLiters!!, 1e-9)
+        assertEquals(9.0, current.kwhConsumed!!, 1e-9)
+        assertEquals("drive", current.usageDriveId)
+        assertEquals("leg", current.usageLegId)
+        assertEquals(30.0, current.electricCoveredKm!!, 1e-9)
+    }
+
+    @Test fun `odometer fill records derived start and observed finish provenance`() = runBlocking {
+        val id = insertTrip()
+        db.tripDao().fillOdometerIfEmpty(id, 100.0, 140.0)
+        val current = trip(id)
+        assertEquals("inferred", current.odometerStartProvenance)
+        assertEquals("observed", current.odometerEndProvenance)
+    }
+
+    @Test fun `hybrid import does not promote a live row with only a matching start`() = runBlocking {
+        val id = db.tripDao().insert(TripEntity(startTs = start, endTs = end + 300_000L, source = "live",
+            odometerStartKm = 100.0, odometerEndKm = 140.0, odometerStartProvenance = "observed",
+            odometerEndProvenance = "observed", usageDriveId = "drive", usageLegId = "leg"))
+        val reader = mockk<EnergyDataReader>()
+        coEvery { reader.readTrips() } returns listOf(BydTripRecord(77, start / 1000, end / 1000, 2400, 40.0, 6.0))
+        val repo = com.bydmate.app.data.repository.TripRepository(db.tripDao(), db.tripPointDao(), db.tripTombstoneDao(), db)
+
+        importer(VehicleKind.HYBRID, reader = reader, repository = repo).deduplicateWithExisting()
+
+        assertEquals("live", trip(id).source)
+        assertEquals("drive", trip(id).usageDriveId)
+        assertEquals(77L, db.tripDao().getByBydId(77)!!.bydId)
+        assertEquals(2, db.tripDao().getCount())
+    }
+
+    @Test fun `importer rewrite preserves late fuel identity and coverage`() = runBlocking {
+        val id = insertTrip()
+        val stale = trip(id)
+        db.tripDao().update(stale.copy(fuelLiters = 2.5, usageDriveId = "drive", usageLegId = "leg", fuelCoveredKm = 20.0))
+        val repo = com.bydmate.app.data.repository.TripRepository(db.tripDao(), db.tripPointDao(), db.tripTombstoneDao(), db)
+
+        repo.updateImportedTrip(stale, stale.copy(kwhConsumed = 5.0, kwhPer100km = 12.5, cost = null))
+
+        val current = trip(id)
+        assertEquals(5.0, current.kwhConsumed!!, 1e-9)
+        assertEquals(2.5, current.fuelLiters!!, 1e-9)
+        assertEquals("drive", current.usageDriveId)
+        assertEquals("leg", current.usageLegId)
+        assertEquals(20.0, current.fuelCoveredKm!!, 1e-9)
+    }
+
+    @Test fun `inferred start and multiple nearby live rows remain separate in hybrid import and cleanup`() = runBlocking {
+        repeat(2) {
+            db.tripDao().insert(TripEntity(startTs = start, endTs = end, source = "live",
+                odometerStartKm = 100.0, odometerEndKm = 140.0, odometerStartProvenance = "observed",
+                odometerEndProvenance = "observed", usageDriveId = "drive$it", usageLegId = "leg$it",
+                fuelCoveredKm = 12.0))
+        }
+        val reader = mockk<EnergyDataReader>()
+        coEvery { reader.readTrips() } returns listOf(BydTripRecord(78, start / 1000, end / 1000, 2400, 40.0, 6.0))
+        val marks = mockk<com.bydmate.app.data.repository.OdometerMarks>()
+        io.mockk.every { marks.snapshot() } returns listOf(com.bydmate.app.data.repository.OdometerMarks.Mark(
+            start - 1000, start, 100.0, end + 1000, 140.0, end))
+        val repo = com.bydmate.app.data.repository.TripRepository(db.tripDao(), db.tripPointDao(), db.tripTombstoneDao(), db)
+        val importer = importer(VehicleKind.HYBRID, reader = reader, repository = repo, marks = marks)
+
+        importer.deduplicateWithExisting()
+        importer.cleanupDuplicates()
+
+        assertEquals(3, db.tripDao().getCount())
+        assertEquals(2, db.tripDao().getLiveTrips().size)
+        assertEquals(12.0, db.tripDao().getLiveTrips().first().fuelCoveredKm!!, 1e-9)
+        assertNull(db.tripDao().getByBydId(78)!!.usageDriveId)
+    }
+
+    @Test fun `normal hybrid sync keeps inferred car row separate from live coverage`() = runBlocking {
+        val id = db.tripDao().insert(TripEntity(startTs = start, endTs = end, source = "native_polling",
+            odometerStartKm = 100.0, odometerEndKm = 140.0, odometerStartProvenance = "observed",
+            odometerEndProvenance = "observed", usageDriveId = "drive", usageLegId = "leg", fuelCoveredKm = 10.0))
+        val reader = mockk<EnergyDataReader>(relaxed = true)
+        io.mockk.every { reader.peekSourceChanged(any()) } returns true
+        coEvery { reader.readTripsSince(any()) } returns listOf(BydTripRecord(79, start / 1000, end / 1000, 2400, 40.0, 6.0))
+        val marks = mockk<com.bydmate.app.data.repository.OdometerMarks>()
+        io.mockk.every { marks.snapshot() } returns listOf(com.bydmate.app.data.repository.OdometerMarks.Mark(
+            start - 1000, start, 100.0, end + 1000, 140.0, end))
+        val repo = com.bydmate.app.data.repository.TripRepository(db.tripDao(), db.tripPointDao(), db.tripTombstoneDao(), db)
+
+        importer(VehicleKind.HYBRID, reader = reader, repository = repo, marks = marks).syncFromEnergyData()
+
+        assertEquals("native_polling", trip(id).source)
+        assertEquals(10.0, trip(id).fuelCoveredKm!!, 1e-9)
+        val car = db.tripDao().getByBydId(79)!!
+        assertEquals("inferred", car.odometerStartProvenance)
+        assertEquals("observed", car.odometerEndProvenance)
+        assertNull(car.usageDriveId)
+        assertEquals(2, db.tripDao().getCount())
+    }
+
+    @Test fun `existing fuel without baseline survives while missing engine distance attaches`() = runBlocking {
+        val id = insertTrip()
+        db.tripDao().update(trip(id).copy(fuelLiters = 7.0))
+        snapshot(start, 302.4, 3812.0)
+        snapshot(end, 305.2, 3850.0)
+
+        importer(VehicleKind.HYBRID).attachCounters()
+
+        assertEquals(7.0, trip(id).fuelLiters!!, 1e-9)
+        assertNull(trip(id).fuelTotalStart)
+        assertEquals(38.0, trip(id).hevKm!!, 1e-9)
     }
 
     @Test fun `one side missing leaves the trip without litres`() = runBlocking {

@@ -130,6 +130,7 @@ class SettingsViewModelTest {
         override suspend fun attachUsageCoverage(id: Long, driveId: String, legId: String, fuelKm: Double?, fuelMs: Long?, electricKm: Double?, electricMs: Long?, flags: Long?): Int = 0
         override suspend fun insert(trip: TripEntity): Long = 0L
         override suspend fun update(trip: TripEntity) {}
+        override suspend fun attachCountersIfUnchanged(id: Long, startTs: Long, endTs: Long, distanceKm: Double?, liters: Double?, hevKm: Double?, fuelStart: Double?, fuelEnd: Double?, hevStart: Double?, hevEnd: Double?) = 0
         override suspend fun updatePricesIfUnchanged(id: Long, startTs: Long, kwh: Double?, liters: Double?, oldCost: Double?, oldFuelCost: Double?, cost: Double?, fuelCost: Double?) = 0
         override fun getAll(): Flow<List<TripEntity>> = flowOf(emptyList())
         override suspend fun getById(id: Long): TripEntity? = null

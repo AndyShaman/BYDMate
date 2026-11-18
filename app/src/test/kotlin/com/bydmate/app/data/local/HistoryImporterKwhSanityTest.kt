@@ -23,6 +23,7 @@ class HistoryImporterKwhSanityTest {
 
     private val energyDataReader = mockk<EnergyDataReader>(relaxed = true)
     private val tripRepository = mockk<TripRepository>(relaxed = true)
+    init { coEvery { tripRepository.updateImportedTrip(any(), any()) } returns true }
     private val tripDao = mockk<TripDao>(relaxed = true)
     private val idleDrainDao = mockk<IdleDrainDao>(relaxed = true)
     private val settingsRepository = mockk<SettingsRepository>(relaxed = true)
@@ -69,7 +70,7 @@ class HistoryImporterKwhSanityTest {
         val repaired = importer().repairImplausibleKwh()
 
         assertEquals(1, repaired)
-        coVerify(exactly = 1) { tripRepository.updateTrip(capture(updated)) }
+        coVerify(exactly = 1) { tripRepository.updateImportedTrip(any(), capture(updated)) }
         assertEquals(4.8, updated.captured.kwhConsumed!!, 1e-9)
         assertEquals(4.8 / 38.2 * 100.0, updated.captured.kwhPer100km!!, 1e-9)
         assertNull(updated.captured.cost)
@@ -85,7 +86,7 @@ class HistoryImporterKwhSanityTest {
         val repaired = importer(com.bydmate.app.data.nativestack.VehicleKind.HYBRID).repairImplausibleKwh()
 
         assertEquals(1, repaired)
-        coVerify(exactly = 1) { tripRepository.updateTrip(capture(updated)) }
+        coVerify(exactly = 1) { tripRepository.updateImportedTrip(any(), capture(updated)) }
         assertEquals(7L, updated.captured.id)
         assertNull("the engine charged the pack on the way: SOC delta is no trip figure", updated.captured.kwhConsumed)
         assertNull(updated.captured.kwhPer100km)
@@ -104,7 +105,7 @@ class HistoryImporterKwhSanityTest {
         val updated = slot<TripEntity>()
         importer(monitor = monitor).runSync()
 
-        coVerify(exactly = 1) { tripRepository.updateTrip(capture(updated)) }
+        coVerify(exactly = 1) { tripRepository.updateImportedTrip(any(), capture(updated)) }
         assertEquals(7L, updated.captured.id)
         assertNull("no SOC repair on a hybrid", updated.captured.kwhConsumed)
     }
@@ -115,7 +116,7 @@ class HistoryImporterKwhSanityTest {
         coEvery { tripDao.getAllSnapshot() } returns listOf(healthy)
 
         assertEquals(0, importer().repairImplausibleKwh())
-        coVerify(exactly = 0) { tripRepository.updateTrip(any()) }
+        coVerify(exactly = 0) { tripRepository.updateImportedTrip(any(), any()) }
     }
 
     @Test fun `repair leaves a natively recorded trip alone`() = runTest {
@@ -131,7 +132,7 @@ class HistoryImporterKwhSanityTest {
         coEvery { tripDao.getAllSnapshot() } returns listOf(native)
 
         assertEquals(0, importer().repairImplausibleKwh())
-        coVerify(exactly = 0) { tripRepository.updateTrip(any()) }
+        coVerify(exactly = 0) { tripRepository.updateImportedTrip(any(), any()) }
     }
 
     @Test fun `repair is a no-op once the flag is set`() = runTest {
@@ -139,7 +140,7 @@ class HistoryImporterKwhSanityTest {
 
         assertEquals(0, importer().repairImplausibleKwh())
         coVerify(exactly = 0) { tripDao.getAllSnapshot() }
-        coVerify(exactly = 0) { tripRepository.updateTrip(any()) }
+        coVerify(exactly = 0) { tripRepository.updateImportedTrip(any(), any()) }
     }
 
     @Test fun `repair clears an implausible idle drain but keeps a plausible one`() = runTest {

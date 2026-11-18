@@ -25,6 +25,7 @@ class HistoryImporterOdometerTest {
 
     private val energyDataReader = mockk<EnergyDataReader>(relaxed = true)
     private val tripRepository = mockk<TripRepository>(relaxed = true)
+    init { coEvery { tripRepository.updateImportedTrip(any(), any()) } returns true }
     private val tripDao = mockk<TripDao>(relaxed = true)
     private val settingsRepository = mockk<SettingsRepository>(relaxed = true)
     private val odometerMarks = mockk<OdometerMarks>(relaxed = true)
@@ -104,7 +105,7 @@ class HistoryImporterOdometerTest {
         importer().syncFromEnergyData()
 
         val updated = slot<TripEntity>()
-        coVerify(exactly = 1) { tripRepository.updateTrip(capture(updated)) }
+        coVerify(exactly = 1) { tripRepository.updateImportedTrip(any(), capture(updated)) }
         assertEquals(50.5, updated.captured.distanceKm!!, 1e-9)
         assertEquals(11042.4, updated.captured.odometerStartKm!!, 1e-9)
         assertEquals(11092.4, updated.captured.odometerEndKm!!, 1e-9)
@@ -137,7 +138,7 @@ class HistoryImporterOdometerTest {
         importer().fillOdometerFromMarks()
 
         coVerify(exactly = 1) { tripDao.fillOdometerIfEmpty(any(), any(), any()) }
-        coVerify(exactly = 0) { tripRepository.updateTrip(any()) }
+        coVerify(exactly = 0) { tripRepository.updateImportedTrip(any(), any()) }
         assertEquals(11042.4, rows[1L]!!.first!!, 1e-9)
         assertEquals(11092.9, rows[1L]!!.second!!, 1e-9)
     }
