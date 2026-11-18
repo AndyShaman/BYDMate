@@ -231,6 +231,9 @@ interface TripDao {
         AND (usage_drive_id IS NULL OR usage_drive_id = :driveId)
         AND (usage_leg_id IS NULL OR usage_leg_id = :legId)""")
     suspend fun attachUsageCoverage(id: Long, driveId: String, legId: String, fuelKm: Double?, fuelMs: Long?, electricKm: Double?, electricMs: Long?, flags: Long?): Int
+    @Query("SELECT COUNT(*) FROM trips WHERE usage_drive_id = :driveId AND usage_leg_id = :legId AND id != :tripId")
+    suspend fun countOtherTripsWithUsageIdentity(driveId: String, legId: String, tripId: Long): Int
+
 
 }
 

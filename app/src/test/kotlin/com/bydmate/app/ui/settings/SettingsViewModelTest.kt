@@ -127,6 +127,7 @@ class SettingsViewModelTest {
     }
 
     private open class StubTripDao : TripDao {
+        override suspend fun countOtherTripsWithUsageIdentity(driveId: String, legId: String, tripId: Long): Int = 0
         override suspend fun attachUsageCoverage(id: Long, driveId: String, legId: String, fuelKm: Double?, fuelMs: Long?, electricKm: Double?, electricMs: Long?, flags: Long?): Int = 0
         override suspend fun insert(trip: TripEntity): Long = 0L
         override suspend fun update(trip: TripEntity) {}
