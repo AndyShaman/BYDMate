@@ -1,95 +1,197 @@
 package com.bydmate.app.service
 
 import android.content.Context
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import com.bydmate.app.diagnostics.DiagnosticActiveSpool
+import com.bydmate.app.diagnostics.DiagnosticEmitters
 import com.bydmate.app.diagnostics.DiagnosticLogCapture
+import com.bydmate.app.diagnostics.DiagnosticUploadQueue
 import com.bydmate.app.diagnostics.DiagnosticUploadScheduler
-import com.bydmate.app.ui.settings.RemoteDiagnosticsSettings
+import com.bydmate.app.diagnostics.RemoteDiagnosticEventParser
+import com.bydmate.app.diagnostics.Trace
+import com.bydmate.app.diagnostics.TraceArea
+import com.bydmate.app.diagnostics.TraceRecorder
+import com.bydmate.app.diagnostics.diagnosticAction
+import com.bydmate.app.diagnostics.diagnosticEntries
 import io.mockk.mockk
 import io.mockk.verify
-import io.mockk.verifyOrder
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import org.robolectric.Shadows.shadowOf
-import android.os.Looper
+import org.robolectric.annotation.Config
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class TrackingServiceRemoteDiagnosticsTest {
-    @get:org.junit.Rule val trace = com.bydmate.app.diagnostics.TraceRecorder()
-
-    @Test fun manualSendWhileOffSnapshotsOnlyClosedSafeJournalWithoutStartingCapture() = kotlinx.coroutines.runBlocking {
-        val directory = java.nio.file.Files.createTempDirectory("step3-manual").toFile()
-        val queue = com.bydmate.app.diagnostics.DiagnosticUploadQueue(directory)
-        val realCapture = DiagnosticLogCapture(context, queue, scheduler)
-        try {
-            com.bydmate.app.diagnostics.Trace.event(com.bydmate.app.diagnostics.TraceArea.VOICE, "session-stop", "reason" to "stop")
-            com.bydmate.app.diagnostics.Trace.event(com.bydmate.app.diagnostics.TraceArea.VOICE, "heard", "d" to "PRIVATE_TRANSCRIPT")
-            trace.events()
-            realCapture.sendNow()
-            kotlinx.coroutines.withTimeout(5000) {
-                while (queue.bodies().isEmpty()) kotlinx.coroutines.delay(10)
-            }
-            val bytes = queue.bodies().single()
-            org.junit.Assert.assertTrue(com.bydmate.app.diagnostics.RemoteDiagnosticEventParser.validBatch(bytes))
-            org.junit.Assert.assertFalse(bytes.toString(Charsets.UTF_8).contains("PRIVATE_TRANSCRIPT"))
-            val body = org.json.JSONObject(bytes.toString(Charsets.UTF_8))
-            org.junit.Assert.assertEquals(0, body.getJSONObject("logcat").getJSONArray("entries").length())
-            org.junit.Assert.assertEquals(1, body.getJSONArray("events").length())
-            com.bydmate.app.diagnostics.DiagnosticEmitters.lifecycle("listening")
-            kotlinx.coroutines.delay(100)
-            realCapture.boundary()
-            kotlinx.coroutines.delay(100)
-            org.junit.Assert.assertEquals(1, queue.bodies().size)
-        } finally { realCapture.stop(); directory.deleteRecursively() }
-    }
-
-    @Test fun realServiceStopDrainsSafeEventsWithoutEmptyBatch() = kotlinx.coroutines.runBlocking {
-        val directory = java.nio.file.Files.createTempDirectory("step3-stop").toFile()
-        val queue = com.bydmate.app.diagnostics.DiagnosticUploadQueue(directory)
-        val realCapture = DiagnosticLogCapture(context, queue, scheduler)
-        val control = RemoteDiagnosticsServiceControl(context, realCapture, scheduler)
-        try {
-            enabled(true); control.start()
-            com.bydmate.app.diagnostics.Trace.event(com.bydmate.app.diagnostics.TraceArea.VOICE, "session-stop", "reason" to "stop")
-            trace.events()
-            control.stop()
-            kotlinx.coroutines.withTimeout(5000) {
-                while (queue.bodies().isEmpty()) kotlinx.coroutines.delay(10)
-            }
-            org.junit.Assert.assertTrue(queue.bodies().all { com.bydmate.app.diagnostics.RemoteDiagnosticEventParser.validBatch(it) })
-        } finally { control.stop(); directory.deleteRecursively() }
-    }
+    @get:org.junit.Rule val trace = TraceRecorder()
 
     private val context: Context = ApplicationProvider.getApplicationContext()
-    private val capture = mockk<DiagnosticLogCapture>(relaxed = true)
+    private val prefs get() = context.getSharedPreferences(DiagnosticLogCapture.PREFS, 0)
+    private val spool get() = File(context.noBackupFilesDir, DiagnosticActiveSpool.DIRECTORY)
     private val scheduler = mockk<DiagnosticUploadScheduler>(relaxed = true)
-    private val prefs get() = context.getSharedPreferences(RemoteDiagnosticsSettings.PREFS, 0)
-    @Before fun setup() { prefs.edit().clear().commit() }
+
+    @Before fun setup() { prefs.edit().clear().commit(); spool.deleteRecursively() }
+
     private fun enabled(value: Boolean) {
-        prefs.edit().putBoolean(RemoteDiagnosticsSettings.AUTOMATIC, value).commit()
+        prefs.edit().putBoolean(DiagnosticLogCapture.AUTOMATIC, value).commit()
         shadowOf(Looper.getMainLooper()).idle()
     }
-    @Test fun serviceStartRecoversWithoutStartingCaptureWhenDisabled() {
-        val control = RemoteDiagnosticsServiceControl(context, capture, scheduler)
-        control.start(); control.stop()
+    private fun expanded() {
+        prefs.edit().putInt(DiagnosticLogCapture.CONSENT_VERSION, DiagnosticLogCapture.EXPANDED_VERSION).commit()
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test fun disabledStartupRecoversUploadWithoutAllocatingCaptureSpace() = captureTest { capture, queue ->
+        capture.start()
+        assertNull(capture.currentSession())
+        DiagnosticEmitters.lifecycle("listening")
+        RemoteDiagnosticsServiceControl(capture).boundary()
+        capture.awaitIdle()
         verify(exactly = 1) { scheduler.recover() }
-        verify(exactly = 0) { capture.start() }
+        assertFalse(spool.exists())
+        assertTrue(queue.bodies().isEmpty())
     }
-    @Test fun toggleStartsAndStopsLiveCaptureAndServiceStopDetachesListener() {
-        val control = RemoteDiagnosticsServiceControl(context, capture, scheduler)
-        control.start(); enabled(true); enabled(false); enabled(true); control.stop(); enabled(false); enabled(true)
-        verifyOrder { capture.start(); capture.stop(); capture.start(); capture.stop() }
-        verify(exactly = 2) { capture.start() }
-    }
-    @Test fun serviceStopUsesSafeCaptureDrainWithoutStartingAnotherCapture() {
+
+    @Test fun serviceBoundariesFlushWithoutOwningOrReplacingAppCapture() = captureTest { capture, queue ->
         enabled(true)
-        val control = RemoteDiagnosticsServiceControl(context, capture, scheduler)
-        control.start(); control.stop()
-        verifyOrder { capture.start(); capture.boundary(); capture.stop() }
-        verify(exactly = 1) { capture.start() }
+        capture.start()
+        val original = capture.currentSession()!!
+        val control = RemoteDiagnosticsServiceControl(capture)
+        control.boundary()
+        assertTrue(capture.submit(original, voice()))
+        control.boundary()
+        capture.awaitIdle()
+        assertSame(original, capture.currentSession())
+        assertEquals(1, queue.bodies().size)
+        verify(exactly = 1) { scheduler.recover() }
     }
+
+    @Test fun legacyStartupAndManualSendStripRequestIdsBeforeSpooling() = captureTest { capture, queue ->
+        enabled(true)
+        capture.start()
+        val legacy = capture.currentSession()!!
+        assertFalse(capture.appendOccurrence(legacy) { error("legacy must never build this occurrence") })
+        val summary = RemoteDiagnosticEventParser.parse(
+            """{"type":"hybrid.summary","atMs":1,"stage":"sampling","outcome":"available","category":"fresh_rpm","count":1}""",
+        )!!
+        assertFalse(capture.submit(legacy, summary))
+        capture.awaitIdle()
+        assertFalse(spool.exists())
+        assertTrue(capture.submit(legacy, voice()))
+        capture.awaitIdle()
+        assertFalse(File(spool, "active").readText().contains("requestId"))
+        capture.sendNow()
+        capture.awaitIdle()
+        val entries = diagnosticEntries(queue.bodies().single())
+        assertEquals(1, entries.length())
+        assertFalse(entries.getJSONObject(0).has("requestId"))
+    }
+
+    @Test fun manualSendWhileOffSnapshotsOnlyClosedSafeJournalWithoutStartingCapture() = captureTest { capture, queue ->
+        Trace.event(TraceArea.VOICE, "session-stop", "reason" to "stop")
+        Trace.event(TraceArea.VOICE, "heard", "d" to "PRIVATE_TRANSCRIPT")
+        trace.events()
+        capture.sendNow()
+        capture.awaitIdle()
+        val bytes = queue.bodies().single()
+        assertTrue(RemoteDiagnosticEventParser.validBatch(bytes))
+        assertFalse(bytes.decodeToString().contains("PRIVATE_TRANSCRIPT"))
+        assertEquals(0, diagnosticEntries(bytes).length())
+        val entries = JSONObject(bytes.decodeToString()).getJSONArray("events")
+        assertEquals(1, entries.length())
+        assertFalse(entries.getJSONObject(0).has("requestId"))
+        assertNull(capture.currentSession())
+    }
+
+    @Test fun rapidDisableAndReenableFencesOldQueuedIoAndLateResults() = captureTest { capture, queue ->
+        expanded()
+        enabled(true)
+        capture.start()
+        val original = capture.currentSession()!!
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val first = async(start = CoroutineStart.UNDISPATCHED) {
+            capture.appendOccurrence(original) {
+                entered.complete(Unit)
+                check(release.await(5, TimeUnit.SECONDS))
+                diagnosticAction(1)
+            }
+        }
+        try {
+            withTimeout(5000) { entered.await() }
+            val queued = async(start = CoroutineStart.UNDISPATCHED) { capture.appendOccurrence(original) { diagnosticAction(2) } }
+            enabled(false)
+            assertNull(capture.currentSession())
+            enabled(true)
+            val renewed = capture.currentSession()!!
+            assertNotSame(original, renewed)
+            assertFalse(capture.appendOccurrence(original) { error("late result must be rejected before building") })
+            val new = async(start = CoroutineStart.UNDISPATCHED) { capture.appendOccurrence(renewed) { diagnosticAction(3) } }
+            release.countDown()
+            assertTrue(first.await())
+            assertTrue(queued.await())
+            assertTrue(new.await())
+            capture.boundary()
+            capture.awaitIdle()
+            val counts = queue.bodies().map { diagnosticEntries(it).length() }.sorted()
+            assertEquals(listOf(1, 2), counts)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test fun expandedConsentPersistsContactFreeCorrelationAndAppendFailureReturnsFalse() = captureTest { capture, queue ->
+        expanded()
+        enabled(true)
+        capture.start()
+        val session = capture.currentSession()!!
+        capture.awaitIdle()
+        spool.writeText("blocks mkdir")
+        assertFalse(capture.appendOccurrence(session) { diagnosticAction(1) })
+        capture.awaitIdle()
+        assertEquals(1L, queue.storageFailures)
+        assertTrue(spool.delete())
+        assertTrue(capture.submit(session, voice()))
+        assertTrue(capture.appendOccurrence(session) { diagnosticAction(2) })
+        capture.boundary()
+        capture.awaitIdle()
+        val entries = diagnosticEntries(queue.bodies().single())
+        assertTrue(entries.getJSONObject(0).has("requestId"))
+        assertEquals(diagnosticAction(2).occurrenceId, entries.getJSONObject(1).getString("occurrenceId"))
+    }
+
+    private fun voice() = RemoteDiagnosticEventParser.parse(
+        """{"type":"voice.lifecycle","atMs":1,"state":"listening","durationMs":0,"requestId":"12345678-1234-4234-8234-123456789abc"}""",
+    )!!
+
+    private fun captureTest(test: suspend kotlinx.coroutines.CoroutineScope.(DiagnosticLogCapture, DiagnosticUploadQueue) -> Unit) =
+        runBlocking {
+            val dir = java.nio.file.Files.createTempDirectory("diagnostic-capture").toFile()
+            val queue = DiagnosticUploadQueue(dir, spoolDirectory = spool)
+            val capture = DiagnosticLogCapture(context, queue, scheduler)
+            try { test(capture, queue) } finally {
+                capture.stop()
+                capture.awaitIdle()
+                dir.deleteRecursively()
+                spool.deleteRecursively()
+            }
+        }
 }

@@ -40,7 +40,7 @@ class DiagnosticUploadQueueTest {
         var now = 1L; val queue = DiagnosticUploadQueue(dir, { now })
         assertTrue(queue.commit(fixture())); val record = queue.lease()!!
         now = DiagnosticUploadQueue.TTL_MS + 1; assertEquals(1, queue.bodies().size)
-        queue.release(record.batchId); assertTrue(queue.bodies().isEmpty())
+        queue.release(record.batchId); assertTrue(queue.bodies().isEmpty()); assertEquals(1L, queue.queueDropped)
     }
     @Test fun max96EvictsOldestNonLeasedAndRejectsWhenAllLeased() = directory { dir ->
         val queue = DiagnosticUploadQueue(dir, { 1 })
@@ -53,6 +53,19 @@ class DiagnosticUploadQueueTest {
         assertFalse(queue.commit(fixture(97)))
         assertTrue(queue.bodies().sumOf { it.size } <= DiagnosticUploadQueue.MAX_BYTES)
         assertEquals(2L, queue.queueDropped)
+    }
+    @Test fun activeSpoolReservesOneOf96SlotsAndSealingDoesNotEvictAgain() = directory { dir ->
+        val spoolDir = java.io.File(dir, "spool")
+        val queue = DiagnosticUploadQueue(java.io.File(dir, "queue"), { 1 }, spoolDir)
+        repeat(DiagnosticUploadQueue.MAX_BATCHES) { assertTrue(queue.commit(fixture(it))) }
+        val spool = DiagnosticActiveSpool(spoolDir, queue, clock = { 2 })
+        assertTrue(spool.append(diagnosticAction(1)))
+        assertEquals(DiagnosticUploadQueue.MAX_BATCHES - 1, queue.bodies().size)
+        assertTrue(queue.bodies().sumOf { it.size } + java.io.File(spoolDir, "active").length() <= DiagnosticUploadQueue.MAX_BYTES)
+        assertEquals(1L, queue.queueDropped)
+        spool.flush()
+        assertEquals(DiagnosticUploadQueue.MAX_BATCHES, queue.bodies().size)
+        assertEquals(1L, queue.queueDropped)
     }
     @Test fun blockedAndTerminalPersistButImportResumesOnlyBlocked() = directory { dir ->
         val queue = DiagnosticUploadQueue(dir, { 1 }); queue.commit(fixture()); queue.commit(fixture(1))

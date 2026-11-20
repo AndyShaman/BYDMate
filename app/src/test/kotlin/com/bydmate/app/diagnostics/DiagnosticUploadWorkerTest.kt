@@ -59,6 +59,38 @@ class DiagnosticUploadWorkerTest {
             assertFalse(file.exists()); assertTrue(restarted.bodies().isEmpty()); assertNotNull(restarted.lastSuccess())
         } finally { dir.deleteRecursively() }
     }
+    @Test fun recoveredOccurrencesRetryAfterLostAckAndKeepBodyOnWrongAck() = kotlinx.coroutines.runBlocking {
+        val dir = java.nio.file.Files.createTempDirectory("diagnostic-reconnect").toFile()
+        val spoolDir = java.io.File(dir, "spool")
+        val uploadDir = java.io.File(dir, "upload")
+        var now = 1L
+        fun queue() = DiagnosticUploadQueue(uploadDir, { now }, spoolDir)
+        try {
+            val writer = DiagnosticActiveSpool(spoolDir, queue(), clock = { now })
+            assertTrue(writer.append(diagnosticAction(1)))
+            assertTrue(writer.append(diagnosticAction(2)))
+            now += DiagnosticBatcher.INTERVAL_MS
+            val restartedQueue = queue()
+            DiagnosticActiveSpool(spoolDir, restartedQueue, clock = { now }).tick()
+            val bytes = restartedQueue.bodies().single()
+            val client = DiagnosticUploadClient()
+            val credentials = { DiagnosticCredentials("a".repeat(43)) }
+            var attempts = 0
+            val runner = DiagnosticUploadRunner(restartedQueue, credentials) { record, _ ->
+                assertArrayEquals(bytes, record.bytes)
+                attempts++
+                if (attempts == 1) UploadOutcome.RETRY
+                else client.acknowledge(record.batchId, record.digest,
+                    """{"batchId":"${record.batchId}","digest":"wrong"}""")
+            }
+            assertEquals(UploadOutcome.RETRY, runner.run())
+            assertEquals(UploadOutcome.SENT, runner.run()) // terminal record was skipped after the wrong ack
+            assertEquals(2, attempts)
+            assertEquals("terminal", queue().states().values.single())
+            assertArrayEquals(bytes, queue().bodies().single())
+            assertNull(queue().lastSuccess())
+        } finally { dir.deleteRecursively() }
+    }
     @Test fun cancelledUploadKeepsExactBytesAndReleasesLeaseSoReplacementWorkCanSendThem() = kotlinx.coroutines.runBlocking {
         val dir = java.nio.file.Files.createTempDirectory("diagnostic-cancel").toFile()
         try {
@@ -109,6 +141,8 @@ class DiagnosticCaptureAndSchedulerTest {
         io.mockk.every { scheduler.enqueue() } answers { sent.countDown(); Unit }
         val capture = DiagnosticLogCapture(context, queue, scheduler)
         try {
+            context.getSharedPreferences(DiagnosticLogCapture.PREFS, 0).edit()
+                .putBoolean(DiagnosticLogCapture.AUTOMATIC, true).commit()
             capture.start()
             DiagnosticEmitters.voiceFailure("failed", IllegalStateException("SECRET_ERROR"))
             assertTrue("failure boundary must commit", sent.await(5, java.util.concurrent.TimeUnit.SECONDS))
@@ -116,7 +150,15 @@ class DiagnosticCaptureAndSchedulerTest {
             assertFalse(text.contains("SECRET")); assertTrue(text.contains("voice.failure"))
             assertEquals("SECRET_PUBLIC_LOG", publicLog.readText()); assertEquals("SECRET_TRACE", journal.readText())
             capture.stop()
-        } finally { capture.stop(); directory.deleteRecursively(); publicLog.delete(); journal.delete() }
+        } finally {
+            capture.stop()
+            kotlinx.coroutines.runBlocking { capture.awaitIdle() }
+            context.getSharedPreferences(DiagnosticLogCapture.PREFS, 0).edit().clear().commit()
+            java.io.File(context.noBackupFilesDir, DiagnosticActiveSpool.DIRECTORY).deleteRecursively()
+            directory.deleteRecursively()
+            publicLog.delete()
+            journal.delete()
+        }
     }
 
     @Test fun schedulerUsesUniqueKeepAndConnectedPeriodicRecovery() {

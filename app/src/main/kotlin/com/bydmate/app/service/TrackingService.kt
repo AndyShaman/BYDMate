@@ -618,7 +618,7 @@ class TrackingService : Service(), LocationListener {
             stopSelf()
             return
         }
-        remoteDiagnosticsControl.start()
+        remoteDiagnosticsControl.boundary()
         Log.i(TAG, "onCreate: starting TrackingService")
         Trace.event(TraceArea.APP, "service-start")
         com.bydmate.app.platform.LegacyHeadUnit.noteServiceStart()
@@ -1445,7 +1445,7 @@ class TrackingService : Service(), LocationListener {
         }
         stoppingJobs.removeAll(Job::isCompleted)
         stoppingJobs += checkNotNull(serviceScope.coroutineContext[Job])
-        remoteDiagnosticsControl.stop()
+        remoteDiagnosticsControl.boundary()
         Log.i(TAG, "onDestroy: stopping TrackingService")
         Trace.event(TraceArea.APP, "service-stop")
         com.bydmate.app.ui.widget.WidgetController.detach("service_destroy")
@@ -2367,38 +2367,9 @@ internal fun withLocation(telemetry: JSONObject, location: Location?): JSONObjec
 }
 
 
-/** Owns live capture only for the lifetime of TrackingService. */
+/** Service transitions can seal an app-owned batch. */
 class RemoteDiagnosticsServiceControl @javax.inject.Inject constructor(
-    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     private val capture: com.bydmate.app.diagnostics.DiagnosticLogCapture,
-    private val scheduler: com.bydmate.app.diagnostics.DiagnosticUploadScheduler,
 ) {
-    private val prefs = context.getSharedPreferences(
-        com.bydmate.app.ui.settings.RemoteDiagnosticsSettings.PREFS, android.content.Context.MODE_PRIVATE,
-    )
-    private var running = false
-    private val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == com.bydmate.app.ui.settings.RemoteDiagnosticsSettings.AUTOMATIC) applyChoice()
-    }
-    @Synchronized fun start() {
-        if (running) return
-        running = true
-        prefs.registerOnSharedPreferenceChangeListener(listener)
-        scheduler.recover()
-        applyChoice()
-    }
-    @Synchronized private fun applyChoice() {
-        if (!running) return
-        if (prefs.getBoolean(com.bydmate.app.ui.settings.RemoteDiagnosticsSettings.AUTOMATIC, false)) {
-            capture.start()
-            capture.boundary()
-        } else {
-            capture.stop()
-        }
-    }
-    @Synchronized fun stop() {
-        running = false
-        prefs.unregisterOnSharedPreferenceChangeListener(listener)
-        capture.stop()
-    }
+    fun boundary() { capture.boundary() }
 }

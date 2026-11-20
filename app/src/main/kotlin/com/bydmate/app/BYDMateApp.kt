@@ -62,6 +62,7 @@ class BYDMateApp : Application(), Configuration.Provider {
     @Inject lateinit var trunkRuleMigration: TrunkRuleMigration
     @Inject lateinit var powerStateRuleMigration: PowerStateRuleMigration
     @Inject lateinit var traceJournal: TraceJournal
+    @Inject lateinit var diagnosticCapture: com.bydmate.app.diagnostics.DiagnosticLogCapture
     @Inject lateinit var voiceProfileStore: VoiceProfileStore
     @Inject lateinit var legacyRussianAssetCleanup: LegacyRussianAssetCleanup
 
@@ -75,6 +76,7 @@ class BYDMateApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         Trace.install(traceJournal)
+        diagnosticCapture.start()
         Trace.event(TraceArea.APP, "start", "version" to BuildConfig.VERSION_CODE, "name" to BuildConfig.VERSION_NAME)
         // Rarely runs on Android (a killed process gets no hooks), but costs nothing when it does.
         Runtime.getRuntime().addShutdownHook(Thread { traceJournal.flushBlocking(TRACE_FLUSH_MS) })

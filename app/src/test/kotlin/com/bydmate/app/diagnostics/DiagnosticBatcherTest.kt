@@ -43,6 +43,16 @@ class DiagnosticBatcherTest {
         val body = JSONObject(batcher.flush()!!.toString(Charsets.UTF_8))
         assertEquals(1, body.getJSONObject("logcat").getJSONArray("entries").length())
     }
+    @Test fun equalCountedHybridRecordsAreSeparateDeltas() {
+        val batcher = DiagnosticBatcher()
+        val delta = RemoteDiagnosticEventParser.parse(
+            """{"type":"hybrid.summary","atMs":1,"stage":"sampling","outcome":"available","category":"fresh_rpm","count":65535}""",
+        )!!
+        batcher.add(delta)
+        batcher.add(delta)
+        val entries = JSONObject(batcher.flush()!!.decodeToString()).getJSONObject("logcat").getJSONArray("entries")
+        assertEquals(2, entries.length())
+    }
     @Test fun countersAreBoundedAndUnknownJournalDataNeverLeaves() {
         val batcher = DiagnosticBatcher()
         batcher.reject(); batcher.counters(-1, Long.MAX_VALUE, -3)

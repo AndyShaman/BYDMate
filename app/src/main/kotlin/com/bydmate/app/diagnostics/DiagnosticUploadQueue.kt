@@ -14,7 +14,8 @@ import javax.inject.Singleton
 class DiagnosticBody internal constructor(val batchId: String, val createdAtMs: Long, bytes: ByteArray) {
     private val content = bytes.copyOf()
     val bytes: ByteArray get() = content.copyOf()
-    val digest: String = diagnosticDigest(content)
+    val digest: String by lazy { diagnosticDigest(content) }
+    internal val size: Int get() = content.size
     fun expired(now: Long): Boolean = now - createdAtMs >= DiagnosticUploadQueue.TTL_MS
 }
 
@@ -26,8 +27,12 @@ internal fun diagnosticDigest(bytes: ByteArray): String = "sha256=" +
 class DiagnosticUploadQueue internal constructor(
     private val directory: File,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val spoolDirectory: File? = null,
 ) {
-    @Inject constructor(@ApplicationContext context: Context) : this(File(context.filesDir, "diagnostic-upload"))
+    @Inject constructor(@ApplicationContext context: Context) : this(
+        File(context.filesDir, "diagnostic-upload"),
+        spoolDirectory = File(context.noBackupFilesDir, DiagnosticActiveSpool.DIRECTORY),
+    )
 
     private val files = DiagnosticQueueFiles(directory)
     private val leases = mutableSetOf<String>()
@@ -42,18 +47,55 @@ class DiagnosticUploadQueue internal constructor(
         val incoming = files.body(bytes)
         val target = files.bodyFile(incoming.batchId)
         if (target.exists()) return target.readBytes().contentEquals(bytes)
+        if (lastSuccess()?.let {
+                it.optString("batchId") == incoming.batchId && it.optString("digest") == incoming.digest
+            } == true) return true
         recover()
         if (incoming.expired(clock())) return false
-        val existing = files.records().toMutableList()
-        while (existing.size >= MAX_BATCHES || existing.sumOf { it.bytes.size.toLong() } + bytes.size > MAX_BYTES) {
-            val victim = existing.firstOrNull { it.batchId !in leases } ?: run { queueDropped = bounded(queueDropped + 1); return false }
-            files.remove(victim.batchId)
-            existing.remove(victim)
-            queueDropped = bounded(queueDropped + 1)
-        }
+        if (!makeRoom(bytes.size.toLong(), 1)) return false
         atomicWrite(target, bytes)
         true
-    }.getOrElse { storageFailures = bounded(storageFailures + 1); false }
+    }.getOrElse { recordStorageFailure(); false }
+
+    /** Called under the queue monitor, which also covers the spool write that uses this space. */
+    @Synchronized internal fun reserveSpool(peakBytes: Long): Boolean {
+        if (hasRoom(peakBytes, 1)) return true
+        recover()
+        return makeRoom(peakBytes, 1)
+    }
+
+    private fun hasRoom(incomingBytes: Long, incomingCount: Int): Boolean {
+        val bodies = directory.listFiles().orEmpty().filter { it.extension == "json" }
+        return bodies.size + incomingCount <= MAX_BATCHES && bodies.sumOf { it.length() } + incomingBytes <= MAX_BYTES
+    }
+
+    private fun makeRoom(incomingBytes: Long, incomingCount: Int): Boolean {
+        if (hasRoom(incomingBytes, incomingCount)) return true
+        val existing = files.records().toMutableList()
+        var bytes = existing.sumOf { it.size.toLong() }
+        while (existing.size + incomingCount > MAX_BATCHES || bytes + incomingBytes > MAX_BYTES) {
+            val victim = existing.firstOrNull { !protected(it.batchId) } ?: run {
+                recordDrop()
+                return false
+            }
+            files.remove(victim.batchId)
+            existing.remove(victim)
+            bytes -= victim.size
+            recordDrop()
+        }
+        return true
+    }
+
+    @Synchronized internal fun discardExpiredStage(id: String) {
+        files.remove(id)
+        recordDrop()
+    }
+
+    @Synchronized internal fun recordDrop() { queueDropped = bounded(queueDropped + 1) }
+    @Synchronized internal fun recordStorageFailure() { storageFailures = bounded(storageFailures + 1) }
+
+    private fun staged(id: String): Boolean = spoolDirectory?.let { File(it, "$id.sealed").exists() } == true
+    private fun protected(id: String): Boolean = id in leases || staged(id)
 
     @Synchronized fun recover() {
         directory.mkdirs()
@@ -65,9 +107,12 @@ class DiagnosticUploadQueue internal constructor(
                 require(RemoteDiagnosticEventParser.validBatch(bytes))
                 val record = files.body(bytes)
                 require(candidate.name == "${record.batchId}.json")
-                if (record.expired(clock()) && record.batchId !in leases) files.remove(record.batchId)
+                if (record.expired(clock()) && !protected(record.batchId)) {
+                    files.remove(record.batchId)
+                    recordDrop()
+                }
             }.isSuccess
-            if (!valid && candidate.nameWithoutExtension !in leases) {
+            if (!valid && !protected(candidate.nameWithoutExtension)) {
                 files.remove(candidate.nameWithoutExtension)
                 queueDropped = bounded(queueDropped + 1)
             }
@@ -77,19 +122,13 @@ class DiagnosticUploadQueue internal constructor(
             files.records().firstOrNull { it.batchId == success.optString("batchId") && it.digest == success.optString("digest") }
                 ?.let { files.remove(it.batchId) }
         }
-        var all = files.records()
-        while (all.size > MAX_BATCHES || all.sumOf { it.bytes.size.toLong() } > MAX_BYTES) {
-            val victim = all.firstOrNull { it.batchId !in leases } ?: break
-            files.remove(victim.batchId)
-            queueDropped = bounded(queueDropped + 1)
-            all = all - victim
-        }
+        if (!hasRoom(0, 0)) makeRoom(0, 0)
     }
 
     @Synchronized fun bodies(): List<ByteArray> { recover(); return files.records().map { it.bytes } }
     @Synchronized fun lease(): DiagnosticBody? {
         recover()
-        val next = files.records().firstOrNull { it.batchId !in leases && files.state(it.batchId) in setOf("pending", "retrying") } ?: return null
+        val next = files.records().firstOrNull { !protected(it.batchId) && files.state(it.batchId) in setOf("pending", "retrying") } ?: return null
         leases.add(next.batchId)
         return next
     }
