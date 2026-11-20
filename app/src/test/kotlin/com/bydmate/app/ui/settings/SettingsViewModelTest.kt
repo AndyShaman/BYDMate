@@ -489,6 +489,34 @@ class SettingsViewModelTest {
     // --- Tests ---
 
     @Test
+    fun expandedDiagnosticsDoesNotDeferFontScale() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences(DiagnosticLogCapture.PREFS, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(DiagnosticLogCapture.AUTOMATIC, true)
+            .putInt(DiagnosticLogCapture.CONSENT_VERSION, DiagnosticLogCapture.EXPANDED_VERSION).commit()
+        val queue = DiagnosticUploadQueue(java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "sync-settings").toFile())
+        val capture = DiagnosticLogCapture(context, queue, mockk(relaxed = true))
+        capture.start()
+        try {
+            val vm = buildViewModel { diagnosticCapture = capture }
+            vm.setFontScale(1.3f)
+            vm.setFontScale(1.15f)
+            assertEquals(1.15f, vm.fontScale.value)
+            assertEquals(1.15f, LocalePreferences(context).getFontScale())
+            capture.awaitIdle()
+            val outcomes = File(context.noBackupFilesDir, "diagnostic-active/active").readLines()
+                .filter { it.startsWith("e{") }.map { JSONObject(it.drop(1)) }
+                .filter { it.optString("target") == "appearance" }
+            assertEquals(listOf("success", "success"), outcomes.map { it.getString("outcome") })
+            assertEquals(2, outcomes.map { it.getString("occurrenceId") }.distinct().size)
+        } finally {
+            capture.stop()
+            capture.awaitIdle()
+            prefs.edit().clear().commit()
+        }
+    }
+
+    @Test
     fun `setFontScale writes through to LocalePreferences and updates the flow`() = runTest {
         val vm = buildViewModel()
         testDispatcher.scheduler.advanceUntilIdle()

@@ -18,8 +18,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
@@ -146,6 +148,17 @@ class DiagnosticLogCapture @Inject constructor(
         submitSummary(session, "app.lifecycle", stage, outcome.wire, category)
     }
 
+    /** Give the IO writer a bounded chance to sync a record before Android handles the crash. */
+    internal fun recordFatalLifecycle(session: Session?, stage: String, error: Throwable, category: String) {
+        if (session?.consent != DiagnosticConsent.EXPANDED) return
+        runCatching {
+            val saved = enqueueExpanded(session) {
+                summaryEvent("app.lifecycle", stage, DiagnosticOutcome.from(error).wire, category)
+            }
+            if (saved != null) runBlocking { withTimeoutOrNull(FATAL_APPEND_TIMEOUT_MS) { saved.await() } }
+        }.onFailure { DiagnosticEmitters.recordDrop() }
+    }
+
     internal fun submitSummary(
         session: Session?,
         type: String,
@@ -156,11 +169,20 @@ class DiagnosticLogCapture @Inject constructor(
         atMs: Long = System.currentTimeMillis(),
     ): Boolean {
         if (session?.consent != DiagnosticConsent.EXPANDED) return false
-        val event = RemoteDiagnosticEventParser.parse(JSONObject()
-            .put("type", type).put("atMs", bounded(atMs)).put("stage", stage).put("outcome", outcome)
-            .put("category", category).put("count", count).toString()) ?: return false
+        val event = summaryEvent(type, stage, outcome, category, count, atMs) ?: return false
         return submit(session, event)
     }
+
+    private fun summaryEvent(
+        type: String,
+        stage: String,
+        outcome: String,
+        category: String,
+        count: Int? = null,
+        atMs: Long = System.currentTimeMillis(),
+    ): RemoteDiagnosticEvent? = RemoteDiagnosticEventParser.parse(JSONObject()
+        .put("type", type).put("atMs", bounded(atMs)).put("stage", stage).put("outcome", outcome)
+        .put("category", category).put("count", count).toString())
 
     /** The accepted utterance owns this handle until it publishes its one terminal result. */
     internal fun beginVoiceRequest(): VoiceRequest? = currentSession()
@@ -168,23 +190,30 @@ class DiagnosticLogCapture @Inject constructor(
         ?.let { VoiceRequest(this, it) }
 
     /** True when the outcome or intent is synced. The caller owns action execution on false. */
-    suspend fun appendOccurrence(session: Session, event: () -> RemoteDiagnosticEvent?): Boolean {
+    suspend fun appendOccurrence(session: Session, event: () -> RemoteDiagnosticEvent?): Boolean =
+        enqueueExpanded(session) { event()?.takeIf { it.occurrenceId != null } }?.await() ?: false
+
+    internal fun submitOccurrence(session: Session, event: () -> RemoteDiagnosticEvent?) {
+        enqueueExpanded(session) { event()?.takeIf { it.occurrenceId != null } }
+    }
+
+    @Synchronized private fun enqueueExpanded(
+        session: Session,
+        event: () -> RemoteDiagnosticEvent?,
+    ): CompletableDeferred<Boolean>? {
+        if (!isCurrent(session) || session.consent != DiagnosticConsent.EXPANDED) return null
         val result = CompletableDeferred<Boolean>()
-        synchronized(this) {
-            if (!isCurrent(session) || session.consent != DiagnosticConsent.EXPANDED) return false
-            if (!offer {
-                    try {
-                        val value = event()?.takeIf { it.occurrenceId != null }?.let(session.consent::admit)
-                        result.complete(store(value))
-                    } finally {
-                        result.complete(false)
-                    }
-                }) {
-                DiagnosticEmitters.recordDrop()
-                return false
-            }
+        if (!offer {
+                try {
+                    result.complete(store(event()?.let(session.consent::admit)))
+                } finally {
+                    result.complete(false)
+                }
+            }) {
+            DiagnosticEmitters.recordDrop()
+            return null
         }
-        return result.await()
+        return result
     }
 
     /** Best-effort typed facts and summaries. New producers can keep their originating session. */
@@ -253,6 +282,7 @@ class DiagnosticLogCapture @Inject constructor(
         internal const val AUTOMATIC = com.bydmate.app.ui.settings.RemoteDiagnosticsSettings.AUTOMATIC
         internal const val CONSENT_VERSION = "consent-version"
         internal const val EXPANDED_VERSION = 1
+        private const val FATAL_APPEND_TIMEOUT_MS = 1_000L
     }
 
     private fun metadata(): Pair<JSONObject, JSONObject> {
@@ -324,12 +354,18 @@ internal class AppActionOccurrence(
 
     suspend fun append(outcome: DiagnosticOutcome) {
         val atMs = bounded(System.currentTimeMillis())
-        capture.appendOccurrence(session) {
-            RemoteDiagnosticEventParser.parse(JSONObject().put("type", "app.action").put("atMs", atMs)
-                .put("occurrenceId", id).put("action", action.wire).put("target", target)
-                .put("outcome", outcome.wire).toString())
-        }
+        capture.appendOccurrence(session) { event(atMs, outcome) }
     }
+
+    fun submit(outcome: DiagnosticOutcome) {
+        val atMs = bounded(System.currentTimeMillis())
+        capture.submitOccurrence(session) { event(atMs, outcome) }
+    }
+
+    private fun event(atMs: Long, outcome: DiagnosticOutcome): RemoteDiagnosticEvent? =
+        RemoteDiagnosticEventParser.parse(JSONObject().put("type", "app.action").put("atMs", atMs)
+            .put("occurrenceId", id).put("action", action.wire).put("target", target)
+            .put("outcome", outcome.wire).toString())
 }
 
 internal suspend inline fun <T> AppActionOccurrence?.record(

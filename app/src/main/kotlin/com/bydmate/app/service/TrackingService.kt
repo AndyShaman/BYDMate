@@ -2424,7 +2424,7 @@ class RemoteDiagnosticsServiceControl @javax.inject.Inject constructor(
         val outcome = try {
             block()
         } catch (error: Throwable) {
-            capture.submitLifecycle(session, stage, DiagnosticOutcome.from(error), "tracking_service")
+            capture.recordFatalLifecycle(session, stage, error, "tracking_service")
             throw error
         }
         capture.submitLifecycle(session, stage, outcome, "tracking_service")

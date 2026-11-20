@@ -406,11 +406,12 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") internal construc
         }
     }
 
-    // Preserve synchronous preference changes when capture is off or still uses legacy consent.
+    // Preference callbacks must keep their synchronous contract even if the diagnostic writer is busy.
     private fun settingsCallback(target: String, save: () -> Unit) {
         val occurrence = diagnosticCapture?.beginAppAction(AppDiagnosticAction.SETTINGS_CHANGE, target)
-        if (occurrence == null) save()
-        else viewModelScope.launch { occurrence.record(started = true, block = save) }
+        val result = runCatching(save)
+        occurrence?.submit(result.exceptionOrNull()?.let(DiagnosticOutcome::from) ?: DiagnosticOutcome.SUCCESS)
+        result.getOrThrow()
     }
 
     /** ADB control-channel verdict for the line under the ADB-restore toggle. */

@@ -15,6 +15,7 @@ import com.bydmate.app.diagnostics.TraceRecorder
 import com.bydmate.app.diagnostics.diagnosticAction
 import com.bydmate.app.diagnostics.diagnosticEntries
 import io.mockk.mockk
+import io.mockk.every
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -82,6 +83,46 @@ class TrackingServiceRemoteDiagnosticsTest {
         assertSame(original, capture.currentSession())
         assertEquals(1, queue.bodies().size)
         verify(exactly = 1) { scheduler.recover() }
+    }
+
+    @Test fun serviceCrashDoesNotEscapeBeforeWritingItsFailure() = captureTest { capture, _ ->
+        expanded()
+        enabled(true)
+        val writerBlocked = CountDownLatch(1)
+        val releaseWriter = CountDownLatch(1)
+        every { scheduler.recover() } answers {
+            writerBlocked.countDown()
+            releaseWriter.await(5, TimeUnit.SECONDS)
+            Unit
+        }
+        capture.start()
+        val original = IllegalStateException("synthetic startup failure")
+        val entered = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        val crash = java.util.concurrent.FutureTask {
+            try {
+                runCatching {
+                    RemoteDiagnosticsServiceControl(capture).lifecycle("service_start") {
+                        entered.countDown()
+                        throw original
+                    }
+                }.exceptionOrNull() to File(spool, "active").takeIf(File::exists)?.readText()
+            } finally {
+                finished.countDown()
+            }
+        }
+        try {
+            assertTrue(writerBlocked.await(3, TimeUnit.SECONDS))
+            Thread(crash).start()
+            assertTrue(entered.await(3, TimeUnit.SECONDS))
+            assertFalse(finished.await(150, TimeUnit.MILLISECONDS))
+        } finally {
+            releaseWriter.countDown()
+        }
+        val (error, contents) = crash.get(5, TimeUnit.SECONDS)
+        assertSame(original, error)
+        assertTrue(contents.orEmpty().contains("\"outcome\":\"failure\""))
+        assertFalse(contents.orEmpty().contains(original.message!!))
     }
 
     @Test fun legacyStartupAndManualSendStripRequestIdsBeforeSpooling() = captureTest { capture, queue ->

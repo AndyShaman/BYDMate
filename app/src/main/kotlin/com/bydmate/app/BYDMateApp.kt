@@ -82,7 +82,7 @@ class BYDMateApp : Application(), Configuration.Provider {
         try {
             initialize()
         } catch (error: Throwable) {
-            diagnosticCapture.submitLifecycle(session, "process_start", DiagnosticOutcome.from(error), "application")
+            diagnosticCapture.recordFatalLifecycle(session, "process_start", error, "application")
             throw error
         }
         diagnosticCapture.submitLifecycle(session, "process_start", DiagnosticOutcome.SUCCESS, "application")
