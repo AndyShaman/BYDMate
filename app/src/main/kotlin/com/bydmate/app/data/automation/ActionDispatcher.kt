@@ -1,5 +1,6 @@
 package com.bydmate.app.data.automation
 
+import com.bydmate.app.diagnostics.beginAppAction
 import com.bydmate.app.diagnostics.AppDiagnosticAction
 import com.bydmate.app.diagnostics.DiagnosticLogCapture
 import com.bydmate.app.diagnostics.DiagnosticOutcome
@@ -681,44 +682,44 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
     suspend fun dispatch(action: ActionDef, data: DiParsData?): DispatchResult =
         diagnosticCapture?.beginAppAction(AppDiagnosticAction.DISPATCH, action.kind).record(
             outcome = { if (it.success) DiagnosticOutcome.SUCCESS else DiagnosticOutcome.FAILURE },
-        ) { dispatchAction(action, data) }
-
-    private suspend fun dispatchAction(action: ActionDef, data: DiParsData?): DispatchResult = try {
-        when (action.kind) {
-            "param" -> dispatchParam(action, data)
-            "notification", "notification_silent", "notification_sound" -> showNotification(action)
-            "app_launch" -> launchApp(action)
-            "app_close" -> closeApp(action)
-            "call" -> dial(action)
-            "navigate" -> navigate(action)
-            "url" -> openUrl(action)
-            "yandex_music" -> launchYandexMusic(action)
-            "youtube" -> launchYoutube(action)
-            "go_home" -> goHome()
-            "delay" -> dispatchDelay(action)
-            "media_volume" -> setMediaVolume(action)
-            "media_key" -> dispatchMediaKey(action)
-            "sentry" -> dispatchSentry(action)
-            "hotspot" -> dispatchHotspot(action)
-            "screen" -> dispatchScreen(action)
-            "cluster_projection" -> dispatchClusterProjection(action)
-            "toggle" -> dispatchToggle(action, data)
-            "speak" -> dispatchSpeak(action)
-            "agent_query" -> dispatchAgentQuery(action)
-            "split_screen" -> dispatchSplitScreen(action)
-            "split_screen_close" -> dispatchSplitScreenClose()
-            "split_screen_toggle" -> dispatchSplitScreenToggle()
-            TELEGRAM_REPORT_KIND -> telegramReporter.get().runReportAction(action, appStrings)
-            else -> DispatchResult(false, "Unknown action kind: ${action.kind}")
+        ) {
+            try {
+                when (action.kind) {
+                    "param" -> dispatchParam(action, data)
+                    "notification", "notification_silent", "notification_sound" -> showNotification(action)
+                    "app_launch" -> launchApp(action)
+                    "app_close" -> closeApp(action)
+                    "call" -> dial(action)
+                    "navigate" -> navigate(action)
+                    "url" -> openUrl(action)
+                    "yandex_music" -> launchYandexMusic(action)
+                    "youtube" -> launchYoutube(action)
+                    "go_home" -> goHome()
+                    "delay" -> dispatchDelay(action)
+                    "media_volume" -> setMediaVolume(action)
+                    "media_key" -> dispatchMediaKey(action)
+                    "sentry" -> dispatchSentry(action)
+                    "hotspot" -> dispatchHotspot(action)
+                    "screen" -> dispatchScreen(action)
+                    "cluster_projection" -> dispatchClusterProjection(action)
+                    "toggle" -> dispatchToggle(action, data)
+                    "speak" -> dispatchSpeak(action)
+                    "agent_query" -> dispatchAgentQuery(action)
+                    "split_screen" -> dispatchSplitScreen(action)
+                    "split_screen_close" -> dispatchSplitScreenClose()
+                    "split_screen_toggle" -> dispatchSplitScreenToggle()
+                    TELEGRAM_REPORT_KIND -> telegramReporter.get().runReportAction(action, appStrings)
+                    else -> DispatchResult(false, "Unknown action kind: ${action.kind}")
+                }
+            } catch (e: Exception) {
+                // CancellationException must propagate so the voice routing job can be
+                // cancelled by the orb hard-stop without swallowing the signal as a failure.
+                if (e is CancellationException) throw e
+                // Class name only: an exception message can carry the intent URI (tokens, coordinates).
+                Log.e(TAG, "dispatch failed for kind=${action.kind}: ${e.javaClass.simpleName}")
+                DispatchResult(false, e.javaClass.simpleName)
+            }
         }
-    } catch (e: Exception) {
-        // CancellationException must propagate so the voice routing job can be
-        // cancelled by the orb hard-stop without swallowing the signal as a failure.
-        if (e is CancellationException) throw e
-        // Class name only: an exception message can carry the intent URI (tokens, coordinates).
-        Log.e(TAG, "dispatch failed for kind=${action.kind}: ${e.javaClass.simpleName}")
-        DispatchResult(false, e.javaClass.simpleName)
-    }
 
     // --- media key (#212, #275) ---
 

@@ -1,13 +1,8 @@
 package com.bydmate.app.diagnostics
 
 import kotlinx.coroutines.CancellationException
-import android.Manifest
 import android.content.Context
 import android.content.SharedPreferences
-import android.content.pm.PackageManager
-import android.os.Build
-import android.provider.Settings
-import com.bydmate.app.BuildConfig
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -16,14 +11,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
-import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -33,54 +23,30 @@ import javax.inject.Singleton
 /** App-scoped capture. One IO writer owns recovery, append, seal and session boundaries. */
 @Singleton
 class DiagnosticLogCapture @Inject constructor(
-    @ApplicationContext private val context: Context,
-    private val queue: DiagnosticUploadQueue,
-    private val scheduler: DiagnosticUploadScheduler,
+    @ApplicationContext context: Context,
+    queue: DiagnosticUploadQueue,
+    scheduler: DiagnosticUploadScheduler,
 ) {
     class Session internal constructor(internal val consent: DiagnosticConsent)
 
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val writes = Channel<suspend () -> Unit>(Channel.UNLIMITED)
-    private val eventSlots = Semaphore(256)
-    private val spool by lazy {
-        DiagnosticActiveSpool(File(context.noBackupFilesDir, DiagnosticActiveSpool.DIRECTORY), queue,
-            metadata = ::metadata, captureDropped = DiagnosticEmitters::captureDropped,
-            onCommitted = { runCatching { scheduler.enqueue() } })
-    }
+    internal val writer = DiagnosticCaptureWriter(context, queue, scheduler)
     private var ticker: Job? = null
     private var session: Session? = null
-    private var lastManualJournalId = 0L
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == null || key == AUTOMATIC || key == CONSENT_VERSION) applyChoice()
-    }
-
-    init {
-        scope.launch {
-            for (write in writes) runCatching { write() }.onFailure { queue.recordStorageFailure() }
-        }
     }
 
     @Synchronized fun start() {
         if (ticker != null) return
         prefs.registerOnSharedPreferenceChangeListener(listener)
-        post {
-            try { spool.recover() } finally { scheduler.recover() }
-        }
-        ticker = scope.launch {
-            while (true) {
-                delay(1000)
-                val done = CompletableDeferred<Unit>()
-                post { try { spool.tick() } finally { done.complete(Unit) } }
-                done.await()
-            }
-        }
+        ticker = writer.start()
         applyChoice()
     }
 
     @Synchronized private fun applyChoice() {
         if (ticker == null) return
-        val consent = storedConsent().takeIf { prefs.getBoolean(AUTOMATIC, false) }
+        val consent = prefs.storedConsent().takeIf { prefs.getBoolean(AUTOMATIC, false) }
         if (session?.consent == consent) return
         closeSession()
         if (consent != null) {
@@ -94,7 +60,7 @@ class DiagnosticLogCapture @Inject constructor(
         if (session == null) return
         session = null
         DiagnosticEmitters.install(null)
-        post { spool.closeSession() }
+        writer.closeSession()
     }
 
     @Synchronized internal fun stop() {
@@ -105,201 +71,46 @@ class DiagnosticLogCapture @Inject constructor(
     }
 
     @Synchronized fun boundary() {
-        if (currentSession() != null) post { spool.flush() }
+        if (currentSession() != null) writer.flush()
     }
 
     /** Hold the session before dispatch, so a late result cannot enter a later capture session. */
     @Synchronized fun currentSession(): Session? = session?.takeIf(::isCurrent)
 
-    internal fun beginAppAction(
-        action: AppDiagnosticAction,
-        target: String,
-        session: Session? = currentSession(),
-    ): AppActionOccurrence? = session?.takeIf { it.consent == DiagnosticConsent.EXPANDED }?.let {
-        AppActionOccurrence(this, it, action, ExpandedDiagnosticEvents.appActionTarget(action.wire, target))
-    }
-
-    internal fun expandedSession(): Session? =
-        currentSession()?.takeIf { it.consent == DiagnosticConsent.EXPANDED }
-
-    internal fun scheduleSummary(delayMs: Long, block: () -> Unit): Job = scope.launch {
-        delay(delayMs)
-        block()
-    }
-
-    internal fun submitHybridCount(
-        session: Session,
-        stage: String,
-        outcome: String,
-        category: String,
-        count: Long,
-        atMs: Long,
-    ): Long {
-        var accepted = 0L
-        while (accepted < count) {
-            val chunk = (count - accepted).coerceAtMost(65_535).toInt()
-            if (!submitSummary(session, "hybrid.summary", stage, outcome, category, chunk, atMs)) break
-            accepted += chunk
-        }
-        return accepted
-    }
-
-    internal fun submitLifecycle(session: Session?, stage: String, outcome: DiagnosticOutcome, category: String) {
-        submitSummary(session, "app.lifecycle", stage, outcome.wire, category)
-    }
-
-    /** Give the IO writer a bounded chance to sync a record before Android handles the crash. */
-    internal fun recordFatalLifecycle(session: Session?, stage: String, error: Throwable, category: String) {
-        if (session?.consent != DiagnosticConsent.EXPANDED) return
-        runCatching {
-            val saved = enqueueExpanded(session) {
-                summaryEvent("app.lifecycle", stage, DiagnosticOutcome.from(error).wire, category)
-            }
-            if (saved != null) runBlocking { withTimeoutOrNull(FATAL_APPEND_TIMEOUT_MS) { saved.await() } }
-        }.onFailure { DiagnosticEmitters.recordDrop() }
-    }
-
-    internal fun submitSummary(
-        session: Session?,
-        type: String,
-        stage: String,
-        outcome: String,
-        category: String,
-        count: Int? = null,
-        atMs: Long = System.currentTimeMillis(),
-    ): Boolean {
-        if (session?.consent != DiagnosticConsent.EXPANDED) return false
-        val event = summaryEvent(type, stage, outcome, category, count, atMs) ?: return false
-        return submit(session, event)
-    }
-
-    private fun summaryEvent(
-        type: String,
-        stage: String,
-        outcome: String,
-        category: String,
-        count: Int? = null,
-        atMs: Long = System.currentTimeMillis(),
-    ): RemoteDiagnosticEvent? = RemoteDiagnosticEventParser.parse(JSONObject()
-        .put("type", type).put("atMs", bounded(atMs)).put("stage", stage).put("outcome", outcome)
-        .put("category", category).put("count", count).toString())
-
-    /** The accepted utterance owns this handle until it publishes its one terminal result. */
-    internal fun beginVoiceRequest(): VoiceRequest? = currentSession()
-        ?.takeIf { it.consent == DiagnosticConsent.EXPANDED }
-        ?.let { VoiceRequest(this, it) }
-
-    /** True when the outcome or intent is synced. The caller owns action execution on false. */
-    suspend fun appendOccurrence(session: Session, event: () -> RemoteDiagnosticEvent?): Boolean =
-        enqueueExpanded(session) { event()?.takeIf { it.occurrenceId != null } }?.await() ?: false
-
-    internal fun submitOccurrence(session: Session, event: () -> RemoteDiagnosticEvent?) {
-        enqueueExpanded(session) { event()?.takeIf { it.occurrenceId != null } }
-    }
-
-    @Synchronized private fun enqueueExpanded(
+    @Synchronized internal fun enqueueExpanded(
         session: Session,
         event: () -> RemoteDiagnosticEvent?,
     ): CompletableDeferred<Boolean>? {
         if (!isCurrent(session) || session.consent != DiagnosticConsent.EXPANDED) return null
-        val result = CompletableDeferred<Boolean>()
-        if (!offer {
-                try {
-                    result.complete(store(event()?.let(session.consent::admit)))
-                } finally {
-                    result.complete(false)
-                }
-            }) {
-            DiagnosticEmitters.recordDrop()
-            return null
-        }
-        return result
+        return writer.enqueue { event()?.let(session.consent::admit) }
     }
 
     /** Best-effort typed facts and summaries. New producers can keep their originating session. */
     @Synchronized fun submit(session: Session, event: RemoteDiagnosticEvent): Boolean {
         if (!isCurrent(session) || event.occurrenceId != null) return false
         val allowed = session.consent.admit(event) ?: return false
-        return offer {
-            if (store(allowed) && allowed.json().getString("type").endsWith("failure")) spool.flush()
-            else spool.tick()
-        }
+        return writer.submit(allowed)
     }
 
-    @Synchronized fun sendNow() {
-        val consent = storedConsent()
-        post {
-            try {
-                // An explicit send can snapshot the existing safe closed facts even while automatic capture is off.
-                for ((id, event) in closedDiagnosticJournal(Trace.lines(), System.currentTimeMillis())) {
-                    if (id <= lastManualJournalId) continue
-                    val allowed = consent.admit(event) ?: continue
-                    if (!store(allowed, journal = true)) break
-                    lastManualJournalId = id
-                }
-                spool.flush()
-            } finally {
-                scheduler.recover()
-            }
-        }
-    }
-
-    internal suspend fun awaitIdle() {
-        val done = CompletableDeferred<Unit>()
-        post { done.complete(Unit) }
-        done.await()
-    }
-
-    private fun storedConsent(): DiagnosticConsent = if (prefs.getInt(CONSENT_VERSION, 0) == EXPANDED_VERSION) {
-        DiagnosticConsent.EXPANDED
-    } else {
-        DiagnosticConsent.LEGACY
-    }
+    @Synchronized fun sendNow() = writer.sendNow(prefs.storedConsent())
 
     private fun isCurrent(candidate: Session): Boolean = session === candidate &&
-        prefs.getBoolean(AUTOMATIC, false) && candidate.consent == storedConsent()
-
-    private fun store(event: RemoteDiagnosticEvent?, journal: Boolean = false): Boolean {
-        var stored = false
-        try {
-            stored = event != null && spool.append(event, journal)
-            return stored
-        } finally {
-            if (!stored) DiagnosticEmitters.recordDrop()
-        }
-    }
-
-    private fun offer(write: suspend () -> Unit): Boolean {
-        if (!eventSlots.tryAcquire()) return false
-        post { try { write() } finally { eventSlots.release() } }
-        return true
-    }
-
-    private fun post(write: suspend () -> Unit) { check(writes.trySend(write).isSuccess) }
+        prefs.getBoolean(AUTOMATIC, false) && candidate.consent == prefs.storedConsent()
 
     companion object {
         internal const val PREFS = com.bydmate.app.ui.settings.RemoteDiagnosticsSettings.PREFS
         internal const val AUTOMATIC = com.bydmate.app.ui.settings.RemoteDiagnosticsSettings.AUTOMATIC
         internal const val CONSENT_VERSION = "consent-version"
         internal const val EXPANDED_VERSION = 1
-        private const val FATAL_APPEND_TIMEOUT_MS = 1_000L
     }
-
-    private fun metadata(): Pair<JSONObject, JSONObject> {
-        val install = File(context.noBackupFilesDir, "diagnostic-install-id")
-        if (!install.exists()) atomicWrite(install, UUID.randomUUID().toString().toByteArray())
-        val app = JSONObject().put("version", BuildConfig.VERSION_NAME).put("versionCode", BuildConfig.VERSION_CODE)
-            .put("buildType", BuildConfig.BUILD_TYPE).put("installIdHash", diagnosticDigest(install.readBytes()).removePrefix("sha256="))
-        val manufacturer = when (Build.MANUFACTURER.lowercase()) { "byd" -> "byd"; "google" -> "google"; else -> "other" }
-        val model = when { manufacturer == "byd" -> "head_unit"; Build.FINGERPRINT.startsWith("generic") -> "emulator"; else -> "other" }
-        val caps = JSONObject().put("microphone", context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-            .put("overlay", Settings.canDrawOverlays(context)).put("notificationListener", notificationAccess())
-        return app to JSONObject().put("apiLevel", Build.VERSION.SDK_INT.coerceIn(29, 100)).put("manufacturer", manufacturer)
-            .put("model", model).put("capabilities", caps)
-    }
-    private fun notificationAccess(): Boolean = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
-        ?.split(':')?.any { it.substringBefore('/') == context.packageName } == true
 }
+
+private fun SharedPreferences.storedConsent(): DiagnosticConsent =
+    if (getInt(DiagnosticLogCapture.CONSENT_VERSION, 0) == DiagnosticLogCapture.EXPANDED_VERSION) {
+        DiagnosticConsent.EXPANDED
+    } else {
+        DiagnosticConsent.LEGACY
+    }
 
 internal enum class VoiceAction {
     HEATING, CLIMATE, VEHICLE_CONTROL, VEHICLE_QUERY, VOLUME, MEDIA, NAVIGATION, CALL, AUTOMATION, ALIAS, COMPOUND, OTHER
@@ -314,17 +125,15 @@ internal suspend inline fun <T> DiagnosticLogCapture?.recordUsageTracking(
     block: () -> T,
 ): T {
     if (this == null || session == null) return block()
-    val result = try {
-        block()
-    } catch (error: Throwable) {
+    val result = runCatching { block() }.getOrElse { error ->
         val terminal = DiagnosticOutcome.from(error)
-        submitSummary(session, "hybrid.summary", "tracking", terminal.wire, category)
+        submitSummary(session, DiagnosticSummary("hybrid.summary", "tracking", terminal.wire, category))
         if (terminal == DiagnosticOutcome.FAILURE) {
             submitLifecycle(session, "dependency", terminal, "usage_tracking")
         }
         throw error
     }
-    submitSummary(session, "hybrid.summary", "tracking", outcome(result).wire, category)
+    submitSummary(session, DiagnosticSummary("hybrid.summary", "tracking", outcome(result).wire, category))
     return result
 }
 
@@ -380,8 +189,8 @@ internal suspend inline fun <T> AppActionOccurrence?.record(
         val result = block()
         terminal = outcome(result)
         return result
-    } catch (error: Throwable) {
-        terminal = DiagnosticOutcome.from(error)
+    } catch (error: CancellationException) {
+        terminal = DiagnosticOutcome.CANCELLED
         throw error
     } finally {
         withContext(NonCancellable) { append(terminal) }

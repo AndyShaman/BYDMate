@@ -27,7 +27,7 @@ internal fun diagnosticDigest(bytes: ByteArray): String = "sha256=" +
 class DiagnosticUploadQueue internal constructor(
     private val directory: File,
     private val clock: () -> Long = System::currentTimeMillis,
-    private val spoolDirectory: File? = null,
+    spoolDirectory: File? = null,
 ) {
     @Inject constructor(@ApplicationContext context: Context) : this(
         File(context.filesDir, "diagnostic-upload"),
@@ -36,10 +36,9 @@ class DiagnosticUploadQueue internal constructor(
 
     private val files = DiagnosticQueueFiles(directory)
     private val leases = mutableSetOf<String>()
-    var queueDropped: Long = 0
-        private set
-    var storageFailures: Long = 0
-        private set
+    internal val capacity = DiagnosticQueueCapacity(this, files, leases, spoolDirectory)
+    val queueDropped: Long get() = capacity.queueDropped
+    val storageFailures: Long get() = capacity.storageFailures
 
     @Synchronized fun commit(bytes: ByteArray): Boolean = runCatching {
         require(RemoteDiagnosticEventParser.validBatch(bytes))
@@ -52,69 +51,29 @@ class DiagnosticUploadQueue internal constructor(
             } == true) return true
         recover()
         if (incoming.expired(clock())) return false
-        if (!makeRoom(bytes.size.toLong(), 1)) return false
+        if (!capacity.makeRoom(bytes.size.toLong(), 1)) return false
         atomicWrite(target, bytes)
         true
-    }.getOrElse { recordStorageFailure(); false }
-
-    /** Called under the queue monitor, which also covers the spool write that uses this space. */
-    @Synchronized internal fun reserveSpool(peakBytes: Long): Boolean {
-        if (hasRoom(peakBytes, 1)) return true
-        recover()
-        return makeRoom(peakBytes, 1)
-    }
-
-    private fun hasRoom(incomingBytes: Long, incomingCount: Int): Boolean {
-        val bodies = directory.listFiles().orEmpty().filter { it.extension == "json" }
-        return bodies.size + incomingCount <= MAX_BATCHES && bodies.sumOf { it.length() } + incomingBytes <= MAX_BYTES
-    }
-
-    private fun makeRoom(incomingBytes: Long, incomingCount: Int): Boolean {
-        if (hasRoom(incomingBytes, incomingCount)) return true
-        val existing = files.records().toMutableList()
-        var bytes = existing.sumOf { it.size.toLong() }
-        while (existing.size + incomingCount > MAX_BATCHES || bytes + incomingBytes > MAX_BYTES) {
-            val victim = existing.firstOrNull { !protected(it.batchId) } ?: run {
-                recordDrop()
-                return false
-            }
-            files.remove(victim.batchId)
-            existing.remove(victim)
-            bytes -= victim.size
-            recordDrop()
-        }
-        return true
-    }
-
-    @Synchronized internal fun discardExpiredStage(id: String) {
-        files.remove(id)
-        recordDrop()
-    }
-
-    @Synchronized internal fun recordDrop() { queueDropped = bounded(queueDropped + 1) }
-    @Synchronized internal fun recordStorageFailure() { storageFailures = bounded(storageFailures + 1) }
-
-    private fun staged(id: String): Boolean = spoolDirectory?.let { File(it, "$id.sealed").exists() } == true
-    private fun protected(id: String): Boolean = id in leases || staged(id)
+    }.getOrElse { capacity.recordStorageFailure(); false }
 
     @Synchronized fun recover() {
         directory.mkdirs()
         directory.listFiles().orEmpty().filter { it.name.endsWith(".tmp") }.forEach { it.delete() }
-        directory.listFiles().orEmpty().filter { it.extension == "json" }.forEach { candidate ->
+        files.bodyFiles().forEach { candidate ->
             val valid = runCatching {
                 require(candidate.length() <= MAX_BATCH_BYTES)
                 val bytes = candidate.readBytes()
                 require(RemoteDiagnosticEventParser.validBatch(bytes))
                 val record = files.body(bytes)
                 require(candidate.name == "${record.batchId}.json")
-                if (record.expired(clock()) && !protected(record.batchId)) {
+                if (record.expired(clock()) && !capacity.protects(record.batchId)) {
                     files.remove(record.batchId)
-                    recordDrop()
+                    capacity.recordDrop()
                 }
             }.isSuccess
-            if (!valid && !protected(candidate.nameWithoutExtension)) {
+            if (!valid && !capacity.protects(candidate.nameWithoutExtension)) {
                 files.remove(candidate.nameWithoutExtension)
-                queueDropped = bounded(queueDropped + 1)
+                capacity.recordDrop()
             }
         }
         // A crash after last-success persistence but before deletion must not upload again.
@@ -122,13 +81,13 @@ class DiagnosticUploadQueue internal constructor(
             files.records().firstOrNull { it.batchId == success.optString("batchId") && it.digest == success.optString("digest") }
                 ?.let { files.remove(it.batchId) }
         }
-        if (!hasRoom(0, 0)) makeRoom(0, 0)
+        if (!capacity.hasRoom(0, 0)) capacity.makeRoom(0, 0)
     }
 
     @Synchronized fun bodies(): List<ByteArray> { recover(); return files.records().map { it.bytes } }
     @Synchronized fun lease(): DiagnosticBody? {
         recover()
-        val next = files.records().firstOrNull { !protected(it.batchId) && files.state(it.batchId) in setOf("pending", "retrying") } ?: return null
+        val next = files.records().firstOrNull { !capacity.protects(it.batchId) && files.state(it.batchId) in setOf("pending", "retrying") } ?: return null
         leases.add(next.batchId)
         return next
     }
@@ -162,7 +121,7 @@ internal fun atomicWrite(target: File, bytes: ByteArray) {
     Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
 }
 
-private class DiagnosticQueueFiles(private val directory: File) {
+internal class DiagnosticQueueFiles(private val directory: File) {
     fun state(id: String): String = File(directory, "$id.state").takeIf { it.exists() }?.readText() ?: "pending"
     fun bodyFile(id: String): File = File(directory, "$id.json")
     fun remove(id: String) { check(!bodyFile(id).exists() || bodyFile(id).delete()); File(directory, "$id.state").delete() }
@@ -170,7 +129,59 @@ private class DiagnosticQueueFiles(private val directory: File) {
         val json = JSONObject(bytes.toString(Charsets.UTF_8))
         return DiagnosticBody(json.getString("batchId"), json.getLong("createdAtMs"), bytes)
     }
-    fun records(): List<DiagnosticBody> = directory.listFiles().orEmpty().filter { it.extension == "json" }
+    fun bodyFiles(): List<File> = directory.listFiles().orEmpty().filter { it.extension == "json" }
+    fun records(): List<DiagnosticBody> = bodyFiles()
         .mapNotNull { runCatching { body(it.readBytes()) }.getOrNull() }.sortedWith(compareBy({ it.createdAtMs }, { it.batchId }))
+}
+/** Spool reservations and body eviction share the queue's monitor and protection rules. */
+internal class DiagnosticQueueCapacity(
+    private val lock: DiagnosticUploadQueue,
+    private val files: DiagnosticQueueFiles,
+    private val leases: Set<String>,
+    private val spoolDirectory: File?,
+) {
+    var queueDropped: Long = 0
+        private set
+    var storageFailures: Long = 0
+        private set
 
+    /** Called under the queue monitor, which also covers the spool write that uses this space. */
+    fun reserveSpool(peakBytes: Long): Boolean = synchronized(lock) {
+        if (hasRoom(peakBytes, 1)) return true
+        lock.recover()
+        return makeRoom(peakBytes, 1)
+    }
+
+    fun hasRoom(incomingBytes: Long, incomingCount: Int): Boolean {
+        val bodies = files.bodyFiles()
+        return bodies.size + incomingCount <= DiagnosticUploadQueue.MAX_BATCHES && bodies.sumOf { it.length() } + incomingBytes <= DiagnosticUploadQueue.MAX_BYTES
+    }
+
+    fun makeRoom(incomingBytes: Long, incomingCount: Int): Boolean {
+        if (hasRoom(incomingBytes, incomingCount)) return true
+        val existing = files.records().toMutableList()
+        var bytes = existing.sumOf { it.size.toLong() }
+        while (existing.size + incomingCount > DiagnosticUploadQueue.MAX_BATCHES || bytes + incomingBytes > DiagnosticUploadQueue.MAX_BYTES) {
+            val victim = existing.firstOrNull { !protects(it.batchId) } ?: run {
+                recordDrop()
+                return false
+            }
+            files.remove(victim.batchId)
+            existing.remove(victim)
+            bytes -= victim.size
+            recordDrop()
+        }
+        return true
+    }
+
+    fun discardExpiredStage(id: String) = synchronized(lock) {
+        files.remove(id)
+        recordDrop()
+    }
+
+    fun recordDrop() = synchronized(lock) { queueDropped = bounded(queueDropped + 1) }
+    fun recordStorageFailure() = synchronized(lock) { storageFailures = bounded(storageFailures + 1) }
+
+    private fun staged(id: String): Boolean = spoolDirectory?.let { File(it, "$id.sealed").exists() } == true
+    fun protects(id: String): Boolean = id in leases || staged(id)
 }

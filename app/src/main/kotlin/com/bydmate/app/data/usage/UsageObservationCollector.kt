@@ -1,5 +1,8 @@
 package com.bydmate.app.data.usage
 
+import com.bydmate.app.diagnostics.DiagnosticSummary
+import com.bydmate.app.diagnostics.expandedSession
+import com.bydmate.app.diagnostics.submitHybridCount
 import com.bydmate.app.diagnostics.DiagnosticLogCapture
 import com.bydmate.app.data.loop.TimedSnapshot
 import com.bydmate.app.domain.usage.*
@@ -43,7 +46,8 @@ internal class UsageSamplingDiagnostics(
             val previous = reported[counter] ?: 0
             val delta = total - previous
             if (delta <= 0) continue
-            val accepted = capture.submitHybridCount(active, "sampling", counter.outcome, counter.category, delta, atMs)
+            val accepted = capture.submitHybridCount(active,
+                DiagnosticSummary("hybrid.summary", "sampling", counter.outcome, counter.category), delta, atMs)
             reported[counter] = previous + accepted
             if (accepted != delta) acceptedAll = false
         }

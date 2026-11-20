@@ -1,5 +1,6 @@
 package com.bydmate.app.data.repository
 
+import com.bydmate.app.diagnostics.awaitIdle
 import android.content.Context
 import com.bydmate.app.diagnostics.DiagnosticLogCapture
 import com.bydmate.app.diagnostics.DiagnosticUploadQueue

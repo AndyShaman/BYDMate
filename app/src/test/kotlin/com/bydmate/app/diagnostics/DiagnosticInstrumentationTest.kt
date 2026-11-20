@@ -273,7 +273,8 @@ class DiagnosticInstrumentationTest {
     }
 
     @Test fun missingRestorePublishesFailureBeforeThrowing() {
-        val backup = BackupManager(context, mockk(), appStringsOver(context), emptyList(), diagnosticCapture = capture)
+        val backup = BackupManager(context, mockk(), appStringsOver(context), BackupManager.PreferenceSelection(emptyList()),
+            diagnosticCapture = capture)
         org.junit.Assert.assertThrows(IllegalStateException::class.java) {
             backup.restore(File(context.cacheDir, "synthetic-missing-file"))
         }

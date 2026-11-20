@@ -1,6 +1,7 @@
 package com.bydmate.app
 
 import com.bydmate.app.diagnostics.DiagnosticOutcome
+import com.bydmate.app.diagnostics.recordLifecycle
 import android.app.Activity
 import android.app.Application
 import android.app.Application.ActivityLifecycleCallbacks
@@ -78,14 +79,10 @@ class BYDMateApp : Application(), Configuration.Provider {
         super.onCreate()
         Trace.install(traceJournal)
         diagnosticCapture.start()
-        val session = diagnosticCapture.currentSession()
-        try {
+        diagnosticCapture.recordLifecycle(diagnosticCapture.currentSession(), "process_start", "application") {
             initialize()
-        } catch (error: Throwable) {
-            diagnosticCapture.recordFatalLifecycle(session, "process_start", error, "application")
-            throw error
+            DiagnosticOutcome.SUCCESS
         }
-        diagnosticCapture.submitLifecycle(session, "process_start", DiagnosticOutcome.SUCCESS, "application")
     }
 
     private fun initialize() {

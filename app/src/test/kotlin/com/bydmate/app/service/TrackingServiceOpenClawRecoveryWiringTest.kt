@@ -15,7 +15,7 @@ class TrackingServiceOpenClawRecoveryWiringTest {
     @Test fun `service owns the OpenClaw recovery coordinator lifecycle`() {
         assertTrue(source.contains("@Inject internal lateinit var openClawConnectionCoordinator: OpenClawConnectionCoordinator"))
 
-        val onCreate = source.substringAfter("override fun onCreate() {").substringBefore("override fun onStartCommand")
+        val onCreate = source.substringAfter("override fun onCreate()", missingDelimiterValue = "").substringBefore("override fun onStartCommand")
         assertFalse(onCreate.contains("TailscaleStartup.requestConnection"))
         assertTrue(onCreate.indexOf("openClawConnectionCoordinator.start(") > onCreate.indexOf("startForeground("))
         assertTrue(onCreate.indexOf("openClawConnectionCoordinator.start(") > onCreate.indexOf("networkAvailableMonitor.start()"))
@@ -26,7 +26,7 @@ class TrackingServiceOpenClawRecoveryWiringTest {
         assertTrue(source.substringAfter("private fun registerScreenWakeReceiver").substringBefore("private fun unregisterWakeReceivers").contains("Intent.ACTION_SCREEN_ON"))
         assertTrue(source.substringAfter("private fun registerScreenWakeReceiver").substringBefore("private fun unregisterWakeReceivers").contains("Intent.ACTION_USER_PRESENT"))
 
-        val onDestroy = source.substringAfter("override fun onDestroy() {").substringBefore("override fun onTaskRemoved")
+        val onDestroy = source.substringAfter("override fun onDestroy()", missingDelimiterValue = "").substringBefore("override fun onTaskRemoved")
         assertTrue(onDestroy.indexOf("openClawConnectionCoordinator.stop()") < onDestroy.indexOf("networkAvailableMonitor.stop()"))
         // Restore can exit before the coordinator starts. Check the normal shutdown path.
         assertTrue(onDestroy.indexOf("openClawConnectionCoordinator.stop()") < onDestroy.lastIndexOf("serviceScope.cancel()"))

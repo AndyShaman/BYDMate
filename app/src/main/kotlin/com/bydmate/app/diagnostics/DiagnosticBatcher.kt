@@ -80,8 +80,9 @@ class DiagnosticBatcher internal constructor(
         id = ids(); createdAt = bounded(clock())
     }
     private fun encode(): ByteArray = encodeDiagnosticBatch(
-        id, createdAt, requireNotNull(fixed), entries, journal, captureDropped, queueDropped, storageFailures,
-        unrecognised, dropped,
+        id, createdAt, requireNotNull(fixed),
+        DiagnosticBatchEvents(entries, journal, unrecognised, dropped),
+        DiagnosticBatchCounters(captureDropped, queueDropped, storageFailures),
     )
 
     companion object {
@@ -106,24 +107,28 @@ internal fun closedDiagnosticJournal(lines: List<String>, atMs: Long): List<Pair
         RemoteDiagnosticEventParser.parse(value.toString())?.let { id to it }
     }
 
+internal data class DiagnosticBatchEvents(
+    val entries: List<RemoteDiagnosticEvent>,
+    val journal: List<RemoteDiagnosticEvent>,
+    val unrecognised: Long = 0,
+    val truncated: Long = 0,
+)
+
+internal data class DiagnosticBatchCounters(val captureDropped: Long, val queueDropped: Long, val storageFailures: Long)
+
 internal fun encodeDiagnosticBatch(
     id: String,
     createdAt: Long,
     metadata: Pair<JSONObject, JSONObject>,
-    entries: List<RemoteDiagnosticEvent>,
-    journal: List<RemoteDiagnosticEvent>,
-    captureDropped: Long,
-    queueDropped: Long,
-    storageFailures: Long,
-    unrecognised: Long = 0,
-    truncated: Long = 0,
+    events: DiagnosticBatchEvents,
+    counters: DiagnosticBatchCounters,
 ): ByteArray = JSONObject().put("schemaVersion", 1).put("batchId", id).put("createdAtMs", createdAt)
     .put("app", metadata.first).put("environment", metadata.second)
-    .put("logcat", JSONObject().put("entries", JSONArray(entries.map { it.json() }))
-        .put("droppedUnrecognisedLines", unrecognised).put("truncatedLogEvents", truncated))
-    .put("events", JSONArray(journal.map { it.json() }))
-    .put("counters", JSONObject().put("captureDropped", captureDropped).put("queueDropped", queueDropped)
-        .put("storageFailures", storageFailures)).toString().toByteArray()
+    .put("logcat", JSONObject().put("entries", JSONArray(events.entries.map { it.json() }))
+        .put("droppedUnrecognisedLines", events.unrecognised).put("truncatedLogEvents", events.truncated))
+    .put("events", JSONArray(events.journal.map { it.json() }))
+    .put("counters", JSONObject().put("captureDropped", counters.captureDropped).put("queueDropped", counters.queueDropped)
+        .put("storageFailures", counters.storageFailures)).toString().toByteArray()
 
 internal fun defaultDiagnosticMetadata(): Pair<JSONObject, JSONObject> =
     JSONObject().put("version", "0").put("versionCode", 1).put("buildType", "debug").put("installIdHash", "0".repeat(64)) to

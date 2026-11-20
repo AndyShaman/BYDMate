@@ -1,5 +1,7 @@
 package com.bydmate.app.data.backup
 
+import com.bydmate.app.diagnostics.beginAppAction
+import com.bydmate.app.diagnostics.submitLifecycle
 import com.bydmate.app.diagnostics.AppActionOccurrence
 import com.bydmate.app.diagnostics.AppDiagnosticAction
 import com.bydmate.app.diagnostics.DiagnosticLogCapture
@@ -71,16 +73,29 @@ internal class BackupEntries(
  * Inject via Hilt; pure serialization helpers live in the companion object so
  * unit tests can call them without Android.
  */
-class BackupManager(
+class BackupManager internal constructor(
     private val context: Context,
     private val appDatabase: AppDatabase,
     private val strings: AppStrings,
-    private val prefsFileNames: List<String>,
-    /** Per-file keys that stay on this device: never exported, never overwritten by a restore. */
-    private val excludedPrefsKeys: Map<String, Set<String>> = emptyMap(),
+    private val preferences: PreferenceSelection,
     private val usageLiveBridge: UsageLiveBridge = UsageLiveBridge(),
     private val diagnosticCapture: DiagnosticLogCapture? = null,
 ) {
+
+    internal data class PreferenceSelection(
+        val files: List<String>,
+        /** Per-file keys that stay on this device. */
+        val excludedKeys: Map<String, Set<String>> = emptyMap(),
+    )
+
+    constructor(
+        context: Context,
+        appDatabase: AppDatabase,
+        strings: AppStrings,
+        prefsFileNames: List<String>,
+        excludedPrefsKeys: Map<String, Set<String>> = emptyMap(),
+        usageLiveBridge: UsageLiveBridge = UsageLiveBridge(),
+    ) : this(context, appDatabase, strings, PreferenceSelection(prefsFileNames, excludedPrefsKeys), usageLiveBridge)
 
     companion object {
 
@@ -429,8 +444,8 @@ class BackupManager(
         //    restore reads "file absent" as "made before this file joined the whitelist".
         val prefsJson = if (BackupPart.SETTINGS in parts) {
             val prefsData = mutableMapOf<String, Map<String, Any?>>()
-            for (name in prefsFileNames) {
-                val excluded = excludedPrefsKeys[name].orEmpty()
+            for (name in preferences.files) {
+                val excluded = preferences.excludedKeys[name].orEmpty()
                 prefsData[name] = context.getSharedPreferences(name, Context.MODE_PRIVATE).all
                     .filterKeys { !isExcluded(excluded, it) }
             }
@@ -570,12 +585,12 @@ class BackupManager(
         val session = diagnosticCapture?.currentSession()
         val occurrence = diagnosticCapture?.beginAppAction(AppDiagnosticAction.RESTORE, "configuration", session)
         synchronized(restoreLock) {
-            try {
-                occurrence.recordOnBackupThread { restoreLocked(file, parts, stopTracking) }
-            } catch (error: Exception) {
-                diagnosticCapture?.submitLifecycle(session, "dependency", DiagnosticOutcome.FAILURE, "backup")
-                throw error
-            }
+            runCatching { occurrence.recordOnBackupThread { restoreLocked(file, parts, stopTracking) } }
+                .onFailure { error ->
+                    if (error is Exception) {
+                        diagnosticCapture?.submitLifecycle(session, "dependency", DiagnosticOutcome.FAILURE, "backup")
+                    }
+                }.getOrThrow()
             restart()
         }
     }
@@ -635,16 +650,7 @@ class BackupManager(
         }
 
         if (selected == BackupPart.ALL) {
-            // An archive of v3.17.5 or older carries when each rule last fired on the source
-            // device: a later clock there would hold cooldown rules back here.
-            SQLiteDatabase.openDatabase(tmpDbFile.path, null, SQLiteDatabase.OPEN_READWRITE)
-                .use {
-                    it.execSQL("UPDATE automation_rules SET last_triggered_at = NULL")
-                    BackupDatabaseFiles.clearUsageCheckpoints(it)
-                    if (it.rawQuery("SELECT 1 FROM last_state LIMIT 1", null).use { row -> row.moveToFirst() }) {
-                        it.execSQL("DELETE FROM last_state")
-                    }
-                }
+            prepareFullRestore(tmpDbFile)
             // Under the export lock: an auto backup running at this moment must not
             // checkpoint or read the database while it is closed and swapped.
             try {
@@ -655,6 +661,19 @@ class BackupManager(
         } else {
             mergeAndSwap(tmpDbFile, selected, prefsMap.takeIf { BackupPart.SETTINGS in selected }, stopTracking)
         }
+    }
+
+    private fun prepareFullRestore(tmpDbFile: File) {
+        // An archive of v3.17.5 or older carries when each rule last fired on the source
+        // device: a later clock there would hold cooldown rules back here.
+        SQLiteDatabase.openDatabase(tmpDbFile.path, null, SQLiteDatabase.OPEN_READWRITE)
+            .use {
+                it.execSQL("UPDATE automation_rules SET last_triggered_at = NULL")
+                BackupDatabaseFiles.clearUsageCheckpoints(it)
+                if (it.rawQuery("SELECT 1 FROM last_state LIMIT 1", null).use { row -> row.moveToFirst() }) {
+                    it.execSQL("DELETE FROM last_state")
+                }
+            }
     }
 
     private val restoreLock = Any()
@@ -731,14 +750,14 @@ class BackupManager(
 
         // 5. Restore SharedPreferences.
         // FULL REPLACE of every whitelisted file, except the per-device keys in
-        // excludedPrefsKeys, which keep this device's values. A file absent from the backup
+        // preferences.excludedKeys, which keep this device's values. A file absent from the backup
         // is cleared too (older exports skipped empty files), unless it is in
         // PREFS_FILES_ADDED_LATER: then the backup predates that file joining the whitelist,
         // and clearing it would wipe a live setting (adb_restore).
         if (prefsMap == null) return
-        for (fileName in prefsFileNames) {
+        for (fileName in preferences.files) {
             val entries = prefsMap[fileName] ?: if (fileName in PREFS_FILES_ADDED_LATER) continue else emptyMap()
-            val excluded = excludedPrefsKeys[fileName].orEmpty()
+            val excluded = preferences.excludedKeys[fileName].orEmpty()
             val prefs = context.getSharedPreferences(fileName, Context.MODE_PRIVATE)
             val editor = prefs.edit()
             prefs.all.keys.filterNot { isExcluded(excluded, it) }.forEach { editor.remove(it) }

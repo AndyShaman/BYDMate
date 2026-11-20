@@ -1,5 +1,7 @@
 package com.bydmate.app.ui.settings
 
+import com.bydmate.app.diagnostics.beginAppAction
+import com.bydmate.app.diagnostics.submitLifecycle
 import com.bydmate.app.diagnostics.AppDiagnosticAction
 import com.bydmate.app.diagnostics.DiagnosticLogCapture
 import com.bydmate.app.diagnostics.DiagnosticOutcome
@@ -391,16 +393,18 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") internal construc
     private val diagnosticCapture: DiagnosticLogCapture? = null,
 ) : ViewModel() {
 
+    // An asynchronous settings save can report any dependency exception. Keep it on the original job.
+    @Suppress("TooGenericExceptionCaught")
     private fun settingsAction(target: String, save: suspend () -> Unit) {
         val session = diagnosticCapture?.currentSession()
         val occurrence = diagnosticCapture?.beginAppAction(AppDiagnosticAction.SETTINGS_CHANGE, target, session)
         viewModelScope.launch {
             try {
                 occurrence.record(started = true) { save() }
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Exception) {
-                if (error !is CancellationException) {
-                    diagnosticCapture?.submitLifecycle(session, "dependency", DiagnosticOutcome.FAILURE, "settings")
-                }
+                diagnosticCapture?.submitLifecycle(session, "dependency", DiagnosticOutcome.FAILURE, "settings")
                 throw error
             }
         }

@@ -1,10 +1,13 @@
 package com.bydmate.app.service
 
+import com.bydmate.app.diagnostics.beginAppAction
+import com.bydmate.app.diagnostics.submitLifecycle
 import com.bydmate.app.BYDMateApp
 import com.bydmate.app.diagnostics.AppDiagnosticAction
 import com.bydmate.app.diagnostics.DiagnosticLogCapture
 import com.bydmate.app.diagnostics.DiagnosticOutcome
 import com.bydmate.app.diagnostics.record
+import com.bydmate.app.diagnostics.recordLifecycle
 import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Notification
@@ -624,16 +627,26 @@ class TrackingService : Service(), LocationListener {
         }
     }
 
-    override fun onCreate() {
-        super.onCreate()
-        remoteDiagnosticsControl.lifecycle("service_start") { startServiceRun() }
+    @Suppress("TooGenericExceptionCaught") // Observe bootstrap exceptions before the service's existing recovery handler.
+    private suspend fun ensureHelperRunning(session: DiagnosticLogCapture.Session?): Boolean = try {
+        helperBootstrap.ensureRunning()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        remoteDiagnosticsControl.dependency(session, DiagnosticOutcome.FAILURE, "helper")
+        throw error
     }
 
-    private fun startServiceRun(): DiagnosticOutcome {
+    private fun recordServiceStartup(start: () -> DiagnosticOutcome) {
+        super.onCreate()
+        remoteDiagnosticsControl.lifecycle("service_start", start)
+    }
+
+    override fun onCreate() = recordServiceStartup {
         if (restoreInProgress) {
             stoppingForRestore = true
             stopSelf()
-            return DiagnosticOutcome.CANCELLED
+            return@recordServiceStartup DiagnosticOutcome.CANCELLED
         }
         remoteDiagnosticsControl.boundary()
         Log.i(TAG, "onCreate: starting TrackingService")
@@ -770,14 +783,7 @@ class TrackingService : Service(), LocationListener {
         serviceScope.launch {
             val session = remoteDiagnosticsControl.currentSession()
             try {
-                val ok = try {
-                    helperBootstrap.ensureRunning()
-                } catch (error: Exception) {
-                    if (error !is CancellationException) {
-                        remoteDiagnosticsControl.dependency(session, DiagnosticOutcome.FAILURE, "helper")
-                    }
-                    throw error
-                }
+                val ok = ensureHelperRunning(session)
                 if (!ok) remoteDiagnosticsControl.dependency(session, DiagnosticOutcome.UNAVAILABLE, "helper")
                 Log.i(TAG, "HelperBootstrap.ensureRunning → $ok")
                 // First start after a backup restore: re-grant the overlay through the daemon
@@ -1000,7 +1006,7 @@ class TrackingService : Service(), LocationListener {
         serviceScope.launch(Dispatchers.IO) {
             runCatching { File(filesDir, "vosk").deleteRecursively() }
         }
-        return DiagnosticOutcome.SUCCESS
+        DiagnosticOutcome.SUCCESS
     }
 
     /**
@@ -1464,18 +1470,11 @@ class TrackingService : Service(), LocationListener {
         }
     }
 
-    override fun onDestroy() {
-        remoteDiagnosticsControl.lifecycle("service_stop") {
-            stopServiceRun()
-            DiagnosticOutcome.SUCCESS
-        }
-    }
-
-    private fun stopServiceRun() {
+    override fun onDestroy() = remoteDiagnosticsControl.lifecycle("service_stop") {
         if (!::sessionPersistence.isInitialized && stoppingForRestore) {
             serviceScope.cancel()
             super.onDestroy()
-            return
+            return@lifecycle DiagnosticOutcome.SUCCESS
         }
         stoppingJobs.removeAll(Job::isCompleted)
         stoppingJobs += checkNotNull(serviceScope.coroutineContext[Job])
@@ -1554,6 +1553,7 @@ class TrackingService : Service(), LocationListener {
 
         Trace.flush()
         super.onDestroy()
+        DiagnosticOutcome.SUCCESS
     }
 
     private fun finishTripOnShutdown() = CoroutineScope(Dispatchers.IO).launch {
@@ -2421,13 +2421,7 @@ class RemoteDiagnosticsServiceControl @javax.inject.Inject constructor(
 
     internal fun lifecycle(stage: String, block: () -> DiagnosticOutcome) {
         val session = currentSession()
-        val outcome = try {
-            block()
-        } catch (error: Throwable) {
-            capture.recordFatalLifecycle(session, stage, error, "tracking_service")
-            throw error
-        }
-        capture.submitLifecycle(session, stage, outcome, "tracking_service")
+        capture.recordLifecycle(session, stage, "tracking_service", block)
         boundary()
     }
 }

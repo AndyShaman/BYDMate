@@ -67,7 +67,7 @@ class TailscaleStartupTest {
     @Test fun `service starts the recovery coordinator after foreground and network monitoring`() {
         val relative = "src/main/kotlin/com/bydmate/app/service/TrackingService.kt"
         val source = listOf(File(relative), File("app", relative)).first { it.exists() }.readText()
-        val onCreate = source.substringAfter("override fun onCreate() {").substringBefore("override fun onStartCommand")
+        val onCreate = source.substringAfter("override fun onCreate()", missingDelimiterValue = "").substringBefore("override fun onStartCommand")
         assertEquals(1, Regex("openClawConnectionCoordinator\\.start\\(").findAll(onCreate).count())
         assertTrue(onCreate.indexOf("openClawConnectionCoordinator.start(") > onCreate.indexOf("startForeground("))
         assertTrue(onCreate.indexOf("openClawConnectionCoordinator.start(") > onCreate.indexOf("networkAvailableMonitor.start()"))

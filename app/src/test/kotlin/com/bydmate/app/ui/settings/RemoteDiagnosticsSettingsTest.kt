@@ -1,5 +1,6 @@
 package com.bydmate.app.ui.settings
 
+import com.bydmate.app.diagnostics.awaitIdle
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.R

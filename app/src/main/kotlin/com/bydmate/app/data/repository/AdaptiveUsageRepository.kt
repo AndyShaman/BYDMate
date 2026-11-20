@@ -1,5 +1,7 @@
 package com.bydmate.app.data.repository
 
+import com.bydmate.app.diagnostics.DiagnosticSummary
+import com.bydmate.app.diagnostics.submitSummary
 import com.bydmate.app.diagnostics.DiagnosticLogCapture
 import com.bydmate.app.diagnostics.recordUsageTracking
 import android.content.Context
@@ -324,8 +326,8 @@ class AdaptiveUsageRepository(
                     }
                 }
                 publish()
-                diagnosticCapture?.submitSummary(diagnosticsSession, "hybrid.summary", "tracking",
-                    "success", "passive_close")
+                diagnosticCapture?.submitSummary(diagnosticsSession,
+                    DiagnosticSummary("hybrid.summary", "tracking", "success", "passive_close"))
             }
         }
         val leg = life.currentLeg ?: return@withLock

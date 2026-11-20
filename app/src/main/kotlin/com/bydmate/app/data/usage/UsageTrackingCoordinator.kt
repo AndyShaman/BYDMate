@@ -1,5 +1,6 @@
 package com.bydmate.app.data.usage
 
+import com.bydmate.app.diagnostics.expandedSession
 import com.bydmate.app.diagnostics.DiagnosticLogCapture
 import com.bydmate.app.diagnostics.DiagnosticOutcome
 import com.bydmate.app.diagnostics.recordUsageTracking

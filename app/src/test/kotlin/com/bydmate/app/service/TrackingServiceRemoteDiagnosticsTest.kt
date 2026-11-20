@@ -1,5 +1,7 @@
 package com.bydmate.app.service
 
+import com.bydmate.app.diagnostics.appendOccurrence
+import com.bydmate.app.diagnostics.awaitIdle
 import android.content.Context
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider

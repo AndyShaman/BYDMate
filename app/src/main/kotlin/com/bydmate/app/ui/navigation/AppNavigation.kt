@@ -1,5 +1,6 @@
 package com.bydmate.app.ui.navigation
 
+import com.bydmate.app.diagnostics.beginAppAction
 import com.bydmate.app.diagnostics.AppDiagnosticAction
 import com.bydmate.app.diagnostics.DiagnosticLogCapture
 import com.bydmate.app.diagnostics.DiagnosticOutcome

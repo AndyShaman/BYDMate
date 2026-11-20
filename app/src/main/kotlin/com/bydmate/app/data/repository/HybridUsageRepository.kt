@@ -1,9 +1,15 @@
 package com.bydmate.app.data.repository
 
+import com.bydmate.app.diagnostics.DiagnosticSummary
+import com.bydmate.app.diagnostics.expandedSession
+import com.bydmate.app.diagnostics.scheduleSummary
+import com.bydmate.app.diagnostics.submitHybridCount
+import com.bydmate.app.diagnostics.submitLifecycle
 import com.bydmate.app.diagnostics.DiagnosticOutcome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import com.bydmate.app.diagnostics.DiagnosticLogCapture
+import android.database.SQLException
 import android.os.SystemClock
 import androidx.room.invalidationTrackerFlow
 import androidx.room.withTransaction
@@ -165,23 +171,32 @@ class HybridUsageRepository(
         recorded to current
     }
 
+    // Report transaction failures before passing the original exception back to Room's caller.
+    @Suppress("TooGenericExceptionCaught")
     private suspend fun <T> read(live: UsageLiveMetrics?, assemble: suspend (UsageRead) -> T): T {
         val attempt = reconciliation?.begin(bridge.publications.value?.owner)
         val result = try {
-            db.withTransaction { readInTransaction(live, attempt, assemble) }
-        } catch (error: Exception) {
-            if (attempt != null && error !is CancellationException) {
-                attempt.failed = true
-                attempt.observations.clear()
-                reconciliation?.record(attempt, bridge.publications.value?.owner)
-                if (error is android.database.SQLException) {
-                    diagnosticCapture?.submitLifecycle(attempt.session, "dependency", DiagnosticOutcome.FAILURE, "database")
-                }
-            }
+            Result.success(db.withTransaction { readInTransaction(live, attempt, assemble) })
+        } catch (error: CancellationException) {
             throw error
-        }
+        } catch (error: SQLException) {
+            if (attempt != null) {
+                recordReadFailure(attempt)
+                diagnosticCapture?.submitLifecycle(attempt.session, "dependency", DiagnosticOutcome.FAILURE, "database")
+            }
+            Result.failure(error)
+        } catch (error: Exception) {
+            if (attempt != null) recordReadFailure(attempt)
+            Result.failure(error)
+        }.getOrThrow()
         if (attempt != null) reconciliation?.record(attempt, bridge.publications.value?.owner)
         return result
+    }
+
+    private fun recordReadFailure(attempt: ReconciliationAttempt) {
+        attempt.failed = true
+        attempt.observations.clear()
+        reconciliation?.record(attempt, bridge.publications.value?.owner)
     }
 
     private suspend fun <T> readInTransaction(
@@ -200,60 +215,18 @@ class HybridUsageRepository(
         val trips = db.tripDao().getAllSnapshot().filterNot { (it.usageDriveId to it.usageLegId) in deleted }
         val eligible = setOf("ACTIVE", "CLOSED", "PENDING")
         val storedByLeg = checkpoints.associateBy { it.driveId to it.legId }
-        val effective = storedByLeg.filter { (key, cp) -> cp.status.uppercase() in eligible && key !in retired }.toMutableMap()
-        val admitted = mutableMapOf<Pair<String, String>, UsageLiveLeg>()
-        val issues = mutableListOf<LiveFrameIssue>()
-        live?.legs?.groupBy { it.checkpoint.driveId to it.checkpoint.legId }?.forEach { (key, entries) ->
-            val stored = storedByLeg[key]
-            if (key in retired || (stored != null && !stored.status.equals("ACTIVE", true))) return@forEach
-            val candidates = entries.distinct()
-            if (candidates.size != 1) {
-                if (candidates.any { it.checkpoint.status.equals("ACTIVE", true) }) {
-                    issues += candidates.map { LiveFrameIssue(it.checkpoint, ReconciliationReason.CONFLICTING_LIVE_FRAMES) }
-                }
-                return@forEach
-            }
-            val leg = candidates.single()
-            val candidate = leg.checkpoint
-            if (!candidate.status.equals("ACTIVE", true) || candidate.endTs != null) return@forEach
-            val normalized = if (stored == null) candidate else candidate.withRecordedMetadata(stored)
-            if (stored != null && (normalized.startTs != stored.startTs || normalized.recordingSource != stored.recordingSource)) {
-                issues += LiveFrameIssue(candidate, ReconciliationReason.UNPROVEN_LIVE_FRAME)
-                return@forEach
-            }
-            val base = stored ?: candidate.copy(frameRevision = 0, frameWriterId = null, frameBaseRevision = 0, frameBaseWriterId = null)
-            when (checkpointRelation(base, normalized)) {
-                CheckpointRelation.LIVE_DESCENDANT -> {
-                    effective[key] = normalized
-                    admitted[key] = leg.copy(checkpoint = normalized)
-                }
-                CheckpointRelation.EQUIVALENT -> if (stored != null) admitted[key] = leg.copy(checkpoint = normalized)
-                CheckpointRelation.UNPROVEN -> issues += LiveFrameIssue(candidate, ReconciliationReason.UNPROVEN_LIVE_FRAME)
-                CheckpointRelation.STORED_DESCENDANT -> Unit
-            }
-        }
-        val frames = effective.values.toList()
+        val liveFrames = HybridLiveFrames(storedByLeg, retired, eligible)
+        liveFrames.add(live?.legs.orEmpty())
+        val frames = liveFrames.frames
         val records = trips.mapNotNull { trip -> tripRecord(trip, frames) } + frames.mapNotNull { checkpointRecord(it, trips) }
         val retainedGaps = gaps.filterNot { it.reason == "trip_deleted" }
-        val scopeGaps = retainedGaps.mapNotNull { gap ->
-            val metrics = buildSet {
-                if (gap.affectedMetrics and 1L != 0L) add(UsageMetric.FUEL)
-                if (gap.affectedMetrics and 2L != 0L) add(UsageMetric.ELECTRICITY)
-                if (gap.affectedMetrics and 4L != 0L) add(UsageMetric.ENGINE_DISTANCE)
-            }
-            if (gap.startTs >= gap.endTs || metrics.isEmpty()) return@mapNotNull null
-            gap to ScopeGap(gap.startTs, gap.endTs, metrics, gap.driveId)
-        }
+        val scopeGaps = retainedGaps.mapNotNull { gap -> gap.asScopeGap()?.let { gap to it } }
         val terminal = checkpoints.filter {
             it.status.uppercase() !in eligible || (it.driveId to it.legId) in retired || it.status.equals("CLOSED", true)
         }
-        if (diagnostics != null) {
-            admitted.values.forEach { diagnostics.admitted(it.checkpoint) }
-            issues.groupBy { issue -> Triple(issue.reason, issue.checkpoint.driveId, issue.checkpoint.legId) }
-                .forEach { (key, group) -> diagnostics.rejectedFrames(key.first, group) }
-        }
-        return assemble(UsageRead(frames, terminal, trips, records, admitted, gaps, retainedGaps, scopeGaps, issues,
-            diagnostics?.reconciler ?: UsageReconciler()))
+        diagnostics?.observe(liveFrames)
+        return assemble(UsageRead(frames, terminal, trips, records, liveFrames.admitted, gaps, retainedGaps,
+            scopeGaps, liveFrames.issues, diagnostics?.reconciler ?: UsageReconciler()))
     }
 }
 
@@ -283,14 +256,20 @@ private class ReconciliationAttempt(
         )
     }
 
-    fun admitted(checkpoint: UsageCheckpointEntity) {
+    fun observe(liveFrames: HybridLiveFrames) {
+        liveFrames.admitted.values.forEach { admitted(it.checkpoint) }
+        liveFrames.issues.groupBy { issue -> Triple(issue.reason, issue.checkpoint.driveId, issue.checkpoint.legId) }
+            .forEach { (key, group) -> rejectedFrames(key.first, group) }
+    }
+
+    private fun admitted(checkpoint: UsageCheckpointEntity) {
         observations += ReconciliationObservation(
             ReconciliationCategory("success", "live_frame_admitted"),
             frames = setOf(checkpoint.frameIdentity()),
         )
     }
 
-    fun rejectedFrames(reason: ReconciliationReason, group: List<LiveFrameIssue>) {
+    private fun rejectedFrames(reason: ReconciliationReason, group: List<LiveFrameIssue>) {
         observations += ReconciliationObservation(
             ReconciliationCategory("rejected", reason.name.lowercase()),
             frames = group.map { it.checkpoint.frameIdentity() }.toSet(),
@@ -344,7 +323,8 @@ private class ReconciliationDiagnostics(
         while (entries.hasNext()) {
             val entry = entries.next()
             val (category, count) = entry
-            val accepted = capture.submitHybridCount(active, "reconciliation", category.outcome, category.name, count, atMs)
+            val accepted = capture.submitHybridCount(active,
+                DiagnosticSummary("hybrid.summary", "reconciliation", category.outcome, category.name), count, atMs)
             if (accepted == count) entries.remove()
             else entry.setValue(count - accepted)
         }
@@ -382,26 +362,6 @@ private class ReconciliationDiagnostics(
 
     private companion object {
         const val INTERVAL_MS = 60_000L
-    }
-}
-
-private fun UsageCheckpointEntity.withRecordedMetadata(stored: UsageCheckpointEntity): UsageCheckpointEntity {
-    val withOwners = copy(fuelOwnership = stored.fuelOwnership, fuelOwningTripId = stored.fuelOwningTripId,
-        electricOwnership = stored.electricOwnership, electricOwningTripId = stored.electricOwningTripId)
-    // Room can save diagnostic counts independently of the factual frame.
-    return if (frameRevision == stored.frameRevision) withOwners.copy(
-        freshRpmCount = stored.freshRpmCount, freshFuelCount = stored.freshFuelCount,
-        freshSocCount = stored.freshSocCount, freshHevCount = stored.freshHevCount,
-        samplingGapCount = stored.samplingGapCount, rejectionCountsJson = stored.rejectionCountsJson,
-        lastRejectionReason = stored.lastRejectionReason,
-    ) else withOwners
-}
-
-private data class LiveFrameIssue(val checkpoint: UsageCheckpointEntity, val reason: ReconciliationReason) {
-    fun overlaps(fromMs: Long, toMs: Long): Boolean {
-        val end = checkpoint.endTs ?: checkpoint.lastWallTs ?: checkpoint.startTs
-        return if (end > checkpoint.startTs) checkpoint.startTs < toMs && fromMs < end
-        else checkpoint.startTs >= fromMs && checkpoint.startTs < toMs
     }
 }
 

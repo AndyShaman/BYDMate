@@ -1,5 +1,6 @@
 package com.bydmate.app.voice
 
+import com.bydmate.app.diagnostics.beginVoiceRequest
 import android.content.Context
 import android.util.Log
 import com.bydmate.app.agent.AgentOrchestrator
@@ -913,7 +914,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
     /** Execute a resolved command and set the terminal voice UI state. decodeMs is null for the
      *  legacy one-shot path (no per-utterance decode timing there). */
     private suspend fun apply(res: Resolution, transcript: String, decodeMs: Long? = null) {
-        diagnostics()?.let { request -> res.diagnosticAction?.let(request::local) }
+        recordResolution(res)
         when (res) {
             is Resolution.Cmd -> execute(res.commands, transcript, decodeMs, res.label)
             is Resolution.Alias -> runAlias(res.alias, transcript, decodeMs)
@@ -929,6 +930,10 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             is Resolution.Unavailable -> unavailable(res, transcript, decodeMs)
             is Resolution.None -> agentFallback(transcript, decodeMs)
         }
+    }
+
+    private suspend fun recordResolution(resolution: Resolution) {
+        diagnostics()?.let { request -> resolution.diagnosticAction?.let(request::local) }
     }
 
     private val Resolution.diagnosticAction: VoiceAction?
@@ -1085,11 +1090,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
     private suspend fun runAlias(alias: VoiceAlias, transcript: String, decodeMs: Long?) {
         val label = aliasLabel(alias)
         suspend fun stopped(outcome: VoiceJournalEntry.Outcome, reason: String, refusal: String) {
-            when (refusal) {
-                VoiceRefusal.DISPATCH_FAILED -> diagnostics()?.finish(VoiceOutcome.FAILURE)
-                VoiceRefusal.gate("cancelled") -> diagnostics()?.finish(VoiceOutcome.CANCELLED)
-                else -> diagnostics()?.refuse(refusal)
-            }
+            recordAliasFailure(refusal)
             earcon.fail()
             _state.value = VoiceUiState.Blocked(reason)
             statusTurn()?.finish(VoiceStage.REFUSED)
@@ -1123,6 +1124,15 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                 PolishActionText.NO_OVERLAY, VoiceRefusal.gate("confirm_unavailable"))
             ActionOutcome.Cancelled -> stopped(VoiceJournalEntry.Outcome.BLOCKED,
                 PolishActionText.REJECTED, VoiceRefusal.gate("cancelled"))
+        }
+    }
+
+    private suspend fun recordAliasFailure(refusal: String) {
+        val request = diagnostics() ?: return
+        when (refusal) {
+            VoiceRefusal.DISPATCH_FAILED -> request.finish(VoiceOutcome.FAILURE)
+            VoiceRefusal.gate("cancelled") -> request.finish(VoiceOutcome.CANCELLED)
+            else -> request.refuse(refusal)
         }
     }
 
@@ -1745,7 +1755,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                     }
                     val range = spec.value
                     if (range == null) put(spec.command(null), category)
-                    else (range.min..range.max).forEach { put(spec.command(it), category) }
+                    else for (value in range.min..range.max) put(spec.command(value), category)
                 }
             }
         }

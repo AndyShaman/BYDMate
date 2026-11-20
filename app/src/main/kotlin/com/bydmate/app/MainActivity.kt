@@ -1,5 +1,6 @@
 package com.bydmate.app
 
+import com.bydmate.app.diagnostics.submitLifecycle
 import com.bydmate.app.diagnostics.DiagnosticLogCapture
 import com.bydmate.app.diagnostics.DiagnosticOutcome
 import android.Manifest
@@ -14,6 +15,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -122,15 +124,20 @@ class MainActivity : AppCompatActivity() {
                     LocalConfiguration provides localizedConfig,
                     LocalConsumptionThresholds provides thresholds,
                 ) {
-                    AppNavigation(
-                        settingsRepository = settingsRepository,
-                        updateChecker = updateChecker,
-                        diagnosticCapture = diagnosticCapture,
-                    )
-                    PostRestoreDialog(postRestoreViewModel)
+                    NavigationContent()
                 }
             }
         }
+    }
+
+    @Composable
+    private fun NavigationContent() {
+        AppNavigation(
+            settingsRepository = settingsRepository,
+            updateChecker = updateChecker,
+            diagnosticCapture = diagnosticCapture,
+        )
+        PostRestoreDialog(postRestoreViewModel)
     }
 
     private fun requestPermissionsIfNeeded() {

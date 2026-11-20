@@ -1,5 +1,7 @@
 package com.bydmate.app.service
 
+import com.bydmate.app.diagnostics.expandedSession
+import com.bydmate.app.diagnostics.submitLifecycle
 import com.bydmate.app.diagnostics.DiagnosticOutcome
 import com.bydmate.app.diagnostics.recordUsageTracking
 import com.bydmate.app.diagnostics.DiagnosticLogCapture

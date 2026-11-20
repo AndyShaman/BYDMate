@@ -2,6 +2,7 @@ package com.bydmate.app.service
 
 import com.bydmate.app.BYDMateApp
 import com.bydmate.app.diagnostics.AppDiagnosticAction
+import com.bydmate.app.diagnostics.beginAppAction
 import com.bydmate.app.diagnostics.record
 import kotlinx.coroutines.CancellationException
 import android.content.Context

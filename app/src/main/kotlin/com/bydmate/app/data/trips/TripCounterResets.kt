@@ -1,9 +1,14 @@
 package com.bydmate.app.data.trips
 
+import com.bydmate.app.diagnostics.DiagnosticSummary
+import com.bydmate.app.diagnostics.beginAppAction
+import com.bydmate.app.diagnostics.expandedSession
+import com.bydmate.app.diagnostics.submitSummary
 import com.bydmate.app.diagnostics.AppDiagnosticAction
 import com.bydmate.app.diagnostics.DiagnosticLogCapture
 import com.bydmate.app.diagnostics.DiagnosticOutcome
 import com.bydmate.app.diagnostics.record
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import android.util.Log
@@ -66,7 +71,7 @@ class TripCounterResets @Inject constructor(
         val occurrence = diagnosticCapture?.beginAppAction(AppDiagnosticAction.RESET_MANUAL, target, session)
         mutex.withLock {
             val next = occurrence.record {
-                resetLocked(mapOf(n to settings.getTripResetState(n)), now, wholeSession, session)
+                resetLocked(mapOf(n to settings.getTripResetState(n)), now, ResetScope(wholeSession), session)
             }
             state.value = next.getValue(n)
         }
@@ -94,12 +99,15 @@ class TripCounterResets @Inject constructor(
             }
             var outcome = DiagnosticOutcome.FAILURE
             val next = try {
-                resetLocked(eligible, now, wholeSession, session, catchUpEnd = end.takeIf { wholeSession },
+                val scope = ResetScope(
+                    wholeSession,
+                    catchUpEnd = end.takeIf { wholeSession },
                     useCurrentDrive = wholeSession && charge.startTs == end &&
-                        charge.detectionSource?.startsWith("autoservice_") == true)
-                    .also { outcome = DiagnosticOutcome.SUCCESS }
-            } catch (error: Throwable) {
-                outcome = DiagnosticOutcome.from(error)
+                        charge.detectionSource?.startsWith("autoservice_") == true,
+                )
+                resetLocked(eligible, now, scope, session).also { outcome = DiagnosticOutcome.SUCCESS }
+            } catch (error: CancellationException) {
+                outcome = DiagnosticOutcome.CANCELLED
                 throw error
             } finally {
                 if (occurrences.isNotEmpty()) withContext(NonCancellable) {
@@ -111,13 +119,17 @@ class TripCounterResets @Inject constructor(
         }
     }
 
+    private data class ResetScope(
+        val wholeSession: Boolean,
+        val catchUpEnd: Long? = null,
+        val useCurrentDrive: Boolean = false,
+    )
+
     private suspend fun resetLocked(
         previous: Map<Int, TripResetState>,
         now: Long,
-        wholeSession: Boolean,
+        scope: ResetScope,
         diagnosticsSession: DiagnosticLogCapture.Session?,
-        catchUpEnd: Long? = null,
-        useCurrentDrive: Boolean = false,
     ): Map<Int, TripResetState> {
         val hybrid = usage?.takeIf { settings.getString(SettingsRepository.KEY_VEHICLE_KIND, "") == VehicleKind.HYBRID.name }
         suspend fun persist(anchor: TripResetState): Map<Int, TripResetState> =
@@ -130,9 +142,9 @@ class TripCounterResets @Inject constructor(
                 } else settings.setTripResetStates(states)
             }
 
-        val result = try {
+        val result = runCatching {
             when {
-                hybrid != null && !wholeSession -> hybrid.withResetCut(now) { cut ->
+                hybrid != null && !scope.wholeSession -> hybrid.withResetCut(now) { cut ->
                     val anchor = HybridTripReset.fromCut(cut)
                     val distance = anchor?.metrics?.get(UsageMetric.DISTANCE)?.subtotal
                     val electric = anchor?.metrics?.get(UsageMetric.ELECTRICITY)?.subtotal
@@ -140,12 +152,12 @@ class TripCounterResets @Inject constructor(
                     persist(TripResetState(now, distance?.amount ?: 0.0, electric?.amount ?: 0.0,
                         duration?.amount?.toLong() ?: 0L, excludeStraddling = anchor == null, hybridCut = anchor))
                 }
-                wholeSession -> {
+                scope.wholeSession -> {
                     // The autoservice row can be stamped at discovery, after the post-charge drive started.
-                    val drive = if (useCurrentDrive) hybrid?.snapshot()?.currentDrive else null
+                    val drive = if (scope.useCurrentDrive) hybrid?.snapshot()?.currentDrive else null
                     val driveId = drive?.takeIf { it.completedAtMs == null && it.currentLegId != null }?.driveId
                     persist(TripResetState(now, 0.0, 0.0, 0L,
-                        usageResetTs = catchUpEnd.takeIf { hybrid != null }, usageWholeDriveId = driveId))
+                        usageResetTs = scope.catchUpEnd.takeIf { hybrid != null }, usageWholeDriveId = driveId))
                 }
                 else -> {
                     val started = TrackingService.sessionStartedAt.value
@@ -159,21 +171,21 @@ class TripCounterResets @Inject constructor(
                     ))
                 }
             }
-        } catch (error: Exception) {
-            if (hybrid != null) {
-                diagnosticCapture?.submitSummary(diagnosticsSession, "hybrid.summary", "reset",
-                    DiagnosticOutcome.from(error).wire, "reset_failed")
+        }.getOrElse { error ->
+            if (hybrid != null && error is Exception) {
+                diagnosticCapture?.submitSummary(diagnosticsSession,
+                    DiagnosticSummary("hybrid.summary", "reset", DiagnosticOutcome.from(error).wire, "reset_failed"))
             }
             throw error
         }
         if (hybrid != null) {
             val category = when {
-                wholeSession -> "whole_session"
+                scope.wholeSession -> "whole_session"
                 result.values.first().hybridCut != null -> "cut_pinned"
                 else -> "cut_unavailable"
             }
             val outcome = if (category == "cut_unavailable") "skipped" else "success"
-            diagnosticCapture?.submitSummary(diagnosticsSession, "hybrid.summary", "reset", outcome, category)
+            diagnosticCapture?.submitSummary(diagnosticsSession, DiagnosticSummary("hybrid.summary", "reset", outcome, category))
         }
         return result
     }

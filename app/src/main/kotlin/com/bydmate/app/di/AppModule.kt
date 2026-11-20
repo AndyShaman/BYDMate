@@ -500,7 +500,9 @@ object AppModule {
     ): com.bydmate.app.data.repository.HybridUsageRepository =
         com.bydmate.app.data.repository.HybridUsageRepository(db, bridge, diagnosticCapture = diagnosticCapture)
 
+    // Hilt supplies each dependency of the service binding factory.
     @Provides
+    @Suppress("LongParameterList")
     fun provideUsageTrackingServiceBindingFactory(
         @ApplicationContext context: Context,
         db: AppDatabase,
@@ -733,8 +735,7 @@ object AppModule {
         context = ctx,
         appDatabase = db,
         strings = strings,
-        prefsFileNames = BackupManager.PREFS_FILES,
-        excludedPrefsKeys = BackupManager.EXCLUDED_PREFS_KEYS,
+        preferences = BackupManager.PreferenceSelection(BackupManager.PREFS_FILES, BackupManager.EXCLUDED_PREFS_KEYS),
         usageLiveBridge = usageLiveBridge,
         diagnosticCapture = diagnosticCapture,
     )
