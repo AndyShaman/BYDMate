@@ -459,10 +459,14 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") internal construc
     }
 
     /** Forget the remembered seat write-channel; next seat command re-probes primary→fallback. */
-    fun resetSeatChannel() = seatChannelStore.setWinner(SeatChannel.UNKNOWN)
+    fun resetSeatChannel() = settingsCallback("vehicle") {
+        seatChannelStore.setWinner(SeatChannel.UNKNOWN)
+    }
 
     /** Forget the dead-energydata verdict; the next drives re-detect the trip source (#63). */
-    fun resetTripSourceDetection() = energyDataDeadDetector.reset()
+    fun resetTripSourceDetection() = settingsCallback("vehicle") {
+        energyDataDeadDetector.reset()
+    }
 
     private val _uiState = MutableStateFlow(SettingsUiState(
         appVersion = getVersion(),
@@ -826,15 +830,14 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") internal construc
     fun saveTariffPeriod(period: TariffPeriodEntity) {
         val occurrence = diagnosticCapture?.beginAppAction(AppDiagnosticAction.SETTINGS_CHANGE, "tariff")
         viewModelScope.launch {
-            val outcome = occurrence.record(started = true, outcome = { it }) {
+            val publish = occurrence.record(started = true, outcome = {
+                if (it == null) DiagnosticOutcome.REFUSED else DiagnosticOutcome.SUCCESS
+            }) {
                 // `start_ts` is unique: writing a date another period already holds would throw.
                 val occupant = tariffPeriodDao.getByStartTs(period.startTs)
                 if (occupant != null && occupant.id != period.id) {
                     Log.w(CostCalculator.TAG, "period save rejected start=${period.startTs} taken by id=${occupant.id}")
-                    _uiState.update {
-                        it.copy(tariffPeriodError = appStrings.get(R.string.settings_tariff_period_date_taken))
-                    }
-                    return@record DiagnosticOutcome.REFUSED
+                    return@record null
                 }
                 val before = tariffPeriodDao.getAllAsc()
                 val previousStart = before.find { it.id == period.id }?.startTs
@@ -849,10 +852,14 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") internal construc
                 val from = if (wasEarliest || becameEarliest) 0L
                 else minOf(period.startTs, previousStart ?: period.startTs)
                 _uiState.update { it.copy(tariffPeriodError = null) }
-                applyTariffChange(from)
-                DiagnosticOutcome.SUCCESS
+                recalculateTariffChange(from)
             }
-            if (outcome == DiagnosticOutcome.SUCCESS) clearTariffStatusLater()
+            if (publish == null) {
+                _uiState.update { it.copy(tariffPeriodError = appStrings.get(R.string.settings_tariff_period_date_taken)) }
+                return@launch
+            }
+            _uiState.update(publish)
+            clearTariffStatusLater()
         }
     }
 
@@ -860,36 +867,33 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") internal construc
     fun deleteTariffPeriod(period: TariffPeriodEntity) {
         val occurrence = diagnosticCapture?.beginAppAction(AppDiagnosticAction.SETTINGS_CHANGE, "tariff")
         viewModelScope.launch {
-            val outcome = occurrence.record(started = true, outcome = { it }) {
-                if (tariffPeriodDao.count() <= 1) return@record DiagnosticOutcome.SKIPPED
+            val publish = occurrence.record(started = true, outcome = {
+                if (it == null) DiagnosticOutcome.SKIPPED else DiagnosticOutcome.SUCCESS
+            }) {
+                if (tariffPeriodDao.count() <= 1) return@record null
                 val wasEarliest = tariffPeriodDao.getAllAsc().firstOrNull()?.id == period.id
                 tariffPeriodDao.delete(period)
                 Log.i(CostCalculator.TAG, "period deleted start=${period.startTs} wasEarliest=$wasEarliest")
                 // Dropping the earliest period hands its span to the next one, which then covers
                 // everything before itself as well.
-                applyTariffChange(if (wasEarliest) 0L else period.startTs)
-                DiagnosticOutcome.SUCCESS
-            }
-            if (outcome == DiagnosticOutcome.SUCCESS) clearTariffStatusLater()
+                recalculateTariffChange(if (wasEarliest) 0L else period.startTs)
+            } ?: return@launch
+            _uiState.update(publish)
+            clearTariffStatusLater()
         }
     }
 
     /** Mirror the period in force into the flat settings keys, then recalculate from [fromTs]. */
-    private suspend fun applyTariffChange(fromTs: Long) {
+    private suspend fun recalculateTariffChange(fromTs: Long): (SettingsUiState) -> SettingsUiState {
         val schedule = costCalculator.schedule()
         schedule.periodAt(System.currentTimeMillis())?.let { current ->
             settingsRepository.mirrorCurrentTariffPeriod(current.homeRate, current.dcRate, current.tripRule)
         }
         val result = costCalculator.recalculate(fromTs, Long.MAX_VALUE)
-        _uiState.update {
-            it.copy(
-                tariffPeriods = schedule.periods.sortedByDescending { p -> p.startTs },
-                measuredLosses = costCalculator.measuredLosses(),
-                tariffRecalcStatus = appStrings.get(
-                    R.string.settings_tariff_recalc_done, result.charges, result.trips
-                ),
-            )
-        }
+        val periods = schedule.periods.sortedByDescending { it.startTs }
+        val measuredLosses = costCalculator.measuredLosses()
+        val status = appStrings.get(R.string.settings_tariff_recalc_done, result.charges, result.trips)
+        return { it.copy(tariffPeriods = periods, measuredLosses = measuredLosses, tariffRecalcStatus = status) }
     }
 
     private suspend fun clearTariffStatusLater() {
@@ -1076,9 +1080,15 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") internal construc
     }
 
     fun applyCustomPreset(name: String, baseUrl: String, model: String) {
-        saveCustomName(name)
-        saveCustomBaseUrl(baseUrl)
-        saveCustomModel(model)
+        _uiState.update {
+            it.copy(customName = name, customBaseUrl = baseUrl, customModel = model,
+                customModelList = emptyList(), customModelsError = null)
+        }
+        settingsAction("assistant") {
+            settingsRepository.setString(SettingsRepository.KEY_CUSTOM_NAME, name.trim())
+            settingsRepository.setString(SettingsRepository.KEY_CUSTOM_BASE_URL, baseUrl.trim())
+            settingsRepository.setString(SettingsRepository.KEY_CUSTOM_MODEL, model.trim())
+        }
     }
 
     fun selectPrimaryConn(id: String) {
@@ -1330,29 +1340,25 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") internal construc
     fun saveWebhookSettings() {
         val state = _uiState.value
         val url = state.webhookUrl.trim()
+        val enabled = state.webhookEnabled && url.isNotEmpty()
+        val occurrence = diagnosticCapture?.beginAppAction(AppDiagnosticAction.SETTINGS_CHANGE, "integrations")
         viewModelScope.launch {
-            // Reject garbage early: the send path silently drops an unparsable
-            // URL, so without this the user would see a working toggle and no data.
-            val valid = url.isEmpty() || url.toHttpUrlOrNull()
-                ?.let { com.bydmate.app.data.remote.WebhookTelemetryClient.isAllowedWebhookUrl(it) } == true
-            if (!valid) {
-                _uiState.update {
-                    it.copy(webhookSaveStatus = appStrings.get(R.string.settings_webhook_invalid_url))
-                }
-                delay(2000)
-                _uiState.update { it.copy(webhookSaveStatus = null) }
-                return@launch
+            val accepted = occurrence.record(started = true, outcome = {
+                if (it) DiagnosticOutcome.SUCCESS else DiagnosticOutcome.REFUSED
+            }) {
+                // The send path drops an invalid URL. Reject it before changing the stored config.
+                val valid = url.isEmpty() || url.toHttpUrlOrNull()
+                    ?.let { com.bydmate.app.data.remote.WebhookTelemetryClient.isAllowedWebhookUrl(it) } == true
+                if (!valid) return@record false
+                settingsRepository.setString(SettingsRepository.KEY_WEBHOOK_URL, url)
+                settingsRepository.setString(SettingsRepository.KEY_WEBHOOK_SECRET, state.webhookSecret.trim())
+                settingsRepository.setString(SettingsRepository.KEY_WEBHOOK_ENABLED, enabled.toString())
+                true
             }
-            settingsRepository.setString(SettingsRepository.KEY_WEBHOOK_URL, url)
-            settingsRepository.setString(SettingsRepository.KEY_WEBHOOK_SECRET, state.webhookSecret.trim())
-            val enabled = state.webhookEnabled && url.isNotEmpty()
-            settingsRepository.setString(SettingsRepository.KEY_WEBHOOK_ENABLED, enabled.toString())
             _uiState.update {
-                it.copy(
-                    webhookUrl = url,
-                    webhookEnabled = enabled,
-                    webhookSaveStatus = appStrings.get(R.string.settings_webhook_saved),
-                )
+                if (accepted) it.copy(webhookUrl = url, webhookEnabled = enabled,
+                    webhookSaveStatus = appStrings.get(R.string.settings_webhook_saved))
+                else it.copy(webhookSaveStatus = appStrings.get(R.string.settings_webhook_invalid_url))
             }
             delay(2000)
             _uiState.update { it.copy(webhookSaveStatus = null) }
@@ -1665,7 +1671,12 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") internal construc
 
     /** Saves the Gateway address; ignored while a device is paired (disconnect first). */
     fun setOpenClawEndpoint(text: String) {
-        viewModelScope.launch { openClawAssistant.setEndpoint(text) }
+        val occurrence = diagnosticCapture?.beginAppAction(AppDiagnosticAction.SETTINGS_CHANGE, "assistant")
+        viewModelScope.launch {
+            occurrence.record<Boolean>(started = true, outcome = {
+                if (it) DiagnosticOutcome.SUCCESS else DiagnosticOutcome.REFUSED
+            }) { openClawAssistant.setEndpoint(text) }
+        }
     }
 
     /** Pairs this device; waits for the owner's approval on the Gateway host. */

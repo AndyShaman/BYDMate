@@ -1,5 +1,8 @@
 package com.bydmate.app.data.usage
 
+import com.bydmate.app.diagnostics.DiagnosticLogCapture
+import com.bydmate.app.diagnostics.DiagnosticOutcome
+import com.bydmate.app.diagnostics.recordUsageTracking
 import com.bydmate.app.data.loop.TimedSnapshot
 import com.bydmate.app.data.repository.AdaptiveUsageRepository
 import com.bydmate.app.data.trips.TripRecorder
@@ -10,7 +13,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** One ordered stream shared by recorder boundary callbacks and service observations. */
-class UsageTrackingCoordinator(private val repository: AdaptiveUsageRepository, private val elapsed: () -> Long) {
+class UsageTrackingCoordinator(
+    private val repository: AdaptiveUsageRepository,
+    private val elapsed: () -> Long,
+    private val diagnosticCapture: DiagnosticLogCapture?,
+) {
+    constructor(repository: AdaptiveUsageRepository, elapsed: () -> Long) : this(repository, elapsed, null)
     private val mutex = Mutex()
     private val pending = ArrayDeque<suspend () -> Unit>()
     private val opens = mutableMapOf<Pair<Long, Long>, UsageLegIdentity>()
@@ -23,7 +31,7 @@ class UsageTrackingCoordinator(private val repository: AdaptiveUsageRepository, 
 
     suspend fun startRun() = mutex.withLock {
         watermark = elapsed()
-        repository.startRun()
+        diagnosticCapture.recordUsageTracking("run_start") { repository.startRun() }
         pending.clear(); opens.clear(); openQueued.clear(); closeQueued.clear(); missedOpens.clear(); samplingGapPending = false
         running = true
     }
@@ -36,7 +44,8 @@ class UsageTrackingCoordinator(private val repository: AdaptiveUsageRepository, 
     private fun addPending(operation: suspend () -> Unit) {
         check(pending.size + requiredSlots() <= 256) { "Usage coordinator queue is full" }
         if (samplingGapPending) {
-            pending.addLast { repository.disconnect() }
+            val session = diagnosticCapture?.expandedSession()
+            pending.addLast { diagnosticCapture.recordUsageTracking("disconnect", session) { repository.disconnect() } }
             samplingGapPending = false
         }
         pending.addLast(operation)
@@ -97,10 +106,14 @@ class UsageTrackingCoordinator(private val repository: AdaptiveUsageRepository, 
             if (key !in opens && key !in openQueued) {
                 awaitBoundarySpace()
                 openQueued.add(key)
+                val session = diagnosticCapture?.expandedSession()
                 addPending {
-                    repository.closePassive()
-                    opens[key] = repository.openNative(sessionStartMs, startMs, resumed || key in missedOpens)
-                    openQueued.remove(key)
+                    val resume = resumed || key in missedOpens
+                    diagnosticCapture.recordUsageTracking(if (resume) "drive_resume" else "drive_open", session) {
+                        repository.closePassive()
+                        opens[key] = repository.openNative(sessionStartMs, startMs, resume)
+                        openQueued.remove(key)
+                    }
                 }
             }
             attempt()
@@ -112,10 +125,14 @@ class UsageTrackingCoordinator(private val repository: AdaptiveUsageRepository, 
             if (closeKey !in closeQueued) {
                 awaitBoundarySpace()
                 closeQueued.add(closeKey)
+                val session = diagnosticCapture?.expandedSession()
                 addPending {
-                repository.closeNative(startMs, endMs)
-                opens.remove(sessionStartMs to startMs)
-                closeQueued.remove(closeKey)
+                    diagnosticCapture.recordUsageTracking("drive_close", session, outcome = ::presenceOutcome) {
+                        repository.closeNative(startMs, endMs).also {
+                            opens.remove(sessionStartMs to startMs)
+                            closeQueued.remove(closeKey)
+                        }
+                    }
                 }
             }
             attempt()
@@ -126,10 +143,14 @@ class UsageTrackingCoordinator(private val repository: AdaptiveUsageRepository, 
             if (closeKey !in closeQueued) {
                 awaitBoundarySpace()
                 closeQueued.add(closeKey)
+                val session = diagnosticCapture?.expandedSession()
                 addPending {
-                repository.closeNative(startMs, endMs, modeChange = true)
-                opens.remove(sessionStartMs to startMs)
-                closeQueued.remove(closeKey)
+                    diagnosticCapture.recordUsageTracking("source_changed", session, outcome = ::presenceOutcome) {
+                        repository.closeNative(startMs, endMs, modeChange = true).also {
+                            opens.remove(sessionStartMs to startMs)
+                            closeQueued.remove(closeKey)
+                        }
+                    }
                 }
             }
             attempt()
@@ -137,9 +158,11 @@ class UsageTrackingCoordinator(private val repository: AdaptiveUsageRepository, 
         override suspend fun abandon(startMs: Long) = mutex.withLock {
             if (!running) return@withLock
             awaitBoundarySpace()
+            val session = diagnosticCapture?.expandedSession()
             addPending {
-                repository.abandonNative(startMs)
-                opens.remove(sessionStartMs to startMs)
+                diagnosticCapture.recordUsageTracking("drive_abandon", session, outcome = ::presenceOutcome) {
+                    repository.abandonNative(startMs).also { opens.remove(sessionStartMs to startMs) }
+                }
             }
             attempt()
         }
@@ -158,17 +181,47 @@ class UsageTrackingCoordinator(private val repository: AdaptiveUsageRepository, 
         }
     }
     suspend fun closePassive() = queue { repository.closePassive() }
-    suspend fun disconnect() = queue { repository.disconnect() }
-    suspend fun closeDrive(sessionStartMs: Long, endMs: Long) = queue {
-        if (repository.hasTrackedDrive(sessionStartMs)) repository.closeDrive(sessionStartMs, endMs)
+
+    suspend fun disconnect() {
+        val session = diagnosticCapture?.expandedSession()
+        queue { diagnosticCapture.recordUsageTracking("disconnect", session) { repository.disconnect() } }
     }
+
+    suspend fun closeDrive(sessionStartMs: Long, endMs: Long) {
+        val session = diagnosticCapture?.expandedSession()
+        queue {
+            diagnosticCapture.recordUsageTracking<Boolean>("drive_close", session, outcome = {
+                if (it) DiagnosticOutcome.SUCCESS else DiagnosticOutcome.SKIPPED
+            }) {
+                val tracked = repository.hasTrackedDrive(sessionStartMs)
+                if (tracked) repository.closeDrive(sessionStartMs, endMs)
+                tracked
+            }
+        }
+    }
+
+    private fun presenceOutcome(leg: UsageLegIdentity?): DiagnosticOutcome =
+        if (leg == null) DiagnosticOutcome.SKIPPED else DiagnosticOutcome.SUCCESS
     private suspend fun queueGapBeforeFlush() {
         if (samplingGapPending) {
             awaitBoundarySpace()
             addPending { }
         }
     }
+    private suspend fun flushLocked() = diagnosticCapture.recordUsageTracking("flush") {
+        queueGapBeforeFlush()
+        drain()
+        repository.retry()
+    }
+
     /** Fail to the caller if anything remains pending. */
-    suspend fun flush() = mutex.withLock { queueGapBeforeFlush(); drain(); repository.retry() }
-    suspend fun stopRun() = mutex.withLock { queueGapBeforeFlush(); drain(); repository.retry(); repository.stopRun(); running = false }
+    suspend fun flush() = mutex.withLock { flushLocked() }
+
+    suspend fun stopRun() = mutex.withLock {
+        diagnosticCapture.recordUsageTracking("run_stop") {
+            flushLocked()
+            repository.stopRun()
+            running = false
+        }
+    }
 }

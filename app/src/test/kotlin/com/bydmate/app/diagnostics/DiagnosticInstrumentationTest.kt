@@ -1,5 +1,23 @@
 package com.bydmate.app.diagnostics
 
+import androidx.room.Room
+import com.bydmate.app.data.local.EnergyDataDeadDetector
+import com.bydmate.app.data.local.EnergyDataReader
+import com.bydmate.app.data.local.dao.LastStateDao
+import com.bydmate.app.data.local.dao.TripDao
+import com.bydmate.app.data.local.database.AppDatabase
+import com.bydmate.app.data.loop.TimedSnapshot
+import com.bydmate.app.data.nativestack.VehicleKind
+import com.bydmate.app.data.remote.diParsData
+import com.bydmate.app.data.repository.UsageLiveBridge
+import com.bydmate.app.data.repository.UsageProfileRepository
+import com.bydmate.app.data.trips.TripRecorder
+import com.bydmate.app.service.UsageTrackingServiceBindingFactory
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import java.util.concurrent.atomic.AtomicLong
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.data.backup.BackupManager
@@ -263,6 +281,49 @@ class DiagnosticInstrumentationTest {
         assertEquals(listOf("failure"), outcomes.map { it.getString("outcome") })
         assertEquals("configuration", outcomes.single().getString("target"))
         assertFalse("synthetic-missing-file" in activeText())
+    }
+
+    @Test fun hybridBindingReportsGapDeltasAndExcludesPreConsentSamples() = runBlocking {
+        capture.stop()
+        val clock = AtomicLong(999)
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val state = mockk<LastStateDao>(relaxed = true)
+        coEvery { state.getCurrent() } returns null
+        val recorder = TripRecorder(mockk<TripDao>(relaxed = true), state,
+            mockk<EnergyDataReader> { every { isAvailable() } returns true },
+            mockk<EnergyDataDeadDetector>(relaxed = true), { 72.9 }, { clock.get() + 100_000 }, { VehicleKind.HYBRID })
+        val binding = UsageTrackingServiceBindingFactory(context, db, UsageProfileRepository(db), recorder,
+            UsageLiveBridge(), clock::get, { clock.get() + 100_000 }, diagnosticCapture = capture).create(scope) { throw it }
+        val data = diParsData(powerState = 2, mileage = 1000.0, soc = 60)
+            .copy(engineRpm = 750, fuelTotalL = 838.125, mileageHevKm = 2000)
+        suspend fun sample(at: Long) {
+            clock.set(at)
+            binding.consume(VehicleKind.HYBRID, TimedSnapshot(data, at, at + 100_000), 500, null)
+        }
+        try {
+            binding.coldStart(VehicleKind.HYBRID)
+            sample(1000)
+            capture.start()
+            sample(2000)
+            sample(62_001)
+            sample(122_002)
+            binding.stop()
+            capture.awaitIdle()
+            val summaries = events(activeText()).filter { it.getString("type") == "hybrid.summary" }
+            fun counts(category: String) =
+                summaries.filter { it.getString("category") == category }.map { it.getInt("count") }
+            assertEquals(listOf(1, 1), counts("sampling_gap"))
+            assertEquals(listOf(1, 1), counts("gap"))
+            listOf("fresh_rpm", "fresh_fuel", "fresh_soc", "fresh_hev").forEach { category ->
+                assertEquals(category, 3, counts(category).sum())
+            }
+            assertTrue(summaries.any { it.getString("category") == "run_stop" && it.getString("outcome") == "success" })
+            assertFalse("838.125" in activeText())
+        } finally {
+            scope.cancel()
+            db.close()
+        }
     }
 
     private fun appActions(action: String) =

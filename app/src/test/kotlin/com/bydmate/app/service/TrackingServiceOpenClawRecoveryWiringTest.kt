@@ -28,7 +28,8 @@ class TrackingServiceOpenClawRecoveryWiringTest {
 
         val onDestroy = source.substringAfter("override fun onDestroy() {").substringBefore("override fun onTaskRemoved")
         assertTrue(onDestroy.indexOf("openClawConnectionCoordinator.stop()") < onDestroy.indexOf("networkAvailableMonitor.stop()"))
-        assertTrue(onDestroy.indexOf("openClawConnectionCoordinator.stop()") < onDestroy.indexOf("serviceScope.cancel()"))
+        // Restore can exit before the coordinator starts. Check the normal shutdown path.
+        assertTrue(onDestroy.indexOf("openClawConnectionCoordinator.stop()") < onDestroy.lastIndexOf("serviceScope.cancel()"))
         assertEquals(1, Regex("openClawConnectionCoordinator\\.stop\\(\\)").findAll(onDestroy).count())
     }
 }

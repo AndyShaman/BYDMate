@@ -60,13 +60,15 @@ class TripCounterResets @Inject constructor(
     suspend fun resetWholeSession(n: Int, now: Long = System.currentTimeMillis()) = resetManual(n, now, wholeSession = true)
 
     private suspend fun resetManual(n: Int, now: Long, wholeSession: Boolean) {
+        val state = flow(n)
         val target = if (n == 1) "trip_1" else "trip_2"
-        val occurrence = diagnosticCapture?.beginAppAction(AppDiagnosticAction.RESET_MANUAL, target)
+        val session = diagnosticCapture?.expandedSession()
+        val occurrence = diagnosticCapture?.beginAppAction(AppDiagnosticAction.RESET_MANUAL, target, session)
         mutex.withLock {
             val next = occurrence.record {
-                resetLocked(mapOf(n to settings.getTripResetState(n)), now, wholeSession)
+                resetLocked(mapOf(n to settings.getTripResetState(n)), now, wholeSession, session)
             }
-            next.forEach { (counter, anchor) -> flow(counter).value = anchor }
+            state.value = next.getValue(n)
         }
     }
 
@@ -92,7 +94,7 @@ class TripCounterResets @Inject constructor(
             }
             var outcome = DiagnosticOutcome.FAILURE
             val next = try {
-                resetLocked(eligible, now, wholeSession, catchUpEnd = end.takeIf { wholeSession },
+                resetLocked(eligible, now, wholeSession, session, catchUpEnd = end.takeIf { wholeSession },
                     useCurrentDrive = wholeSession && charge.startTs == end &&
                         charge.detectionSource?.startsWith("autoservice_") == true)
                     .also { outcome = DiagnosticOutcome.SUCCESS }
@@ -113,6 +115,7 @@ class TripCounterResets @Inject constructor(
         previous: Map<Int, TripResetState>,
         now: Long,
         wholeSession: Boolean,
+        diagnosticsSession: DiagnosticLogCapture.Session?,
         catchUpEnd: Long? = null,
         useCurrentDrive: Boolean = false,
     ): Map<Int, TripResetState> {
@@ -127,34 +130,52 @@ class TripCounterResets @Inject constructor(
                 } else settings.setTripResetStates(states)
             }
 
-        return when {
-            hybrid != null && !wholeSession -> hybrid.withResetCut(now) { cut ->
-                val anchor = HybridTripReset.fromCut(cut)
-                val distance = anchor?.metrics?.get(UsageMetric.DISTANCE)?.subtotal
-                val electric = anchor?.metrics?.get(UsageMetric.ELECTRICITY)?.subtotal
-                val duration = anchor?.metrics?.get(UsageMetric.DURATION)?.subtotal
-                persist(TripResetState(now, distance?.amount ?: 0.0, electric?.amount ?: 0.0,
-                    duration?.amount?.toLong() ?: 0L, excludeStraddling = anchor == null, hybridCut = anchor))
+        val result = try {
+            when {
+                hybrid != null && !wholeSession -> hybrid.withResetCut(now) { cut ->
+                    val anchor = HybridTripReset.fromCut(cut)
+                    val distance = anchor?.metrics?.get(UsageMetric.DISTANCE)?.subtotal
+                    val electric = anchor?.metrics?.get(UsageMetric.ELECTRICITY)?.subtotal
+                    val duration = anchor?.metrics?.get(UsageMetric.DURATION)?.subtotal
+                    persist(TripResetState(now, distance?.amount ?: 0.0, electric?.amount ?: 0.0,
+                        duration?.amount?.toLong() ?: 0L, excludeStraddling = anchor == null, hybridCut = anchor))
+                }
+                wholeSession -> {
+                    // The autoservice row can be stamped at discovery, after the post-charge drive started.
+                    val drive = if (useCurrentDrive) hybrid?.snapshot()?.currentDrive else null
+                    val driveId = drive?.takeIf { it.completedAtMs == null && it.currentLegId != null }?.driveId
+                    persist(TripResetState(now, 0.0, 0.0, 0L,
+                        usageResetTs = catchUpEnd.takeIf { hybrid != null }, usageWholeDriveId = driveId))
+                }
+                else -> {
+                    val started = TrackingService.sessionStartedAt.value
+                    val continuous = TrackingService.liveWholeSession.value && started != null
+                    persist(TripResetState(
+                        resetTs = now,
+                        corrKm = if (continuous) TrackingService.tripDistanceKm.value ?: 0.0 else 0.0,
+                        corrKwh = if (continuous) TrackingService.tripKwhConsumed.value ?: 0.0 else 0.0,
+                        corrMs = started?.let { now - it } ?: 0L,
+                        excludeStraddling = !continuous,
+                    ))
+                }
             }
-            wholeSession -> {
-                // The autoservice row can be stamped at discovery, after the post-charge drive started.
-                val drive = if (useCurrentDrive) hybrid?.snapshot()?.currentDrive else null
-                val driveId = drive?.takeIf { it.completedAtMs == null && it.currentLegId != null }?.driveId
-                persist(TripResetState(now, 0.0, 0.0, 0L,
-                    usageResetTs = catchUpEnd.takeIf { hybrid != null }, usageWholeDriveId = driveId))
+        } catch (error: Exception) {
+            if (hybrid != null) {
+                diagnosticCapture?.submitSummary(diagnosticsSession, "hybrid.summary", "reset",
+                    DiagnosticOutcome.from(error).wire, "reset_failed")
             }
-            else -> {
-                val started = TrackingService.sessionStartedAt.value
-                val continuous = TrackingService.liveWholeSession.value && started != null
-                persist(TripResetState(
-                    resetTs = now,
-                    corrKm = if (continuous) TrackingService.tripDistanceKm.value ?: 0.0 else 0.0,
-                    corrKwh = if (continuous) TrackingService.tripKwhConsumed.value ?: 0.0 else 0.0,
-                    corrMs = started?.let { now - it } ?: 0L,
-                    excludeStraddling = !continuous,
-                ))
-            }
+            throw error
         }
+        if (hybrid != null) {
+            val category = when {
+                wholeSession -> "whole_session"
+                result.values.first().hybridCut != null -> "cut_pinned"
+                else -> "cut_unavailable"
+            }
+            val outcome = if (category == "cut_unavailable") "skipped" else "success"
+            diagnosticCapture?.submitSummary(diagnosticsSession, "hybrid.summary", "reset", outcome, category)
+        }
+        return result
     }
 
     private companion object {

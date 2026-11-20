@@ -203,6 +203,12 @@ At capture start, seed baselines from the current totals to exclude earlier acti
 | `HybridUsageRepository` | `read` resolves duplicate live candidates and frame lineage, with `conflicting_live_frames` and `unproven_live_frame` as explicit issues. Reconciliation also reports partition, overlap and metric reasons. `withResetCut` can pin a baseline or return an absent cut. Report fixed outcomes at these decision points. |
 | Supporting boundaries | `AppNavigation` supplies fixed screen IDs. The application and tracking service supply process and service transitions. `UsageTrackingServiceBinding` and `UsageTrackingCoordinator` own usage start, stop, disconnect, drive boundaries, flush, and related dependency failures. |
 
+The app records explicit tab, screen, and in-app Back callbacks in `AppNavigation`. Android system Back, initial navigation, and back-stack restoration have no action occurrence. Settings coverage follows the save methods in `SettingsViewModel`. The direct widget, HUD, and cluster preference callbacks in `SettingsScreen` sit outside that boundary. Local diagnostic tools, draft edits, and remote diagnostics controls are outside settings-action capture.
+
+The tracking start occurrence covers a WorkManager start request. Direct fallback, Activity, welcome, and accessibility starts use the service lifecycle record when Android creates the service. The stop occurrence covers the restore shutdown request. The lifecycle record covers Android's stop callback independently of the request. Backup and restore outcomes cover the local archive operation. A successful restore is recorded before the restart callback.
+
+Hybrid sampling uses the existing run totals in `AdaptiveUsageRepository`. It reports intervals of about one minute and closes the final interval on normal run stop. Samples filtered before the observation collector do not increment its counters. Reconciliation groups decisions for about one minute and counts each frame lineage revision, conflicting frame group, or affected record or pair once per category within the run and capture session. Local identities used to deduplicate those decisions stay in memory.
+
 ### Import
 
 The import document has exactly these required fields:

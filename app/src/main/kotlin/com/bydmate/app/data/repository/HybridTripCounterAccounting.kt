@@ -34,13 +34,14 @@ internal fun accountTripCounter(
     gaps: List<ScopeGap>,
     tariff: TariffSchedule,
     liveUnknown: Boolean,
+    reconciler: UsageReconciler = UsageReconciler(),
 ): TripCounterUi {
     val cut = reset.hybridCut?.takeIf { it.wallMs <= reset.resetTs }
     val from = reset.usageFrom
     val wholeDrive = reset.usageWholeDriveId
     val relevant = records.filter { it.record.endMs > from || wholeDrive != null && it.driveId == wholeDrive }
         .associateBy { it.record.id }
-    val selection = UsageReconciler().selectMetrics(relevant.values.map { it.record })
+    val selection = reconciler.selectMetrics(relevant.values.map { it.record })
     val frameByRecord = frames.associateBy(::checkpointRecordId)
     val tripByRecord = trips.associateBy { "trip:${it.id}" }
     val cutFrame = frames.singleOrNull { it.driveId == cut?.frame?.driveId && it.legId == cut?.frame?.legId }

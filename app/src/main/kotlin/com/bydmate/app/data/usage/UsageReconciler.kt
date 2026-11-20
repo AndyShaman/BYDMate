@@ -36,7 +36,9 @@ data class MetricSelection(
 )
 
 /** Pure decisions; callers persist identity and metric ownership atomically. */
-class UsageReconciler {
+class UsageReconciler(
+    private val observeMetricIssue: ((ReconciliationReason, String, String?) -> Unit)? = null,
+) {
     fun matchImported(row: ReconciliationRecord, checkpoints: List<ReconciliationRecord>): BindingDecision {
         require(row.source == ReconciliationSource.CAR)
         val matches = checkpoints.filter { checkpoint ->
@@ -77,10 +79,14 @@ class UsageReconciler {
         val reasons = mutableMapOf<UsageMetric, Set<ReconciliationReason>>()
         for (metric in UsageMetric.entries) {
             val metricReasons = mutableSetOf<ReconciliationReason>()
+            fun note(reason: ReconciliationReason, a: ReconciliationRecord, b: ReconciliationRecord? = null) {
+                metricReasons.add(reason)
+                observeMetricIssue?.invoke(reason, a.id, b?.id)
+            }
             val candidates = records.filter { record ->
                 val coverage = record.metrics[metric]
                 if (coverage != null && (!coverage.amountKnown || coverage.hasUnknown)) {
-                    metricReasons += ReconciliationReason.MISSING_OR_PARTIAL_METRIC
+                    note(ReconciliationReason.MISSING_OR_PARTIAL_METRIC, record)
                 }
                 coverage?.amountKnown == true
             }
@@ -90,20 +96,20 @@ class UsageReconciler {
                 if (!overlaps(a, b)) continue
                 if (a.source == ReconciliationSource.CAR && b.source == ReconciliationSource.CAR) {
                     suppressed += a.id; suppressed += b.id
-                    metricReasons += ReconciliationReason.AMBIGUOUS_AUTHORITATIVE_OVERLAP
+                    note(ReconciliationReason.AMBIGUOUS_AUTHORITATIVE_OVERLAP, a, b)
                 } else if (a.source != b.source) {
                     val car = if (a.source == ReconciliationSource.CAR) a else b
                     val native = if (a.source == ReconciliationSource.NATIVE) a else b
                     suppressed += native.id
                     if (car.startMs > native.startMs || car.endMs < native.endMs) {
-                        metricReasons += ReconciliationReason.AMBIGUOUS_PARTITION
+                        note(ReconciliationReason.AMBIGUOUS_PARTITION, car, native)
                     }
                 } else if (a.legId != null && a.legId == b.legId && a.finalized != b.finalized &&
                     a.startMs == b.startMs && a.endMs == b.endMs) {
                     suppressed += if (a.finalized) b.id else a.id
                 } else {
                     suppressed += a.id; suppressed += b.id
-                    metricReasons += ReconciliationReason.AMBIGUOUS_NATIVE_OVERLAP
+                    note(ReconciliationReason.AMBIGUOUS_NATIVE_OVERLAP, a, b)
                 }
             }
             val selected = candidates.filterNot { it.id in suppressed }.associate { it.id to it.metrics.getValue(metric) }

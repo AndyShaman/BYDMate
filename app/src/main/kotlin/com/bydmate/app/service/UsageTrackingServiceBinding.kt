@@ -1,5 +1,8 @@
 package com.bydmate.app.service
 
+import com.bydmate.app.diagnostics.DiagnosticOutcome
+import com.bydmate.app.diagnostics.recordUsageTracking
+import com.bydmate.app.diagnostics.DiagnosticLogCapture
 import android.content.Context
 import android.os.SystemClock
 import com.bydmate.app.data.local.database.AppDatabase
@@ -21,6 +24,7 @@ class UsageTrackingServiceBinding(
     private val coordinator: UsageTrackingCoordinator,
     private val publication: UsageLiveBridge.ServiceRun?,
     private val reportFailure: (Exception) -> Unit,
+    private val diagnosticCapture: DiagnosticLogCapture? = null,
 ) {
     constructor(recorder: TripRecorder, coordinator: UsageTrackingCoordinator, reportFailure: (Exception) -> Unit) :
         this(recorder, coordinator, null, reportFailure)
@@ -31,7 +35,15 @@ class UsageTrackingServiceBinding(
     private var wasOn = false
 
     private suspend fun protect(block: suspend () -> Unit) {
-        try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { reportFailure(e) }
+        val session = diagnosticCapture?.expandedSession()
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            diagnosticCapture?.submitLifecycle(session, "dependency", DiagnosticOutcome.FAILURE, "usage_tracking")
+            reportFailure(e)
+        }
     }
     private suspend fun start() {
         if (!started) protect {
@@ -42,7 +54,13 @@ class UsageTrackingServiceBinding(
     }
     suspend fun coldStart(kind: VehicleKind) = mutex.withLock {
         if (enabled(kind)) start()
-        recorder.reconcileColdStart(if (started) coordinator.priorHooks() else null)
+        if (enabled(kind)) {
+            diagnosticCapture.recordUsageTracking("cold_start_reconcile") {
+                recorder.reconcileColdStart(if (started) coordinator.priorHooks() else null)
+            }
+        } else {
+            recorder.reconcileColdStart(if (started) coordinator.priorHooks() else null)
+        }
     }
     suspend fun consume(kind: VehicleKind, sample: TimedSnapshot, sessionStart: Long?, endedSession: Long?) = mutex.withLock {
         if (enabled(kind)) start()
@@ -84,11 +102,13 @@ class UsageTrackingServiceBindingFactory(
     private val bridge: UsageLiveBridge,
     private val elapsed: () -> Long = SystemClock::elapsedRealtime,
     private val wall: () -> Long = System::currentTimeMillis,
+    private val diagnosticCapture: DiagnosticLogCapture? = null,
 ) {
     fun create(scope: CoroutineScope, reportFailure: (Exception) -> Unit): UsageTrackingServiceBinding {
         val publication = bridge.newServiceRun()
         val repository = AdaptiveUsageRepository(db, profiles, { AdaptiveUsageRepository.installationId(context) },
-            elapsed, wall, scope, onLive = publication::publish)
-        return UsageTrackingServiceBinding(recorder, UsageTrackingCoordinator(repository, elapsed), publication, reportFailure)
+            elapsed, wall, scope, onLive = publication::publish, diagnosticCapture = diagnosticCapture)
+        return UsageTrackingServiceBinding(recorder, UsageTrackingCoordinator(repository, elapsed, diagnosticCapture),
+            publication, reportFailure, diagnosticCapture)
     }
 }

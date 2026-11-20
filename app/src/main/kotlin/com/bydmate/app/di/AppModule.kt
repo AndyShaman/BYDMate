@@ -1,5 +1,6 @@
 package com.bydmate.app.di
 
+import com.bydmate.app.diagnostics.DiagnosticLogCapture
 import android.content.Context
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -495,8 +496,9 @@ object AppModule {
     fun provideHybridUsageRepository(
         db: AppDatabase,
         bridge: com.bydmate.app.data.repository.UsageLiveBridge,
+        diagnosticCapture: DiagnosticLogCapture,
     ): com.bydmate.app.data.repository.HybridUsageRepository =
-        com.bydmate.app.data.repository.HybridUsageRepository(db, bridge)
+        com.bydmate.app.data.repository.HybridUsageRepository(db, bridge, diagnosticCapture = diagnosticCapture)
 
     @Provides
     fun provideUsageTrackingServiceBindingFactory(
@@ -505,8 +507,10 @@ object AppModule {
         profiles: com.bydmate.app.data.repository.UsageProfileRepository,
         recorder: TripRecorder,
         bridge: com.bydmate.app.data.repository.UsageLiveBridge,
+        diagnosticCapture: DiagnosticLogCapture,
     ): com.bydmate.app.service.UsageTrackingServiceBindingFactory =
-        com.bydmate.app.service.UsageTrackingServiceBindingFactory(context, db, profiles, recorder, bridge)
+        com.bydmate.app.service.UsageTrackingServiceBindingFactory(context, db, profiles, recorder, bridge,
+            diagnosticCapture = diagnosticCapture)
 
     @Provides fun provideTripDao(db: AppDatabase): TripDao = db.tripDao()
     @Provides fun provideTripPointDao(db: AppDatabase): TripPointDao = db.tripPointDao()
@@ -724,7 +728,7 @@ object AppModule {
         db: AppDatabase,
         strings: com.bydmate.app.util.AppStrings,
         usageLiveBridge: com.bydmate.app.data.repository.UsageLiveBridge,
-        diagnosticCapture: com.bydmate.app.diagnostics.DiagnosticLogCapture,
+        diagnosticCapture: DiagnosticLogCapture,
     ): BackupManager = BackupManager(
         context = ctx,
         appDatabase = db,

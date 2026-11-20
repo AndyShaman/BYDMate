@@ -2,7 +2,6 @@ package com.bydmate.app.service
 
 import com.bydmate.app.BYDMateApp
 import com.bydmate.app.diagnostics.AppDiagnosticAction
-import com.bydmate.app.diagnostics.DiagnosticOutcome
 import com.bydmate.app.diagnostics.record
 import kotlinx.coroutines.CancellationException
 import android.content.Context
@@ -42,9 +41,9 @@ class ServiceStartWorker(
                 putExtra(AutostartTrace.EXTRA_TRIGGER, trigger)
             }
             val capture = (applicationContext as? BYDMateApp)?.diagnosticCapture
-            capture?.beginAppAction(AppDiagnosticAction.TRACKING_START, "tracking_service").record(
-                outcome = { if (it != null) DiagnosticOutcome.SUCCESS else DiagnosticOutcome.FAILURE },
-            ) { ContextCompat.startForegroundService(applicationContext, intent) }
+            capture?.beginAppAction(AppDiagnosticAction.TRACKING_START, "tracking_service").record {
+                ContextCompat.startForegroundService(applicationContext, intent)
+            }
             ChainLog.append(applicationContext, "startForegroundService OK")
             Log.i(TAG, "startForegroundService OK")
             Trace.event(TraceArea.APP, "start-worker", "trigger" to trigger, "attempt" to runAttemptCount, "result" to "ok")

@@ -1,5 +1,11 @@
 package com.bydmate.app.data.repository
 
+import android.content.Context
+import com.bydmate.app.diagnostics.DiagnosticLogCapture
+import com.bydmate.app.diagnostics.DiagnosticUploadQueue
+import io.mockk.mockk
+import org.json.JSONObject
+import java.io.File
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.data.local.database.AppDatabase
@@ -237,6 +243,48 @@ class HybridUsageRepositoryTest {
             assertTrue(repo.recorded(1500, 3000, input).metrics.getValue(UsageMetric.FUEL).hasUnknown)
         } finally { db.close() }
     }
+    @Test fun reconciliationCountsOnlyNewDecisionsAcrossReads() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences(DiagnosticLogCapture.PREFS, 0)
+        prefs.edit().putBoolean(DiagnosticLogCapture.AUTOMATIC, true)
+            .putInt(DiagnosticLogCapture.CONSENT_VERSION, DiagnosticLogCapture.EXPANDED_VERSION).commit()
+        val directory = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "reconciliation-diag").toFile()
+        val capture = DiagnosticLogCapture(context, DiagnosticUploadQueue(directory), mockk(relaxed = true))
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        var elapsed = 1_000L
+        capture.start()
+        try {
+            val base = checkpoint().copy(status = "ACTIVE", endTs = null)
+            val firstWriter = UsageCheckpointWriter(base)
+            firstWriter.observe(UsageObservationFrame("synthetic-run", 0, 1000, 0.0, 10.0, null, null))
+            val first = firstWriter.observe(UsageObservationFrame("synthetic-run", 1000, 2000, 0.0, 11.0, null, null))
+            val other = UsageCheckpointWriter(base)
+                .observe(UsageObservationFrame("synthetic-other", 0, 1000, 0.0, 838.125, null, null))
+            val leg = UsageLiveLeg(first.checkpoint, first.snapshot)
+            val branch = UsageLiveLeg(other.checkpoint, other.snapshot)
+            val input = UsageLiveMetrics(first.snapshot, first.snapshot, listOf(leg))
+            val repo = HybridUsageRepository(db, elapsed = { elapsed }, diagnosticCapture = capture)
+            repeat(2) { repo.recordedOverall(input) }
+            val conflict = input.copy(legs = listOf(leg, branch))
+            repeat(2) { repo.recordedOverall(conflict) }
+            elapsed += 120_000
+            repeat(2) { repo.recordedOverall(conflict) }
+            capture.awaitIdle()
+            val active = File(context.noBackupFilesDir, "diagnostic-active/active")
+            val summaries = active.takeIf { it.exists() }?.readLines().orEmpty()
+                .filter { it.startsWith("e{") }.map { JSONObject(it.drop(1)) }
+                .filter { it.getString("type") == "hybrid.summary" }
+            fun count(category: String) = summaries.filter { it.getString("category") == category }.sumOf { it.getInt("count") }
+            assertEquals(1, count("live_frame_admitted"))
+            assertEquals(1, count("conflicting_live_frames"))
+            assertFalse(summaries.any { "838.125" in it.toString() || "synthetic-" in it.toString() })
+        } finally {
+            capture.stop()
+            prefs.edit().clear().commit()
+            db.close()
+        }
+    }
+
     @Test fun `synthetic duplicate live frames dedupe and conflicting point frames are partial`() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
         try {

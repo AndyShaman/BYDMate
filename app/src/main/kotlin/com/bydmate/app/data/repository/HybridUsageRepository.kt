@@ -1,5 +1,9 @@
 package com.bydmate.app.data.repository
 
+import com.bydmate.app.diagnostics.DiagnosticOutcome
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import com.bydmate.app.diagnostics.DiagnosticLogCapture
 import android.os.SystemClock
 import androidx.room.invalidationTrackerFlow
 import androidx.room.withTransaction
@@ -52,7 +56,13 @@ class HybridUsageRepository(
     private val db: AppDatabase,
     private val bridge: UsageLiveBridge = UsageLiveBridge(),
     private val elapsed: () -> Long = SystemClock::elapsedRealtime,
+    private val diagnosticCapture: DiagnosticLogCapture?,
 ) {
+    constructor(db: AppDatabase, bridge: UsageLiveBridge = UsageLiveBridge(), elapsed: () -> Long = SystemClock::elapsedRealtime) :
+        this(db, bridge, elapsed, null)
+
+    private val reconciliation = diagnosticCapture?.let { ReconciliationDiagnostics(it, elapsed) }
+
     suspend fun recordedOverall(): UsageScopeResult = recorded(Long.MIN_VALUE, Long.MAX_VALUE)
     suspend fun recordedOverall(live: UsageLiveMetrics): UsageScopeResult = recorded(Long.MIN_VALUE, Long.MAX_VALUE, live)
     suspend fun recorded(fromMs: Long, toMs: Long): UsageScopeResult = recordedSnapshot(fromMs, toMs).result
@@ -94,7 +104,7 @@ class HybridUsageRepository(
         accountTripCounter(reset, data.records, data.frames, data.trips, data.scopeGaps.map { it.second },
             TariffSchedule(db.tariffPeriodDao().getAllAsc()), data.issues.any {
                 it.overlaps(reset.usageFrom, Long.MAX_VALUE) || it.checkpoint.driveId == reset.usageWholeDriveId
-            })
+            }, data.reconciler)
     }
 
     /** Pin a fresh producer frame so a restart can recover this exact cumulative baseline.
@@ -137,24 +147,48 @@ class HybridUsageRepository(
         val retainedGaps: List<UsageCoverageGapEntity>,
         val scopeGaps: List<Pair<UsageCoverageGapEntity, ScopeGap>>,
         val issues: List<LiveFrameIssue>,
+        val reconciler: UsageReconciler,
     )
 
     private suspend fun readSnapshot(
         fromMs: Long, toMs: Long, live: UsageLiveMetrics?, nowElapsedMs: Long? = null,
     ): Pair<RecordedUsageSnapshot, CurrentDriveUsage?> = read(live) { data ->
         val recorded = RecordedUsageSnapshot(
-            UsageScopeAggregator().aggregate(data.records, fromMs, toMs, gaps = data.scopeGaps.map { it.second })
+            UsageScopeAggregator(data.reconciler).aggregate(data.records, fromMs, toMs, gaps = data.scopeGaps.map { it.second })
                 .withLiveIssues(data.issues.filter { it.overlaps(fromMs, toMs) }),
             data.frames, data.gaps, data.terminalFrames,
         )
         val current = if (live != null && nowElapsedMs != null) {
             currentDriveFrom(live, nowElapsedMs, data.frames, data.admitted, data.records, data.scopeGaps,
-                data.retainedGaps, data.issues)
+                data.retainedGaps, data.issues, UsageScopeAggregator(data.reconciler))
         } else null
         recorded to current
     }
 
-    private suspend fun <T> read(live: UsageLiveMetrics?, assemble: suspend (UsageRead) -> T): T = db.withTransaction {
+    private suspend fun <T> read(live: UsageLiveMetrics?, assemble: suspend (UsageRead) -> T): T {
+        val attempt = reconciliation?.begin(bridge.publications.value?.owner)
+        val result = try {
+            db.withTransaction { readInTransaction(live, attempt, assemble) }
+        } catch (error: Exception) {
+            if (attempt != null && error !is CancellationException) {
+                attempt.failed = true
+                attempt.observations.clear()
+                reconciliation?.record(attempt, bridge.publications.value?.owner)
+                if (error is android.database.SQLException) {
+                    diagnosticCapture?.submitLifecycle(attempt.session, "dependency", DiagnosticOutcome.FAILURE, "database")
+                }
+            }
+            throw error
+        }
+        if (attempt != null) reconciliation?.record(attempt, bridge.publications.value?.owner)
+        return result
+    }
+
+    private suspend fun <T> readInTransaction(
+        live: UsageLiveMetrics?,
+        diagnostics: ReconciliationAttempt?,
+        assemble: suspend (UsageRead) -> T,
+    ): T {
         val checkpoints = db.usageCheckpointDao().all()
         val gaps = db.usageCoverageGapDao().all()
         val deleted = gaps.filter { it.reason == "trip_deleted" }.mapNotNull { gap ->
@@ -213,7 +247,141 @@ class HybridUsageRepository(
         val terminal = checkpoints.filter {
             it.status.uppercase() !in eligible || (it.driveId to it.legId) in retired || it.status.equals("CLOSED", true)
         }
-        assemble(UsageRead(frames, terminal, trips, records, admitted, gaps, retainedGaps, scopeGaps, issues))
+        if (diagnostics != null) {
+            admitted.values.forEach { diagnostics.admitted(it.checkpoint) }
+            issues.groupBy { issue -> Triple(issue.reason, issue.checkpoint.driveId, issue.checkpoint.legId) }
+                .forEach { (key, group) -> diagnostics.rejectedFrames(key.first, group) }
+        }
+        return assemble(UsageRead(frames, terminal, trips, records, admitted, gaps, retainedGaps, scopeGaps, issues,
+            diagnostics?.reconciler ?: UsageReconciler()))
+    }
+}
+
+private data class ReconciliationCategory(val outcome: String, val name: String)
+
+// These keys stay in memory. Only the category and count cross the capture boundary.
+private data class ReconciliationObservation(
+    val category: ReconciliationCategory,
+    val records: Set<String> = emptySet(),
+    val frames: Set<FrameIdentity> = emptySet(),
+)
+
+private data class FrameIdentity(val drive: String, val leg: String, val writer: String?, val revision: Long)
+
+private fun UsageCheckpointEntity.frameIdentity() = FrameIdentity(driveId, legId, frameWriterId, frameRevision)
+
+private class ReconciliationAttempt(
+    val session: DiagnosticLogCapture.Session,
+    val run: UsageLiveBridge.ServiceRun?,
+) {
+    val observations = mutableSetOf<ReconciliationObservation>()
+    var failed = false
+    val reconciler = UsageReconciler { reason, a, b ->
+        observations += ReconciliationObservation(
+            ReconciliationCategory("rejected", reason.name.lowercase()),
+            records = if (b == null) setOf(a) else setOf(a, b),
+        )
+    }
+
+    fun admitted(checkpoint: UsageCheckpointEntity) {
+        observations += ReconciliationObservation(
+            ReconciliationCategory("success", "live_frame_admitted"),
+            frames = setOf(checkpoint.frameIdentity()),
+        )
+    }
+
+    fun rejectedFrames(reason: ReconciliationReason, group: List<LiveFrameIssue>) {
+        observations += ReconciliationObservation(
+            ReconciliationCategory("rejected", reason.name.lowercase()),
+            frames = group.map { it.checkpoint.frameIdentity() }.toSet(),
+        )
+    }
+}
+
+private class ReconciliationDiagnostics(
+    private val capture: DiagnosticLogCapture,
+    private val elapsed: () -> Long,
+) {
+    private var session: DiagnosticLogCapture.Session? = null
+    private var run: UsageLiveBridge.ServiceRun? = null
+    private var startedAt = 0L
+    private var timer: Job? = null
+    private var timerGeneration = 0L
+    private val seen = mutableSetOf<ReconciliationObservation>()
+    private val pending = mutableMapOf<ReconciliationCategory, Long>()
+
+    fun begin(run: UsageLiveBridge.ServiceRun?): ReconciliationAttempt? =
+        capture.expandedSession()?.let { ReconciliationAttempt(it, run) }
+
+    @Synchronized
+    fun record(attempt: ReconciliationAttempt, currentRun: UsageLiveBridge.ServiceRun?) {
+        if (capture.expandedSession() !== attempt.session || attempt.run !== currentRun) return
+        val now = elapsed()
+        if (session !== attempt.session || run !== currentRun) {
+            if (session === attempt.session) submit()
+            cancelTimer()
+            seen.clear()
+            pending.clear()
+            session = attempt.session
+            run = currentRun
+            startedAt = now
+        } else if (now < startedAt || now - startedAt >= INTERVAL_MS) {
+            flush(now)
+        }
+        attempt.observations.forEach { if (seen.add(it)) increment(it.category) }
+        if (attempt.failed) increment(ReconciliationCategory("failure", "read_failed"))
+        schedule()
+    }
+
+    private fun increment(category: ReconciliationCategory) {
+        pending[category] = (pending[category] ?: 0) + 1
+    }
+
+    private fun submit() {
+        val active = session ?: return
+        val atMs = System.currentTimeMillis()
+        val entries = pending.iterator()
+        while (entries.hasNext()) {
+            val entry = entries.next()
+            val (category, count) = entry
+            val accepted = capture.submitHybridCount(active, "reconciliation", category.outcome, category.name, count, atMs)
+            if (accepted == count) entries.remove()
+            else entry.setValue(count - accepted)
+        }
+    }
+
+    private fun cancelTimer() {
+        timer?.cancel()
+        timer = null
+        timerGeneration++
+    }
+
+    private fun flush(now: Long) {
+        cancelTimer()
+        submit()
+        startedAt = now
+    }
+
+    private fun schedule() {
+        if (pending.isEmpty() || timer != null) return
+        val delayMs = (INTERVAL_MS - (elapsed() - startedAt)).coerceIn(1, INTERVAL_MS)
+        val generation = timerGeneration
+        timer = capture.scheduleSummary(delayMs) { onTick(generation) }
+    }
+
+    @Synchronized
+    private fun onTick(generation: Long) {
+        if (generation != timerGeneration) return
+        if (capture.expandedSession() !== session) {
+            seen.clear()
+            pending.clear()
+        }
+        flush(elapsed())
+        schedule()
+    }
+
+    private companion object {
+        const val INTERVAL_MS = 60_000L
     }
 }
 
@@ -246,9 +414,10 @@ private fun UsageScopeResult.withLiveIssues(issues: List<LiveFrameIssue>): Usage
 
 private fun aggregateDriveBounds(
     records: List<ScopeRecord>, gaps: List<ScopeGap>, fromMs: Long, throughMs: Long?,
+    aggregator: UsageScopeAggregator,
 ): UsageScopeResult = if (throughMs != null && throughMs > fromMs) {
-    UsageScopeAggregator().aggregate(records, fromMs, throughMs, gaps = gaps)
-} else UsageScopeAggregator().aggregate(emptyList())
+    aggregator.aggregate(records, fromMs, throughMs, gaps = gaps)
+} else aggregator.aggregate(emptyList())
 
 private fun currentDriveFrom(
     live: UsageLiveMetrics,
@@ -259,6 +428,7 @@ private fun currentDriveFrom(
     gaps: List<Pair<UsageCoverageGapEntity, ScopeGap>>,
     storedGaps: List<UsageCoverageGapEntity>,
     issues: List<LiveFrameIssue>,
+    aggregator: UsageScopeAggregator,
 ): CurrentDriveUsage? {
     // The cached drive supplies identity only. All contributions come from canonical records.
     val driveId = live.drive.driveId ?: return null
@@ -273,7 +443,7 @@ private fun currentDriveFrom(
     val observedThrough = driveFrames.mapNotNull { it.lastWallTs }.maxOrNull()
     val recordedThrough = (driveFrames.mapNotNull { it.endTs ?: it.lastWallTs } + retirementGuards.map { it.endTs })
         .maxOrNull()
-    val whole = aggregateDriveBounds(driveRecords, driveGaps.map { it.second }, start, recordedThrough)
+    val whole = aggregateDriveBounds(driveRecords, driveGaps.map { it.second }, start, recordedThrough, aggregator)
         .withLiveIssues(driveIssues)
     val currentFrame = driveFrames.singleOrNull { it.legId == requestedLeg && it.status.equals("ACTIVE", true) }
     val legIssues = driveIssues.filter { it.checkpoint.legId == requestedLeg }
@@ -281,7 +451,8 @@ private fun currentDriveFrom(
     val legStart = currentFrame?.startTs ?: legIssues.minOfOrNull { it.checkpoint.startTs }
     val leg = legStart?.let { from ->
         val legGaps = driveGaps.filter { (entity, _) -> entity.legId == null || entity.legId == requestedLeg }
-        aggregateDriveBounds(legRecords, legGaps.map { it.second }, from, currentFrame?.lastWallTs).withLiveIssues(legIssues)
+        aggregateDriveBounds(legRecords, legGaps.map { it.second }, from, currentFrame?.lastWallTs, aggregator)
+            .withLiveIssues(legIssues)
     }
     val observation = live.observation
     val accepted = requestedLeg?.let { admitted[driveId to it] }

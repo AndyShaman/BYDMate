@@ -1628,7 +1628,13 @@ class TrackingService : Service(), LocationListener {
             sharedAdaptiveLoop.start(serviceScope)
 
             launch {
+                var wasConnected = false
                 sharedAdaptiveLoop.connected.collect { connected ->
+                    if (wasConnected && !connected) {
+                        remoteDiagnosticsControl.dependency(remoteDiagnosticsControl.currentSession(),
+                            DiagnosticOutcome.UNAVAILABLE, "vehicle_api")
+                    }
+                    wasConnected = connected
                     _vehicleDataConnected.value = connected
                     if (!connected) usageBinding.disconnect()
                 }

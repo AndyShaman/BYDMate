@@ -1,11 +1,75 @@
 package com.bydmate.app.data.usage
 
+import com.bydmate.app.diagnostics.DiagnosticLogCapture
 import com.bydmate.app.data.loop.TimedSnapshot
 import com.bydmate.app.domain.usage.*
 import java.util.UUID
 import kotlin.math.abs
 
 data class UsageDiagnostics(val runId: String, val freshRpmCount: Int = 0, val freshFuelCount: Int = 0, val freshSocCount: Int = 0, val freshHevCount: Int = 0, val samplingGapCount: Int = 0, val rejectionCounts: Map<String, Int> = emptyMap())
+/** Reports accepted deltas of the existing run totals. The repository serializes calls. */
+internal class UsageSamplingDiagnostics(
+    private val capture: DiagnosticLogCapture,
+    private val elapsed: () -> Long,
+    private val wall: () -> Long,
+) {
+    private data class Counter(val outcome: String, val category: String)
+
+    private var session: DiagnosticLogCapture.Session? = null
+    private var run: String? = null
+    private var intervalStart = 0L
+    private var reported = mutableMapOf<Counter, Long>()
+
+    fun begin(totals: UsageDiagnostics): DiagnosticLogCapture.Session? {
+        val current = capture.expandedSession()
+        if (current !== session || run != totals.runId) {
+            session = current
+            run = totals.runId
+            intervalStart = elapsed()
+            reported = if (current == null) mutableMapOf() else counters(totals)
+        } else {
+            report(totals)
+        }
+        return current
+    }
+
+    fun report(totals: UsageDiagnostics, force: Boolean = false) {
+        val active = session ?: return
+        val now = elapsed()
+        if (!force && now >= intervalStart && now - intervalStart < INTERVAL_MS) return
+        val atMs = wall()
+        var acceptedAll = true
+        for ((counter, total) in counters(totals)) {
+            val previous = reported[counter] ?: 0
+            val delta = total - previous
+            if (delta <= 0) continue
+            val accepted = capture.submitHybridCount(active, "sampling", counter.outcome, counter.category, delta, atMs)
+            reported[counter] = previous + accepted
+            if (accepted != delta) acceptedAll = false
+        }
+        if (acceptedAll) intervalStart = now
+    }
+
+    private fun counters(totals: UsageDiagnostics): MutableMap<Counter, Long> = mutableMapOf(
+        Counter("available", "fresh_rpm") to totals.freshRpmCount.toLong(),
+        Counter("available", "fresh_fuel") to totals.freshFuelCount.toLong(),
+        Counter("available", "fresh_soc") to totals.freshSocCount.toLong(),
+        Counter("available", "fresh_hev") to totals.freshHevCount.toLong(),
+        Counter("gap", "sampling_gap") to totals.samplingGapCount.toLong(),
+    ).apply {
+        totals.rejectionCounts.forEach { (reason, count) ->
+            rejectionCategories[reason]?.let { put(Counter("rejected", it), count.toLong()) }
+        }
+    }
+
+    private companion object {
+        const val INTERVAL_MS = 60_000L
+        val rejectionCategories =
+            (WindowRejection.entries.map { it.name } + listOf("PRE_RUN", "NON_INCREASING", "EXPIRED"))
+                .associateWith { it.lowercase() }
+    }
+}
+
 data class UsageCurrentReading(val elapsedMs: Long, val wallMs: Long?, val soc: Int?, val fuelPercent: Int?, val rpm: Int?, val fuelLitres: Double?, val hevKm: Int?)
 data class UsageCollectorUpdate(val fresh: Boolean, val windows: List<DrivingUsageWindow> = emptyList(), val condition: AutoConditions? = null, val rejections: Set<String> = emptySet())
 

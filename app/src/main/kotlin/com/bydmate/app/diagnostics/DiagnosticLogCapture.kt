@@ -117,6 +117,31 @@ class DiagnosticLogCapture @Inject constructor(
         AppActionOccurrence(this, it, action, ExpandedDiagnosticEvents.appActionTarget(action.wire, target))
     }
 
+    internal fun expandedSession(): Session? =
+        currentSession()?.takeIf { it.consent == DiagnosticConsent.EXPANDED }
+
+    internal fun scheduleSummary(delayMs: Long, block: () -> Unit): Job = scope.launch {
+        delay(delayMs)
+        block()
+    }
+
+    internal fun submitHybridCount(
+        session: Session,
+        stage: String,
+        outcome: String,
+        category: String,
+        count: Long,
+        atMs: Long,
+    ): Long {
+        var accepted = 0L
+        while (accepted < count) {
+            val chunk = (count - accepted).coerceAtMost(65_535).toInt()
+            if (!submitSummary(session, "hybrid.summary", stage, outcome, category, chunk, atMs)) break
+            accepted += chunk
+        }
+        return accepted
+    }
+
     internal fun submitLifecycle(session: Session?, stage: String, outcome: DiagnosticOutcome, category: String) {
         submitSummary(session, "app.lifecycle", stage, outcome.wire, category)
     }
@@ -251,6 +276,27 @@ internal enum class VoiceAction {
 }
 
 internal enum class VoiceOutcome { SUCCESS, FAILURE, CANCELLED, NO_MATCH, HANDED_OFF }
+
+internal suspend inline fun <T> DiagnosticLogCapture?.recordUsageTracking(
+    category: String,
+    session: DiagnosticLogCapture.Session? = this?.expandedSession(),
+    outcome: (T) -> DiagnosticOutcome = { DiagnosticOutcome.SUCCESS },
+    block: () -> T,
+): T {
+    if (this == null || session == null) return block()
+    val result = try {
+        block()
+    } catch (error: Throwable) {
+        val terminal = DiagnosticOutcome.from(error)
+        submitSummary(session, "hybrid.summary", "tracking", terminal.wire, category)
+        if (terminal == DiagnosticOutcome.FAILURE) {
+            submitLifecycle(session, "dependency", terminal, "usage_tracking")
+        }
+        throw error
+    }
+    submitSummary(session, "hybrid.summary", "tracking", outcome(result).wire, category)
+    return result
+}
 
 internal enum class AppDiagnosticAction(val wire: String) {
     NAVIGATE("navigate"), SETTINGS_CHANGE("settings_change"), DISPATCH("dispatch"),
