@@ -31,6 +31,13 @@ class NaturalPolishCommandsTest {
         "Lacz grzanie fotela" to "主驾座椅加热1档",
         "Dawaj ciepełko" to "主驾座椅加热1档+方向盘加热",
         "Dawaj ciepelko" to "主驾座椅加热1档+方向盘加热",
+        "Dawajcie pelko" to "主驾座椅加热1档+方向盘加热",
+        "Wlacz ciepelko" to "主驾座椅加热1档+方向盘加热",
+        "Wlaczcie pelko" to "主驾座椅加热1档+方向盘加热",
+        "Lacz ciepelko" to "主驾座椅加热1档+方向盘加热",
+        "Laczcie pelko" to "主驾座椅加热1档+方向盘加热",
+        "Włączcie pełko" to "主驾座椅加热1档+方向盘加热",
+        "Łącz ciepełko" to "主驾座椅加热1档+方向盘加热",
         "Dawaj ciepełko oba fotele" to "主驾座椅加热1档+副驾座椅加热1档+方向盘加热",
         "Dawaj ciepelko oba fotele" to "主驾座椅加热1档+副驾座椅加热1档+方向盘加热",
         // Seats.

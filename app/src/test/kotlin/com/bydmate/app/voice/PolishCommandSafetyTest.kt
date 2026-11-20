@@ -91,6 +91,15 @@ class PolishCommandSafetyTest {
         }
     }
 
+    @Test fun misheard_heat_shortcuts_do_not_bypass_refusal_rules() {
+        for (text in listOf("dawajcie pelko", "wlacz ciepelko", "wlaczcie pelko", "lacz ciepelko", "laczcie pelko")) {
+            assertRefused(NluRefusal.NEGATED, "nie $text")
+            assertRefused(NluRefusal.QUOTED, "powiedział $text")
+            assertRefused(NluRefusal.PARTIAL, "$text i")
+            assertEquals(ParseResult.Unrecognized, NluParser.parse("$text teraz", VoiceLanguage.PL))
+        }
+    }
+
     @Test fun incomplete_or_compound_local_navigation_does_not_become_a_destination() {
         assertEquals(NluVerdict.Refused(NluRefusal.NAV_INCOMPLETE), verdict("nawiguj do"))
         assertEquals(NluVerdict.Refused(NluRefusal.NAV_INCOMPLETE), verdict("prowadź na"))

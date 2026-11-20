@@ -172,7 +172,7 @@ object PolishVoiceTextRules : VoiceTextRules {
     // Whole words only: "jedz" as a prefix would take "jedzenie", "połącz" would take "połączenie".
     // The call verbs are here so "nie dzwoń do mamy" is refused, never handed to the assistant.
     private val VERB_WORDS = setOf(
-        "prowadź", "prowadz", "jedź", "jedz", "jedźmy", "jedzmy", "łącz", "lacz",
+        "prowadź", "prowadz", "jedź", "jedz", "jedźmy", "jedzmy", "łącz", "lacz", "łączcie", "laczcie", "dawaj", "dawajcie",
         "zadzwoń", "zadzwon", "zadzwonić", "zadzwonic", "dzwoń", "dzwon", "połącz", "polacz",
     )
 
@@ -216,5 +216,14 @@ object PolishVoiceTextRules : VoiceTextRules {
 }
 
 /** Shortcut words identify a command for refusal checks; only the dictionary can execute it. */
-private fun isHeatingShortcut(tokens: List<String>): Boolean =
-    "dawaj" in tokens && tokens.any { it == "ciepełko" || it == "ciepelko" }
+private val HEAT_VERBS = setOf("dawaj", "włącz", "wlacz", "łącz", "lacz")
+private val SPLIT_HEAT_VERBS = setOf("dawajcie", "włączcie", "wlaczcie", "łączcie", "laczcie")
+
+private fun isHeatingShortcut(tokens: List<String>): Boolean = tokens.zipWithNext().any { (verb, noun) ->
+    val commandVerb = verb.removePrefix("nie")
+    when (noun) {
+        "ciepełko", "ciepelko" -> commandVerb in HEAT_VERBS
+        "pełko", "pelko" -> commandVerb in SPLIT_HEAT_VERBS
+        else -> false
+    }
+}

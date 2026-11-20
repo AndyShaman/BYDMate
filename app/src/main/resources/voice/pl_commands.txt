@@ -247,6 +247,8 @@ solo (silną|silna|mocną|mocna) <blow> {seat} => {seat}座椅通风3档
 <off> <blow> {seat} => {seat}座椅通风关闭
 
 dawaj (ciepełko|ciepelko) => 主驾座椅加热1档 + 方向盘加热
+(włącz|wlacz|łącz|lacz) (ciepełko|ciepelko) => 主驾座椅加热1档 + 方向盘加热
+(dawajcie|włączcie|wlaczcie|łączcie|laczcie) (pełko|pelko) => 主驾座椅加热1档 + 方向盘加热
 dawaj (ciepełko|ciepelko) oba fotele => 主驾座椅加热1档 + 副驾座椅加热1档 + 方向盘加热
 
 # Driver seat massage: local-only (CommandTranslator.LOCAL_VOICE_ONLY). Driver seat, on/off only.
