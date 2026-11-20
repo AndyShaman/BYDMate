@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, chmod, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { HOST, HASH, TOKEN, UUID, DIGEST, validateBatch } from './protocol.mjs';
+import { HOST, HASH, TOKEN, UUID, DIGEST, parseBatchJson } from './protocol.mjs';
 
 export const MAX_BODY_BYTES = 64 * 1024;
 export const MAX_DATA_BYTES = 100 * 1024 * 1024;
@@ -95,7 +95,7 @@ export async function createReceiver({ dataDir, tokensFile, host = HOST, logger 
       const digest = `sha256=${sha256(body)}`;
       if (digest !== claimedDigest) return reply(400, 'digest');
       let batch;
-      try { batch = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body)); validateBatch(batch); }
+      try { batch = parseBatchJson(new TextDecoder('utf-8', { fatal: true }).decode(body)); }
       catch { return reply(400, 'schema'); }
       if (batch.batchId !== claimedId) return reply(400, 'batch_id');
       await serial(async () => {

@@ -147,6 +147,38 @@ function event(value) {
   if (Object.hasOwn(value, 'requestId')) matches(value.requestId, UUID);
 }
 function events(value) { requireValid(Array.isArray(value)); value.forEach(event); }
+
+export function parseBatchJson(json) {
+  const batch = JSON.parse(json);
+  // With syntax already checked, a string followed by a colon is an object key.
+  // Scan the original text because JSON.parse discards earlier duplicate members.
+  const objectKeys = [];
+  for (let index = 0; index < json.length; index++) {
+    const char = json[index];
+    if (char === '{') {
+      objectKeys.push(new Set());
+    } else if (char === '}') {
+      objectKeys.pop();
+    } else if (char === '"') {
+      const start = index++;
+      while (json[index] !== '"') {
+        if (json[index] === '\\') index++;
+        index++;
+      }
+      let next = index + 1;
+      while (/[ \t\r\n]/.test(json[next])) next++;
+      if (json[next] === ':') {
+        const key = JSON.parse(json.slice(start, index + 1));
+        const keys = objectKeys.at(-1);
+        requireValid(!keys.has(key));
+        keys.add(key);
+      }
+    }
+  }
+  validateBatch(batch);
+  return batch;
+}
+
 export function validateBatch(value) {
   object(value, ['schemaVersion', 'batchId', 'createdAtMs', 'app', 'environment', 'logcat', 'events', 'counters']);
   requireValid(value.schemaVersion === 1); matches(value.batchId, UUID); integer(value.createdAtMs);

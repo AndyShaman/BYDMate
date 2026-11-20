@@ -218,6 +218,37 @@ test('all invalid schema/typed fixtures rejected before persistence', async t =>
   for (const body of rejectedBatchJson) assert.equal((await f.send(body)).status, 400, body);
   assert.equal((await f.send('{')).status, 400); assert.deepEqual(await records(f.dataDir), []);
 });
+test('duplicate JSON keys are rejected before persistence', async t => {
+  const cases = {
+    'batch object': acceptedBatchJson.replace('"schemaVersion":1', '"schemaVersion":2,"schemaVersion":1'),
+    'nested object': acceptedBatchJson.replace('"microphone":true', '"microphone":false,"microphone":true'),
+    'escaped batch key': acceptedBatchJson.replace('"schemaVersion":1', '"schemaVersion":2,"schema\\u0056ersion" : 1'),
+    'escaped key in an array element': acceptedBatchJson.replace('"backend":"local_asr"',
+      '"back\\u0065nd":"openclaw","backend":"local_asr"')
+  };
+  for (const [name, body] of Object.entries(cases)) {
+    await t.test(name, async t => {
+      const f = await fixture(t);
+      assert.deepEqual(JSON.parse(body), JSON.parse(acceptedBatchJson));
+      assert.deepEqual(await f.send(body), { status: 400, body: {} });
+      assert.equal(f.logs.at(-1).reason, 'schema');
+      assert.deepEqual(await readdir(f.dataDir), []);
+    });
+  }
+});
+test('separate JSON objects can reuse keys with escaped spellings and values', async t => {
+  const f = await fixture(t);
+  // Both events have a backend field. Escape one spelling and its value on the wire.
+  const body = acceptedBatchJson.replace('"backend":"local_asr"', '"back\\u0065nd" : "local\\u005fasr"');
+  assert.deepEqual(JSON.parse(body), JSON.parse(acceptedBatchJson));
+  const expected = { status: 200, body: { batchId: id, digest: 'sha256=' + hash(body) } };
+  assert.deepEqual(await f.send(body), expected);
+  assert.deepEqual(await f.send(body), expected);
+  const files = await records(f.dataDir);
+  assert.equal(files.length, 1);
+  const record = JSON.parse(await readFile(path.join(f.dataDir, files[0]), 'utf8'));
+  assert.equal(Buffer.from(record.body, 'base64').toString(), body);
+});
 test('digest, UUID header mismatch and 64 KiB limit rejected before persistence', async t => {
   const f = await fixture(t);
   for (const digest of ['sha256=' + '0'.repeat(64), hash(acceptedBatchJson), 'sha256=' + 'A'.repeat(64)])
