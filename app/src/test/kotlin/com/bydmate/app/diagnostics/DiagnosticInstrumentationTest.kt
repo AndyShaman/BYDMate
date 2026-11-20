@@ -1,0 +1,244 @@
+package com.bydmate.app.diagnostics
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.bydmate.app.data.automation.ActionDispatcher
+import com.bydmate.app.data.automation.DispatchResult
+import com.bydmate.app.data.local.dao.RuleDao
+import com.bydmate.app.data.local.entity.ActionDef
+import com.bydmate.app.util.appStringsOver
+import com.bydmate.app.voice.AgentIdentity
+import com.bydmate.app.voice.AgentPersona
+import com.bydmate.app.voice.AssistantReply
+import com.bydmate.app.voice.AudioCapture
+import com.bydmate.app.voice.ContinuousAsrEvent
+import com.bydmate.app.voice.MicFrame
+import com.bydmate.app.voice.PolishVoiceControllerTest.FakeContinuousAsr
+import com.bydmate.app.voice.TtsEngine
+import com.bydmate.app.voice.VoiceAssistant
+import com.bydmate.app.voice.VoiceAutomationResolver
+import com.bydmate.app.voice.VoiceController
+import com.bydmate.app.voice.VoiceEarcon
+import com.bydmate.app.voice.VoiceGate
+import com.bydmate.app.voice.VoiceJournal
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29])
+class DiagnosticInstrumentationTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val active = File(context.noBackupFilesDir, "diagnostic-active/active")
+    private val prefs = context.getSharedPreferences(DiagnosticLogCapture.PREFS, Context.MODE_PRIVATE)
+    private val queueDirectory = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "voice-diagnostics").toFile()
+    private val queue = DiagnosticUploadQueue(queueDirectory)
+    private val capture = DiagnosticLogCapture(context, queue, mockk(relaxed = true))
+    private val asr = FakeContinuousAsr()
+    private val journal = VoiceJournal()
+    private val assistant = mockk<VoiceAssistant>()
+    private val dispatch = mockk<ActionDispatcher>()
+    private val earcon = mockk<VoiceEarcon>(relaxed = true)
+    private lateinit var controller: VoiceController
+
+    @Before fun start() {
+        prefs.edit().putBoolean(DiagnosticLogCapture.AUTOMATIC, true)
+            .putInt(DiagnosticLogCapture.CONSENT_VERSION, DiagnosticLogCapture.EXPANDED_VERSION).commit()
+        capture.start()
+        val audio = mockk<AudioCapture>(relaxed = true)
+        every { audio.captureSession(any(), any<(ShortArray) -> Any?>()) } answers {
+            val mark = secondArg<(ShortArray) -> Any?>()
+            flow {
+                val samples = shortArrayOf(0)
+                emit(MicFrame(samples, mark(samples)))
+                awaitCancellation()
+            }
+        }
+        val gate = mockk<VoiceGate>(relaxed = true)
+        every { gate.isEnabled() } returns true
+        every { gate.vehicleSnapshot() } returns null
+        every { gate.snapshotAgeMs() } returns null
+        val tts = mockk<TtsEngine>(relaxed = true)
+        every { tts.speaking } returns MutableStateFlow(false)
+        every { assistant.isEnabled() } returns true
+        coEvery { dispatch.dispatch(any<ActionDef>(), any()) } returns DispatchResult(true)
+        controller = VoiceController(
+            audio, dispatch, earcon, gate, mockk(relaxed = true),
+            VoiceAutomationResolver(mockk<RuleDao> { coEvery { getEnabled() } returns emptyList() }),
+            mockk(relaxed = true), context, tts, journal, asr,
+            agentIdentity = { AgentIdentity("", AgentPersona.NAVIGATOR) },
+            appStrings = appStringsOver(context), aliasCoordinator = mockk(),
+            assistant = assistant, diagnosticCapture = capture,
+        )
+        controller.onPttPressed()
+    }
+
+    @After fun stop() {
+        controller.onPttPressed()
+        capture.stop()
+        prefs.edit().clear().commit()
+    }
+
+    @Test fun repeatedHeatOutcomesAreRecoverableAtAcknowledgement() = runBlocking {
+        val observed = LinkedBlockingQueue<String>()
+        every { earcon.ok() } answers {
+            if (!controller.listening.value) observed.add(activeText())
+        }
+        val speech = "Podgrzej fotel kierowcy"
+        say(speech)
+        val first = events(observed.poll(5, TimeUnit.SECONDS).orEmpty()).commands()
+        assertEquals("First acknowledgement must follow private spool append", 1, first.size)
+        assertEquals("local", first.single().getString("route"))
+        assertEquals("heating", first.single().getString("action"))
+        assertEquals("success", first.single().getString("outcome"))
+        say(speech)
+        val snapshot = observed.poll(5, TimeUnit.SECONDS).orEmpty()
+        val second = events(snapshot).commands()
+        assertEquals(2, second.size)
+        assertNotEquals(second[0].getString("occurrenceId"), second[1].getString("occurrenceId"))
+        assertNotEquals(second[0].getString("requestId"), second[1].getString("requestId"))
+        assertFalse(snapshot.contains(speech))
+        assertFalse(snapshot.contains("主驾座椅加热1档"))
+        assertTrue(second.all { it.getLong("durationMs") in 0L..300_000L })
+        assertEquals(second.map { it.getString("requestId") }, events(snapshot)
+            .filter { it.optString("state") == "processing" }.map { it.getString("requestId") })
+        assertTrue(queue.bodies().isEmpty())
+
+        // Reopen exactly the private bytes observed at publication with a fresh spool.
+        // Let its normal expiry timer seal the group after the simulated restart.
+        val recoveredDirectory = File(queueDirectory, "recovered-active").apply { mkdir() }
+        File(recoveredDirectory, "active").writeText(snapshot)
+        var now = snapshot.lineSequence().first().toLong()
+        val recoveredQueue = DiagnosticUploadQueue(File(queueDirectory, "recovered-queue"), clock = { now })
+        val recovered = DiagnosticActiveSpool(recoveredDirectory, recoveredQueue, clock = { now })
+        recovered.recover()
+        assertTrue(recoveredQueue.bodies().isEmpty())
+        now += DiagnosticBatcher.INTERVAL_MS
+        recovered.tick()
+        val recoveredEvents = diagnosticEntries(recoveredQueue.bodies().single())
+        val recoveredCommands = (0 until recoveredEvents.length()).map(recoveredEvents::getJSONObject).commands()
+        assertEquals(second.map { it.getString("occurrenceId") }, recoveredCommands.map { it.getString("occurrenceId") })
+    }
+
+    @Test fun refusalAndDispatchFailureKeepFixedOutcomes() = runBlocking {
+        say("nie otwieraj okna")
+        await { journal.entries.value.size == 1 }
+        coEvery { dispatch.dispatch(any<ActionDef>(), any()) } returns DispatchResult(false, "PRIVATE failure text")
+        say("Podgrzej fotel kierowcy")
+        await { journal.entries.value.size == 2 }
+        val outcomes = commands()
+        assertEquals(listOf("refused", "failure"), outcomes.map { it.getString("outcome") })
+        assertEquals("command_negated", outcomes.first().getString("refusalReason"))
+        assertFalse(active.readText().contains("PRIVATE"))
+    }
+
+    @Test fun cancelledAssistantAndLaterAnswerKeepTheirOwnRequests() = runBlocking {
+        coEvery { assistant.ask(any(), any()) } returnsMany listOf(
+            AssistantReply.Aborted, AssistantReply.Answer("PRIVATE answer"),
+        )
+        say("jaką książkę polecasz")
+        await { journal.entries.value.size == 1 }
+        say("jak się masz")
+        await { journal.entries.value.size == 2 }
+        val outcomes = commands()
+        assertEquals(listOf("cancelled", "success"), outcomes.map { it.getString("outcome") })
+        assertTrue(outcomes.all { it.getString("route") == "assistant" })
+        assertNotEquals(outcomes[0].getString("requestId"), outcomes[1].getString("requestId"))
+        assertFalse(active.readText().contains("PRIVATE"))
+    }
+
+    @Test fun aLateReplyFromCancelledRoutingCannotSettleTheNextRequest() = runBlocking {
+        val asked = CompletableDeferred<Unit>()
+        val late = CompletableDeferred<AssistantReply>()
+        coEvery { assistant.ask(any(), any()) } coAnswers {
+            asked.complete(Unit)
+            withContext(NonCancellable) { late.await() }
+        }
+        say("jaką książkę polecasz")
+        withTimeout(5000) { asked.await() }
+        checkNotNull(controller.routingJobForTest()).cancel()
+        late.complete(AssistantReply.Answer("PRIVATE late answer"))
+        await { commands().size == 1 }
+        say("Podgrzej fotel kierowcy")
+        await { journal.entries.value.size == 1 }
+        val outcomes = commands()
+        assertEquals(listOf("assistant", "local"), outcomes.map { it.getString("route") })
+        assertEquals(listOf("cancelled", "success"), outcomes.map { it.getString("outcome") })
+        assertNotEquals(outcomes[0].getString("requestId"), outcomes[1].getString("requestId"))
+    }
+
+    @Test fun utteranceWithoutWordsEndsWithOneNoMatch() = runBlocking {
+        say("...")
+        await { journal.entries.value.size == 1 }
+        assertEquals("unrecognized", commands().single().getString("route"))
+        assertEquals("no_match", commands().single().getString("outcome"))
+    }
+
+    @Test fun legacyConsentOmitsExpandedEventsAndRequestIds() = runBlocking {
+        prefs.edit().remove(DiagnosticLogCapture.CONSENT_VERSION).commit()
+        say("Podgrzej fotel kierowcy")
+        await { journal.entries.value.size == 1 }
+        await { events(activeText()).any { it.optString("state") == "stopped" } }
+        assertTrue(commands().isEmpty())
+        assertTrue(events(activeText()).none { it.has("requestId") })
+    }
+
+    @Test fun anAssistantResultFromAnOldConsentSessionCannotEnterTheNewSpool() = runBlocking {
+        val asked = CompletableDeferred<Unit>()
+        val result = CompletableDeferred<AssistantReply>()
+        coEvery { assistant.ask(any(), any()) } coAnswers { asked.complete(Unit); result.await() }
+        say("jaką książkę polecasz")
+        withTimeout(5000) { asked.await() }
+        val original = capture.currentSession()
+        prefs.edit().putBoolean(DiagnosticLogCapture.AUTOMATIC, false).commit()
+        prefs.edit().putBoolean(DiagnosticLogCapture.AUTOMATIC, true).commit()
+        assertNotEquals(original, capture.currentSession())
+        result.complete(AssistantReply.Answer("PRIVATE answer"))
+        await { journal.entries.value.size == 1 }
+        say("Podgrzej fotel kierowcy")
+        await { journal.entries.value.size == 2 }
+        assertEquals(listOf("local"), commands().map { it.getString("route") })
+    }
+
+    private suspend fun say(text: String) {
+        await { controller.listening.value && asr.events.subscriptionCount.value > 0 }
+        assertTrue(asr.events.tryEmit(ContinuousAsrEvent.Utterance(text)))
+    }
+
+    private suspend fun await(condition: () -> Boolean) = withTimeout(5000) {
+        while (!condition()) delay(5)
+    }
+
+    private fun activeText(): String =
+        try { active.readText() } catch (_: java.io.FileNotFoundException) { "" }
+
+    private fun events(snapshot: String): List<JSONObject> = snapshot.substringBeforeLast('\n', "")
+        .lineSequence().filter { it.startsWith("e{") }.map { JSONObject(it.drop(1)) }.toList()
+
+    private fun List<JSONObject>.commands(): List<JSONObject> = filter { it.getString("type") == "voice.command" }
+
+    private fun commands(): List<JSONObject> = events(activeText()).commands()
+}

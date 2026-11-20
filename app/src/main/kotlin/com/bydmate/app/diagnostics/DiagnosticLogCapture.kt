@@ -12,14 +12,18 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -103,6 +107,11 @@ class DiagnosticLogCapture @Inject constructor(
 
     /** Hold the session before dispatch, so a late result cannot enter a later capture session. */
     @Synchronized fun currentSession(): Session? = session?.takeIf(::isCurrent)
+
+    /** The accepted utterance owns this handle until it publishes its one terminal result. */
+    internal fun beginVoiceRequest(): VoiceRequest? = currentSession()
+        ?.takeIf { it.consent == DiagnosticConsent.EXPANDED }
+        ?.let { VoiceRequest(this, it) }
 
     /** True when the outcome or intent is synced. The caller owns action execution on false. */
     suspend fun appendOccurrence(session: Session, event: () -> RemoteDiagnosticEvent?): Boolean {
@@ -206,6 +215,96 @@ class DiagnosticLogCapture @Inject constructor(
     }
     private fun notificationAccess(): Boolean = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
         ?.split(':')?.any { it.substringBefore('/') == context.packageName } == true
+}
+
+internal enum class VoiceAction {
+    HEATING, CLIMATE, VEHICLE_CONTROL, VEHICLE_QUERY, VOLUME, MEDIA, NAVIGATION, CALL, AUTOMATION, ALIAS, COMPOUND, OTHER
+}
+
+internal enum class VoiceOutcome { SUCCESS, FAILURE, CANCELLED, NO_MATCH, HANDED_OFF }
+
+internal class VoiceRequest(
+    private val capture: DiagnosticLogCapture,
+    private val session: DiagnosticLogCapture.Session,
+) {
+    private val occurrenceId = UUID.randomUUID().toString()
+    private val requestId = UUID.randomUUID().toString()
+    private val startNanos = System.nanoTime()
+    private val finished = AtomicBoolean()
+    private var action: VoiceAction? = null
+    private var assistant = false
+
+    fun processing() = submit("voice.lifecycle") {
+        put("state", "processing").put("durationMs", durationMs())
+    }
+
+    fun local(action: VoiceAction) { this.action = action }
+
+    fun waitingAssistant() {
+        assistant = true
+        submit("voice.lifecycle") { put("state", "waiting_assistant").put("durationMs", durationMs()) }
+    }
+
+    suspend fun finish(outcome: VoiceOutcome, error: Throwable? = null) {
+        val category = action
+        val route = when {
+            outcome == VoiceOutcome.NO_MATCH -> "unrecognized"
+            category != null -> "local"
+            assistant -> "assistant"
+            else -> "unrecognized"
+        }
+        if (terminal(route, outcome.name.lowercase()) {
+                if (route == "local") put("action", checkNotNull(category).name.lowercase())
+            } && error != null) {
+            submit("voice.failure") {
+                put("stage", "failed").put("reason", "unknown")
+                    .put("exceptionClass", DiagnosticEmitters.exceptionClass(error))
+                    .put("durationMs", durationMs())
+            }
+        }
+    }
+
+    suspend fun refuse(code: String) {
+        val reason = code.removePrefix("gate:").takeIf { it in refusals } ?: "other"
+        terminal("refused", "refused") { put("refusalReason", reason) }
+    }
+
+    private suspend fun terminal(route: String, outcome: String, fields: JSONObject.() -> Unit): Boolean {
+        if (!finished.compareAndSet(false, true)) return false
+        val duration = durationMs()
+        val atMs = bounded(System.currentTimeMillis())
+        // Cancellation is itself a terminal result. Wait here for the existing IO writer,
+        // including when the request's job has already been cancelled.
+        return withContext(NonCancellable) {
+            capture.appendOccurrence(session) {
+                RemoteDiagnosticEventParser.parse(
+                    JSONObject().put("type", "voice.command").put("atMs", atMs)
+                        .put("occurrenceId", occurrenceId).put("requestId", requestId)
+                        .put("route", route).put("outcome", outcome).put("durationMs", duration)
+                        .apply(fields).toString(),
+                )
+            }
+        }
+    }
+
+    private fun submit(type: String, fields: JSONObject.() -> Unit) {
+        val event = RemoteDiagnosticEventParser.parse(
+            JSONObject().put("type", type).put("atMs", bounded(System.currentTimeMillis()))
+                .put("requestId", requestId).apply(fields).toString(),
+        ) ?: return
+        capture.submit(session, event)
+    }
+
+    private fun durationMs(): Long = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos).coerceIn(0, 300_000)
+
+    private companion object {
+        val refusals = setOf(
+            "command_negated", "command_quoted", "command_ambiguous", "command_partial", "command_unsupported",
+            "command_nav_incomplete", "command_call_incomplete", "speed_unknown", "park_required", "ac_temp_unknown",
+            "value_unknown", "alias_blocked", "confirm_declined", "confirm_timed_out", "confirm_unavailable",
+            "contacts_permission", "contacts_unreadable", "contact_not_found", "ai_disabled", "echo", "rule_not_found",
+        )
+    }
 }
 
 internal enum class DiagnosticConsent {

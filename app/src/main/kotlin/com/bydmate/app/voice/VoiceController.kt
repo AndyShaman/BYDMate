@@ -1,7 +1,5 @@
 package com.bydmate.app.voice
 
-import com.bydmate.app.diagnostics.DiagnosticEmitters
-
 import android.content.Context
 import android.util.Log
 import com.bydmate.app.agent.AgentOrchestrator
@@ -15,8 +13,13 @@ import com.bydmate.app.data.automation.NavigateActionMapper
 import com.bydmate.app.data.automation.VoiceFireResult
 import com.bydmate.app.R
 import com.bydmate.app.data.local.entity.ActionDef
+import com.bydmate.app.diagnostics.DiagnosticEmitters
+import com.bydmate.app.diagnostics.DiagnosticLogCapture
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
+import com.bydmate.app.diagnostics.VoiceAction
+import com.bydmate.app.diagnostics.VoiceOutcome
+import com.bydmate.app.diagnostics.VoiceRequest
 import com.bydmate.app.agent.ActionConfirmer
 import com.bydmate.app.agent.ActionOutcome
 import com.bydmate.app.agent.ConfirmResult
@@ -88,6 +91,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
     private val contacts: VoiceContacts = NoVoiceContacts,
     /** Confirms a call whose name matched only loosely (the on-screen overlay in production). */
     private val confirmer: ActionConfirmer = NoCallConfirmer,
+    private val diagnosticCapture: DiagnosticLogCapture? = null,
 ) {
     // Process-lifetime scope (@Singleton): intentionally never cancelled.
     private val scope = CoroutineScope(SupervisorJob())
@@ -129,13 +133,17 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
     private data class AcceptedRequest(
         val text: String, val decodeMs: Long, val profile: VoiceSessionProfile,
         val generation: Long, val traceId: Long, val captureClosed: CompletableDeferred<Unit>,
+        val diagnostics: VoiceRequest?,
     )
     private val requests = Channel<AcceptedRequest>(Channel.UNLIMITED)
     private var activeStatus: StatusTurnElement? = null
     private var activeRequestText: String = ""
-    private class RequestGeneration(val value: Long, val traceId: Long) : AbstractCoroutineContextElement(Key) {
+    private class RequestGeneration(val value: Long, val traceId: Long, val diagnostics: VoiceRequest?) :
+        AbstractCoroutineContextElement(Key) {
         companion object Key : CoroutineContext.Key<RequestGeneration>
     }
+
+    private suspend fun diagnostics(): VoiceRequest? = currentCoroutineContext()[RequestGeneration]?.diagnostics
 
     init {
         scope.launch {
@@ -154,13 +162,15 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                         activeRequestText = request.text
                     }
                 }
-                val context = RequestGeneration(request.generation, request.traceId) + holder
+                val context = RequestGeneration(request.generation, request.traceId, request.diagnostics) + holder
                 val job = scope.launch(context, start = CoroutineStart.LAZY) {
                     try {
+                        request.diagnostics?.processing()
                         routeUtterance(request.text, request.decodeMs)
                     } catch (t: CancellationException) {
                         throw t
                     } catch (t: Throwable) {
+                        request.diagnostics?.finish(VoiceOutcome.FAILURE, t)
                         earcon.fail()
                         _state.value = VoiceUiState.NotUnderstood(request.text)
                         statusTurn()?.finish(VoiceStage.FAILED)
@@ -174,6 +184,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                 routingJob = job
                 job.start()
                 job.join()
+                if (job.isCancelled) request.diagnostics?.finish(VoiceOutcome.CANCELLED)
                 synchronized(lifecycleLock) {
                     if (activeStatus === holder) activeStatus = null
                     routingJob = null
@@ -693,7 +704,8 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                 if (generation != intentGeneration || !listeningIntent || closed.isCompleted) return
                 stopReason = "accepted"
                 acceptedCount.incrementAndGet()
-                requests.trySend(AcceptedRequest(ev.text, decodeMs, profile, generation, traceId, closed))
+                requests.trySend(AcceptedRequest(ev.text, decodeMs, profile, generation, traceId, closed,
+                    diagnosticCapture?.beginVoiceRequest()))
             }
             throw StopAccepted
         }
@@ -778,6 +790,10 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         // would itself be noteSpoken'd and risk being echo-caught again, looping the agent's own voice.
         if (transcript == command && echoFilter.isEcho(transcript)) {
             heard(decodeMs, "echo")
+            diagnostics()?.let { request ->
+                if (transcript.none(Char::isLetterOrDigit)) request.finish(VoiceOutcome.NO_MATCH)
+                else request.refuse(VoiceRefusal.ECHO)
+            }
             record(VoiceJournalEntry(transcript = transcript, route = VoiceJournalEntry.Route.REFUSED,
                 detail = withDecodeMs(transcript, decodeMs), outcome = VoiceJournalEntry.Outcome.NOT_UNDERSTOOD,
                 reason = "Echo własnej wypowiedzi", refusal = VoiceRefusal.ECHO, asrMs = decodeMs),
@@ -897,6 +913,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
     /** Execute a resolved command and set the terminal voice UI state. decodeMs is null for the
      *  legacy one-shot path (no per-utterance decode timing there). */
     private suspend fun apply(res: Resolution, transcript: String, decodeMs: Long? = null) {
+        diagnostics()?.let { request -> res.diagnosticAction?.let(request::local) }
         when (res) {
             is Resolution.Cmd -> execute(res.commands, transcript, decodeMs, res.label)
             is Resolution.Alias -> runAlias(res.alias, transcript, decodeMs)
@@ -913,6 +930,21 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             is Resolution.None -> agentFallback(transcript, decodeMs)
         }
     }
+
+    private val Resolution.diagnosticAction: VoiceAction?
+        get() = when (this) {
+            is Resolution.Cmd -> if (commands.size > 1) VoiceAction.COMPOUND
+                else diagnosticCommandCategories[commands.singleOrNull()] ?: VoiceAction.OTHER
+            is Resolution.Alias -> VoiceAction.ALIAS
+            is Resolution.RelTemp -> VoiceAction.CLIMATE
+            is Resolution.Vol -> VoiceAction.VOLUME
+            Resolution.Music -> VoiceAction.MEDIA
+            is Resolution.Navigate, is Resolution.NavigateDestination -> VoiceAction.NAVIGATION
+            is Resolution.Call -> VoiceAction.CALL
+            is Resolution.Answer, is Resolution.Unavailable -> VoiceAction.VEHICLE_QUERY
+            is Resolution.Auto -> VoiceAction.AUTOMATION
+            is Resolution.Reject, is Resolution.None -> null
+        }
 
     /** Schedule the voice UI state's fall-back to Idle after a terminal state. Cancels any prior pending
      *  reset; the generation token + busy check guarantee a newer session's state is never
@@ -997,6 +1029,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         if (snapshot == null && commands.any {
                 ActionDispatcher.isWindowOpenCommand(it) || ActionDispatcher.isSunroofOpenCommand(it)
             }) {
+            diagnostics()?.refuse("speed_unknown")
             earcon.fail()
             val reason = speedUnknownText()
             _state.value = VoiceUiState.Blocked(reason)
@@ -1024,6 +1057,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                 break
             }
         }
+        diagnostics()?.finish(if (failReason == null) VoiceOutcome.SUCCESS else VoiceOutcome.FAILURE)
         if (failReason == null) {
             earcon.ok()
             _state.value = VoiceUiState.Done(transcript)
@@ -1051,6 +1085,11 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
     private suspend fun runAlias(alias: VoiceAlias, transcript: String, decodeMs: Long?) {
         val label = aliasLabel(alias)
         suspend fun stopped(outcome: VoiceJournalEntry.Outcome, reason: String, refusal: String) {
+            when (refusal) {
+                VoiceRefusal.DISPATCH_FAILED -> diagnostics()?.finish(VoiceOutcome.FAILURE)
+                VoiceRefusal.gate("cancelled") -> diagnostics()?.finish(VoiceOutcome.CANCELLED)
+                else -> diagnostics()?.refuse(refusal)
+            }
             earcon.fail()
             _state.value = VoiceUiState.Blocked(reason)
             statusTurn()?.finish(VoiceStage.REFUSED)
@@ -1088,6 +1127,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
     }
 
     private suspend fun aliasDone(alias: VoiceAlias, transcript: String, decodeMs: Long?, label: String) {
+        diagnostics()?.finish(VoiceOutcome.SUCCESS)
         earcon.ok()
         _state.value = VoiceUiState.Done(transcript)
         statusTurn()?.finish(VoiceStage.DONE)
@@ -1113,6 +1153,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         val fresh = gate.snapshotAgeMs()?.let { it <= ASK_MAX_SNAPSHOT_AGE_MS } == true
         val acTemp = gate.vehicleSnapshot()?.acTemp?.takeIf { fresh && it in AC_TEMP_RANGE }
         if (acTemp == null) {
+            diagnostics()?.refuse("ac_temp_unknown")
             earcon.fail()
             val reason = lines.acTempUnknown()
             _state.value = VoiceUiState.Blocked(reason)
@@ -1169,6 +1210,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
     private suspend fun dispatchCall(spokenName: String, transcript: String, decodeMs: Long?) {
         suspend fun stopped(reason: String, refusal: String) {
+            diagnostics()?.refuse(refusal)
             earcon.fail()
             _state.value = VoiceUiState.Blocked(reason)
             statusTurn()?.finish(VoiceStage.REFUSED)
@@ -1216,6 +1258,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         val action = ActionDef(command = "", displayName = contact.name, kind = "call",
             payload = JSONObject().put("phone", contact.phone).put("autoDial", true).toString())
         val result = actionDispatcher.dispatch(action, data = gate.vehicleSnapshot())
+        diagnostics()?.finish(if (result.success) VoiceOutcome.SUCCESS else VoiceOutcome.FAILURE)
         if (result.success) {
             val text = callingText(contact.name)
             earcon.ok()
@@ -1242,6 +1285,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
     private suspend fun dispatchMedia(action: ActionDef, label: String, transcript: String, decodeMs: Long?): Boolean {
         statusTurn()?.running()
         val result = actionDispatcher.dispatch(action, data = gate.vehicleSnapshot())
+        diagnostics()?.finish(if (result.success) VoiceOutcome.SUCCESS else VoiceOutcome.FAILURE)
         if (result.success) {
             earcon.ok()
             _state.value = VoiceUiState.Done(transcript)
@@ -1264,6 +1308,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
     /** A dictionary question answered from the car's readings: said and shown like any other
      *  outcome, journaled as a built-in command with the answer, so a log tells it from the agent. */
     private suspend fun answer(res: Resolution.Answer, transcript: String, decodeMs: Long? = null) {
+        diagnostics()?.finish(VoiceOutcome.SUCCESS)
         earcon.ok()
         _state.value = VoiceUiState.Done(transcript)
         statusTurn()?.finish(VoiceStage.ANSWERED)
@@ -1275,6 +1320,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
     /** A request to the car the grammar refused (negated, quoted, ambiguous, partial, unsupported).
      *  It is answered here and never leaves the device: no assistant, no agent, no dispatch. */
     private suspend fun rejectLocally(reason: String, transcript: String, decodeMs: Long?) {
+        diagnostics()?.refuse(reason)
         val text = PolishVoiceReplies.problem(PolishVoiceReplies.Problem.UNSUPPORTED)
         earcon.fail()
         _state.value = VoiceUiState.NotUnderstood(transcript)
@@ -1288,6 +1334,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
 
     /** A dictionary question whose value the car does not report (Polish): said as unavailable. */
     private suspend fun unavailable(res: Resolution.Unavailable, transcript: String, decodeMs: Long?) {
+        diagnostics()?.refuse(VoiceRefusal.VALUE_UNKNOWN)
         earcon.fail()
         _state.value = VoiceUiState.Blocked(res.text)
         statusTurn()?.finish(VoiceStage.REFUSED)
@@ -1304,9 +1351,10 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                 detail = withDecodeMs(transcript, decodeMs), outcome = outcome, reason = reason,
                 command = match.ruleName, refusal = refusal, asrMs = decodeMs)
         statusTurn()?.running()
-        when (val r = automationEngine.fireVoiceRule(ruleId, gate.vehicleSnapshot())) {
+        when (val result = automationEngine.fireVoiceRule(ruleId, gate.vehicleSnapshot())) {
             is VoiceFireResult.Fired ->
-                if (r.success) {
+                if (result.success) {
+                    diagnostics()?.finish(VoiceOutcome.SUCCESS)
                     // Fired(true) means the rule's actions were handed off to the engine's own
                     // scope, not that they already finished (they may still contain a delay);
                     // say "Wykonuję", not "Wykonano".
@@ -1316,6 +1364,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                         "NLU automation fired: ruleId=$ruleId transcript=\"$transcript\"")
                     announce("Głos", lines.running(transcript), "Wykonuję", done = true)
                 } else {
+                    diagnostics()?.finish(VoiceOutcome.FAILURE)
                     earcon.fail(); _state.value = VoiceUiState.Blocked(transcript)
                     statusTurn()?.finish(VoiceStage.REFUSED)
                     record(entry(VoiceJournalEntry.Outcome.BLOCKED, transcript, VoiceRefusal.DISPATCH_FAILED),
@@ -1323,6 +1372,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                     announce("Głos", lines.refused(transcript, transcript), "Nie udało się")
                 }
             VoiceFireResult.Confirming -> {
+                diagnostics()?.finish(VoiceOutcome.SUCCESS)
                 earcon.ok(); _state.value = VoiceUiState.Done(transcript)
                 statusTurn()?.finish(VoiceStage.CONFIRM_ON_SCREEN) // the rule runs after the confirmation
                 record(entry(VoiceJournalEntry.Outcome.OK),
@@ -1330,6 +1380,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                 announce("Głos", lines.done(transcript), "Gotowe", done = true)
             }
             VoiceFireResult.ParkRequired -> {
+                diagnostics()?.refuse("park_required")
                 // Same app-locale resolution as BlockReason.toText — the application
                 // context follows the head unit's system locale, not the app language (#162).
                 val reason = context.appLocalizedContext().getString(R.string.voice_block_park_required)
@@ -1340,6 +1391,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                 announce("Głos", lines.refused(transcript, reason), "Nie udało się")
             }
             VoiceFireResult.SpeedUnknown -> {
+                diagnostics()?.refuse("speed_unknown")
                 val reason = speedUnknownText()
                 earcon.fail(); _state.value = VoiceUiState.Blocked(reason)
                 statusTurn()?.finish(VoiceStage.REFUSED)
@@ -1348,6 +1400,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                 announce("Głos", lines.refused(transcript, reason), "Nie udało się")
             }
             VoiceFireResult.NotFound -> {
+                diagnostics()?.refuse(VoiceRefusal.RULE_NOT_FOUND)
                 earcon.fail(); _state.value = VoiceUiState.NotUnderstood(transcript)
                 statusTurn()?.finish(VoiceStage.NOT_UNDERSTOOD)
                 record(entry(VoiceJournalEntry.Outcome.NOT_UNDERSTOOD, refusal = VoiceRefusal.RULE_NOT_FOUND),
@@ -1366,6 +1419,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         // Why no local resolver took the phrase: the agent entries below carry it.
         val why = turn.agentReason ?: VoiceRefusal.UNRECOGNIZED
         if (transcript.isBlank()) {
+            diagnostics()?.finish(VoiceOutcome.NO_MATCH)
             earcon.fail()
             _state.value = VoiceUiState.NotUnderstood(transcript)
             statusTurn()?.finish(VoiceStage.NOT_UNDERSTOOD)
@@ -1376,6 +1430,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             return
         }
         if (polish) return assistantFallback(transcript, decodeMs, why)
+        diagnostics()?.waitingAssistant()
         val streamed = mutableListOf<String>()
         var r: AgentResult? = null
         coroutineScope {
@@ -1392,6 +1447,12 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             askJob.start()
             askJob.join()
         }
+        diagnostics()?.finish(when (r) {
+            null -> VoiceOutcome.CANCELLED
+            AgentResult.Disabled -> VoiceOutcome.NO_MATCH
+            is AgentResult.Error -> VoiceOutcome.FAILURE
+            is AgentResult.Answer -> VoiceOutcome.SUCCESS
+        })
         captureIdle.first { it }
         val result = r ?: run {
         // Barge-in: the streamed half-sentence in the "Asystent: …" row belongs to an answer
@@ -1462,6 +1523,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
      */
     private suspend fun assistantFallback(transcript: String, decodeMs: Long?, why: String) {
         if (!assistant.isEnabled()) {
+            diagnostics()?.refuse(VoiceRefusal.AI_DISABLED)
             val text = PolishVoiceReplies.problem(PolishVoiceReplies.Problem.AI_DISABLED)
             earcon.fail(); _state.value = VoiceUiState.NotUnderstood(transcript)
             statusTurn()?.finish(VoiceStage.NOT_UNDERSTOOD)
@@ -1472,7 +1534,9 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                 announce("Głos", text, text)
             return
         }
+        diagnostics()?.waitingAssistant()
         val turnResult = awaitAssistantReply(transcript)
+        diagnostics()?.finish(turnResult.diagnosticOutcome())
         captureIdle.first { it }
         val result = turnResult.reply
         val action = turnResult.action
@@ -1569,7 +1633,19 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
 
     /** One assistant turn: the reply, the handler's result for a proposal (null until it settles) and whether
      *  the ask job was cancelled (barge-in, local priority or hard stop) by the time it ended. */
-    private class AssistantTurn(val reply: AssistantReply?, val action: AssistantActionResult?, val cancelled: Boolean)
+    private class AssistantTurn(val reply: AssistantReply?, val action: AssistantActionResult?, val cancelled: Boolean) {
+        fun diagnosticOutcome(): VoiceOutcome = when (action) {
+            is AssistantActionResult.Spoken ->
+                if (action.outcome == VoiceJournalEntry.Outcome.OK) VoiceOutcome.SUCCESS else VoiceOutcome.FAILURE
+            is AssistantActionResult.AliasPresented -> VoiceOutcome.HANDED_OFF
+            AssistantActionResult.Silent -> VoiceOutcome.CANCELLED
+            null -> when (reply) {
+                is AssistantReply.Answer -> VoiceOutcome.SUCCESS
+                is AssistantReply.Problem -> VoiceOutcome.FAILURE
+                null, AssistantReply.Aborted, is AssistantReply.Proposal -> VoiceOutcome.CANCELLED
+            }
+        }
+    }
 
     private suspend fun awaitAssistantReply(transcript: String): AssistantTurn {
         var reply: AssistantReply? = null
@@ -1654,6 +1730,25 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
 
         // The AC setpoint the car accepts; a reading outside it is not a setpoint to step from.
         private val AC_TEMP_RANGE = 16..33
+
+        private val diagnosticCommandCategories by lazy {
+            buildMap {
+                VoiceCatalog.ALL.forEach { spec ->
+                    val category = when (spec.device) {
+                        DeviceSlot.SEAT_DRIVER_HEAT, DeviceSlot.SEAT_PASSENGER_HEAT, DeviceSlot.MIRROR_HEAT,
+                        DeviceSlot.STEERING_HEAT -> VoiceAction.HEATING
+                        DeviceSlot.AC_AUTO, DeviceSlot.AC_AUTO_MODE, DeviceSlot.AC_FLOW, DeviceSlot.AC_FAN,
+                        DeviceSlot.AC_TEMP, DeviceSlot.AC_RECIRC_INNER, DeviceSlot.AC_RECIRC_OUTER,
+                        DeviceSlot.DEFROST_FRONT, DeviceSlot.SEAT_DRIVER_VENT, DeviceSlot.SEAT_PASSENGER_VENT ->
+                            VoiceAction.CLIMATE
+                        else -> VoiceAction.VEHICLE_CONTROL
+                    }
+                    val range = spec.value
+                    if (range == null) put(spec.command(null), category)
+                    else (range.min..range.max).forEach { put(spec.command(it), category) }
+                }
+            }
+        }
 
         // Journal "command" of a turn the Polish assistant answered or failed.
         private const val ASSISTANT_LABEL = "openclaw"
