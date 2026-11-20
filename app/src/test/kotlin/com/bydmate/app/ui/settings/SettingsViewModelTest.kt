@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.data.automation.RouteNavigatorUris
+import com.bydmate.app.diagnostics.DiagnosticLogCapture
+import com.bydmate.app.diagnostics.DiagnosticUploadQueue
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.diagnostics.TraceRecorder
@@ -53,9 +55,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import okhttp3.OkHttpClient
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -296,6 +300,7 @@ class SettingsViewModelTest {
         }
 
     private inner class ViewModelOptions {
+        var diagnosticCapture: DiagnosticLogCapture? = null
         var updateChecker: UpdateChecker? = null
         var ttsModelManager: com.bydmate.app.voice.TtsModelManager? = null
         var ttsEngine: com.bydmate.app.voice.TtsEngine? = null
@@ -447,8 +452,38 @@ class SettingsViewModelTest {
             openClawAssistant = options.openClawAssistant,
             openClawConnectionCoordinator = options.openClawConnectionCoordinator,
             remoteDiagnostics = mockk(relaxed = true),
+            diagnosticCapture = options.diagnosticCapture,
             assistantProbe = options.assistantProbe,
         )
+    }
+
+    @Test
+    fun settingsSaveWritesFixedOutcome() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences(DiagnosticLogCapture.PREFS, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(DiagnosticLogCapture.AUTOMATIC, true)
+            .putInt(DiagnosticLogCapture.CONSENT_VERSION, DiagnosticLogCapture.EXPANDED_VERSION).commit()
+        val queue = DiagnosticUploadQueue(java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "settings-diagnostics").toFile())
+        val capture = DiagnosticLogCapture(context, queue, mockk(relaxed = true))
+        capture.start()
+        try {
+            val vm = buildViewModel { diagnosticCapture = capture }
+            vm.saveUnits("synthetic-setting-value")
+            advanceUntilIdle()
+            capture.awaitIdle()
+            advanceUntilIdle()
+            capture.awaitIdle()
+            val events = File(context.noBackupFilesDir, "diagnostic-active/active").takeIf { it.exists() }
+                ?.readLines().orEmpty().filter { it.startsWith("e{") }.map { JSONObject(it.drop(1)) }
+                .filter { it.getString("type") == "app.action" }
+            assertEquals(listOf("started", "success"), events.map { it.getString("outcome") })
+            assertEquals(listOf("units", "units"), events.map { it.getString("target") })
+            assertEquals(1, events.map { it.getString("occurrenceId") }.distinct().size)
+            assertTrue(events.none { "synthetic-setting-value" in it.toString() })
+        } finally {
+            capture.stop()
+            prefs.edit().clear().commit()
+        }
     }
 
     // --- Tests ---

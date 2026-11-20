@@ -1,5 +1,9 @@
 package com.bydmate.app.data.automation
 
+import com.bydmate.app.diagnostics.AppDiagnosticAction
+import com.bydmate.app.diagnostics.DiagnosticLogCapture
+import com.bydmate.app.diagnostics.DiagnosticOutcome
+import com.bydmate.app.diagnostics.record
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.SearchManager
@@ -83,6 +87,7 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
     private val splitSessionManager: SplitSessionManager,
     private val appStrings: AppStrings,
     private val telegramReporter: dagger.Lazy<TelegramReporter>,
+    private val diagnosticCapture: DiagnosticLogCapture? = null,
 ) {
     companion object {
         private const val TAG = "ActionDispatcher"
@@ -673,7 +678,12 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         createUserChannels()
     }
 
-    suspend fun dispatch(action: ActionDef, data: DiParsData?): DispatchResult = try {
+    suspend fun dispatch(action: ActionDef, data: DiParsData?): DispatchResult =
+        diagnosticCapture?.beginAppAction(AppDiagnosticAction.DISPATCH, action.kind).record(
+            outcome = { if (it.success) DiagnosticOutcome.SUCCESS else DiagnosticOutcome.FAILURE },
+        ) { dispatchAction(action, data) }
+
+    private suspend fun dispatchAction(action: ActionDef, data: DiParsData?): DispatchResult = try {
         when (action.kind) {
             "param" -> dispatchParam(action, data)
             "notification", "notification_silent", "notification_sound" -> showNotification(action)

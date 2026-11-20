@@ -133,6 +133,9 @@ internal object ExpandedDiagnosticEvents {
         "backup" to setOf("configuration"),
         "restore" to setOf("configuration"),
     )
+    internal fun appActionTarget(action: String, target: String): String =
+        target.takeIf { it in actionTargets.getValue(action) } ?: "other"
+
     private val lifecycleCategories = mapOf(
         "process_start" to setOf("application"),
         "service_start" to setOf("tracking_service"),

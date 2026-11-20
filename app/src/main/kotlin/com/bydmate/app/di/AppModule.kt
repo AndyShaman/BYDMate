@@ -724,6 +724,7 @@ object AppModule {
         db: AppDatabase,
         strings: com.bydmate.app.util.AppStrings,
         usageLiveBridge: com.bydmate.app.data.repository.UsageLiveBridge,
+        diagnosticCapture: com.bydmate.app.diagnostics.DiagnosticLogCapture,
     ): BackupManager = BackupManager(
         context = ctx,
         appDatabase = db,
@@ -731,6 +732,7 @@ object AppModule {
         prefsFileNames = BackupManager.PREFS_FILES,
         excludedPrefsKeys = BackupManager.EXCLUDED_PREFS_KEYS,
         usageLiveBridge = usageLiveBridge,
+        diagnosticCapture = diagnosticCapture,
     )
 
     @Provides

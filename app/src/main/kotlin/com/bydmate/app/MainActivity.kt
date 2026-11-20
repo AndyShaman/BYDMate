@@ -1,5 +1,7 @@
 package com.bydmate.app
 
+import com.bydmate.app.diagnostics.DiagnosticLogCapture
+import com.bydmate.app.diagnostics.DiagnosticOutcome
 import android.Manifest
 import android.content.Context
 import android.content.SharedPreferences
@@ -41,6 +43,7 @@ class MainActivity : AppCompatActivity() {
 
     @Inject lateinit var settingsRepository: SettingsRepository
     @Inject lateinit var updateChecker: UpdateChecker
+    @Inject lateinit var diagnosticCapture: DiagnosticLogCapture
     private val postRestoreViewModel: PostRestoreViewModel by viewModels()
 
     companion object {
@@ -122,6 +125,7 @@ class MainActivity : AppCompatActivity() {
                     AppNavigation(
                         settingsRepository = settingsRepository,
                         updateChecker = updateChecker,
+                        diagnosticCapture = diagnosticCapture,
                     )
                     PostRestoreDialog(postRestoreViewModel)
                 }
@@ -202,6 +206,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (denied.isNotEmpty()) {
                     Log.w(TAG, "Starting TrackingService with denied permissions: $denied")
+                    diagnosticCapture.submitLifecycle(diagnosticCapture.currentSession(), "dependency",
+                        DiagnosticOutcome.UNAVAILABLE, "permissions")
                 }
                 // Now request background location (must be after fine location)
                 requestBackgroundLocationIfNeeded()

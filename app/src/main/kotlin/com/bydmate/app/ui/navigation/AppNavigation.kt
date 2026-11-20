@@ -1,5 +1,10 @@
 package com.bydmate.app.ui.navigation
 
+import com.bydmate.app.diagnostics.AppDiagnosticAction
+import com.bydmate.app.diagnostics.DiagnosticLogCapture
+import com.bydmate.app.diagnostics.DiagnosticOutcome
+import com.bydmate.app.diagnostics.record
+import androidx.navigation.NavOptionsBuilder
 import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -93,9 +98,28 @@ enum class Screen(val route: String, val labelRes: Int, val icon: ImageVector) {
 @Composable
 fun AppNavigation(
     settingsRepository: SettingsRepository,
-    updateChecker: UpdateChecker
+    updateChecker: UpdateChecker,
+    diagnosticCapture: DiagnosticLogCapture? = null,
 ) {
     val navController = rememberNavController()
+    val navigationScope = rememberCoroutineScope()
+
+    fun recordNavigation(target: String, navigate: () -> DiagnosticOutcome) {
+        val occurrence = diagnosticCapture?.beginAppAction(AppDiagnosticAction.NAVIGATE, target)
+        if (occurrence == null) navigate()
+        else navigationScope.launch { occurrence.record(started = true, outcome = { it }, block = navigate) }
+    }
+
+    fun navigate(route: String, options: NavOptionsBuilder.() -> Unit = {}) =
+        recordNavigation(route) {
+            navController.navigate(route, options)
+            DiagnosticOutcome.SUCCESS
+        }
+
+    fun navigateBack() = recordNavigation(navController.previousBackStackEntry?.destination?.route ?: "other") {
+        if (navController.popBackStack()) DiagnosticOutcome.SUCCESS else DiagnosticOutcome.SKIPPED
+    }
+
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
 
@@ -216,7 +240,7 @@ fun AppNavigation(
                             selected = currentDestination?.hierarchy?.any { it.route == screen.route } == true,
                             onClick = {
                                 Trace.event(TraceArea.USER, "tab", "to" to screen.route)
-                                navController.navigate(screen.route) {
+                                navigate(screen.route) {
                                     popUpTo(navController.graph.findStartDestination().id) {
                                         saveState = true
                                     }
@@ -245,7 +269,7 @@ fun AppNavigation(
             composable("welcome") {
                 WelcomeScreen(
                     onComplete = {
-                        navController.navigate("dashboard") {
+                        navigate("dashboard") {
                             popUpTo("welcome") { inclusive = true }
                         }
                     }
@@ -263,62 +287,70 @@ fun AppNavigation(
                     }
                 }
                 DashboardScreen(
-                    onOpenTechPanel = { navController.navigate("tech_panel") },
+                    onOpenTechPanel = { navigate("tech_panel") },
                     onOpenTrips = {
-                        navController.navigate(Screen.Trips.route) {
+                        navigate(Screen.Trips.route) {
                             popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                             launchSingleTop = true
                             restoreState = true
                         }
                     },
-                    onOpenSettings = openSettingsTab,
+                    onOpenSettings = {
+                        recordNavigation(Screen.Settings.route) {
+                            openSettingsTab()
+                            DiagnosticOutcome.SUCCESS
+                        }
+                    },
                     // Settings first: the periods screen takes its view model from that entry,
                     // and Back lands on Settings.
                     onOpenTariffPeriods = {
-                        openSettingsTab()
-                        // The restored Settings stack may already end on the periods screen.
-                        navController.navigate("tariff_periods") { launchSingleTop = true }
+                        recordNavigation("tariff_periods") {
+                            openSettingsTab()
+                            // The restored Settings stack may already end on the periods screen.
+                            navController.navigate("tariff_periods") { launchSingleTop = true }
+                            DiagnosticOutcome.SUCCESS
+                        }
                     },
                 )
             }
             composable(Screen.Trips.route) {
-                TripsScreen(onOpenTemperature = { navController.navigate("trip_temperature") })
+                TripsScreen(onOpenTemperature = { navigate("trip_temperature") })
             }
             composable(Screen.Charges.route) {
-                ChargesScreen(onNavigateSettings = { navController.navigate(Screen.Settings.route) })
+                ChargesScreen(onNavigateSettings = { navigate(Screen.Settings.route) })
             }
             composable(Screen.Automation.route) { AutomationScreen() }
             composable(Screen.Settings.route) {
                 SettingsScreen(
-                    onNavigateToAgentChat = { navController.navigate("agent_chat") },
-                    onNavigateToVoiceJournal = { navController.navigate("voice_journal") },
-                    onNavigateToVoiceUserPhrases = { navController.navigate("voice_user_phrases") },
-                    onNavigateToTariffPeriods = { navController.navigate("tariff_periods") },
+                    onNavigateToAgentChat = { navigate("agent_chat") },
+                    onNavigateToVoiceJournal = { navigate("voice_journal") },
+                    onNavigateToVoiceUserPhrases = { navigate("voice_user_phrases") },
+                    onNavigateToTariffPeriods = { navigate("tariff_periods") },
                 )
             }
             composable("trip_temperature") {
-                com.bydmate.app.ui.trips.TripTemperatureScreen(onBack = { navController.popBackStack() })
+                com.bydmate.app.ui.trips.TripTemperatureScreen(onBack = { navigateBack() })
             }
             composable("tech_panel") {
-                com.bydmate.app.ui.tech.TechPanelScreen(onBack = { navController.popBackStack() })
+                com.bydmate.app.ui.tech.TechPanelScreen(onBack = { navigateBack() })
             }
             composable("tariff_periods") { entry ->
                 // The settings entry's own view model: the periods list, the recalc status and
                 // the summary line under the «Otwórz» button all live in that one instance.
                 val settingsEntry = remember(entry) { navController.getBackStackEntry(Screen.Settings.route) }
                 com.bydmate.app.ui.settings.TariffPeriodsScreen(
-                    onBack = { navController.popBackStack() },
+                    onBack = { navigateBack() },
                     viewModel = hiltViewModel(settingsEntry),
                 )
             }
             composable("agent_chat") {
-                com.bydmate.app.ui.debug.AgentChatScreen(onBack = { navController.popBackStack() })
+                com.bydmate.app.ui.debug.AgentChatScreen(onBack = { navigateBack() })
             }
             composable("voice_journal") {
-                com.bydmate.app.ui.debug.VoiceJournalScreen(onBack = { navController.popBackStack() })
+                com.bydmate.app.ui.debug.VoiceJournalScreen(onBack = { navigateBack() })
             }
             composable("voice_user_phrases") {
-                com.bydmate.app.ui.settings.VoiceUserPhrasesScreen(onBack = { navController.popBackStack() })
+                com.bydmate.app.ui.settings.VoiceUserPhrasesScreen(onBack = { navigateBack() })
             }
         }
     }

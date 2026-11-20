@@ -1,5 +1,11 @@
 package com.bydmate.app.data.trips
 
+import com.bydmate.app.diagnostics.AppDiagnosticAction
+import com.bydmate.app.diagnostics.DiagnosticLogCapture
+import com.bydmate.app.diagnostics.DiagnosticOutcome
+import com.bydmate.app.diagnostics.record
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import android.util.Log
 import com.bydmate.app.data.local.entity.ChargeEntity
 import com.bydmate.app.data.repository.SettingsRepository
@@ -22,6 +28,7 @@ import javax.inject.Singleton
 class TripCounterResets @Inject constructor(
     private val settings: SettingsRepository,
     private val usage: HybridUsageRepository? = null,
+    private val diagnosticCapture: DiagnosticLogCapture? = null,
 ) {
     private val trip1 = MutableStateFlow<TripResetState?>(null)
     private val trip2 = MutableStateFlow<TripResetState?>(null)
@@ -48,16 +55,24 @@ class TripCounterResets @Inject constructor(
     }
 
     /** Called by the existing dashboard reset action. */
-    suspend fun reset(n: Int, now: Long = System.currentTimeMillis()) = mutex.withLock {
-        resetLocked(mapOf(n to settings.getTripResetState(n)), now, wholeSession = false)
-    }
+    suspend fun reset(n: Int, now: Long = System.currentTimeMillis()) = resetManual(n, now, wholeSession = false)
 
-    suspend fun resetWholeSession(n: Int, now: Long = System.currentTimeMillis()) = mutex.withLock {
-        resetLocked(mapOf(n to settings.getTripResetState(n)), now, wholeSession = true)
+    suspend fun resetWholeSession(n: Int, now: Long = System.currentTimeMillis()) = resetManual(n, now, wholeSession = true)
+
+    private suspend fun resetManual(n: Int, now: Long, wholeSession: Boolean) {
+        val target = if (n == 1) "trip_1" else "trip_2"
+        val occurrence = diagnosticCapture?.beginAppAction(AppDiagnosticAction.RESET_MANUAL, target)
+        mutex.withLock {
+            val next = occurrence.record {
+                resetLocked(mapOf(n to settings.getTripResetState(n)), now, wholeSession)
+            }
+            next.forEach { (counter, anchor) -> flow(counter).value = anchor }
+        }
     }
 
     /** Both service paths call this after saving the completed charge. */
-    suspend fun applyAfterCharge(charge: ChargeEntity, wholeSession: Boolean, now: Long = System.currentTimeMillis()) =
+    suspend fun applyAfterCharge(charge: ChargeEntity, wholeSession: Boolean, now: Long = System.currentTimeMillis()) {
+        val session = diagnosticCapture?.currentSession()
         mutex.withLock {
             if (charge.status != "COMPLETED" || charge.id <= 0) return@withLock
             val end = charge.endTs ?: charge.startTs
@@ -71,11 +86,28 @@ class TripCounterResets @Inject constructor(
                 eligible[n] = previous.copy(lastChargeId = id, lastChargeEndMs = end)
             }
             if (eligible.isEmpty()) return@withLock
-            resetLocked(eligible, now, wholeSession, catchUpEnd = end.takeIf { wholeSession },
-                useCurrentDrive = wholeSession && charge.startTs == end &&
-                    charge.detectionSource?.startsWith("autoservice_") == true)
+            val occurrences = eligible.keys.mapNotNull { n ->
+                diagnosticCapture?.beginAppAction(AppDiagnosticAction.RESET_AUTOMATIC,
+                    if (n == 1) "trip_1" else "trip_2", session)
+            }
+            var outcome = DiagnosticOutcome.FAILURE
+            val next = try {
+                resetLocked(eligible, now, wholeSession, catchUpEnd = end.takeIf { wholeSession },
+                    useCurrentDrive = wholeSession && charge.startTs == end &&
+                        charge.detectionSource?.startsWith("autoservice_") == true)
+                    .also { outcome = DiagnosticOutcome.SUCCESS }
+            } catch (error: Throwable) {
+                outcome = DiagnosticOutcome.from(error)
+                throw error
+            } finally {
+                if (occurrences.isNotEmpty()) withContext(NonCancellable) {
+                    occurrences.forEach { it.append(outcome) }
+                }
+            }
+            next.forEach { (n, anchor) -> flow(n).value = anchor }
             Log.i(TAG, "TripAutoReset: charge#${charge.id}, counters=${eligible.keys}, wholeSession=$wholeSession")
         }
+    }
 
     private suspend fun resetLocked(
         previous: Map<Int, TripResetState>,
@@ -83,7 +115,7 @@ class TripCounterResets @Inject constructor(
         wholeSession: Boolean,
         catchUpEnd: Long? = null,
         useCurrentDrive: Boolean = false,
-    ) {
+    ): Map<Int, TripResetState> {
         val hybrid = usage?.takeIf { settings.getString(SettingsRepository.KEY_VEHICLE_KIND, "") == VehicleKind.HYBRID.name }
         suspend fun persist(anchor: TripResetState): Map<Int, TripResetState> =
             previous.mapValues { (_, state) ->
@@ -95,7 +127,7 @@ class TripCounterResets @Inject constructor(
                 } else settings.setTripResetStates(states)
             }
 
-        val next = when {
+        return when {
             hybrid != null && !wholeSession -> hybrid.withResetCut(now) { cut ->
                 val anchor = HybridTripReset.fromCut(cut)
                 val distance = anchor?.metrics?.get(UsageMetric.DISTANCE)?.subtotal
@@ -123,7 +155,6 @@ class TripCounterResets @Inject constructor(
                 ))
             }
         }
-        next.forEach { (n, anchor) -> flow(n).value = anchor }
     }
 
     private companion object {

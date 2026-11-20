@@ -1,5 +1,6 @@
 package com.bydmate.app.diagnostics
 
+import kotlinx.coroutines.CancellationException
 import android.Manifest
 import android.content.Context
 import android.content.SharedPreferences
@@ -107,6 +108,34 @@ class DiagnosticLogCapture @Inject constructor(
 
     /** Hold the session before dispatch, so a late result cannot enter a later capture session. */
     @Synchronized fun currentSession(): Session? = session?.takeIf(::isCurrent)
+
+    internal fun beginAppAction(
+        action: AppDiagnosticAction,
+        target: String,
+        session: Session? = currentSession(),
+    ): AppActionOccurrence? = session?.takeIf { it.consent == DiagnosticConsent.EXPANDED }?.let {
+        AppActionOccurrence(this, it, action, ExpandedDiagnosticEvents.appActionTarget(action.wire, target))
+    }
+
+    internal fun submitLifecycle(session: Session?, stage: String, outcome: DiagnosticOutcome, category: String) {
+        submitSummary(session, "app.lifecycle", stage, outcome.wire, category)
+    }
+
+    internal fun submitSummary(
+        session: Session?,
+        type: String,
+        stage: String,
+        outcome: String,
+        category: String,
+        count: Int? = null,
+        atMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (session?.consent != DiagnosticConsent.EXPANDED) return false
+        val event = RemoteDiagnosticEventParser.parse(JSONObject()
+            .put("type", type).put("atMs", bounded(atMs)).put("stage", stage).put("outcome", outcome)
+            .put("category", category).put("count", count).toString()) ?: return false
+        return submit(session, event)
+    }
 
     /** The accepted utterance owns this handle until it publishes its one terminal result. */
     internal fun beginVoiceRequest(): VoiceRequest? = currentSession()
@@ -222,6 +251,60 @@ internal enum class VoiceAction {
 }
 
 internal enum class VoiceOutcome { SUCCESS, FAILURE, CANCELLED, NO_MATCH, HANDED_OFF }
+
+internal enum class AppDiagnosticAction(val wire: String) {
+    NAVIGATE("navigate"), SETTINGS_CHANGE("settings_change"), DISPATCH("dispatch"),
+    TRACKING_START("tracking_start"), TRACKING_STOP("tracking_stop"),
+    RESET_MANUAL("trip_reset_manual"), RESET_AUTOMATIC("trip_reset_automatic"),
+    BACKUP("backup"), RESTORE("restore"),
+}
+
+internal enum class DiagnosticOutcome(val wire: String) {
+    STARTED("started"), SUCCESS("success"), FAILURE("failure"), CANCELLED("cancelled"),
+    SKIPPED("skipped"), REFUSED("refused"), UNAVAILABLE("unavailable");
+
+    companion object {
+        fun from(error: Throwable): DiagnosticOutcome = if (error is CancellationException) CANCELLED else FAILURE
+    }
+}
+
+internal class AppActionOccurrence(
+    private val capture: DiagnosticLogCapture,
+    private val session: DiagnosticLogCapture.Session,
+    private val action: AppDiagnosticAction,
+    private val target: String,
+) {
+    private val id = UUID.randomUUID().toString()
+
+    suspend fun append(outcome: DiagnosticOutcome) {
+        val atMs = bounded(System.currentTimeMillis())
+        capture.appendOccurrence(session) {
+            RemoteDiagnosticEventParser.parse(JSONObject().put("type", "app.action").put("atMs", atMs)
+                .put("occurrenceId", id).put("action", action.wire).put("target", target)
+                .put("outcome", outcome.wire).toString())
+        }
+    }
+}
+
+internal suspend inline fun <T> AppActionOccurrence?.record(
+    started: Boolean = false,
+    outcome: (T) -> DiagnosticOutcome = { DiagnosticOutcome.SUCCESS },
+    block: () -> T,
+): T {
+    if (this == null) return block()
+    var terminal = DiagnosticOutcome.FAILURE
+    try {
+        if (started) append(DiagnosticOutcome.STARTED)
+        val result = block()
+        terminal = outcome(result)
+        return result
+    } catch (error: Throwable) {
+        terminal = DiagnosticOutcome.from(error)
+        throw error
+    } finally {
+        withContext(NonCancellable) { append(terminal) }
+    }
+}
 
 internal class VoiceRequest(
     private val capture: DiagnosticLogCapture,

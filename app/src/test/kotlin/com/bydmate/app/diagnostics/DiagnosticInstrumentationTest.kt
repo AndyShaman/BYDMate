@@ -2,6 +2,10 @@ package com.bydmate.app.diagnostics
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.bydmate.app.data.backup.BackupManager
+import com.bydmate.app.data.repository.SettingsRepository
+import com.bydmate.app.data.trips.TripCounterResets
+import com.bydmate.app.data.trips.TripResetState
 import com.bydmate.app.data.automation.ActionDispatcher
 import com.bydmate.app.data.automation.DispatchResult
 import com.bydmate.app.data.local.dao.RuleDao
@@ -222,6 +226,47 @@ class DiagnosticInstrumentationTest {
         await { journal.entries.value.size == 2 }
         assertEquals(listOf("local"), commands().map { it.getString("route") })
     }
+
+    @Test fun repeatedDispatchResultsAreDurableBeforeReturn() = runBlocking {
+        val dispatcher = ActionDispatcher(
+            mockk(relaxed = true), mockk(relaxed = true), context, dagger.Lazy { mockk() },
+            mockk(), mockk(), mockk(), appStringsOver(context), dagger.Lazy { mockk() },
+            diagnosticCapture = capture,
+        )
+        val action = ActionDef(command = "synthetic-command", displayName = "synthetic-name",
+            kind = "synthetic-unknown-kind", payload = "synthetic-payload")
+        repeat(2) { assertFalse(dispatcher.dispatch(action, null).success) }
+        val outcomes = appActions("dispatch")
+        assertEquals(listOf("failure", "failure"), outcomes.map { it.getString("outcome") })
+        assertTrue(outcomes.all { it.getString("target") == "other" })
+        assertNotEquals(outcomes[0].getString("occurrenceId"), outcomes[1].getString("occurrenceId"))
+        assertFalse("synthetic-" in activeText())
+    }
+
+    @Test fun manualResetIsDurableBeforePublishingCounterState() = runBlocking {
+        val settings = mockk<SettingsRepository>()
+        coEvery { settings.getTripResetState(1) } returns TripResetState(0, 0.0, 0.0, 0)
+        coEvery { settings.setTripResetState(1, any()) } returns Unit
+        val resets = TripCounterResets(settings, diagnosticCapture = capture)
+        resets.reset(1, now = 42L)
+        assertEquals(42L, resets.state(1).value?.resetTs)
+        assertEquals(listOf("success"), appActions("trip_reset_manual").map { it.getString("outcome") })
+        assertEquals("trip_1", appActions("trip_reset_manual").single().getString("target"))
+    }
+
+    @Test fun missingRestorePublishesFailureBeforeThrowing() {
+        val backup = BackupManager(context, mockk(), appStringsOver(context), emptyList(), diagnosticCapture = capture)
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+            backup.restore(File(context.cacheDir, "synthetic-missing-file"))
+        }
+        val outcomes = appActions("restore")
+        assertEquals(listOf("failure"), outcomes.map { it.getString("outcome") })
+        assertEquals("configuration", outcomes.single().getString("target"))
+        assertFalse("synthetic-missing-file" in activeText())
+    }
+
+    private fun appActions(action: String) =
+        events(activeText()).filter { it.getString("type") == "app.action" && it.getString("action") == action }
 
     private suspend fun say(text: String) {
         await { controller.listening.value && asr.events.subscriptionCount.value > 0 }

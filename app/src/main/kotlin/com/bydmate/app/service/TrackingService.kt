@@ -1,5 +1,10 @@
 package com.bydmate.app.service
 
+import com.bydmate.app.BYDMateApp
+import com.bydmate.app.diagnostics.AppDiagnosticAction
+import com.bydmate.app.diagnostics.DiagnosticLogCapture
+import com.bydmate.app.diagnostics.DiagnosticOutcome
+import com.bydmate.app.diagnostics.record
 import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Notification
@@ -64,6 +69,7 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.bydmate.app.BuildConfig
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -574,6 +580,13 @@ class TrackingService : Service(), LocationListener {
             private set
 
         internal suspend fun stopForRestore(context: Context) {
+            val capture = (context.applicationContext as? BYDMateApp)?.diagnosticCapture
+            capture?.beginAppAction(AppDiagnosticAction.TRACKING_STOP, "tracking_service").record {
+                stopAndJoinForRestore(context)
+            }
+        }
+
+        private suspend fun stopAndJoinForRestore(context: Context) {
             val jobs = withContext(Dispatchers.Main) {
                 restoreInProgress = true
                 resumeTrackingOnFailure = instance != null
@@ -613,10 +626,14 @@ class TrackingService : Service(), LocationListener {
 
     override fun onCreate() {
         super.onCreate()
+        remoteDiagnosticsControl.lifecycle("service_start") { startServiceRun() }
+    }
+
+    private fun startServiceRun(): DiagnosticOutcome {
         if (restoreInProgress) {
             stoppingForRestore = true
             stopSelf()
-            return
+            return DiagnosticOutcome.CANCELLED
         }
         remoteDiagnosticsControl.boundary()
         Log.i(TAG, "onCreate: starting TrackingService")
@@ -751,8 +768,17 @@ class TrackingService : Service(), LocationListener {
         // a slow / failed bootstrap must not block trip recording or dashboard.
         // Writes that race the bootstrap fail-soft via VehicleApi.HelperUnreachable.
         serviceScope.launch {
+            val session = remoteDiagnosticsControl.currentSession()
             try {
-                val ok = helperBootstrap.ensureRunning()
+                val ok = try {
+                    helperBootstrap.ensureRunning()
+                } catch (error: Exception) {
+                    if (error !is CancellationException) {
+                        remoteDiagnosticsControl.dependency(session, DiagnosticOutcome.FAILURE, "helper")
+                    }
+                    throw error
+                }
+                if (!ok) remoteDiagnosticsControl.dependency(session, DiagnosticOutcome.UNAVAILABLE, "helper")
                 Log.i(TAG, "HelperBootstrap.ensureRunning → $ok")
                 // First start after a backup restore: re-grant the overlay through the daemon
                 // that is now up, report the rest to the dialog in MainActivity.
@@ -974,6 +1000,7 @@ class TrackingService : Service(), LocationListener {
         serviceScope.launch(Dispatchers.IO) {
             runCatching { File(filesDir, "vosk").deleteRecursively() }
         }
+        return DiagnosticOutcome.SUCCESS
     }
 
     /**
@@ -1438,6 +1465,13 @@ class TrackingService : Service(), LocationListener {
     }
 
     override fun onDestroy() {
+        remoteDiagnosticsControl.lifecycle("service_stop") {
+            stopServiceRun()
+            DiagnosticOutcome.SUCCESS
+        }
+    }
+
+    private fun stopServiceRun() {
         if (!::sessionPersistence.isInitialized && stoppingForRestore) {
             serviceScope.cancel()
             super.onDestroy()
@@ -2372,4 +2406,22 @@ class RemoteDiagnosticsServiceControl @javax.inject.Inject constructor(
     private val capture: com.bydmate.app.diagnostics.DiagnosticLogCapture,
 ) {
     fun boundary() { capture.boundary() }
+
+    internal fun currentSession() = capture.currentSession()
+
+    internal fun dependency(session: DiagnosticLogCapture.Session?, outcome: DiagnosticOutcome, category: String) {
+        capture.submitLifecycle(session, "dependency", outcome, category)
+    }
+
+    internal fun lifecycle(stage: String, block: () -> DiagnosticOutcome) {
+        val session = currentSession()
+        val outcome = try {
+            block()
+        } catch (error: Throwable) {
+            capture.submitLifecycle(session, stage, DiagnosticOutcome.from(error), "tracking_service")
+            throw error
+        }
+        capture.submitLifecycle(session, stage, outcome, "tracking_service")
+        boundary()
+    }
 }

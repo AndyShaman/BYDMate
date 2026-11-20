@@ -1,5 +1,11 @@
 package com.bydmate.app.data.backup
 
+import com.bydmate.app.diagnostics.AppActionOccurrence
+import com.bydmate.app.diagnostics.AppDiagnosticAction
+import com.bydmate.app.diagnostics.DiagnosticLogCapture
+import com.bydmate.app.diagnostics.DiagnosticOutcome
+import com.bydmate.app.diagnostics.record
+import kotlinx.coroutines.runBlocking
 import android.content.Context
 import android.content.SharedPreferences
 import android.database.sqlite.SQLiteDatabase
@@ -73,6 +79,7 @@ class BackupManager(
     /** Per-file keys that stay on this device: never exported, never overwritten by a restore. */
     private val excludedPrefsKeys: Map<String, Set<String>> = emptyMap(),
     private val usageLiveBridge: UsageLiveBridge = UsageLiveBridge(),
+    private val diagnosticCapture: DiagnosticLogCapture? = null,
 ) {
 
     companion object {
@@ -390,7 +397,15 @@ class BackupManager(
      * Serialized: a manual export and the auto backup worker may run at once, and two
      * checkpoint/read passes over the same WAL would fight each other.
      */
-    fun export(parts: Set<BackupPart> = BackupPart.ALL): File = synchronized(exportLock) { exportUnlocked(parts) }
+    fun export(parts: Set<BackupPart> = BackupPart.ALL): File =
+        diagnosticCapture?.beginAppAction(AppDiagnosticAction.BACKUP, "configuration").recordOnBackupThread {
+            synchronized(exportLock) { exportUnlocked(parts) }
+        }
+
+    // Export and restore already run on the caller's backup IO thread. Keep the
+    // synchronous API and wait for the app's separate spool writer before returning.
+    private fun <T> AppActionOccurrence?.recordOnBackupThread(block: () -> T): T =
+        if (this == null) block() else runBlocking { record(block = block) }
 
     private val exportLock = Any()
 
@@ -552,82 +567,93 @@ class BackupManager(
         stopTracking: () -> Unit,
         restart: () -> Unit,
     ) {
+        val session = diagnosticCapture?.currentSession()
+        val occurrence = diagnosticCapture?.beginAppAction(AppDiagnosticAction.RESTORE, "configuration", session)
         synchronized(restoreLock) {
-            // Read straight from the public Download folder via the File API: on some firmwares
-            // (Yuan Plus, DiLink 3.0) the ACTION_OPEN_DOCUMENT handler returns a URI without a
-            // read grant, so the SAF path fails with a SecurityException (#223).
-            val inputStream: InputStream = try {
-                file.inputStream()
-            } catch (e: IOException) {
-                throw IllegalStateException(strings.get(R.string.backup_error_open_failed), e)
-            }
-            // 1-2. Read + validate the zip entries under hard size limits (AC-13).
-            val entries = inputStream.use { readBackupEntries(it, strings) }
-
-            // ---------------------------------------------------------------------
-            // PRE-VALIDATION — everything that can fail MUST be checked here, before
-            // a single destructive operation runs. A backup with a valid manifest but
-            // a corrupt DB or malformed prefs.json must be rejected while the live DB
-            // is still intact, never half-applied.
-            // ---------------------------------------------------------------------
-
-            // 2a. Manifest schema compatibility
-            val manifestObj = JSONObject(entries.manifestJson)
-            val backupSchema = manifestObj.getInt("dbSchemaVersion")
-            check(isRestorable(backupSchema, AppDatabase.SCHEMA_VERSION)) {
-                BackupDatabaseFiles.newerArchiveMessage(backupSchema, strings)
-            }
-
-            // 2b. Parts: a trimmed database must never pass for a full one.
-            val archiveParts = manifestParts(manifestObj)
-            check(entries.partial != (archiveParts == BackupPart.ALL)) {
-                strings.get(R.string.backup_error_parts_mismatch)
-            }
-            val selected = parts intersect archiveParts
-            check(selected.isNotEmpty()) { strings.get(R.string.backup_error_no_selected_parts) }
-
-            // 2c. Deserialize prefs now — malformed JSON throws here, before any destructive step.
-            val prefsMap = deserializePrefs(entries.prefsJson)
-
-            // 2d. Write the DB bytes to a temp file and verify it is a real, intact SQLite
-            //     database. openDatabase rejects a non-SQLite file; quick_check catches
-            //     structural corruption. Bad file -> throw, temp deleted, live DB untouched.
-            val targetDbFile = context.getDatabasePath("bydmate.db")
-            val dbDir = targetDbFile.parentFile
-            dbDir?.mkdirs()
-            val tmpDbFile = File(dbDir, "bydmate.db.restore.tmp")
-            BackupDatabaseFiles.deleteWithSideFiles(tmpDbFile)
-            tmpDbFile.writeBytes(entries.dbBytes)
-            val dbSchema = BackupDatabaseFiles.validate(tmpDbFile, strings)
-            // 2e. The database itself must be of the schema the manifest names: a full archive is
-            //     swapped in as is, and Room would fail on the next start.
-            if (dbSchema != backupSchema) {
-                BackupDatabaseFiles.deleteWithSideFiles(tmpDbFile)
-                error(strings.get(R.string.backup_error_version_mismatch))
-            }
-
-            if (selected == BackupPart.ALL) {
-                // An archive of v3.17.5 or older carries when each rule last fired on the source
-                // device: a later clock there would hold cooldown rules back here.
-                SQLiteDatabase.openDatabase(tmpDbFile.path, null, SQLiteDatabase.OPEN_READWRITE)
-                    .use {
-                        it.execSQL("UPDATE automation_rules SET last_triggered_at = NULL")
-                        BackupDatabaseFiles.clearUsageCheckpoints(it)
-                        if (it.rawQuery("SELECT 1 FROM last_state LIMIT 1", null).use { row -> row.moveToFirst() }) {
-                            it.execSQL("DELETE FROM last_state")
-                        }
-                    }
-                // Under the export lock: an auto backup running at this moment must not
-                // checkpoint or read the database while it is closed and swapped.
-                try {
-                    synchronized(exportLock) { swapIn(tmpDbFile, prefsMap, stopTracking) }
-                } finally {
-                    BackupDatabaseFiles.deleteWithSideFiles(tmpDbFile)
-                }
-            } else {
-                mergeAndSwap(tmpDbFile, selected, prefsMap.takeIf { BackupPart.SETTINGS in selected }, stopTracking)
+            try {
+                occurrence.recordOnBackupThread { restoreLocked(file, parts, stopTracking) }
+            } catch (error: Exception) {
+                diagnosticCapture?.submitLifecycle(session, "dependency", DiagnosticOutcome.FAILURE, "backup")
+                throw error
             }
             restart()
+        }
+    }
+
+    private fun restoreLocked(file: File, parts: Set<BackupPart>, stopTracking: () -> Unit) {
+        // Read straight from the public Download folder via the File API: on some firmwares
+        // (Yuan Plus, DiLink 3.0) the ACTION_OPEN_DOCUMENT handler returns a URI without a
+        // read grant, so the SAF path fails with a SecurityException (#223).
+        val inputStream: InputStream = try {
+            file.inputStream()
+        } catch (e: IOException) {
+            throw IllegalStateException(strings.get(R.string.backup_error_open_failed), e)
+        }
+        // 1-2. Read + validate the zip entries under hard size limits (AC-13).
+        val entries = inputStream.use { readBackupEntries(it, strings) }
+
+        // ---------------------------------------------------------------------
+        // PRE-VALIDATION — everything that can fail MUST be checked here, before
+        // a single destructive operation runs. A backup with a valid manifest but
+        // a corrupt DB or malformed prefs.json must be rejected while the live DB
+        // is still intact, never half-applied.
+        // ---------------------------------------------------------------------
+
+        // 2a. Manifest schema compatibility
+        val manifestObj = JSONObject(entries.manifestJson)
+        val backupSchema = manifestObj.getInt("dbSchemaVersion")
+        check(isRestorable(backupSchema, AppDatabase.SCHEMA_VERSION)) {
+            BackupDatabaseFiles.newerArchiveMessage(backupSchema, strings)
+        }
+
+        // 2b. Parts: a trimmed database must never pass for a full one.
+        val archiveParts = manifestParts(manifestObj)
+        check(entries.partial != (archiveParts == BackupPart.ALL)) {
+            strings.get(R.string.backup_error_parts_mismatch)
+        }
+        val selected = parts intersect archiveParts
+        check(selected.isNotEmpty()) { strings.get(R.string.backup_error_no_selected_parts) }
+
+        // 2c. Deserialize prefs now — malformed JSON throws here, before any destructive step.
+        val prefsMap = deserializePrefs(entries.prefsJson)
+
+        // 2d. Write the DB bytes to a temp file and verify it is a real, intact SQLite
+        //     database. openDatabase rejects a non-SQLite file; quick_check catches
+        //     structural corruption. Bad file -> throw, temp deleted, live DB untouched.
+        val targetDbFile = context.getDatabasePath("bydmate.db")
+        val dbDir = targetDbFile.parentFile
+        dbDir?.mkdirs()
+        val tmpDbFile = File(dbDir, "bydmate.db.restore.tmp")
+        BackupDatabaseFiles.deleteWithSideFiles(tmpDbFile)
+        tmpDbFile.writeBytes(entries.dbBytes)
+        val dbSchema = BackupDatabaseFiles.validate(tmpDbFile, strings)
+        // 2e. The database itself must be of the schema the manifest names: a full archive is
+        //     swapped in as is, and Room would fail on the next start.
+        if (dbSchema != backupSchema) {
+            BackupDatabaseFiles.deleteWithSideFiles(tmpDbFile)
+            error(strings.get(R.string.backup_error_version_mismatch))
+        }
+
+        if (selected == BackupPart.ALL) {
+            // An archive of v3.17.5 or older carries when each rule last fired on the source
+            // device: a later clock there would hold cooldown rules back here.
+            SQLiteDatabase.openDatabase(tmpDbFile.path, null, SQLiteDatabase.OPEN_READWRITE)
+                .use {
+                    it.execSQL("UPDATE automation_rules SET last_triggered_at = NULL")
+                    BackupDatabaseFiles.clearUsageCheckpoints(it)
+                    if (it.rawQuery("SELECT 1 FROM last_state LIMIT 1", null).use { row -> row.moveToFirst() }) {
+                        it.execSQL("DELETE FROM last_state")
+                    }
+                }
+            // Under the export lock: an auto backup running at this moment must not
+            // checkpoint or read the database while it is closed and swapped.
+            try {
+                synchronized(exportLock) { swapIn(tmpDbFile, prefsMap, stopTracking) }
+            } finally {
+                BackupDatabaseFiles.deleteWithSideFiles(tmpDbFile)
+            }
+        } else {
+            mergeAndSwap(tmpDbFile, selected, prefsMap.takeIf { BackupPart.SETTINGS in selected }, stopTracking)
         }
     }
 
