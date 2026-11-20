@@ -2,7 +2,7 @@
 
 ## Problem
 
-The app has local `TraceJournal` logs and an opt-in remote upload path. The current receiver accepts four types of voice and connection events. It cannot accept structured records for ordinary commands, app actions, or hybrid accounting. The Mac mini service catalog has no entry for this receiver, so its deployment and live health still need verification.
+The app has local `TraceJournal` logs and an opt-in remote upload path. The current receiver accepts four types of voice and connection events. It cannot accept structured records for ordinary commands, app actions, or hybrid accounting. The Mac mini runs `com.bydmate.remote-diagnostics`, with a Node listener on `127.0.0.1:8787`. The service catalog has no entry for it. Ingress and end-to-end delivery still need verification.
 
 ## Decision
 
@@ -30,7 +30,7 @@ flowchart LR
 - Persist voice request outcomes and user actions promptly in a recoverable active spool, then flush batches on a bounded timer, at a size threshold, and at appropriate lifecycle boundaries. Give each occurrence its own event ID so repeated actions remain visible. Keep the existing coalescing for routine summaries only. A batch per tap would exhaust the 96-batch limit before the byte cap. Let the app own capture so stopping `TrackingService` does not turn it off.
 - Recover sealed batches and valid active records on app restart. Preserve the batch ID on retry. A network connection alone does not prove the Mac mini is reachable. Keep retry and periodic recovery for unreachable routes.
 - Retain the existing queue bounds unless event volume tests justify a change. Expose drops in the existing status or counters. Preserve the receiver's private bind, authentication, idempotence, and bounded retention.
-- Confirm the receiver's deployment and owner from the live Mac mini context before changing it. If it is absent, register it and verify the ingress, storage, retention, and recovery path. Use existing host coordination for changes.
+- Register the running receiver in the Mac mini service catalog before changing it. Record its owner, deployment source, storage, ingress, retention, and recovery path. Use existing host coordination for changes.
 - With the Mini unreachable, run two identical actions, kill the app before its normal batch timer and without forcing a flush, restart, and reconnect. Verify both occurrences arrive, a replayed batch is stored once, and the app removes the batch only after a valid acknowledgement. Provide an operator read-only lookup by installation, time and request ID. Use it to reconstruct one synthetic voice or hybrid incident from stored records.
 
 ## Alternative
