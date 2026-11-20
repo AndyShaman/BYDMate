@@ -1,5 +1,8 @@
 package com.bydmate.app.diagnostics
 
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.json.JSONObject
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
@@ -8,6 +11,43 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RemoteDiagnosticEventParserTest {
+    @Test fun expandedV1BatchAcceptsEveryProducerAndKeepsRepeatedActionsDistinct() {
+        val body = expandedVectors.getString("acceptedExpandedBatchJson")
+        assertTrue("expanded v1 batch", RemoteDiagnosticEventParser.validBatch(body.toByteArray()))
+        val batch = JSONObject(body)
+        val arrays = listOf(batch.getJSONArray("events"), batch.getJSONObject("logcat").getJSONArray("entries"))
+        val accepted = arrays.flatMap { array ->
+            (0 until array.length()).map { index ->
+                val event = array.getJSONObject(index)
+                requireNotNull(RemoteDiagnosticEventParser.parse(event.toString())) { event.getString("type") }
+            }
+        }
+        val repeated = accepted.filter { it.json().optString("action") == "settings_change" }
+        assertEquals(2, repeated.size)
+        assertNotNull(repeated[0].occurrenceId)
+        assertNotNull(repeated[1].occurrenceId)
+        assertNotEquals(repeated[0].occurrenceId, repeated[1].occurrenceId)
+        assertNotEquals(repeated[0].factKey(), repeated[1].factKey())
+        assertEquals(repeated[0].json().apply { remove("occurrenceId") }.toString(),
+            repeated[1].json().apply { remove("occurrenceId") }.toString())
+        assertEquals("heating", ExpandedDiagnosticEvents.voiceActionCategory("heating"))
+        assertEquals("param", ExpandedDiagnosticEvents.dispatchTarget("param"))
+        assertEquals("other", ExpandedDiagnosticEvents.voiceActionCategory("synthetic unknown command id"))
+        assertEquals("other", ExpandedDiagnosticEvents.dispatchTarget("synthetic unknown action kind"))
+    }
+
+    @Test fun expandedV1BatchAndEventParserRejectUnsafeFieldsAndValues() {
+        val rejected = expandedVectors.getJSONArray("rejectedExpandedBatchJson")
+        for (i in 0 until rejected.length()) {
+            val fixture = rejected.getJSONObject(i)
+            val name = fixture.getString("name")
+            val body = fixture.getString("batchJson")
+            assertFalse(name, RemoteDiagnosticEventParser.validBatch(body.toByteArray()))
+            val events = JSONObject(body).getJSONArray("events")
+            assertNull(name, RemoteDiagnosticEventParser.parse(events.getJSONObject(events.length() - 1).toString()))
+        }
+    }
+
     @Test fun receiverCompatibilityVectors() {
         val vectors = JSONObject(javaClass.getResource("/diagnostics/receiver-vectors.json")!!.readText())
         assertTrue(RemoteDiagnosticEventParser.validBatch(vectors.getString("acceptedBatchJson").toByteArray()))
@@ -41,6 +81,21 @@ class RemoteDiagnosticEventParserTest {
             org.junit.Assert.assertEquals("Other", events.last().json().getString("exceptionClass"))
             assertTrue(emitterThreads.all { it != callerThread })
         } finally { DiagnosticEmitters.install(null) }
+    }
+
+    companion object {
+        private val expandedVectors by lazy {
+            // Load the same vectors as the Node acceptance tests, without a second checked-in copy.
+            val script = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
+                .map { it.resolve("tools/remote-diagnostics-receiver/test/receiver.test.mjs") }
+                .first { it.isFile }
+            val process = ProcessBuilder("node", script.absolutePath, "--expanded-fixtures")
+                .redirectError(ProcessBuilder.Redirect.INHERIT)
+                .start()
+            val body = process.inputStream.bufferedReader().use { it.readText() }
+            check(process.waitFor() == 0) { "Receiver fixture export failed" }
+            JSONObject(body)
+        }
     }
 }
 

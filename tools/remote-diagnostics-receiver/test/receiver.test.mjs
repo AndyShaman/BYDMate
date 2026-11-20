@@ -63,6 +63,78 @@ export const rejectedImportJson = [ '{}', JSON.stringify({ ...JSON.parse(accepte
   JSON.stringify({ ...JSON.parse(acceptedImportJson), bearerToken: null }),
   JSON.stringify({ ...JSON.parse(acceptedImportJson), endpoint: ENDPOINT + '/' }) ];
 
+const occurrence = index => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
+const requestId = occurrence(20);
+const command = { type: 'voice.command', atMs: 4, occurrenceId: occurrence(1), requestId,
+  route: 'local', outcome: 'success', durationMs: 300000, action: 'heating' };
+const refused = { type: 'voice.command', atMs: 5, occurrenceId: occurrence(2), requestId: occurrence(21),
+  route: 'refused', outcome: 'refused', durationMs: 0, refusalReason: 'command_negated' };
+const action = { type: 'app.action', atMs: 9, occurrenceId: occurrence(7), action: 'settings_change',
+  target: 'voice', outcome: 'success' };
+const sampling = { type: 'hybrid.summary', atMs: 13, stage: 'sampling', outcome: 'available',
+  category: 'fresh_rpm', count: 65535 };
+const lifecycle = { type: 'app.lifecycle', atMs: 13, stage: 'dependency', outcome: 'unavailable', category: 'vehicle_api' };
+const trip = { type: 'hybrid.summary', atMs: 14, stage: 'tracking', outcome: 'success', category: 'drive_open' };
+const reconciliation = { type: 'hybrid.summary', atMs: 15, stage: 'reconciliation', outcome: 'rejected',
+  category: 'conflicting_live_frames', count: 1 };
+const acceptedExpandedBatchJson = changed(v => {
+  v.logcat.entries.push({ ...v.logcat.entries[0], requestId });
+  v.events.push({ ...v.events[0], requestId }, command, refused,
+    { type: 'voice.command', atMs: 6, occurrenceId: occurrence(3), requestId: occurrence(22),
+      route: 'assistant', outcome: 'handed_off', durationMs: 800 },
+    { type: 'voice.command', atMs: 7, occurrenceId: occurrence(4), requestId: occurrence(23),
+      route: 'unrecognized', outcome: 'no_match', durationMs: 80 },
+    { ...command, atMs: 8, occurrenceId: occurrence(5), requestId: occurrence(24), outcome: 'cancelled', action: 'other' },
+    action, { ...action, occurrenceId: occurrence(8) },
+    { ...action, atMs: 10, occurrenceId: occurrence(9), action: 'dispatch', target: 'param', outcome: 'failure' },
+    { ...action, atMs: 11, occurrenceId: occurrence(10), action: 'trip_reset_manual', target: 'trip_1' },
+    { ...action, atMs: 12, occurrenceId: occurrence(11), action: 'trip_reset_automatic', target: 'trip_2' },
+    { ...action, atMs: 13, occurrenceId: occurrence(12), action: 'restore', target: 'configuration', outcome: 'failure' },
+    { ...action, atMs: 13, occurrenceId: occurrence(13), action: 'navigate', target: 'dashboard' },
+    { ...action, atMs: 13, occurrenceId: occurrence(14), action: 'backup', target: 'configuration' },
+    { ...action, atMs: 13, occurrenceId: occurrence(15), action: 'tracking_start', target: 'tracking_service', outcome: 'started' },
+    { ...action, atMs: 14, occurrenceId: occurrence(15), action: 'tracking_start', target: 'tracking_service' },
+    lifecycle, { ...lifecycle, stage: 'process_start', category: 'application', outcome: 'success' },
+    { ...lifecycle, stage: 'service_stop', category: 'tracking_service', outcome: 'success' },
+    ...['fresh_rpm', 'fresh_fuel', 'fresh_soc', 'fresh_hev'].map(category => ({ ...sampling, category })),
+    { ...sampling, outcome: 'gap', category: 'sampling_gap', count: 1 },
+    { ...sampling, outcome: 'rejected', category: 'gap', count: 1 },
+    { ...sampling, outcome: 'rejected', category: 'counter_jump', count: 1 },
+    reconciliation, trip, { ...trip, stage: 'reset', category: 'cut_unavailable', outcome: 'skipped' });
+});
+const withEvent = event => changed(v => { v.events.push(event); });
+const rejectedExpandedBatchJson = Object.entries({
+  transcript: { ...command, transcript: 'synthetic speech' },
+  coordinates: { ...action, latitude: 0, longitude: 0 },
+  enumInjection: { ...command, action: 'heating\nsynthetic text' },
+  unknownTarget: { ...action, target: 'synthetic package' },
+  unrelatedTarget: { ...action, target: 'trip_1' },
+  unsafeException: { ...lifecycle, exceptionClass: 'IOException: synthetic secret' },
+  legacyException: { type: 'voice.failure', atMs: 1, stage: 'failed', reason: 'unknown',
+    exceptionClass: 'IOException: synthetic secret', requestId },
+  oversizedCount: { ...sampling, count: 65536 },
+  negativeCount: { ...sampling, count: -1 },
+  fractionalCount: { ...sampling, count: 1.5 },
+  stringCount: { ...sampling, count: '1' },
+  nestedCounts: { ...sampling, count: { signal: 1 } },
+  wrongSamplingCategory: { ...sampling, category: 'gap' },
+  wrongReconciliationCategory: { ...reconciliation, category: 'fresh_soc' },
+  missingCount: { ...trip, stage: 'sampling', outcome: 'available', category: 'fresh_rpm' },
+  nullCount: { ...trip, count: null },
+  wrongLifecycleCategory: { ...lifecycle, category: 'application' },
+  missingRefusal: { ...command, route: 'refused', outcome: 'refused' },
+  nullRefusal: { ...refused, refusalReason: null },
+  wrongRouteOutcome: { ...refused, outcome: 'handed_off' },
+  nullAction: { ...command, action: null },
+  actionOnAssistant: { ...command, route: 'assistant' },
+  longVoiceDuration: { ...command, durationMs: 300001 },
+  badOccurrence: { ...action, occurrenceId: 'synthetic id' },
+  badRequest: { ...command, requestId: requestId + '\n' },
+  nullRequest: { type: 'voice.lifecycle', atMs: 1, state: 'done', durationMs: 0, requestId: null },
+  requestOnConnection: { type: 'connection.request', atMs: 1, backend: 'local_asr',
+    operation: 'recognize', durationMs: 0, outcome: 'success', requestId },
+}).map(([name, value]) => ({ name, batchJson: withEvent(value) }));
+
 function requestTo(server, body = acceptedBatchJson, headers = {}) {
     return new Promise((resolve, reject) => {
       const req = http.request({ host: '127.0.0.1', port: server.address().port, method: 'POST', path: '/v1/diagnostic-batches', headers: {
@@ -89,6 +161,8 @@ async function records(dir) { return (await readdir(dir, { recursive: true })).f
 
 if (process.argv.includes('--fixtures')) {
   process.stdout.write(JSON.stringify({ acceptedBatchJson, acceptedImportJson, rejectedBatchJson, rejectedImportJson }, null, 2) + '\n');
+} else if (process.argv.includes('--expanded-fixtures')) {
+  process.stdout.write(JSON.stringify({ acceptedExpandedBatchJson, rejectedExpandedBatchJson }) + '\n');
 } else {
 test('wire fixtures: accepted and rejected batches and imports', () => {
   assert.equal(validateBatch(JSON.parse(acceptedBatchJson)), true);
@@ -104,6 +178,32 @@ test('valid acknowledgement, exact body storage and identical retry', async t =>
   const record = JSON.parse(await readFile(path.join(f.dataDir, files[0]), 'utf8'));
   assert.equal(Buffer.from(record.body, 'base64').toString(), acceptedBatchJson);
   assert.equal((await stat(path.join(f.dataDir, files[0]))).mode & 0o777, 0o600);
+});
+test('expanded v1 batch keeps repeated occurrences and receives the same receipt after restart', async t => {
+  assert.equal(validateBatch(JSON.parse(acceptedExpandedBatchJson)), true);
+  const f = await fixture(t);
+  const expected = { status: 200, body: { batchId: id, digest: `sha256=${hash(acceptedExpandedBatchJson)}` } };
+  assert.deepEqual(await f.send(acceptedExpandedBatchJson), expected);
+  await new Promise(resolve => f.server.close(resolve));
+  const restarted = await createReceiver({ dataDir: f.dataDir, tokensFile: f.tokensFile, host: HOST, logger: () => {} });
+  await new Promise(resolve => restarted.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => restarted.close(resolve)));
+  assert.deepEqual(await requestTo(restarted, acceptedExpandedBatchJson), expected);
+  const files = await records(f.dataDir);
+  assert.equal(files.length, 1);
+  const record = JSON.parse(await readFile(path.join(f.dataDir, files[0]), 'utf8'));
+  const body = Buffer.from(record.body, 'base64').toString();
+  assert.equal(body, acceptedExpandedBatchJson);
+  const repeats = JSON.parse(body).events.filter(event => event.action === 'settings_change');
+  assert.deepEqual(repeats, [action, { ...action, occurrenceId: occurrence(8) }]);
+});
+test('expanded v1 schema rejects unsafe values before persistence', async t => {
+  const f = await fixture(t);
+  for (const { name, batchJson } of rejectedExpandedBatchJson) {
+    assert.throws(() => validateBatch(JSON.parse(batchJson)), /invalid_schema/, name);
+    assert.equal((await f.send(batchJson)).status, 400, name);
+  }
+  assert.deepEqual(await records(f.dataDir), []);
 });
 test('repeated ID with changed bytes conflicts, including concurrent retries', async t => {
   const f = await fixture(t);

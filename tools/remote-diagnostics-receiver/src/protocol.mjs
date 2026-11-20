@@ -8,6 +8,60 @@ const states = ['preparing', 'listening', 'processing', 'running_command', 'wait
 const reasons = ['none', 'cancelled', 'timeout', 'not_ready', 'permission', 'unavailable', 'transport', 'http', 'protocol', 'storage', 'rejected', 'unknown'];
 const backends = ['local_asr', 'local_tts', 'openrouter', 'openclaw'];
 const exceptions = ['none', 'IOException', 'SocketTimeoutException', 'SSLException', 'IllegalStateException', 'CancellationException', 'Other'];
+const actionOutcomes = ['success', 'failure', 'cancelled'];
+const voiceRoutes = {
+  local: actionOutcomes,
+  assistant: [...actionOutcomes, 'handed_off'],
+  refused: ['refused'],
+  unrecognized: ['no_match', 'cancelled', 'failure']
+};
+const voiceActions = ['heating', 'climate', 'vehicle_control', 'vehicle_query', 'volume', 'media', 'navigation',
+  'call', 'automation', 'alias', 'compound', 'other'];
+const refusalReasons = ['command_negated', 'command_quoted', 'command_ambiguous', 'command_partial',
+  'command_unsupported', 'command_nav_incomplete', 'command_call_incomplete', 'speed_unknown', 'park_required',
+  'ac_temp_unknown', 'value_unknown', 'alias_blocked', 'confirm_declined', 'confirm_timed_out', 'confirm_unavailable',
+  'contacts_permission', 'contacts_unreadable', 'contact_not_found', 'ai_disabled', 'echo', 'rule_not_found', 'other'];
+const tripTargets = ['trip_1', 'trip_2'];
+const actionTargets = {
+  navigate: ['welcome', 'dashboard', 'trips', 'charges', 'automation', 'settings', 'trip_temperature',
+    'tech_panel', 'tariff_periods', 'agent_chat', 'voice_journal', 'voice_user_phrases', 'other'],
+  settings_change: ['appearance', 'units', 'currency', 'range', 'tariff', 'vehicle', 'voice', 'assistant',
+    'integrations', 'notifications', 'map', 'tracking', 'updates', 'backup', 'other'],
+  dispatch: ['param', 'notification', 'notification_silent', 'notification_sound', 'app_launch', 'app_close',
+    'call', 'navigate', 'url', 'yandex_music', 'youtube', 'go_home', 'delay', 'media_volume', 'media_key',
+    'sentry', 'hotspot', 'screen', 'cluster_projection', 'toggle', 'speak', 'agent_query', 'split_screen',
+    'split_screen_close', 'split_screen_toggle', 'telegram_report', 'other'],
+  tracking_start: ['tracking_service'],
+  tracking_stop: ['tracking_service'],
+  trip_reset_manual: tripTargets,
+  trip_reset_automatic: tripTargets,
+  backup: ['configuration'],
+  restore: ['configuration']
+};
+const lifecycleCategories = {
+  process_start: ['application'],
+  service_start: ['tracking_service'],
+  service_stop: ['tracking_service'],
+  dependency: ['vehicle_api', 'helper', 'database', 'settings', 'usage_tracking', 'permissions', 'backup']
+};
+const samplingCategories = {
+  available: ['fresh_rpm', 'fresh_fuel', 'fresh_soc', 'fresh_hev'],
+  gap: ['sampling_gap'],
+  rejected: ['pre_run', 'stale', 'non_increasing', 'gap', 'wall_discontinuity', 'expired', 'time_rollback',
+    'missing', 'out_of_bounds', 'counter_rollback', 'counter_jump', 'charging', 'ignition_boundary',
+    'engine_evidence', 'window_limit']
+};
+const reconciliationCategories = {
+  rejected: ['ambiguous_partition', 'ambiguous_authoritative_overlap', 'ambiguous_native_overlap',
+    'missing_or_partial_metric', 'conflicting_live_frames', 'unproven_live_frame'],
+  success: ['live_frame_admitted'],
+  failure: ['read_failed']
+};
+const hybridLifecycleCategories = {
+  tracking: ['run_start', 'run_stop', 'disconnect', 'drive_open', 'drive_resume', 'drive_close', 'source_changed',
+    'drive_abandon', 'passive_close', 'flush', 'cold_start_reconcile'],
+  reset: ['cut_pinned', 'cut_unavailable', 'whole_session', 'reset_failed']
+};
 function requireValid(ok) { if (!ok) throw new Error('invalid_schema'); }
 function object(value, required, optional = []) {
   requireValid(value !== null && typeof value === 'object' && !Array.isArray(value));
@@ -17,26 +71,80 @@ function integer(value, min = 0, max = Number.MAX_SAFE_INTEGER) { requireValid(N
 function enumeration(value, values) { requireValid(values.includes(value)); }
 function matches(value, pattern) { requireValid(typeof value === 'string' && pattern.test(value)); }
 function boolean(value) { requireValid(typeof value === 'boolean'); }
+function lookup(table, key) {
+  requireValid(typeof key === 'string' && Object.hasOwn(table, key));
+  return table[key];
+}
+function voiceCommand(value) {
+  const outcomes = lookup(voiceRoutes, value.route);
+  const required = ['type', 'atMs', 'occurrenceId', 'requestId', 'route', 'outcome', 'durationMs'];
+  if (value.route === 'local') required.push('action');
+  if (value.route === 'refused') required.push('refusalReason');
+  object(value, required);
+  enumeration(value.outcome, outcomes);
+  if (value.route === 'local') enumeration(value.action, voiceActions);
+  if (value.route === 'refused') enumeration(value.refusalReason, refusalReasons);
+  matches(value.occurrenceId, UUID);
+  matches(value.requestId, UUID);
+  integer(value.durationMs, 0, 300000);
+}
+function appAction(value) {
+  object(value, ['type', 'atMs', 'occurrenceId', 'action', 'target', 'outcome']);
+  matches(value.occurrenceId, UUID);
+  enumeration(value.target, lookup(actionTargets, value.action));
+  enumeration(value.outcome, [...actionOutcomes, 'started', 'skipped', 'refused']);
+}
+function appLifecycle(value) {
+  object(value, ['type', 'atMs', 'stage', 'outcome', 'category']);
+  enumeration(value.category, lookup(lifecycleCategories, value.stage));
+  enumeration(value.outcome, value.stage === 'dependency' ? ['failure', 'unavailable'] : actionOutcomes);
+}
+function hybridSummary(value) {
+  const counted = value.stage === 'sampling' || value.stage === 'reconciliation';
+  const required = ['type', 'atMs', 'stage', 'outcome', 'category'];
+  if (counted) required.push('count');
+  object(value, required);
+  if (counted) {
+    const categories = value.stage === 'sampling' ? samplingCategories : reconciliationCategories;
+    enumeration(value.category, lookup(categories, value.outcome));
+    integer(value.count, 0, 65535);
+  } else {
+    enumeration(value.category, lookup(hybridLifecycleCategories, value.stage));
+    enumeration(value.outcome, [...actionOutcomes, 'skipped']);
+  }
+}
+const expandedEvents = {
+  'voice.command': voiceCommand,
+  'app.action': appAction,
+  'app.lifecycle': appLifecycle,
+  'hybrid.summary': hybridSummary
+};
 function event(value) {
   requireValid(value !== null && typeof value === 'object');
+  requireValid(typeof value.type === 'string');
+  integer(value.atMs);
+  if (Object.hasOwn(expandedEvents, value.type)) {
+    expandedEvents[value.type](value);
+    return;
+  }
   const templates = {
-    'voice.lifecycle': [['state', 'durationMs'], ['reason']],
-    'voice.failure': [['stage', 'reason', 'exceptionClass'], ['durationMs']],
+    'voice.lifecycle': [['state', 'durationMs'], ['reason', 'requestId']],
+    'voice.failure': [['stage', 'reason', 'exceptionClass'], ['durationMs', 'requestId']],
     'connection.request': [['backend', 'operation', 'durationMs', 'outcome'], ['httpStatus']],
     'connection.failure': [['backend', 'phase', 'reason', 'exceptionClass', 'retryable'], ['httpStatus']]
   };
   requireValid(Object.hasOwn(templates, value.type));
   const [required, optional] = templates[value.type];
   object(value, ['type', 'atMs', ...required], optional);
-  integer(value.atMs);
   for (const [key, values] of Object.entries({ state: states, stage: states, reason: reasons, exceptionClass: exceptions,
     backend: backends, operation: ['load', 'recognize', 'synthesize', 'chat', 'prewarm'],
-    outcome: ['success', 'failure', 'cancelled'], phase: ['connect', 'request', 'response', 'decode'] })) {
+    outcome: actionOutcomes, phase: ['connect', 'request', 'response', 'decode'] })) {
     if (Object.hasOwn(value, key)) enumeration(value[key], values);
   }
   if (Object.hasOwn(value, 'durationMs')) integer(value.durationMs, 0, value.type.startsWith('voice.') ? 300000 : 120000);
   if (Object.hasOwn(value, 'httpStatus')) integer(value.httpStatus, 100, 599);
   if (Object.hasOwn(value, 'retryable')) boolean(value.retryable);
+  if (Object.hasOwn(value, 'requestId')) matches(value.requestId, UUID);
 }
 function events(value) { requireValid(Array.isArray(value)); value.forEach(event); }
 export function validateBatch(value) {
