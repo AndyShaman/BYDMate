@@ -49,6 +49,8 @@ import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -4292,6 +4294,7 @@ private fun RemoteDiagnosticsSection(state: SettingsUiState, viewModel: Settings
         onImport = { picker.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
         onSend = viewModel::sendRemoteDiagnosticsNow,
         onShowLogs = { showLogs = true },
+        onConfirmExpanded = viewModel::confirmRemoteDiagnosticsExpandedConsent,
     )
     if (showLogs) {
         RemoteDiagnosticLogsDialog(
@@ -4308,10 +4311,51 @@ internal fun RemoteDiagnosticsSection(
     onImport: () -> Unit,
     onSend: () -> Unit,
     onShowLogs: () -> Unit = {},
+    onConfirmExpanded: () -> Unit = {},
 ) {
+    var showConsent by rememberSaveable { mutableStateOf(false) }
     val diagnostics = state.remoteDiagnostics
     SettingSubhead(stringResource(R.string.settings_remote_diagnostics_title))
     SettingHint(text = stringResource(R.string.settings_remote_diagnostics_disclosure))
+    if (diagnostics.expandedConsent) {
+        SettingHint(text = stringResource(R.string.settings_remote_diagnostics_scope_expanded))
+    } else if (diagnostics.automatic) {
+        SettingHint(text = stringResource(R.string.settings_remote_diagnostics_scope_legacy))
+    }
+    if (!diagnostics.expandedConsent) {
+        Button(
+            onClick = { showConsent = true },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(8.dp),
+        ) {
+            Text(stringResource(R.string.settings_remote_diagnostics_allow_expanded))
+        }
+    }
+    if (showConsent) {
+        AppAlertDialog(
+            onDismissRequest = { showConsent = false },
+            title = { Text(stringResource(R.string.settings_remote_diagnostics_confirm_title)) },
+            text = {
+                Text(
+                    stringResource(R.string.settings_remote_diagnostics_confirm_body),
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showConsent = false }) {
+                    Text(stringResource(R.string.settings_config_restore_confirm_cancel))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onConfirmExpanded()
+                    showConsent = false
+                }) {
+                    Text(stringResource(R.string.settings_remote_diagnostics_allow_expanded))
+                }
+            },
+        )
+    }
     SettingToggleRow(
         title = stringResource(R.string.settings_remote_diagnostics_auto),
         traceId = "remote_diagnostics_automatic",
@@ -4375,29 +4419,35 @@ internal fun RemoteDiagnosticLogsDialog(diagnostics: RemoteDiagnosticsState, onD
             { TextButton(onClick = { selectedId = null }) { Text(stringResource(R.string.settings_remote_diagnostics_logs_batch)) } }
         } else null,
         text = {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                item { SettingHint(text = stringResource(R.string.settings_remote_diagnostics_logs_help)) }
-                if (selectedId != null && selected == null) {
-                    item { SettingHint(text = stringResource(R.string.settings_remote_diagnostics_logs_removed)) }
-                }
-                if (selected != null) {
-                    remoteDiagnosticLogDetail(selected, dateFormat)
-                } else if (diagnostics.logs.isEmpty()) {
-                    item { SettingHint(text = stringResource(R.string.settings_remote_diagnostics_logs_empty)) }
-                } else {
-                    items(diagnostics.logs, key = { it.batchId }) { batch ->
-                        Column(
-                            modifier = Modifier.fillMaxWidth().clickable { selectedId = batch.batchId }.padding(vertical = 6.dp),
-                        ) {
-                            Text(dateFormat.format(java.util.Date(batch.createdAtMs)), color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            Text(
-                                "${remoteDiagnosticStatusLabel(batch.status)} · " +
-                                    stringResource(R.string.settings_remote_diagnostics_logs_events, batch.eventCount),
-                                color = TextSecondary, fontSize = 12.sp,
-                            )
+            key(selectedId) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    item { SettingHint(text = stringResource(R.string.settings_remote_diagnostics_logs_help)) }
+                    if (selectedId != null && selected == null) {
+                        item { SettingHint(text = stringResource(R.string.settings_remote_diagnostics_logs_removed)) }
+                    }
+                    if (selected != null) {
+                        remoteDiagnosticLogDetail(selected, dateFormat)
+                    } else if (diagnostics.logs.isEmpty()) {
+                        item { SettingHint(text = stringResource(R.string.settings_remote_diagnostics_logs_empty)) }
+                    } else {
+                        items(diagnostics.logs, key = { it.batchId }) { batch ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clickable(role = Role.Button) { selectedId = batch.batchId }
+                                    .padding(vertical = 6.dp),
+                            ) {
+                                Text(dateFormat.format(java.util.Date(batch.createdAtMs)), color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                Text(
+                                    "${remoteDiagnosticStatusLabel(batch.status)} · " +
+                                        stringResource(R.string.settings_remote_diagnostics_logs_events, batch.eventCount),
+                                    color = TextSecondary, fontSize = 12.sp,
+                                )
+                            }
                         }
                     }
                 }
@@ -4436,13 +4486,20 @@ private fun androidx.compose.foundation.lazy.LazyListScope.remoteDiagnosticLogDe
 
 @Composable
 private fun RemoteDiagnosticLogLine(event: RemoteDiagnosticLogEvent) {
-    Text(
-        buildString {
-            append(event.type).append(" @").append(event.atMs)
-            event.fields.forEach { (key, value) -> append("  ").append(key).append('=').append(value) }
-        },
-        color = TextSecondary, fontSize = 12.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-    )
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(
+            text = "${event.type} @${event.atMs}",
+            color = TextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        Text(
+            text = event.fields.entries.joinToString("\n") { (key, value) -> "$key=$value" },
+            color = TextSecondary,
+            fontSize = 12.sp,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+        )
+    }
 }
 
 @Composable

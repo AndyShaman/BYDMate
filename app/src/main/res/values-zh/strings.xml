@@ -2162,7 +2162,12 @@
     <string name="settings_fuel_price_label">每升油价</string>
     <string name="settings_fuel_price_hint">每升价格，适用于此日期起的行程</string>
     <string name="settings_remote_diagnostics_title">向 Mac mini 发送远程诊断</string>
-    <string name="settings_remote_diagnostics_disclosure">仅发送经批准的类型化语音和连接状态、耗时、原因、HTTP 状态和异常类，以及固定的设备和构建信息。不发送音频、转录文本、任意日志、已保存的日志文件、异常消息、服务商响应正文、令牌或位置。</string>
+    <string name="settings_remote_diagnostics_disclosure">自动诊断会发送语音和连接事件、时间、原因代码、HTTP 状态、异常类、安装标识哈希以及固定的设备和构建信息。扩展诊断还包括语音指令结果、应用操作、应用生命周期和混合动力摘要。批次不包含音频、转录文本、提示词、任意或已保存的日志、异常消息、服务商响应正文、令牌或位置。</string>
+    <string name="settings_remote_diagnostics_allow_expanded">允许扩展诊断</string>
+    <string name="settings_remote_diagnostics_confirm_title">允许扩展诊断？</string>
+    <string name="settings_remote_diagnostics_confirm_body">开启自动诊断时，允许发送上述额外事件。使用自动诊断开关控制自动收集。</string>
+    <string name="settings_remote_diagnostics_scope_legacy">基本范围：仅语音和连接事件</string>
+    <string name="settings_remote_diagnostics_scope_expanded">已允许扩展诊断</string>
     <string name="settings_remote_diagnostics_auto">自动发送诊断</string>
     <string name="settings_remote_diagnostics_import">导入配置</string>
     <string name="settings_remote_diagnostics_send">立即发送诊断</string>
@@ -2183,7 +2188,7 @@
     <string name="settings_remote_diagnostics_logs_show">显示已存储的日志</string>
     <string name="settings_remote_diagnostics_logs_title">已存储的诊断日志</string>
     <string name="settings_remote_diagnostics_logs_close">关闭</string>
-    <string name="settings_remote_diagnostics_logs_empty">没有已存储的批次。请开启自动诊断；语音或连接出现故障后，新批次会显示在这里。</string>
+    <string name="settings_remote_diagnostics_logs_empty">没有已存储的批次。请开启自动诊断以收集新事件。</string>
     <string name="settings_remote_diagnostics_logs_removed">此批次已不再存储。它已发送、已过期，或因队列上限被移除。</string>
     <string name="settings_remote_diagnostics_logs_help">批次会保留在本设备上，直到 Mac mini 确认收到。若其不可用，批次会留在队列中，稍后重试发送。发送需要已导入的访问配置。收集需要开启自动诊断。已确认的批次会消失。上限：7 天、96 个批次、6 MiB。</string>
     <string name="settings_remote_diagnostics_logs_batch">全部批次</string>

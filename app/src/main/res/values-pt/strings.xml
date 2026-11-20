@@ -2044,7 +2044,12 @@
     <string name="settings_fuel_price_label">Preço por litro</string>
     <string name="settings_fuel_price_hint">por litro, para viagens a partir desta data</string>
     <string name="settings_remote_diagnostics_title">Diagnóstico remoto para o Mac mini</string>
-    <string name="settings_remote_diagnostics_disclosure">Envia apenas estados tipados aprovados de voz e ligação, duração, motivo, estado HTTP e classe da exceção, além de dados fixos do dispositivo e da compilação. Não envia áudio, transcrições, registos arbitrários, ficheiros de registo guardados, mensagens de exceção, corpos de respostas dos fornecedores, tokens ou localização.</string>
+    <string name="settings_remote_diagnostics_disclosure">O diagnóstico automático envia eventos de voz e ligação com tempos, motivos, estado HTTP, classe da exceção, hash da instalação e dados fixos do dispositivo e da compilação. O âmbito alargado inclui resultados de comandos de voz, ações e ciclo de vida da aplicação e resumos do sistema híbrido. Os lotes excluem áudio, transcrições, instruções ao modelo, registos arbitrários ou guardados, mensagens de exceção, corpos de respostas dos fornecedores, tokens e localização.</string>
+    <string name="settings_remote_diagnostics_allow_expanded">Permitir diagnóstico alargado</string>
+    <string name="settings_remote_diagnostics_confirm_title">Permitir diagnóstico alargado?</string>
+    <string name="settings_remote_diagnostics_confirm_body">Permita os eventos adicionais descritos quando o diagnóstico automático estiver ativo. Use o interruptor do diagnóstico automático para iniciar ou parar a recolha automática.</string>
+    <string name="settings_remote_diagnostics_scope_legacy">Âmbito básico: apenas voz e ligação</string>
+    <string name="settings_remote_diagnostics_scope_expanded">Diagnóstico alargado permitido</string>
     <string name="settings_remote_diagnostics_auto">Enviar diagnóstico automaticamente</string>
     <string name="settings_remote_diagnostics_import">Importar configuração</string>
     <string name="settings_remote_diagnostics_send">Enviar diagnóstico agora</string>
@@ -2065,7 +2070,7 @@
     <string name="settings_remote_diagnostics_logs_show">Mostrar registos guardados</string>
     <string name="settings_remote_diagnostics_logs_title">Registos de diagnóstico guardados</string>
     <string name="settings_remote_diagnostics_logs_close">Fechar</string>
-    <string name="settings_remote_diagnostics_logs_empty">Não há lotes guardados. Ative o diagnóstico automático; os novos lotes aparecem aqui após uma falha de voz ou de ligação.</string>
+    <string name="settings_remote_diagnostics_logs_empty">Não há lotes guardados. Ative o diagnóstico automático para recolher novos eventos.</string>
     <string name="settings_remote_diagnostics_logs_removed">Este lote já não está guardado. Foi enviado, expirou ou foi removido por um limite da fila.</string>
     <string name="settings_remote_diagnostics_logs_help">Os lotes ficam neste dispositivo até o Mac mini os confirmar. Se estiver indisponível, ficam na fila e o envio é repetido mais tarde. O envio precisa de acesso importado. A recolha precisa do diagnóstico automático ativo. Os lotes confirmados desaparecem. Limites: 7 dias, 96 lotes, 6 MiB.</string>
     <string name="settings_remote_diagnostics_logs_batch">Todos os lotes</string>

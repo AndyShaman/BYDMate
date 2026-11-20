@@ -47,6 +47,24 @@ class RemoteDiagnosticLogsTest {
         assertEquals(5L, batch.counters.storageFailures)
     }
 
+    @Test fun viewerOrdersExpandedEventsByOccurrenceTimeAndKeepsRepeatedActions() {
+        val requestId = "11111111-1111-4111-8111-111111111111"
+        val json = JSONObject(body().toString(Charsets.UTF_8))
+        val events = json.getJSONArray("events")
+        events.put(JSONObject("""{"type":"hybrid.summary","atMs":30,"stage":"sampling","outcome":"gap","category":"sampling_gap","count":2}"""))
+        events.put(JSONObject("""{"type":"voice.command","atMs":10,"requestId":"$requestId","occurrenceId":"22222222-2222-4222-8222-222222222222","route":"local","outcome":"success","action":"heating","durationMs":120}"""))
+        events.put(JSONObject("""{"type":"app.lifecycle","atMs":20,"stage":"service_start","outcome":"success","category":"tracking_service"}"""))
+        for (id in listOf("33333333-3333-4333-8333-333333333333", "44444444-4444-4444-8444-444444444444")) {
+            events.put(JSONObject("""{"type":"app.action","atMs":25,"occurrenceId":"$id","action":"settings_change","target":"voice","outcome":"success"}"""))
+        }
+        val batch = projectRemoteDiagnosticLog(json.toString().toByteArray(), "queued")!!
+        val expanded = batch.events.drop(3)
+        assertEquals(listOf("voice.command", "app.lifecycle", "app.action", "app.action", "hybrid.summary"), expanded.map { it.type })
+        assertEquals(requestId, expanded.first().fields["requestId"])
+        assertEquals(2, expanded.filter { it.type == "app.action" }.map { it.fields["occurrenceId"] }.distinct().size)
+        assertEquals("2", expanded.last().fields["count"])
+    }
+
     @Test fun projectionOmitsConfigurationAppAndEnvironmentFields() {
         val text = projectRemoteDiagnosticLog(body(), "queued")!!.toString()
         for (secret in listOf("a".repeat(64), "installIdHash", "head_unit", "1.0-2", "buildType", "microphone", "notificationListener", "manufacturer", "Bearer", "token")) {
@@ -85,7 +103,7 @@ class RemoteDiagnosticLogsTest {
             newestFirst(listOf(older, newer, tieLow)).map { it.batchId })
     }
 
-    @Test fun everyLocaleDefinesTheViewerStrings() {
+    @Test fun everyLocaleDefinesViewerAndConsentStrings() {
         val names = listOf(
             "settings_remote_diagnostics_logs_show", "settings_remote_diagnostics_logs_title",
             "settings_remote_diagnostics_logs_close", "settings_remote_diagnostics_logs_empty",
@@ -93,6 +111,9 @@ class RemoteDiagnosticLogsTest {
             "settings_remote_diagnostics_logs_batch", "settings_remote_diagnostics_logs_events",
             "settings_remote_diagnostics_logs_logcat", "settings_remote_diagnostics_logs_counters",
             "settings_remote_diagnostics_logs_dropped", "settings_remote_diagnostics_logs_truncated",
+            "settings_remote_diagnostics_disclosure", "settings_remote_diagnostics_allow_expanded",
+            "settings_remote_diagnostics_confirm_title", "settings_remote_diagnostics_confirm_body",
+            "settings_remote_diagnostics_scope_legacy", "settings_remote_diagnostics_scope_expanded",
         )
         for (folder in listOf("values", "values-pl", "values-be", "values-en", "values-pt", "values-zh")) {
             val text = File(projectRoot(), "app/src/main/res/$folder/strings.xml").readText()

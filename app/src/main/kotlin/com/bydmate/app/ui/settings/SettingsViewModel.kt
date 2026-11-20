@@ -503,6 +503,11 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") internal construc
         refreshRemoteDiagnostics()
     }
 
+    fun confirmRemoteDiagnosticsExpandedConsent() {
+        remoteDiagnostics.confirmExpandedConsent()
+        refreshRemoteDiagnostics()
+    }
+
     fun sendRemoteDiagnosticsNow() {
         remoteDiagnostics.sendNow()
         refreshRemoteDiagnostics()
@@ -3322,6 +3327,7 @@ data class RemoteDiagnosticsState(
     val lastSuccessAtMs: Long? = null,
     /** Every queued batch, newest first. */
     val logs: List<RemoteDiagnosticLogBatch> = emptyList(),
+    val expandedConsent: Boolean = false,
 )
 
 @javax.inject.Singleton
@@ -3330,12 +3336,16 @@ class RemoteDiagnosticsSettings @Inject constructor(
     private val config: com.bydmate.app.diagnostics.DiagnosticUploadConfig,
     private val queue: com.bydmate.app.diagnostics.DiagnosticUploadQueue,
     private val scheduler: com.bydmate.app.diagnostics.DiagnosticUploadScheduler,
-    private val capture: com.bydmate.app.diagnostics.DiagnosticLogCapture,
+    private val capture: DiagnosticLogCapture,
 ) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     fun setAutomatic(enabled: Boolean) {
         prefs.edit().putBoolean(AUTOMATIC, enabled).apply()
     }
+    fun confirmExpandedConsent() {
+        prefs.edit().putInt(DiagnosticLogCapture.CONSENT_VERSION, DiagnosticLogCapture.EXPANDED_VERSION).apply()
+    }
+
     private val logCache = RemoteDiagnosticLogCache()
     private class QueueCopy(val bodies: List<ByteArray>, val states: Map<String, String>, val lastSuccessAtMs: Long?)
     fun snapshot(): RemoteDiagnosticsState {
@@ -3351,6 +3361,8 @@ class RemoteDiagnosticsSettings @Inject constructor(
             statuses = copy.states.values.map { if (it == "pending") "queued" else it }.toSet(),
             lastSuccessAtMs = copy.lastSuccessAtMs,
             logs = logCache.project(copy.bodies, copy.states),
+            expandedConsent = prefs.getInt(DiagnosticLogCapture.CONSENT_VERSION, 0) ==
+                DiagnosticLogCapture.EXPANDED_VERSION,
         )
     }
     fun importDocument(document: String): Boolean {

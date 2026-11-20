@@ -66,7 +66,7 @@ private fun events(array: JSONArray): List<RemoteDiagnosticLogEvent> = List(arra
         fields = event.keys().asSequence().filter { it != "type" && it != "atMs" }.sorted()
             .associateWith { event.get(it).toString() },
     )
-}
+}.sortedBy { it.atMs }
 
 fun newestFirst(logs: List<RemoteDiagnosticLogBatch>): List<RemoteDiagnosticLogBatch> =
     logs.sortedWith(compareByDescending<RemoteDiagnosticLogBatch> { it.createdAtMs }.thenByDescending { it.batchId })

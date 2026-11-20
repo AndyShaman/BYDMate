@@ -2048,7 +2048,12 @@
     <string name="settings_fuel_price_label">Price per litre</string>
     <string name="settings_fuel_price_hint">per litre, for trips from this date</string>
     <string name="settings_remote_diagnostics_title">Remote diagnostics to Mac mini</string>
-    <string name="settings_remote_diagnostics_disclosure">Sends only approved typed voice/connection state, timing, reason, HTTP status, and exception class, plus fixed device/build facts. Does not send audio, transcripts, arbitrary logs, saved log files, exception messages, provider bodies, tokens, or location.</string>
+    <string name="settings_remote_diagnostics_disclosure">Automatic diagnostics sends voice and connection events with timing, reason codes, HTTP status, exception class, an install hash and fixed device/build facts. Expanded scope adds voice command results, app actions, lifecycle and hybrid summaries. Batches exclude audio, transcripts, prompts, arbitrary logs, saved log files, exception messages, provider bodies, tokens and location.</string>
+    <string name="settings_remote_diagnostics_allow_expanded">Allow expanded diagnostics</string>
+    <string name="settings_remote_diagnostics_confirm_title">Allow expanded diagnostics?</string>
+    <string name="settings_remote_diagnostics_confirm_body">Allow the extra events described above when automatic diagnostics is on. Use the automatic switch to start or stop automatic collection.</string>
+    <string name="settings_remote_diagnostics_scope_legacy">Legacy scope: voice and connection only</string>
+    <string name="settings_remote_diagnostics_scope_expanded">Expanded diagnostics allowed</string>
     <string name="settings_remote_diagnostics_auto">Send diagnostics automatically</string>
     <string name="settings_remote_diagnostics_import">Import configuration</string>
     <string name="settings_remote_diagnostics_send">Send diagnostics now</string>
@@ -2069,7 +2074,7 @@
     <string name="settings_remote_diagnostics_logs_show">Show stored logs</string>
     <string name="settings_remote_diagnostics_logs_title">Stored diagnostic logs</string>
     <string name="settings_remote_diagnostics_logs_close">Close</string>
-    <string name="settings_remote_diagnostics_logs_empty">No batches are stored. Turn on automatic diagnostics; new batches appear here after a voice or connection failure.</string>
+    <string name="settings_remote_diagnostics_logs_empty">No batches are stored. Turn on automatic diagnostics to collect new events.</string>
     <string name="settings_remote_diagnostics_logs_removed">This batch is no longer stored. It was sent, expired or removed by a queue limit.</string>
     <string name="settings_remote_diagnostics_logs_help">Batches stay on this device until the Mac mini acknowledges them. If it is unavailable, they stay queued and sending is retried later. Sending needs imported access. Collection needs automatic diagnostics turned on. Acknowledged batches disappear. Limits: 7 days, 96 batches, 6 MiB.</string>
     <string name="settings_remote_diagnostics_logs_batch">All batches</string>

@@ -2204,7 +2204,12 @@
     <string name="settings_fuel_price_label">Cena litra</string>
     <string name="settings_fuel_price_hint">za litr, dla podróży od tej daty</string>
     <string name="settings_remote_diagnostics_title">Zdalna diagnostyka na Mac mini</string>
-    <string name="settings_remote_diagnostics_disclosure">Wysyłane są tylko zatwierdzone, typowane stany głosu i połączeń, czas wykonania, przyczyna, status HTTP i klasa wyjątku oraz stałe informacje o urządzeniu i kompilacji. Nie są wysyłane nagrania audio, transkrypcje, dowolne logi, zapisane pliki logów, komunikaty wyjątków, treści odpowiedzi dostawców, tokeny ani lokalizacja.</string>
+    <string name="settings_remote_diagnostics_disclosure">Automatyczna diagnostyka wysyła zdarzenia głosu i połączeń z czasem, kodem przyczyny, statusem HTTP, klasą wyjątku, skrótem instalacji i stałymi danymi urządzenia i kompilacji. Rozszerzenie dodaje wyniki poleceń głosowych, działania i cykl życia aplikacji oraz podsumowania napędu hybrydowego. Pakiety nie zawierają dźwięku, transkrypcji, instrukcji dla modelu, dowolnych ani zapisanych logów, komunikatów wyjątków, treści odpowiedzi dostawców, tokenów ani lokalizacji.</string>
+    <string name="settings_remote_diagnostics_allow_expanded">Zezwól na rozszerzoną diagnostykę</string>
+    <string name="settings_remote_diagnostics_confirm_title">Zezwolić na rozszerzoną diagnostykę?</string>
+    <string name="settings_remote_diagnostics_confirm_body">Zezwól na opisane dodatkowe zdarzenia, gdy automatyczna diagnostyka jest włączona. Przełącznik automatycznej diagnostyki uruchamia i zatrzymuje automatyczne zbieranie.</string>
+    <string name="settings_remote_diagnostics_scope_legacy">Podstawowy zakres: tylko zdarzenia głosowe i zdarzenia połączeń</string>
+    <string name="settings_remote_diagnostics_scope_expanded">Zezwolono na rozszerzoną diagnostykę</string>
     <string name="settings_remote_diagnostics_auto">Wysyłaj diagnostykę automatycznie</string>
     <string name="settings_remote_diagnostics_import">Importuj konfigurację</string>
     <string name="settings_remote_diagnostics_send">Wyślij diagnostykę teraz</string>
@@ -2225,7 +2230,7 @@
     <string name="settings_remote_diagnostics_logs_show">Pokaż zapisane logi</string>
     <string name="settings_remote_diagnostics_logs_title">Zapisane logi diagnostyczne</string>
     <string name="settings_remote_diagnostics_logs_close">Zamknij</string>
-    <string name="settings_remote_diagnostics_logs_empty">Brak zapisanych pakietów. Włącz automatyczną diagnostykę; nowe pakiety pojawią się tutaj po błędzie głosu lub połączenia.</string>
+    <string name="settings_remote_diagnostics_logs_empty">Brak zapisanych pakietów. Włącz automatyczną diagnostykę, aby zbierać nowe zdarzenia.</string>
     <string name="settings_remote_diagnostics_logs_removed">Ten pakiet nie jest już zapisany. Został wysłany, wygasł lub usunął go limit kolejki.</string>
     <string name="settings_remote_diagnostics_logs_help">Pakiety zostają na tym urządzeniu, dopóki Mac mini ich nie potwierdzi. Gdy jest niedostępny, pakiety czekają w kolejce, a wysyłka jest ponawiana później. Wysyłka wymaga zaimportowanego dostępu. Zbieranie wymaga włączonej automatycznej diagnostyki. Potwierdzone pakiety znikają. Limity: 7 dni, 96 pakietów, 6 MiB.</string>
     <string name="settings_remote_diagnostics_logs_batch">Wszystkie pakiety</string>

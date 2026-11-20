@@ -230,3 +230,32 @@ Each `(token hash, batch ID)` maps to a private `0600` `.batch.json` record. Its
 Retention uses receiver acceptance time, not the caller's timestamp. The receiver evicts the oldest records to stay within 100 MiB of record bytes, including the base64 and index overhead, and removes records at age 14 days. Retention runs at startup, before requests/writes, after writes, and on a timer (at most 60 seconds between maintenance runs, scheduled earlier for the next expiry). Space is reserved by eviction before a temporary write. Filesystem block overhead and the separate small token registry are outside this record-byte limit. The clock must be correct; retention cannot run while the process or filesystem is unavailable, and startup performs overdue cleanup before listening.
 
 Request logs contain only `tokenHashPrefix`, `batchId`, `bytes`, `outcome`, and fixed `reason` codes. Malformed IDs and bearer tokens are never logged. Bodies, exception messages, raw tokens, and forwarded headers are never logged. CLI failures emit only fixed error codes. Library test seams (`now`, a smaller `maxBytes`, `beforeRename`, and `logger`) do not change the production CLI limits.
+
+## Read stored events on the Mini
+
+Run the lookup locally through the existing private access to the receiver batch
+directory. Use the service's existing owner or authorized reader account. Supply
+the app installation hash (`app.installIdHash`) and an inclusive UTC event time
+range in Unix milliseconds. The command needs read access to batch files.
+
+```sh
+node tools/remote-diagnostics-receiver/src/read-events.mjs \
+  --data-dir /private/receiver/batches \
+  --install-hash aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+  --from-ms 1795136400000 --to-ms 1795137000000 --limit 200
+```
+
+Add `--request-id <uuid>` to follow a voice request across batches. Run the same
+time range without that flag to see nearby events such as hybrid sampling gaps.
+The command checks the stored envelope, body digest and protocol v1 schema. It
+prints JSON with the event, batch ID and source (`events` or `logcat`) for each
+match, ordered by event time. The default limit is 200 and the maximum is 1,000.
+If more events match, the command keeps the newest ones and reports
+`omittedByLimit`. A narrower time range can recover the earlier matches.
+
+The `skipped` counts cover expired, invalid and unreadable batch records across
+the directory. Expiry uses receiver acceptance time. Files outside the batch
+naming scheme are ignored. The command reads the live store, so retention can
+remove a file before it is read. The lookup opens no listener, uses no token
+registry, and leaves the batch store untouched. Output excludes authorization
+hashes, credentials and raw body bytes.

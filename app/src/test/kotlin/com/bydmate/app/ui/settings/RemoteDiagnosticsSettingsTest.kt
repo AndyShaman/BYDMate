@@ -3,7 +3,9 @@ package com.bydmate.app.ui.settings
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.R
+import com.bydmate.app.diagnostics.DiagnosticConsent
 import com.bydmate.app.diagnostics.DiagnosticLogCapture
+import com.bydmate.app.diagnostics.RemoteDiagnosticEventParser
 import com.bydmate.app.diagnostics.DiagnosticUploadConfig
 import com.bydmate.app.diagnostics.DiagnosticUploadQueue
 import com.bydmate.app.diagnostics.DiagnosticUploadScheduler
@@ -167,6 +169,62 @@ class RemoteDiagnosticsSettingsTest {
         enqueue(); now += DiagnosticUploadQueue.TTL_MS
         assertTrue(settings.snapshot().logs.isEmpty())
     }
+    @Test fun oldOptInAndOrdinarySettingsActionsDoNotRecordExpandedConsent() {
+        val preferences = context.getSharedPreferences(RemoteDiagnosticsSettings.PREFS, 0)
+        assertFalse(settings.snapshot().automatic)
+        preferences.edit().putBoolean(RemoteDiagnosticsSettings.AUTOMATIC, true).commit()
+        assertTrue(settings.snapshot().automatic)
+        settings.sendNow()
+        settings.setAutomatic(false)
+        settings.setAutomatic(true)
+        assertTrue(settings.snapshot().automatic)
+        assertFalse(preferences.contains(DiagnosticLogCapture.CONSENT_VERSION))
+    }
+
+    @Test fun explicitConfirmationUpgradesActiveCaptureAndKeepsAutomaticAnIndependentChoice() {
+        val liveCapture = DiagnosticLogCapture(context, queue, scheduler)
+        val liveSettings = RemoteDiagnosticsSettings(context, credentials, queue, scheduler, liveCapture)
+        liveCapture.start()
+        try {
+            assertNull(liveCapture.currentSession())
+            assertFalse(liveSettings.snapshot().expandedConsent)
+            liveSettings.setAutomatic(true)
+            val legacy = liveCapture.currentSession()!!.consent
+            assertEquals(DiagnosticConsent.LEGACY, legacy)
+            val batch = JSONObject(javaClass.getResource("/diagnostics/receiver-vectors.json")!!.readText())
+                .getString("acceptedBatchJson").let(::JSONObject)
+            val events = batch.getJSONArray("events")
+            val logcat = batch.getJSONObject("logcat").getJSONArray("entries")
+            val requestId = "11111111-1111-4111-8111-111111111111"
+            val legacyEvents = listOf(logcat.getJSONObject(0).put("requestId", requestId),
+                events.getJSONObject(0).put("requestId", requestId), events.getJSONObject(1), events.getJSONObject(2))
+            for (event in legacyEvents) {
+                val admitted = legacy.admit(RemoteDiagnosticEventParser.parse(event.toString())!!)!!
+                assertEquals(event.getString("type"), admitted.json().getString("type"))
+                assertFalse(admitted.json().has("requestId"))
+            }
+            val hybrid = RemoteDiagnosticEventParser.parse(
+                """{"type":"hybrid.summary","atMs":30,"stage":"sampling","outcome":"gap","category":"sampling_gap","count":2}""",
+            )!!
+            assertNull(legacy.admit(hybrid))
+            liveSettings.confirmExpandedConsent()
+            assertTrue(liveSettings.snapshot().expandedConsent)
+            assertTrue(liveSettings.snapshot().automatic)
+            val expanded = liveCapture.currentSession()!!.consent
+            assertEquals(DiagnosticConsent.EXPANDED, expanded)
+            assertSame(hybrid, expanded.admit(hybrid))
+            liveSettings.setAutomatic(false)
+            liveSettings.confirmExpandedConsent()
+            assertFalse(liveSettings.snapshot().automatic)
+            assertNull(liveCapture.currentSession())
+            val reopened = RemoteDiagnosticsSettings(context, credentials, queue, scheduler, liveCapture)
+            assertTrue(reopened.snapshot().expandedConsent)
+        } finally {
+            liveCapture.stop()
+            kotlinx.coroutines.runBlocking { liveCapture.awaitIdle() }
+        }
+    }
+
     @Test fun disclosureListsApprovedFieldsAndExplicitExclusions() {
         val id = context.resources.getIdentifier("settings_remote_diagnostics_disclosure", "string", context.packageName)
         assertTrue("Settings disclosure resource exists", id != 0)
@@ -174,7 +232,7 @@ class RemoteDiagnosticsSettingsTest {
             setLocale(java.util.Locale.ENGLISH)
         }
         val text = context.createConfigurationContext(english).getString(id)
-        for (term in listOf("state", "timing", "reason", "HTTP status", "exception class", "audio", "transcripts", "arbitrary logs", "exception messages", "provider bodies", "tokens", "location")) {
+        for (term in listOf("voice", "app actions", "lifecycle", "hybrid", "Automatic diagnostics", "timing", "reason", "HTTP status", "exception class", "audio", "transcripts", "arbitrary logs", "exception messages", "provider bodies", "tokens", "location")) {
             assertTrue("Disclosure contains $term", text.contains(term))
         }
     }
