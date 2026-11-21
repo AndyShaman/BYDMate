@@ -79,6 +79,7 @@ import com.bydmate.app.service.PrivateUpdateState
 import com.bydmate.app.service.UpdateChecker
 import com.bydmate.app.service.UpdateMotion
 import com.bydmate.app.service.UpdateRoute
+import com.bydmate.app.service.runAutomaticChecks
 import com.bydmate.app.ui.charges.ChargesScreen
 import com.bydmate.app.ui.automation.AutomationScreen
 import com.bydmate.app.ui.dashboard.DashboardScreen
@@ -454,7 +455,7 @@ private fun PrivateUpdateHost(updateChecker: UpdateChecker, normalLaunch: Boolea
     val visible by flow.visible.collectAsStateWithLifecycle()
     val autoCheckChanged by updateChecker.autoCheckChanged.collectAsStateWithLifecycle()
     var actionJob by remember { mutableStateOf<Job?>(null) }
-    var moving by remember { mutableStateOf(flow.currentMotion() == UpdateMotion.Driving) }
+    var moving by remember { mutableStateOf(flow.currentMotion == UpdateMotion.Driving) }
 
     LaunchedEffect(flow, lifecycle, normalLaunch, autoCheckChanged) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -467,7 +468,7 @@ private fun PrivateUpdateHost(updateChecker: UpdateChecker, normalLaunch: Boolea
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             try {
                 while (isActive) {
-                    moving = flow.currentMotion() == UpdateMotion.Driving
+                    moving = flow.currentMotion == UpdateMotion.Driving
                     if (moving) flow.invalidateParkedConfirmation()
                     delay(500)
                 }
@@ -476,7 +477,7 @@ private fun PrivateUpdateHost(updateChecker: UpdateChecker, normalLaunch: Boolea
             }
         }
     }
-    if (visible && !moving && flow.currentMotion() != UpdateMotion.Driving) {
+    if (visible && !moving && flow.currentMotion != UpdateMotion.Driving) {
         PrivateUpdateDialog(
             status = status,
             onAction = {

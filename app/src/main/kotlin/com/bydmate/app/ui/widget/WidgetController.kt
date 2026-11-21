@@ -28,7 +28,7 @@ import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.service.TrackingService
 import com.bydmate.app.data.repository.HybridUsageRepository
 import com.bydmate.app.ui.dashboard.HybridPetrolPresentation
-import com.bydmate.app.ui.dashboard.petrolPresentation
+import com.bydmate.app.ui.dashboard.livePetrolPresentation
 import com.bydmate.app.split.SplitOverlayController
 import com.bydmate.app.split.SplitSessionManager
 import com.bydmate.app.split.SplitSessionState
@@ -109,7 +109,7 @@ private suspend fun collectHybridPetrol(
                         Log.w("WidgetController", "petrol measurements unavailable", error)
                     }
                     .collect { snapshot ->
-                        onUsage(kind, snapshot.currentDrive?.wholeDrive?.metrics?.petrolPresentation())
+                        onUsage(kind, snapshot.currentDrive.livePetrolPresentation())
                     }
             }
         }

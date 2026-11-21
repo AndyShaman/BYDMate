@@ -93,6 +93,17 @@ class PrivateUpdateFlowTest {
         assertTrue(flow.state.value is PrivateUpdateState.Available)
     }
 
+    @Test fun manualCheckRefreshesAnAlreadyOfferedManifest() = runTest {
+        scheduler = testScheduler
+        val flow = flow()
+        flow.check(manual = false)
+        assertTrue(flow.state.value is PrivateUpdateState.Available)
+        unavailable = true
+        assertTrue(flow.check(manual = true))
+        assertEquals(PrivateUpdateState.Unreachable, flow.state.value)
+        assertEquals(2, urls.size)
+    }
+
     @Test fun cancelRemovesPartialAndAllowsRetryWithoutInstallerHandoff() = runTest {
         scheduler = testScheduler
         val flow = flow()
@@ -183,6 +194,10 @@ class PrivateUpdateFlowTest {
         flow.install(confirmedParked = true)
         assertTrue(opened.isEmpty())
         assertTrue(flow.state.value is PrivateUpdateState.Ready)
+        assertFalse(File(directory, "pending").exists())
+        val restarted = flow()
+        restarted.reconcile()
+        assertFalse((restarted.state.value as PrivateUpdateState.Ready).installNotCompleted)
     }
 
     @Test fun automaticDiscoveryNeverDownloadsWithoutUserAction() = runTest {
@@ -194,7 +209,7 @@ class PrivateUpdateFlowTest {
         flow.check(manual = true)
         motion = UpdateMotion.Driving
         flow.download()
-        assertEquals(listOf(PrivateUpdateManifest.MANIFEST_URL), urls)
+        assertEquals(List(2) { PrivateUpdateManifest.MANIFEST_URL }, urls)
         assertTrue(opened.isEmpty())
     }
 
@@ -300,11 +315,11 @@ class PrivateUpdateFlowTest {
             }
         },
         motion = { motion },
-        canInstall = { allowed },
-        launchPermissionSettings = { permissionRequests++ },
-        launchInstaller = { apk, stillSafe ->
-            stillSafe().also { if (it) opened += apk.file }
-        },
+        installer = PrivateUpdateInstallActions(
+            canInstall = { allowed },
+            launchPermissionSettings = { permissionRequests++ },
+            launch = { apk, stillSafe -> stillSafe().also { if (it) opened += apk.file } },
+        ),
     )
 
     private lateinit var scheduler: TestCoroutineScheduler

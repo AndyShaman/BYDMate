@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">BYDMate</string>
     <string name="cluster_a11y_description">Przechwytywanie przycisków kierownicy do projekcji nawigacji na zestaw wskaźników. Włączane ręcznie, działa tylko przy włączonej funkcji.</string>
     <string name="settings_language_title">Język</string>
@@ -340,27 +340,27 @@
     <string name="settings_update_error">Błąd: %1$s</string>
     <string name="settings_update_retry_button">Spróbuj ponownie</string>
     <string name="settings_update_close_button">Zamknij</string>
-    <string name="private_update_disabled">Prywatne aktualizacje są wyłączone w tej wersji.</string>
-    <string name="private_update_auto_title">Sprawdzaj aktualizacje automatycznie</string>
-    <string name="private_update_auto_description">Sprawdzaj prywatny kanał aktualizacji po otwarciu BYDMate.</string>
-    <string name="private_update_manual_title">Aktualizacje BYDMate</string>
-    <string name="private_update_download">Pobierz</string>
-    <string name="private_update_install">Zainstaluj</string>
-    <string name="private_update_parked">Samochód jest zaparkowany</string>
-    <string name="private_update_open_settings">Otwórz ustawienia</string>
-    <string name="private_update_cancel">Anuluj pobieranie</string>
-    <string name="private_update_size">Rozmiar do pobrania: %1$,d B</string>
-    <string name="private_update_ready">Wersja %1$s jest gotowa do instalacji.</string>
-    <string name="private_update_installed">Zainstalowano wersję %1$s.</string>
-    <string name="private_update_unreachable">Nie można połączyć się z serwerem aktualizacji. Sprawdź połączenie i spróbuj ponownie.</string>
-    <string name="private_update_transfer_failed">Pobieranie zostało przerwane. Spróbuj ponownie, gdy połączenie będzie stabilne.</string>
-    <string name="private_update_verify_failed">Nie udało się zweryfikować aktualizacji. Sprawdź ponownie, czy można pobrać nową kopię.</string>
-    <string name="private_update_confirm_parked">Przed przejściem do instalatora Androida potwierdź, że samochód jest zaparkowany.</string>
-    <string name="private_update_permission">Zezwól aplikacji BYDMate na instalowanie aplikacji w ustawieniach Androida. Następnie wróć tutaj i wybierz „Zainstaluj”.</string>
-    <string name="private_update_preparing">Sprawdzanie pobranej aktualizacji…</string>
-    <string name="private_update_waiting">Dokończ aktualizację w instalatorze Androida.</string>
-    <string name="private_update_installer_unavailable">Android nie mógł otworzyć instalatora. Możesz spróbować ponownie.</string>
-    <string name="private_update_install_incomplete">Instalacja nie została ukończona. Możesz spróbować ponownie.</string>
+    <string name="private_update_disabled" tools:ignore="MissingTranslation">Private updates are disabled in this build.</string>
+    <string name="private_update_auto_title" tools:ignore="MissingTranslation">Check for updates automatically</string>
+    <string name="private_update_auto_description" tools:ignore="MissingTranslation">Check the private update channel when you open BYDMate.</string>
+    <string name="private_update_manual_title" tools:ignore="MissingTranslation">BYDMate updates</string>
+    <string name="private_update_download" tools:ignore="MissingTranslation">Download</string>
+    <string name="private_update_install" tools:ignore="MissingTranslation">Install</string>
+    <string name="private_update_parked" tools:ignore="MissingTranslation">I’m parked</string>
+    <string name="private_update_open_settings" tools:ignore="MissingTranslation">Open settings</string>
+    <string name="private_update_cancel" tools:ignore="MissingTranslation">Cancel download</string>
+    <string name="private_update_size" tools:ignore="MissingTranslation">Download size: %1$,d bytes</string>
+    <string name="private_update_ready" tools:ignore="MissingTranslation">Version %1$s is ready to install.</string>
+    <string name="private_update_installed" tools:ignore="MissingTranslation">Version %1$s was installed.</string>
+    <string name="private_update_unreachable" tools:ignore="MissingTranslation">Can’t reach the update server. Check your connection and try again.</string>
+    <string name="private_update_transfer_failed" tools:ignore="MissingTranslation">The download stopped. Try again when you have a stable connection.</string>
+    <string name="private_update_verify_failed" tools:ignore="MissingTranslation">BYDMate couldn’t verify the update. Check again for a new copy.</string>
+    <string name="private_update_confirm_parked" tools:ignore="MissingTranslation">Confirm that you’re parked before continuing to Android’s installer.</string>
+    <string name="private_update_permission" tools:ignore="MissingTranslation">Allow BYDMate to install apps in Android settings. Then return here and select Install.</string>
+    <string name="private_update_preparing" tools:ignore="MissingTranslation">Verifying the downloaded update…</string>
+    <string name="private_update_waiting" tools:ignore="MissingTranslation">Finish the update in Android’s installer.</string>
+    <string name="private_update_installer_unavailable" tools:ignore="MissingTranslation">Android couldn’t open the installer. You can try again.</string>
+    <string name="private_update_install_incomplete" tools:ignore="MissingTranslation">The install didn’t finish. You can try again.</string>
 
     <!-- Trips screen -->
     <string name="trips_filter_all">Wszystkie</string>
@@ -2194,21 +2194,21 @@
     <string name="auto_ui_confirm_countdown">Anulowanie za %1$d s</string>
     <!-- DM-i hybrid (#184) -->
     <string name="dashboard_range_label_battery">na baterii</string>
-    <string name="dashboard_petrol_title">Zużycie paliwa</string>
-    <string name="dashboard_petrol_open_detail">Otwórz szczegóły zużycia paliwa</string>
-    <string name="dashboard_petrol_this_drive">Ta jazda</string>
-    <string name="dashboard_petrol_recorded_history">Historia pomiarów</string>
-    <string name="dashboard_petrol_period">Paliwo w tym okresie</string>
-    <string name="dashboard_petrol_measured">Zmierzone paliwo</string>
-    <string name="dashboard_petrol_rate">Spalanie</string>
-    <string name="dashboard_petrol_litres_value">%1$.1f l</string>
-    <string name="dashboard_petrol_rate_value">%1$.1f l/100 km</string>
-    <string name="dashboard_petrol_unavailable">Brak danych</string>
-    <string name="dashboard_petrol_partial_value">%1$s (częściowe dane)</string>
-    <string name="dashboard_petrol_car_range">Zasięg na paliwie (według auta)</string>
-    <string name="dashboard_petrol_cost">Koszt paliwa</string>
-    <string name="dashboard_petrol_electricity_cost">Koszt energii</string>
-    <string name="widget_petrol_this_drive_value">Ta jazda · %1$s</string>
+    <string name="dashboard_petrol_title" tools:ignore="MissingTranslation">Petrol use</string>
+    <string name="dashboard_petrol_open_detail" tools:ignore="MissingTranslation">Open petrol details</string>
+    <string name="dashboard_petrol_this_drive" tools:ignore="MissingTranslation">This drive</string>
+    <string name="dashboard_petrol_recorded_history" tools:ignore="MissingTranslation">Recorded history</string>
+    <string name="dashboard_petrol_period" tools:ignore="MissingTranslation">Petrol in this period</string>
+    <string name="dashboard_petrol_measured" tools:ignore="MissingTranslation">Measured petrol</string>
+    <string name="dashboard_petrol_rate" tools:ignore="MissingTranslation">Petrol consumption</string>
+    <string name="dashboard_petrol_litres_value" tools:ignore="MissingTranslation">%1$.1f L</string>
+    <string name="dashboard_petrol_rate_value" tools:ignore="MissingTranslation">%1$.1f L/100 km</string>
+    <string name="dashboard_petrol_unavailable" tools:ignore="MissingTranslation">Unavailable</string>
+    <string name="dashboard_petrol_partial_value" tools:ignore="MissingTranslation">%1$s (partial)</string>
+    <string name="dashboard_petrol_car_range" tools:ignore="MissingTranslation">Petrol range (car estimate)</string>
+    <string name="dashboard_petrol_cost" tools:ignore="MissingTranslation">Petrol cost</string>
+    <string name="dashboard_petrol_electricity_cost" tools:ignore="MissingTranslation">Electricity cost</string>
+    <string name="widget_petrol_this_drive_value" tools:ignore="MissingTranslation">This drive · %1$s</string>
     <string name="dashboard_fuel_tank">zbiornik</string>
     <string name="dashboard_fuel_range">na paliwie</string>
     <string name="dashboard_fuel_popup_tank">Zbiornik</string>

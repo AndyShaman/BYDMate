@@ -340,27 +340,6 @@
     <string name="settings_update_error">Памылка: %1$s</string>
     <string name="settings_update_retry_button">Паспрабаваць зноў</string>
     <string name="settings_update_close_button">Закрыць</string>
-    <string name="private_update_disabled">Прыватныя абнаўленні адключаныя ў гэтай версіі.</string>
-    <string name="private_update_auto_title">Аўтаматычна правяраць абнаўленні</string>
-    <string name="private_update_auto_description">Правяраць прыватны канал абнаўленняў пры адкрыцці BYDMate.</string>
-    <string name="private_update_manual_title">Абнаўленні BYDMate</string>
-    <string name="private_update_download">Спампаваць</string>
-    <string name="private_update_install">Усталяваць</string>
-    <string name="private_update_parked">Я прыпаркаваўся</string>
-    <string name="private_update_open_settings">Адкрыць налады</string>
-    <string name="private_update_cancel">Скасаваць спампоўванне</string>
-    <string name="private_update_size">Памер файла: %1$,d байт</string>
-    <string name="private_update_ready">Версія %1$s гатовая да ўсталявання.</string>
-    <string name="private_update_installed">Версія %1$s усталяваная.</string>
-    <string name="private_update_unreachable">Няма сувязі з серверам абнаўленняў. Праверце падключэнне і паўтарыце спробу.</string>
-    <string name="private_update_transfer_failed">Спампоўванне спынілася. Паўтарыце спробу, калі злучэнне будзе стабільным.</string>
-    <string name="private_update_verify_failed">BYDMate не ўдалося праверыць абнаўленне. Паўтарыце праверку, каб атрымаць новую копію.</string>
-    <string name="private_update_confirm_parked">Перш чым адкрыць праграму ўсталявання Android, пацвердзіце, што аўтамабіль прыпаркаваны.</string>
-    <string name="private_update_permission">Дазвольце BYDMate усталёўваць праграмы ў наладах Android. Затым вярніцеся сюды і выберыце «Усталяваць».</string>
-    <string name="private_update_preparing">Праверка спампаванага абнаўлення…</string>
-    <string name="private_update_waiting">Завяршыце абнаўленне ў праграме ўсталявання Android.</string>
-    <string name="private_update_installer_unavailable">Android не ўдалося адкрыць праграму ўсталявання. Паўтарыце спробу.</string>
-    <string name="private_update_install_incomplete">Усталяванне не завершана. Паўтарыце спробу.</string>
 
     <!-- Trips screen -->
     <string name="trips_filter_all">Усе</string>
@@ -2294,20 +2273,4 @@
     <string name="dashboard_battery_status_clear">Няма паведамленых папярэджанняў</string>
     <string name="dashboard_view_trips">Адкрыць паездкі</string>
     <string name="dashboard_current_trip">Бягучая паездка</string>
-
-    <string name="dashboard_petrol_title">Расход бензіну</string>
-    <string name="dashboard_petrol_open_detail">Адкрыць даныя пра расход бензіну</string>
-    <string name="dashboard_petrol_this_drive">Гэта паездка</string>
-    <string name="dashboard_petrol_recorded_history">Гісторыя паездак</string>
-    <string name="dashboard_petrol_period">Расход бензіну за гэты перыяд</string>
-    <string name="dashboard_petrol_measured">Вымераны аб’ём бензіну</string>
-    <string name="dashboard_petrol_rate">Расход бензіну</string>
-    <string name="dashboard_petrol_litres_value">%1$.1f л</string>
-    <string name="dashboard_petrol_rate_value">%1$.1f л/100 км</string>
-    <string name="dashboard_petrol_unavailable">Няма даных</string>
-    <string name="dashboard_petrol_partial_value">%1$s (няпоўныя даныя)</string>
-    <string name="dashboard_petrol_car_range">Запас ходу на бензіне (ацэнка аўтамабіля)</string>
-    <string name="dashboard_petrol_cost">Кошт бензіну</string>
-    <string name="dashboard_petrol_electricity_cost">Кошт электраэнергіі</string>
-    <string name="widget_petrol_this_drive_value">Гэта паездка · %1$s</string>
 </resources>

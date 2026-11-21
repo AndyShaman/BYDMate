@@ -21,6 +21,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -86,22 +87,24 @@ class UpdateChecker @Inject constructor(
                     sample = TrackingService.lastSample,
                 )
             },
-            canInstall = { app.packageManager.canRequestPackageInstalls() },
-            launchPermissionSettings = {
-                app.startActivity(
-                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", app.packageName, null))
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                )
-            },
-            launchInstaller = { apk, mayLaunch ->
-                val intent = privateInstallerIntent(app, apk)
-                if (!mayLaunch()) {
-                    false
-                } else {
-                    app.startActivity(intent)
-                    true
-                }
-            },
+            installer = PrivateUpdateInstallActions(
+                canInstall = { app.packageManager.canRequestPackageInstalls() },
+                launchPermissionSettings = {
+                    app.startActivity(
+                        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", app.packageName, null))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                },
+                launch = { apk, mayLaunch ->
+                    val intent = privateInstallerIntent(app, apk)
+                    if (!mayLaunch()) {
+                        false
+                    } else {
+                        app.startActivity(intent)
+                        true
+                    }
+                },
+            ),
         ).also { flow = it }
     }
 
@@ -169,7 +172,7 @@ class UpdateChecker @Inject constructor(
         val currentVersion = getAppVersion(context)
 
         if (tagName.isEmpty()) throw UpdateCheckException("Brak tag_name w odpowiedzi GitHub")
-        if (tagName == currentVersion || !isNewer(tagName, currentVersion)) {
+        if (!isNewer(tagName, currentVersion)) {
             return@withContext null // genuinely up to date
         }
 
@@ -398,15 +401,19 @@ internal interface PrivateUpdateTransport {
     suspend fun download(manifest: PrivateUpdateManifest, file: File, progress: (Int) -> Unit)
 }
 
+internal class PrivateUpdateInstallActions(
+    val canInstall: () -> Boolean,
+    val launchPermissionSettings: () -> Unit,
+    val launch: (PrivateUpdateVerifier.VerifiedApk, stillSafe: () -> Boolean) -> Boolean,
+)
+
 internal class PrivateUpdateFlow(
     private val verifier: PrivateUpdateVerifier,
     directory: File,
     private val io: CoroutineDispatcher,
     private val transport: PrivateUpdateTransport,
     private val motion: () -> UpdateMotion,
-    private val canInstall: () -> Boolean,
-    private val launchPermissionSettings: () -> Unit,
-    private val launchInstaller: (PrivateUpdateVerifier.VerifiedApk, stillSafe: () -> Boolean) -> Boolean,
+    private val installer: PrivateUpdateInstallActions,
 ) {
     private val operations = Mutex()
     private val store = PrivateUpdateStorage(directory)
@@ -418,44 +425,19 @@ internal class PrivateUpdateFlow(
     private var staged: PrivateUpdateManifest? = null
     private var installerReturned = false
 
-    suspend fun runAutomaticChecks(context: Context, nowMs: () -> Long = System::currentTimeMillis) {
-        val prefs = context.getSharedPreferences("private_update_checks", Context.MODE_PRIVATE)
-        val interval = TimeUnit.HOURS.toMillis(6)
-        val backoff = listOf(30_000L, 120_000L)
-        while (UpdateChecker.isAutoCheckEnabled(context)) {
-            val wait = prefs.getLong("next_check", 0) - nowMs()
-            if (wait > backoff.last() && wait <= interval) return
-            if (wait in 1..backoff.last()) delay(wait)
-            if (!UpdateChecker.isAutoCheckEnabled(context)) return
-            val attempts = prefs.getInt("failed_attempts", 0).coerceIn(0, backoff.size)
-            // A pause can cancel the request. Keep a short cooldown even in that case.
-            prefs.edit().putLong("next_check", nowMs() + backoff.first()).apply()
-            if (!check(manual = false)) return
-            val retry = state.value == PrivateUpdateState.Unreachable && attempts < backoff.size
-            val next = if (retry) backoff[attempts] else interval
-            prefs.edit()
-                .putLong("next_check", nowMs() + next)
-                .putInt("failed_attempts", if (retry) attempts + 1 else 0)
-                .apply()
-            if (!retry) return
-        }
-    }
-
     suspend fun check(manual: Boolean): Boolean {
         if (manual) _visible.value = true
         if (!operations.tryLock()) return false
         try {
             val previous = state.value
-            // Keep the verified or actively offered update when opening Settings.
-            if (staged != null || previous is PrivateUpdateState.Installed ||
-                (manual && candidate != null && previous is PrivateUpdateState.Available)
-            ) return false
+            // Keep a download already verified for installation.
+            if (staged != null || previous is PrivateUpdateState.Installed) return false
 
             _state.value = PrivateUpdateState.Checking
             try {
                 val release = withContext(io) {
                     val envelope = transport.manifest()
-                    verifyRelease(envelope)
+                    verifier.verifyRelease(envelope)
                 }
                 candidate = release
                 _state.value = release?.let { PrivateUpdateState.Available(it.manifest) }
@@ -485,14 +467,15 @@ internal class PrivateUpdateFlow(
     }
 
     fun invalidateParkedConfirmation() {
-        if (state.value == PrivateUpdateState.ConfirmParked) showReady()
+        if (state.value == PrivateUpdateState.ConfirmParked) _state.value = readyState
     }
 
-    suspend fun download() = exclusive {
+    suspend fun download() = operations.exclusive {
         val release = candidate ?: return@exclusive
-        if (!_visible.value || motion() == UpdateMotion.Driving ||
-            (state.value !is PrivateUpdateState.Available && state.value != PrivateUpdateState.TransferFailed)
-        ) return@exclusive
+        if (!mayLaunch { true }) return@exclusive
+        if (state.value !is PrivateUpdateState.Available && state.value != PrivateUpdateState.TransferFailed) {
+            return@exclusive
+        }
 
         val manifest = release.manifest
         _state.value = PrivateUpdateState.Downloading(manifest.versionName, 0)
@@ -500,7 +483,7 @@ internal class PrivateUpdateFlow(
             withContext(io) {
                 val job = currentCoroutineContext()
                 try {
-                    verifyUpdate(verifyRelease(release.envelope) != null) { "The offered build is already installed" }
+                    verifyUpdate(verifier.verifyRelease(release.envelope) != null) { "The offered build is already installed" }
                     store.prepare()
                     transport.download(manifest, store.partial) { percent ->
                         _state.value = PrivateUpdateState.Downloading(manifest.versionName, percent)
@@ -513,7 +496,7 @@ internal class PrivateUpdateFlow(
                 }
             }
             staged = manifest
-            showReady()
+            _state.value = readyState
         } catch (e: CancellationException) {
             _state.value = PrivateUpdateState.Available(manifest)
             throw e
@@ -530,7 +513,7 @@ internal class PrivateUpdateFlow(
     /** A foreground transition may follow an installer dismissal, a permission change, or a process restart. */
     suspend fun reconcile() = operations.withLock {
         try {
-            val restored = withContext(io) { restoreStaged() }
+            val restored = withContext(io) { store.restore(verifier) }
             when (restored) {
                 is RestoredInstall.Installed -> {
                     staged = null
@@ -540,8 +523,8 @@ internal class PrivateUpdateFlow(
                 is RestoredInstall.Staged -> {
                     staged = restored.manifest
                     installerReturned = restored.pending
-                    if (state.value == PrivateUpdateState.PermissionRequired && !canInstall()) return@withLock
-                    showReady()
+                    if (state.value == PrivateUpdateState.PermissionRequired && !installer.canInstall()) return@withLock
+                    _state.value = readyState
                 }
                 RestoredInstall.Empty -> Unit
             }
@@ -554,40 +537,44 @@ internal class PrivateUpdateFlow(
         }
     }
 
-    suspend fun install(confirmedParked: Boolean = false, foreground: () -> Boolean = { true }) = exclusive {
+    suspend fun install(confirmedParked: Boolean = false, foreground: () -> Boolean = { true }) = operations.exclusive {
         val manifest = staged ?: return@exclusive
         val current = state.value
-        if (!mayLaunch(foreground) ||
-            (current !is PrivateUpdateState.Ready && current != PrivateUpdateState.ConfirmParked &&
-                current != PrivateUpdateState.InstallerUnavailable)
-        ) return@exclusive
+        if (!mayLaunch(foreground)) return@exclusive
+        when (current) {
+            is PrivateUpdateState.Ready, PrivateUpdateState.ConfirmParked, PrivateUpdateState.InstallerUnavailable -> Unit
+            else -> return@exclusive
+        }
         if (!confirmedParked || current != PrivateUpdateState.ConfirmParked) {
             _state.value = PrivateUpdateState.ConfirmParked
             return@exclusive
         }
-        if (!canInstall()) {
+        if (!installer.canInstall()) {
             _state.value = PrivateUpdateState.PermissionRequired
             return@exclusive
         }
 
+        prepareInstaller(manifest, foreground)
+    }
+
+    private suspend fun prepareInstaller(manifest: PrivateUpdateManifest, foreground: () -> Boolean) {
         _state.value = PrivateUpdateState.PreparingInstaller
         try {
             val verified = withContext(io) {
                 val job = currentCoroutineContext()
-                val apk = verifier.verifyApk(store.apk(manifest), manifest, job::ensureActive)
-                job.ensureActive()
-                store.savePending(apk)
-                apk
+                verifier.verifyApk(store.apk(manifest), manifest, job::ensureActive)
             }
             when {
-                !canInstall() -> _state.value = PrivateUpdateState.PermissionRequired
-                !mayLaunch(foreground) -> showReady()
-                launchInstaller(verified) { mayLaunch(foreground) } ->
+                !installer.canInstall() -> _state.value = PrivateUpdateState.PermissionRequired
+                !mayLaunch(foreground) -> _state.value = readyState
+                installer.launch(verified) { mayLaunch(foreground) } -> {
+                    withContext(NonCancellable + io) { store.savePending(verified) }
                     _state.value = PrivateUpdateState.WaitingForInstaller
-                else -> showReady()
+                }
+                else -> _state.value = readyState
             }
         } catch (e: CancellationException) {
-            showReady()
+            _state.value = readyState
             throw e
         } catch (_: PrivateUpdateVerificationException) {
             discardInvalid()
@@ -600,14 +587,14 @@ internal class PrivateUpdateFlow(
         }
     }
 
-    suspend fun openPermissionSettings(foreground: () -> Boolean = { true }) = exclusive {
+    suspend fun openPermissionSettings(foreground: () -> Boolean = { true }) = operations.exclusive {
         if (state.value != PrivateUpdateState.PermissionRequired || !mayLaunch(foreground)) return@exclusive
-        if (canInstall()) {
-            showReady()
+        if (installer.canInstall()) {
+            _state.value = readyState
             return@exclusive
         }
         try {
-            launchPermissionSettings()
+            installer.launchPermissionSettings()
         } catch (_: ActivityNotFoundException) {
             _state.value = PrivateUpdateState.InstallerUnavailable
         } catch (_: SecurityException) {
@@ -615,55 +602,13 @@ internal class PrivateUpdateFlow(
         }
     }
 
-    fun currentMotion(): UpdateMotion = motion()
+    val currentMotion: UpdateMotion get() = motion()
 
     private fun mayLaunch(foreground: () -> Boolean) =
         _visible.value && foreground() && motion() != UpdateMotion.Driving
 
-    private fun showReady() {
-        val manifest = staged ?: return
-        _state.value = PrivateUpdateState.Ready(manifest, installerReturned)
-    }
-
-    private suspend fun exclusive(action: suspend () -> Unit) {
-        if (!operations.tryLock()) return
-        try {
-            action()
-        } finally {
-            operations.unlock()
-        }
-    }
-
-    private fun verifyRelease(envelope: ByteArray): PrivateRelease? =
-        when (val check = verifier.checkManifest(envelope.inputStream())) {
-            is PrivateUpdateVerifier.Check.Available -> PrivateRelease(check.manifest, envelope)
-            PrivateUpdateVerifier.Check.UpToDate -> null
-        }
-
-    private suspend fun restoreStaged(): RestoredInstall {
-        store.removeInterruptedWrites()
-        val pending = store.readPending()
-        if (pending != null) {
-            val installed = verifier.installedPackage()
-            if (installed.versionCode == pending.versionCode && installed.signerSha256 == pending.signers) {
-                store.clear()
-                return RestoredInstall.Installed(installed.versionName ?: installed.versionCode.toString())
-            }
-        }
-
-        val envelope = store.readEnvelope()
-        if (envelope == null) {
-            verifyUpdate(pending == null) { "Missing staged update metadata" }
-            store.clear()
-            return RestoredInstall.Empty
-        }
-        val release = verifyRelease(envelope)
-            ?: throw PrivateUpdateVerificationException("Staged update does not advance the installed version")
-        val job = currentCoroutineContext()
-        val verified = verifier.verifyApk(store.apk(release.manifest), release.manifest, job::ensureActive)
-        verifyUpdate(pending == null || pending == PendingInstall.from(verified)) { "Pending install metadata differs" }
-        return RestoredInstall.Staged(release.manifest, pending != null)
-    }
+    private val readyState: PrivateUpdateState
+        get() = staged?.let { PrivateUpdateState.Ready(it, installerReturned) } ?: state.value
 
     private suspend fun discardInvalid() {
         withContext(io) { store.clear() }
@@ -672,12 +617,52 @@ internal class PrivateUpdateFlow(
         installerReturned = false
         _state.value = PrivateUpdateState.VerificationFailed
     }
+}
 
-    private sealed interface RestoredInstall {
-        data object Empty : RestoredInstall
-        data class Staged(val manifest: PrivateUpdateManifest, val pending: Boolean) : RestoredInstall
-        data class Installed(val versionName: String) : RestoredInstall
+private suspend fun Mutex.exclusive(action: suspend () -> Unit) {
+    if (!tryLock()) return
+    try {
+        action()
+    } finally {
+        unlock()
     }
+}
+
+
+internal suspend fun PrivateUpdateFlow.runAutomaticChecks(context: Context, nowMs: () -> Long = System::currentTimeMillis) {
+    val prefs = context.getSharedPreferences("private_update_checks", Context.MODE_PRIVATE)
+    val interval = TimeUnit.HOURS.toMillis(6)
+    val backoff = listOf(30_000L, 120_000L)
+    while (UpdateChecker.isAutoCheckEnabled(context)) {
+        val wait = prefs.getLong("next_check", 0) - nowMs()
+        if (wait > backoff.last() && wait <= interval) return
+        if (wait in 1..backoff.last()) delay(wait)
+        if (!UpdateChecker.isAutoCheckEnabled(context)) return
+        val attempts = prefs.getInt("failed_attempts", 0).coerceIn(0, backoff.size)
+        // A pause can cancel the request. Keep a short cooldown even in that case.
+        prefs.edit().putLong("next_check", nowMs() + backoff.first()).apply()
+        if (!check(manual = false)) return
+        val retry = state.value == PrivateUpdateState.Unreachable && attempts < backoff.size
+        val next = if (retry) backoff[attempts] else interval
+        prefs.edit()
+            .putLong("next_check", nowMs() + next)
+            .putInt("failed_attempts", if (retry) attempts + 1 else 0)
+            .apply()
+        if (!retry) return
+    }
+}
+
+private fun PrivateUpdateVerifier.verifyRelease(envelope: ByteArray): PrivateRelease? =
+    when (val check = checkManifest(envelope.inputStream())) {
+        is PrivateUpdateVerifier.Check.Available -> PrivateRelease(check.manifest, envelope)
+        PrivateUpdateVerifier.Check.UpToDate -> null
+    }
+
+
+private sealed interface RestoredInstall {
+    data object Empty : RestoredInstall
+    data class Staged(val manifest: PrivateUpdateManifest, val pending: Boolean) : RestoredInstall
+    data class Installed(val versionName: String) : RestoredInstall
 }
 
 private data class PrivateRelease(val manifest: PrivateUpdateManifest, val envelope: ByteArray)
@@ -695,6 +680,31 @@ private class PrivateUpdateStorage(private val directory: File) {
     private val pending = File(directory, "pending")
     val partial = File(directory, "download.part.apk")
 
+    suspend fun restore(verifier: PrivateUpdateVerifier): RestoredInstall {
+        removeInterruptedWrites()
+        val pending = readPending()
+        if (pending != null) {
+            val installed = verifier.installedPackage()
+            if (installed.versionCode == pending.versionCode && installed.signerSha256 == pending.signers) {
+                clear()
+                return RestoredInstall.Installed(installed.versionName ?: installed.versionCode.toString())
+            }
+        }
+
+        val envelope = readFile(envelope, PrivateUpdateManifest.MAX_ENVELOPE_BYTES)
+        if (envelope == null) {
+            verifyUpdate(pending == null) { "Missing staged update metadata" }
+            clear()
+            return RestoredInstall.Empty
+        }
+        val release = verifier.verifyRelease(envelope)
+            ?: throw PrivateUpdateVerificationException("Staged update does not advance the installed version")
+        val job = currentCoroutineContext()
+        val verified = verifier.verifyApk(apk(release.manifest), release.manifest, job::ensureActive)
+        verifyUpdate(pending == null || pending == PendingInstall.from(verified)) { "Pending install metadata differs" }
+        return RestoredInstall.Staged(release.manifest, pending != null)
+    }
+
     fun apk(manifest: PrivateUpdateManifest) = File(verified, "${manifest.sha256}.apk")
 
     fun prepare() {
@@ -705,8 +715,6 @@ private class PrivateUpdateStorage(private val directory: File) {
         writeAtomic(envelope, release.envelope)
         Files.move(partial.toPath(), apk(release.manifest).toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
     }
-
-    fun readEnvelope(): ByteArray? = readFile(envelope, PrivateUpdateManifest.MAX_ENVELOPE_BYTES)
 
     fun savePending(apk: PrivateUpdateVerifier.VerifiedApk) {
         val record = PendingInstall.from(apk)

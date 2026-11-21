@@ -27,6 +27,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.util.concurrent.atomic.AtomicLong
 import org.junit.Assert.*
+import com.bydmate.app.ui.dashboard.livePetrolPresentation
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -71,23 +72,23 @@ class HybridUsageRepositoryTest {
                 coroutineScope {
                     val observed = Channel<HybridUsageSnapshot>()
                     val reader = launch { repo.observe().collect { observed.send(it) } }
-                    assertNotNull(observed.receive().currentDrive)
+                    assertNotNull(observed.receive().currentDrive.livePetrolPresentation())
                     clock.addAndGet(delayMs)
                     wake.send(Unit)
                     val expired = observed.receive()
-                    assertNull(expired.currentDrive)
+                    assertNull(expired.currentDrive.livePetrolPresentation())
                     assertEquals(1.0, expired.recorded.metrics.getValue(UsageMetric.FUEL).amount, 0.0)
                     reader.cancel()
                 }
                 sample(11.0)
-                assertNotNull(repo.observe().first().currentDrive)
+                assertNotNull(repo.observe().first().currentDrive.livePetrolPresentation())
                 producer.disconnect()
-                assertNull(repo.observe().first().currentDrive)
+                assertNull(repo.observe().first().currentDrive.livePetrolPresentation())
                 clock.addAndGet(1_000)
                 sample(11.0)
-                assertNotNull(repo.observe().first().currentDrive)
+                assertNotNull(repo.observe().first().currentDrive.livePetrolPresentation())
                 producer.closeNative(100_000, 100_000 + clock.get())
-                assertNull(repo.observe().first().currentDrive)
+                assertNull(repo.observe().first().currentDrive.livePetrolPresentation())
             }
             producer.stopRun()
         } finally {

@@ -2,6 +2,7 @@ package com.bydmate.app.ui.dashboard
 
 import android.content.Context
 import com.bydmate.app.R
+import com.bydmate.app.data.repository.CurrentDriveUsage
 import com.bydmate.app.data.usage.UsageMetric
 import com.bydmate.app.domain.usage.MetricCoverage
 
@@ -12,6 +13,9 @@ data class HybridPetrolPresentation internal constructor(
     val litresPartial: Boolean,
     val ratePartial: Boolean,
 )
+
+internal fun CurrentDriveUsage?.livePetrolPresentation(): HybridPetrolPresentation? =
+    this?.takeIf { it.cut != null && it.completedAtMs == null }?.wholeDrive?.metrics?.petrolPresentation()
 
 internal fun Map<UsageMetric, MetricCoverage>.petrolPresentation(): HybridPetrolPresentation? {
     val fuel = get(UsageMetric.FUEL)?.takeIf { it.amountKnown } ?: return null

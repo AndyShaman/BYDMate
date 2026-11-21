@@ -130,8 +130,10 @@ data class DashboardUiState(
     val periodElecCost: Double? = null,
 )
 
-internal fun recordedElectricityCost(trips: List<TripEntity>): Double =
-    trips.sumOf { trip -> trip.cost?.let { it - (trip.fuelCost ?: 0.0) } ?: 0.0 }
+internal fun recordedElectricityCost(trips: List<TripEntity>): Double? =
+    trips.mapNotNull { trip -> trip.cost?.let { it - (trip.fuelCost ?: 0.0) } }
+        .takeIf { it.isNotEmpty() }
+        ?.sum()
 
 @HiltViewModel
 @Suppress("LongParameterList") // Hilt-injected dependencies
@@ -186,7 +188,7 @@ class DashboardViewModel @Inject constructor(
             }.collect { snapshot ->
                 _uiState.update { state ->
                     if (state.vehicleKind != VehicleKind.HYBRID) state else state.copy(
-                        currentPetrol = snapshot?.currentDrive?.wholeDrive?.metrics?.petrolPresentation(),
+                        currentPetrol = snapshot?.currentDrive.livePetrolPresentation(),
                         recordedPetrol = snapshot?.recorded?.metrics?.petrolPresentation(),
                     )
                 }

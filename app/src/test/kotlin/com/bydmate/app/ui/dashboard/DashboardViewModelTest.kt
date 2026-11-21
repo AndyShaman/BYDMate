@@ -414,7 +414,9 @@ class DashboardViewModelTest {
         val partial = petrolSnapshot(mapOf(UsageMetric.FUEL to MetricCoverage(
             3.0, 40.0, 30_000L, hasUnknown = true, distanceMatchedAmount = 2.0)))
         val zero = petrolSnapshot(mapOf(UsageMetric.FUEL to MetricCoverage(0.0, 25.0, 20_000L, hasUnknown = false)))
-        val current = mockk<CurrentDriveUsage> { every { wholeDrive } returns partial.recorded }
+        val current = CurrentDriveUsage(
+            "drive", 1L, 2L, 2L, null, partial.recorded, null, null, mockk(),
+        )
         val history = MutableStateFlow(partial.copy(currentDrive = current))
         val week = MutableStateFlow(partial)
         val month = MutableStateFlow(zero)
@@ -448,7 +450,7 @@ class DashboardViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(0.0, vm.uiState.value.periodPetrol!!.litres, 0.0)
         month.value = partial
-        history.value = partial
+        history.value = partial.copy(currentDrive = current.copy(cut = null))
         testDispatcher.scheduler.advanceUntilIdle()
         assertNull(vm.uiState.value.currentPetrol)
         assertEquals(3.0, vm.uiState.value.periodPetrol!!.litres, 0.0)
