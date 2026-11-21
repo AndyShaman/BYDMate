@@ -4,6 +4,10 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -21,6 +25,7 @@ import com.bydmate.app.ui.theme.BYDMateTheme
 import com.bydmate.app.ui.widget.WidgetPreviewActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -91,6 +96,40 @@ class DashboardInteractionsTest {
                 assertEquals(1, opened.get())
             }
         }
+    }
+
+    @Test fun petrolDetailKeepsMeasuredHistoryAndCarEstimateDistinct() {
+        val petrol = HybridPetrolPresentation(3.0, 5.0, litresPartial = true, ratePartial = true)
+        val state = DashboardUiState(vehicleKind = VehicleKind.HYBRID, currentPetrol = petrol,
+            recordedPetrol = HybridPetrolPresentation(0.0, null, litresPartial = false, ratePartial = false),
+            fuelPercent = 54, fuelRangeKm = 512)
+        mount {
+            var showDetail by remember { mutableStateOf(false) }
+            FuelCompactCard(petrol, "54%", "512 km", onClick = { showDetail = true })
+            if (showDetail) FuelDetailDialog(state, onEditPrice = {}, onDismiss = { showDetail = false })
+        }.use { scenario ->
+            val context = instrumentation.targetContext
+            act(scenario, R.string.dashboard_petrol_this_drive)
+            val texts = renderedTexts()
+            listOf(R.string.dashboard_petrol_recorded_history, R.string.dashboard_petrol_car_range,
+                R.string.dashboard_petrol_unavailable).forEach { assertTrue(context.getString(it) in texts) }
+            assertTrue(petrol.petrolLitresText(context) in texts)
+            assertTrue(petrol.petrolRateText(context) in texts)
+            assertTrue(state.recordedPetrol.petrolLitresText(context) in texts)
+            act(scenario, R.string.trip_detail_close)
+            assertFalse(context.getString(R.string.dashboard_petrol_recorded_history) in renderedTexts())
+        }
+    }
+
+    private fun renderedTexts(): List<String> {
+        val texts = mutableListOf<String>()
+        instrumentation.runOnMainSync {
+            android.view.inspector.WindowInspector.getGlobalWindowViews().mapNotNull(::findComposeRoot)
+                .flatMap { descendants(it.semanticsOwner.unmergedRootSemanticsNode).toList() }
+                .filter { it.config.contains(SemanticsProperties.Text) }
+                .forEach { node -> texts += node.config[SemanticsProperties.Text].map { it.text } }
+        }
+        return texts
     }
 
     private fun assertRecentRowOpensTrips(kind: VehicleKind) {

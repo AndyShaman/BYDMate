@@ -132,7 +132,10 @@ class HybridUsageRepository(
             .combine(bridge.publications) { _, publication -> publication }
             .transformLatest { publication ->
                 val result = snapshotFor(fromMs, toMs, publication?.live)
-                if (bridge.publications.value === publication) emit(result)
+                // The producer clears its observation on expiry, stop, and disconnect.
+                // Keep the accepted subtotals for recorded scopes and hide the live drive.
+                val activeDrive = result.currentDrive?.takeIf { it.cut != null && it.completedAtMs == null }
+                if (bridge.publications.value === publication) emit(result.copy(currentDrive = activeDrive))
             }
             .buffer(0)
             .distinctUntilChanged()

@@ -65,6 +65,7 @@ import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -108,12 +109,20 @@ fun DashboardScreen(
     onOpenSettings: () -> Unit,
     onOpenTariffPeriods: () -> Unit,
     viewModel: DashboardViewModel = hiltViewModel(),
+    openPetrolDetail: Boolean = false,
+    onPetrolDetailOpened: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     // The verdict the dialog was opened for; cleared when the problem goes away so the dialog
     // cannot pop up by itself the next time a verdict appears.
     var openAdbVerdict by remember { mutableStateOf<AdbVerdict?>(null) }
     var fuelExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(openPetrolDetail, state.vehicleKind) {
+        if (openPetrolDetail && state.vehicleKind == VehicleKind.HYBRID) {
+            fuelExpanded = true
+            onPetrolDetailOpened()
+        }
+    }
     LaunchedEffect(state.adbVerdict) {
         if (state.adbVerdict == null || state.adbVerdict == AdbVerdict.OK) openAdbVerdict = null
     }
@@ -228,6 +237,7 @@ fun DashboardScreen(
                         )
                         if (state.vehicleKind == VehicleKind.HYBRID) {
                             FuelCompactCard(
+                                petrol = state.currentPetrol,
                                 tankText = state.fuelPercent?.let { "$it%" } ?: "—",
                                 rangeText = state.fuelRangeKm
                                     ?.let { "$it ${stringResource(R.string.dashboard_unit_km)}" } ?: "—",
@@ -256,7 +266,7 @@ fun DashboardScreen(
                     }
 
                     // Pop-up dialogs
-                    if (fuelExpanded) {
+                    if (fuelExpanded && state.vehicleKind == VehicleKind.HYBRID) {
                         FuelDetailDialog(
                             state = state,
                             onEditPrice = { fuelExpanded = false; onOpenTariffPeriods() },
@@ -368,6 +378,7 @@ fun DashboardScreen(
                         if (state.trip1Expanded) TripCounterDialog(
                             stringResource(R.string.dashboard_trip1_label), t, state.currencySymbol,
                             mode = state.trip1AutoReset,
+                            showPetrol = state.vehicleKind == VehicleKind.HYBRID,
                             onModeChange = { viewModel.setTripAutoReset(1, it) },
                             onRequestReset = { viewModel.requestTripReset(1) },
                         ) { viewModel.toggleTripExpanded(1) }
@@ -377,6 +388,7 @@ fun DashboardScreen(
                         if (state.trip2Expanded) TripCounterDialog(
                             stringResource(R.string.dashboard_trip2_label), t, state.currencySymbol,
                             mode = state.trip2AutoReset,
+                            showPetrol = state.vehicleKind == VehicleKind.HYBRID,
                             onModeChange = { viewModel.setTripAutoReset(2, it) },
                             onRequestReset = { viewModel.requestTripReset(2) },
                         ) { viewModel.toggleTripExpanded(2) }
@@ -414,6 +426,10 @@ fun DashboardScreen(
                     }
                 }
 
+                if (state.vehicleKind == VehicleKind.HYBRID) {
+                    val petrol = if (state.period == DashboardPeriod.ALL) state.recordedPetrol else state.periodPetrol
+                    PetrolPeriodCard(petrol)
+                }
                 RecentTripsSection(state, onOpenTrips = onOpenTrips, modifier = Modifier.weight(1f))
             }
         }
@@ -871,79 +887,104 @@ private fun BatteryCompactCard(
     }
 }
 
-/** DM-i only: tank level and the car's range on fuel, same shape as [BatteryCompactCard]. */
 @Composable
-private fun FuelCompactCard(tankText: String, rangeText: String, onClick: () -> Unit) {
+internal fun FuelCompactCard(
+    petrol: HybridPetrolPresentation?,
+    tankText: String,
+    rangeText: String,
+    onClick: () -> Unit,
+) {
+    val actionLabel = stringResource(R.string.dashboard_petrol_open_detail)
     Card(
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = CardSurface),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
+        modifier = Modifier.fillMaxWidth().clickable(onClickLabel = actionLabel, role = Role.Button, onClick = onClick)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            FuelCell(value = tankText, label = stringResource(R.string.dashboard_fuel_tank), color = TextPrimary)
-            FuelCell(value = rangeText, label = stringResource(R.string.dashboard_fuel_range), color = TextPrimary)
-        }
-    }
-}
-
-@Composable
-private fun FuelCell(value: String, label: String, color: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, color = color, fontSize = 17.sp, fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(label, color = TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/** Fuel-card popup: the car's own readings only, nothing computed by the app. */
-@Composable
-private fun FuelDetailDialog(state: DashboardUiState, onEditPrice: () -> Unit, onDismiss: () -> Unit) {
-    val km = stringResource(R.string.dashboard_unit_km)
-    CardDetailDialog(title = null, borderColor = AccentOrange, onDismiss = onDismiss) {
-        TripDetailRow(stringResource(R.string.dashboard_fuel_popup_tank),
-            state.fuelPercent?.let { stringResource(R.string.dashboard_fuel_percent_value, it) } ?: "—")
-        TripDetailRow(stringResource(R.string.dashboard_fuel_popup_fuel_range), state.fuelRangeKm?.let { "$it $km" } ?: "—")
-        TripDetailRow(stringResource(R.string.dashboard_fuel_popup_ev_range), state.evRangeKm?.let { "$it $km" } ?: "—")
-        val rpm = state.engineRpm
-        when {
-            rpm == null -> TripDetailRow(stringResource(R.string.dashboard_fuel_popup_engine_rpm), "—")
-            rpm > 0 -> TripDetailRow(stringResource(R.string.dashboard_fuel_popup_engine_rpm),
-                stringResource(R.string.dashboard_fuel_rpm_value, rpm), valueColor = AccentOrange)
-            else -> TripDetailRow(stringResource(R.string.dashboard_fuel_popup_engine_rpm),
-                stringResource(R.string.dashboard_fuel_engine_off), valueColor = TextMuted)
-        }
-        TripDetailRow(stringResource(R.string.dashboard_fuel_popup_mileage_hev), state.mileageHevKm?.let { "$it $km" } ?: "—")
-        TripDetailRow(stringResource(R.string.dashboard_fuel_popup_mileage_ev), state.mileageEvKm?.let { "$it $km" } ?: "—")
-        TripDetailRow(stringResource(R.string.dashboard_fuel_popup_fuel_total),
-            state.fuelTotalL?.let { stringResource(R.string.dashboard_fuel_liters_value, it) } ?: "—")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.dashboard_fuel_popup_price), color = TextSecondary, fontSize = 13.sp)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(state.fuelPricePerLiter?.let { "%.2f %s".format(it, state.currencySymbol) } ?: "—",
-                    color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                    fontFamily = FontFamily.Monospace)
-                Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.dashboard_fuel_price_edit), color = AccentGreen, fontSize = 13.sp,
-                    modifier = Modifier.clickable { onEditPrice() })
+        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PetrolUsageSection(stringResource(R.string.dashboard_petrol_this_drive), petrol)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PetrolCell(tankText, stringResource(R.string.dashboard_fuel_popup_tank), Modifier.weight(1f))
+                PetrolCell(rangeText, stringResource(R.string.dashboard_petrol_car_range), Modifier.weight(1f))
             }
         }
-        Text(stringResource(R.string.dashboard_fuel_footer), color = TextMuted, fontSize = 11.sp)
     }
 }
 
-/**
- * The four period cards on a hybrid (#184): every figure is over all km of the period, the
- * way the instrument cluster's «Accumulated AEC» counts, except litres per 100, which divide by
- * the km of the trips that know their litres. Missing sums leave their subtitle out.
- */
+@Composable
+private fun PetrolCell(value: String, label: String, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.Start) {
+        Text(label, color = TextSecondary, style = MaterialTheme.typography.labelMedium)
+        Text(value, color = TextPrimary, style = MaterialTheme.typography.titleMedium,
+            fontFamily = FontFamily.Monospace)
+    }
+}
+
+@Composable
+private fun PetrolUsageSection(title: String, petrol: HybridPetrolPresentation?) {
+    val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, color = TextPrimary, style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PetrolCell(petrol.petrolLitresText(context), stringResource(R.string.dashboard_petrol_measured), Modifier.weight(1f))
+            PetrolCell(petrol.petrolRateText(context), stringResource(R.string.dashboard_petrol_rate), Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+internal fun FuelDetailDialog(state: DashboardUiState, onEditPrice: () -> Unit, onDismiss: () -> Unit) {
+    AppAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.dashboard_petrol_title)) },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.trip_detail_close)) } },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                PetrolUsageSection(stringResource(R.string.dashboard_petrol_this_drive), state.currentPetrol)
+                PetrolUsageSection(stringResource(R.string.dashboard_petrol_recorded_history), state.recordedPetrol)
+                FuelCarReadings(state, onEditPrice)
+            }
+        },
+    )
+}
+
+@Composable
+private fun FuelCarReadings(state: DashboardUiState, onEditPrice: () -> Unit) {
+    val km = stringResource(R.string.dashboard_unit_km)
+    Text(stringResource(R.string.dashboard_fuel_footer), color = TextPrimary, style = MaterialTheme.typography.labelLarge)
+    TripDetailRow(stringResource(R.string.dashboard_fuel_popup_tank),
+        state.fuelPercent?.let { stringResource(R.string.dashboard_fuel_percent_value, it) } ?: "—")
+    TripDetailRow(stringResource(R.string.dashboard_petrol_car_range), state.fuelRangeKm?.let { "$it $km" } ?: "—")
+    TripDetailRow(stringResource(R.string.dashboard_fuel_popup_ev_range), state.evRangeKm?.let { "$it $km" } ?: "—")
+    val rpm = state.engineRpm
+    when {
+        rpm == null -> TripDetailRow(stringResource(R.string.dashboard_fuel_popup_engine_rpm), "—")
+        rpm > 0 -> TripDetailRow(stringResource(R.string.dashboard_fuel_popup_engine_rpm),
+            stringResource(R.string.dashboard_fuel_rpm_value, rpm))
+        else -> TripDetailRow(stringResource(R.string.dashboard_fuel_popup_engine_rpm),
+            stringResource(R.string.dashboard_fuel_engine_off))
+    }
+    TripDetailRow(stringResource(R.string.dashboard_fuel_popup_mileage_hev), state.mileageHevKm?.let { "$it $km" } ?: "—")
+    TripDetailRow(stringResource(R.string.dashboard_fuel_popup_mileage_ev), state.mileageEvKm?.let { "$it $km" } ?: "—")
+    TripDetailRow(stringResource(R.string.dashboard_fuel_popup_fuel_total),
+        state.fuelTotalL?.let { stringResource(R.string.dashboard_fuel_liters_value, it) } ?: "—")
+    TripDetailRow(stringResource(R.string.dashboard_fuel_popup_price),
+        state.fuelPricePerLiter?.let { "%.2f %s".format(it, state.currencySymbol) } ?: "—")
+    TextButton(onClick = onEditPrice) { Text(stringResource(R.string.dashboard_fuel_price_edit)) }
+}
+
+@Composable
+private fun PetrolPeriodCard(petrol: HybridPetrolPresentation?) {
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = CardSurface),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Box(Modifier.padding(8.dp)) {
+            PetrolUsageSection(stringResource(R.string.dashboard_petrol_period), petrol)
+        }
+    }
+}
+
 @Composable
 private fun RowScope.HybridStatCards(state: DashboardUiState) {
     val tripCount = stringResource(R.string.dashboard_trip_count, state.tripCount)
@@ -951,37 +992,22 @@ private fun RowScope.HybridStatCards(state: DashboardUiState) {
         stringResource(R.string.dashboard_stat_distance),
         stringResource(R.string.dashboard_stat_km_value, state.totalKm),
         state.periodHevKm?.let { stringResource(R.string.dashboard_distance_hev_subtitle, tripCount, it) } ?: tripCount,
-        Color.White, Modifier.weight(1f), valueMaxLines = 1,
+        TextPrimary, Modifier.weight(1f),
     )
     StatCard(
         stringResource(R.string.dashboard_stat_energy),
         stringResource(R.string.dashboard_stat_kwh_value, state.totalKwh),
-        state.periodLiters?.let { stringResource(R.string.dashboard_energy_fuel_subtitle, it) },
-        TextPrimary, Modifier.weight(1f), valueMaxLines = 1,
+        null, TextPrimary, Modifier.weight(1f),
     )
-    val litersPer100 = periodLitersPer100(state.periodLiters, state.periodLitersKm)
-    if (litersPer100 != null) {
-        StatCard(
-            stringResource(R.string.dashboard_stat_consumption),
-            stringResource(R.string.dashboard_consumption_fuel_value, litersPer100),
-            if (state.avgConsumption > 0) stringResource(R.string.dashboard_consumption_elec_subtitle, state.avgConsumption) else null,
-            TextPrimary, Modifier.weight(1f), valueMaxLines = 1,
-        )
-    } else {
-        StatCard(
-            stringResource(R.string.dashboard_stat_consumption),
-            "—",
-            if (state.avgConsumption > 0) "%.1f/100".format(state.avgConsumption) else null,
-            TextSecondary, Modifier.weight(1f), valueMaxLines = 1,
-        )
-    }
     StatCard(
-        stringResource(R.string.dashboard_stat_cost),
-        "%.2f %s".format(state.totalCost, state.currencySymbol),
-        state.periodFuelCost?.let {
-            stringResource(R.string.dashboard_cost_split_subtitle, state.periodElecCost ?: 0.0, it)
-        },
-        TextPrimary, Modifier.weight(1f), valueMaxLines = 1,
+        stringResource(R.string.dashboard_stat_consumption),
+        if (state.avgConsumption > 0) stringResource(R.string.dashboard_consumption_elec_subtitle, state.avgConsumption) else "—",
+        null, TextPrimary, Modifier.weight(1f),
+    )
+    StatCard(
+        stringResource(R.string.dashboard_petrol_electricity_cost),
+        state.periodElecCost?.let { "%.2f %s".format(it, state.currencySymbol) } ?: "—",
+        null, TextPrimary, Modifier.weight(1f),
     )
 }
 
@@ -1025,6 +1051,7 @@ internal fun TripCounterDialog(
     mode: TripAutoResetMode,
     onModeChange: (TripAutoResetMode) -> Unit,
     onRequestReset: () -> Unit,
+    showPetrol: Boolean = false,
     onDismiss: () -> Unit,
 ) {
     CardDetailDialog(title = null, borderColor = AccentGreen, onDismiss = onDismiss, dismissOnCardTap = false) {
@@ -1066,6 +1093,15 @@ internal fun TripCounterDialog(
         TripDetailRow(stringResource(R.string.dashboard_trip_cost_label),
             "%.2f %s".format(ui.cost, currencySymbol))
         HorizontalDivider(color = CardBorder)
+        if (showPetrol) {
+            PetrolUsageSection(stringResource(R.string.dashboard_petrol_title), ui.usageMetrics.petrolPresentation())
+            val context = LocalContext.current
+            ui.fuelCost?.let {
+                TripDetailRow(stringResource(R.string.dashboard_petrol_cost),
+                    context.qualifyPetrol("%.2f %s".format(it, currencySymbol), ui.fuelCostPartial))
+            }
+            HorizontalDivider(color = CardBorder)
+        }
         Text(stringResource(R.string.dashboard_trip_auto_reset_label), color = TextSecondary, fontSize = 12.sp)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1259,7 +1295,6 @@ private fun StatCard(
     subtitle: String?,
     accentColor: Color,
     modifier: Modifier = Modifier,
-    valueMaxLines: Int = Int.MAX_VALUE,
 ) {
     Card(
         shape = RoundedCornerShape(12.dp),
@@ -1274,7 +1309,7 @@ private fun StatCard(
             Text(title, color = TextSecondary, style = MaterialTheme.typography.labelMedium,
                 textAlign = TextAlign.Center)
             Text(value, color = accentColor, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace, maxLines = valueMaxLines, overflow = TextOverflow.Ellipsis)
+                fontFamily = FontFamily.Monospace)
             if (subtitle != null) Text(subtitle, color = TextMuted, style = MaterialTheme.typography.labelMedium)
         }
     }

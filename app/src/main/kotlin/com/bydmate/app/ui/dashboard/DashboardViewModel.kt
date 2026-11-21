@@ -12,6 +12,7 @@ import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.data.nativestack.VehicleKindMonitor
 import com.bydmate.app.data.remote.DynamicMetric
 import com.bydmate.app.data.remote.InsightsManager
+import com.bydmate.app.data.repository.HybridUsageRepository
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.data.repository.TripRepository
 import com.bydmate.app.data.trips.TripAutoResetMode
@@ -25,11 +26,11 @@ import com.bydmate.app.domain.calculator.ConsumptionState
 import com.bydmate.app.domain.calculator.Trend
 import com.bydmate.app.domain.cost.TariffSchedule
 import com.bydmate.app.service.TrackingService
-import com.bydmate.app.ui.trips.litersKm
 import com.bydmate.app.util.CalendarPeriods
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,10 +38,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.Calendar
+import java.time.Instant
+import java.time.ZoneId
 import javax.inject.Inject
 
 /**
@@ -119,43 +123,15 @@ data class DashboardUiState(
     val mileageEvKm: Int? = null,
     val fuelTotalL: Double? = null,
     val fuelPricePerLiter: Double? = null,
-    // Period sums over the selected period's trips, null when no trip carries the figure.
-    val periodLiters: Double? = null,
-    /** Km of the period trips that know their litres: what [periodLiters] per 100 divides by. */
-    val periodLitersKm: Double? = null,
+    val currentPetrol: HybridPetrolPresentation? = null,
+    val recordedPetrol: HybridPetrolPresentation? = null,
+    val periodPetrol: HybridPetrolPresentation? = null,
     val periodHevKm: Double? = null,
-    val periodFuelCost: Double? = null,
     val periodElecCost: Double? = null,
 )
 
-/** Fuel sums of a period's trips (DM-i); a sum no trip contributes to is null, never 0. */
-internal data class HybridPeriodTotals(
-    val liters: Double?,
-    val litersKm: Double?,
-    val hevKm: Double?,
-    val fuelCost: Double?,
-    val elecCost: Double?,
-)
-
-/** Sums the trips; a trip's electricity part is its cost minus the fuel part when both are known, else the cost. */
-internal fun hybridPeriodTotals(trips: List<TripEntity>): HybridPeriodTotals {
-    fun sumOrNull(values: List<Double?>): Double? = values.filterNotNull().takeIf { it.isNotEmpty() }?.sum()
-    return HybridPeriodTotals(
-        liters = sumOrNull(trips.map { it.fuelLiters }),
-        litersKm = litersKm(trips),
-        hevKm = sumOrNull(trips.map { it.hevKm }),
-        fuelCost = sumOrNull(trips.map { it.fuelCost }),
-        elecCost = sumOrNull(trips.map { t ->
-            val cost = t.cost
-            val fuel = t.fuelCost
-            if (cost != null && fuel != null) cost - fuel else cost
-        }),
-    )
-}
-
-/** Litres per 100 km over [km], the km of the trips that know their litres; null without litres or km. */
-internal fun periodLitersPer100(liters: Double?, km: Double?): Double? =
-    if (liters != null && km != null && km > 0.0) liters / km * 100.0 else null
+internal fun recordedElectricityCost(trips: List<TripEntity>): Double =
+    trips.sumOf { trip -> trip.cost?.let { it - (trip.fuelCost ?: 0.0) } ?: 0.0 }
 
 @HiltViewModel
 @Suppress("LongParameterList") // Hilt-injected dependencies
@@ -170,10 +146,14 @@ class DashboardViewModel @Inject constructor(
     private val tripCounterResets: TripCounterResets,
     private val vehicleKindMonitor: VehicleKindMonitor,
     private val tariffPeriodDao: TariffPeriodDao,
+    private val hybridUsageRepository: HybridUsageRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DashboardUiState())
     val uiState: StateFlow<DashboardUiState> = _uiState.asStateFlow()
+
+    private val periodBounds = MutableStateFlow(periodRange(_uiState.value.period))
+    private var periodSummaryJob: Job? = null
 
     init {
         cleanupBadIdleDrainData()
@@ -188,19 +168,47 @@ class DashboardViewModel @Inject constructor(
         observeVehicleKind()
     }
 
-    /** The period cards read fuel sums only on a hybrid, so a kind change reloads them. */
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeVehicleKind() {
         viewModelScope.launch {
             vehicleKindMonitor.kind.collect { kind ->
                 if (_uiState.value.vehicleKind == kind) return@collect
-                _uiState.update { it.copy(vehicleKind = kind) }
+                _uiState.update {
+                    it.copy(vehicleKind = kind, currentPetrol = null, recordedPetrol = null,
+                        periodPetrol = null, periodHevKm = null, periodElecCost = null, fuelPricePerLiter = null)
+                }
                 loadPeriodSummary()
             }
+        }
+        viewModelScope.launch {
+            vehicleKindMonitor.kind.flatMapLatest { kind ->
+                if (kind == VehicleKind.HYBRID) hybridUsageRepository.observe() else flowOf(null)
+            }.collect { snapshot ->
+                _uiState.update { state ->
+                    if (state.vehicleKind != VehicleKind.HYBRID) state else state.copy(
+                        currentPetrol = snapshot?.currentDrive?.wholeDrive?.metrics?.petrolPresentation(),
+                        recordedPetrol = snapshot?.recorded?.metrics?.petrolPresentation(),
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            combine(vehicleKindMonitor.kind, periodBounds) { kind, bounds -> kind to bounds }
+                .flatMapLatest { (kind, bounds) ->
+                    if (kind == VehicleKind.HYBRID && bounds.second != Long.MAX_VALUE) {
+                        hybridUsageRepository.observe(bounds.first, bounds.second).map { bounds to it.recorded }
+                    } else flowOf(bounds to null)
+                }.collect { (bounds, usage) ->
+                    _uiState.update { state ->
+                        if (state.vehicleKind != VehicleKind.HYBRID || bounds != periodBounds.value) state
+                        else state.copy(periodPetrol = usage?.metrics?.petrolPresentation())
+                    }
+                }
         }
     }
 
     fun setPeriod(period: DashboardPeriod) {
-        _uiState.update { it.copy(period = period) }
+        _uiState.update { if (it.period == period) it else it.copy(period = period, periodPetrol = null) }
         loadPeriodSummary()
     }
 
@@ -369,15 +377,24 @@ class DashboardViewModel @Inject constructor(
     }
 
     private fun loadPeriodSummary() {
-        viewModelScope.launch {
-            val period = _uiState.value.period
-            val (from, to) = periodRange(period)
-            val summary = tripRepository.getPeriodSummary(from, to)
+        val state = _uiState.value
+        val period = state.period
+        val (from, until) = periodRange(period)
+        if (periodBounds.value != (from to until)) {
+            _uiState.update { it.copy(periodPetrol = null) }
+            periodBounds.value = from to until
+        }
+        periodSummaryJob?.cancel()
+        periodSummaryJob = viewModelScope.launch {
+            // Keep the existing battery summary bounds. The factual scope stays open through
+            // the end of its calendar period so newer checkpoints can enter it.
+            val to = if (period == DashboardPeriod.TODAY) until - 1 else System.currentTimeMillis()
+            val summary = tripRepository.getPeriodSummary(maxOf(0L, from), to)
             val avg = if (summary.totalKm > 0) summary.totalKwh / summary.totalKm * 100.0 else 0.0
-            // Fuel sums are read only on a hybrid: an EV keeps exactly the one summary query.
-            val hybrid = _uiState.value.vehicleKind == VehicleKind.HYBRID
-            val totals = if (hybrid) hybridPeriodTotals(tripRepository.getTripsByDateRange(from, to).first()) else null
-            // The litre price of the tariff period in force today.
+            val hybrid = state.vehicleKind == VehicleKind.HYBRID
+            val hybridTrips = if (hybrid) tripRepository.getTripsByDateRange(maxOf(0L, from), to).first() else null
+            val electricCost = hybridTrips?.let(::recordedElectricityCost)
+            val engineKm = hybridTrips?.mapNotNull { it.hevKm }?.takeIf { it.isNotEmpty() }?.sum()
             val fuelPrice = if (hybrid) {
                 TariffSchedule(tariffPeriodDao.getAllAsc()).periodAt(System.currentTimeMillis())?.fuelPricePerLiter
             } else null
@@ -391,11 +408,8 @@ class DashboardViewModel @Inject constructor(
                     tripCount = summary.tripCount,
                     totalKmToday = if (period == DashboardPeriod.TODAY) summary.totalKm else it.totalKmToday,
                     totalKwhToday = if (period == DashboardPeriod.TODAY) summary.totalKwh else it.totalKwhToday,
-                    periodLiters = totals?.liters,
-                    periodLitersKm = totals?.litersKm,
-                    periodHevKm = totals?.hevKm,
-                    periodFuelCost = totals?.fuelCost,
-                    periodElecCost = totals?.elecCost,
+                    periodHevKm = engineKm,
+                    periodElecCost = electricCost,
                     fuelPricePerLiter = fuelPrice,
                 )
             }
@@ -403,32 +417,26 @@ class DashboardViewModel @Inject constructor(
     }
 
     private fun periodRange(period: DashboardPeriod): Pair<Long, Long> {
+        if (period == DashboardPeriod.ALL) return Long.MIN_VALUE to Long.MAX_VALUE
         val now = System.currentTimeMillis()
-        return when (period) {
-            DashboardPeriod.TODAY -> todayRange()
-            DashboardPeriod.WEEK -> CalendarPeriods.startOfWeek(now) to now
-            DashboardPeriod.MONTH -> CalendarPeriods.startOfMonth(now) to now
-            DashboardPeriod.YEAR -> CalendarPeriods.startOfYear(now) to now
-            DashboardPeriod.ALL -> 0L to now
+        val zone = ZoneId.systemDefault()
+        val from = when (period) {
+            DashboardPeriod.TODAY -> Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+                .atStartOfDay(zone).toInstant().toEpochMilli()
+            DashboardPeriod.WEEK -> CalendarPeriods.startOfWeek(now)
+            DashboardPeriod.MONTH -> CalendarPeriods.startOfMonth(now)
+            DashboardPeriod.YEAR -> CalendarPeriods.startOfYear(now)
+            DashboardPeriod.ALL -> error("Handled above")
         }
-    }
-
-    /** Returns start and end timestamps (millis) for today. */
-    private fun todayRange(): Pair<Long, Long> {
-        val cal = Calendar.getInstance()
-        cal.set(Calendar.HOUR_OF_DAY, 0)
-        cal.set(Calendar.MINUTE, 0)
-        cal.set(Calendar.SECOND, 0)
-        cal.set(Calendar.MILLISECOND, 0)
-        val dayStart = cal.timeInMillis
-
-        cal.set(Calendar.HOUR_OF_DAY, 23)
-        cal.set(Calendar.MINUTE, 59)
-        cal.set(Calendar.SECOND, 59)
-        cal.set(Calendar.MILLISECOND, 999)
-        val dayEnd = cal.timeInMillis
-
-        return Pair(dayStart, dayEnd)
+        val date = Instant.ofEpochMilli(from).atZone(zone).toLocalDate()
+        val end = when (period) {
+            DashboardPeriod.TODAY -> date.plusDays(1)
+            DashboardPeriod.WEEK -> date.plusWeeks(1)
+            DashboardPeriod.MONTH -> date.plusMonths(1)
+            DashboardPeriod.YEAR -> date.plusYears(1)
+            DashboardPeriod.ALL -> error("Handled above")
+        }
+        return from to end.atStartOfDay(zone).toInstant().toEpochMilli()
     }
 
     // One-time cleanup: BatCapacity method produced inflated values in v1.0.0–1.0.4
@@ -515,33 +523,39 @@ class DashboardViewModel @Inject constructor(
         }
     }
 
-    /** Room aggregate re-queries on every reset (flatMapLatest) and re-emits on any
-     *  trips-table change; the live-session flows tick while driving, keeping the
-     *  button values fresh mid-trip. The flatMapLatest key is the pair (reset, sessionStart):
-     *  a new session invalidates the landed-row query. The DAO receives sessionStart so only
-     *  rows within the current session window are subtracted from the live delta.
-     *  liveWholeSession from TrackingService guards coverage: when false (baseline gap after
-     *  a restart) compute() suppresses live km/kWh to avoid unknown-window inflation. */
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun collectTripCounter(n: Int, resetFlow: StateFlow<TripResetState?>, tariff: Double) {
-        resetFlow.filterNotNull()
-            .combine(TrackingService.sessionStartedAt) { reset, sessionStart -> reset to sessionStart }
-            .flatMapLatest { (reset, sessionStart) ->
-                val landedFrom = sessionStart ?: Long.MAX_VALUE
-                combine(
-                    tripRepository.observeCounterStats(reset.resetTs, landedFrom),
-                    TrackingService.tripDistanceKm,
-                    TrackingService.tripKwhConsumed,
-                    TrackingService.sessionStartedAt,
-                    TrackingService.liveWholeSession,
-                ) { stats, liveKm, liveKwh, sessionStartInner, liveWholeSession ->
-                    TripCounterMath.compute(stats, reset, liveKm, liveKwh, sessionStartInner,
-                        liveWholeSession, System.currentTimeMillis(), tariff)
-                }
-            }.collect { ui ->
-                _uiState.update { if (n == 1) it.copy(trip1 = ui) else it.copy(trip2 = ui) }
+        resetFlow.filterNotNull().flatMapLatest { reset ->
+            val factual = vehicleKindMonitor.kind.flatMapLatest { kind ->
+                if (kind == VehicleKind.HYBRID) hybridUsageRepository.observeTripCounter(reset) else flowOf(null)
             }
+            legacyTripCounter(reset, tariff).combine(factual) { legacy, usage ->
+                legacy.copy(
+                    usageMetrics = usage?.usageMetrics.orEmpty(),
+                    fuelCost = usage?.fuelCost,
+                    fuelCostPartial = usage?.fuelCostPartial == true,
+                )
+            }
+        }.collect { ui ->
+            _uiState.update { if (n == 1) it.copy(trip1 = ui) else it.copy(trip2 = ui) }
+        }
     }
+
+    /** Re-query landed rows on each session change so the live contribution is counted once. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun legacyTripCounter(reset: TripResetState, tariff: Double) =
+        TrackingService.sessionStartedAt.flatMapLatest { sessionStart ->
+            combine(
+                tripRepository.observeCounterStats(reset.resetTs, sessionStart ?: Long.MAX_VALUE),
+                TrackingService.tripDistanceKm,
+                TrackingService.tripKwhConsumed,
+                TrackingService.sessionStartedAt,
+                TrackingService.liveWholeSession,
+            ) { stats, liveKm, liveKwh, sessionStartInner, liveWholeSession ->
+                TripCounterMath.compute(stats, reset, liveKm, liveKwh, sessionStartInner,
+                    liveWholeSession, System.currentTimeMillis(), tariff)
+            }
+        }
 
     /** Manual UI request only. Automatic resets still use TripCounterResets directly. */
     fun requestTripReset(n: Int) {

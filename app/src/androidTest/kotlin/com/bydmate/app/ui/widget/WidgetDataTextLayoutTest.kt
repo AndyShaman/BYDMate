@@ -7,6 +7,8 @@ import android.view.ViewGroup
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,7 +27,11 @@ import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.bydmate.app.R
+import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.domain.calculator.Trend
+import com.bydmate.app.ui.dashboard.HybridPetrolPresentation
+import com.bydmate.app.ui.dashboard.petrolRateText
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -85,6 +91,37 @@ class WidgetDataTextLayoutTest(private val language: String, private val fontSca
         }
     }
 
+    private val petrol = HybridPetrolPresentation(3.0, 5.0, litresPartial = true, ratePartial = true)
+
+    @Test
+    fun hybridShowsQualifiedRateIfThereIsRoomAndRetainsVehicleReadings() = withLayout(hybrid = true) { snapshot ->
+        val value = snapshot.context.getString(R.string.widget_petrol_this_drive_value, petrol.petrolRateText(snapshot.context))
+        val expected = listOf("54%", "512", "74%", "~318", "22°", "25°")
+        expected.forEach { assertReadable(snapshot.text(it), snapshot.widget) }
+        if (fontScale == 1f) {
+            assertReadable(snapshot.text(value), snapshot.widget)
+        } else {
+            assertFalse("Petrol must yield to vehicle readings at enlarged text", snapshot.texts.any { it.value == value })
+        }
+        val visible = snapshot.texts.flatMap { it.lineBounds() }
+        visible.forEachIndexed { index, rect ->
+            assertTrue("Hybrid widget lines overlap", visible.drop(index + 1).none { it.overlaps(rect) })
+        }
+        android.util.Log.i("PetrolLayout", "$language font=$fontScale widget=${snapshot.widget} measuredLine=${snapshot.texts.any { it.value == value }}")
+    }
+
+    @Test
+    fun narrowHybridOmitsWholePetrolLineAndOffersDetailWithNoWidgetControls() {
+        val opened = AtomicInteger()
+        withLayout(hybrid = true, maxWidthDp = 176, onOpenPetrolDetail = { opened.incrementAndGet() }) { snapshot ->
+            val value = snapshot.context.getString(R.string.widget_petrol_this_drive_value, petrol.petrolRateText(snapshot.context))
+            assertEquals(176f * snapshot.density, snapshot.widget.width, 1f)
+            assertFalse(snapshot.texts.any { it.value == value })
+            assertTrue("Missing action to open petrol details", snapshot.openPetrolDetail?.invoke() == true)
+            assertEquals(1, opened.get())
+        }
+    }
+
     private fun assertReadable(text: RenderedText, widget: Rect) {
         val layout = text.layout
         // The semantics result can retain a paragraph's wider measurement constraints.
@@ -108,7 +145,12 @@ class WidgetDataTextLayoutTest(private val language: String, private val fontSca
                 inner.right <= outer.right + 1f && inner.bottom <= outer.bottom + 1f)
     }
 
-    private fun withLayout(check: (Snapshot) -> Unit) {
+    private fun withLayout(
+        hybrid: Boolean = false,
+        maxWidthDp: Int = 260,
+        onOpenPetrolDetail: (() -> Unit)? = null,
+        check: (Snapshot) -> Unit,
+    ) {
         ActivityScenario.launch(WidgetPreviewActivity::class.java).use { scenario ->
             val positioned = CountDownLatch(1)
             val widget = AtomicReference<Rect>()
@@ -129,7 +171,7 @@ class WidgetDataTextLayoutTest(private val language: String, private val fontSca
                         LocalDensity provides Density(density, fontScale),
                     ) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Box(Modifier.onGloballyPositioned {
+                            Box(Modifier.widthIn(max = maxWidthDp.dp).onGloballyPositioned {
                                 widget.set(it.boundsInRoot())
                                 positioned.countDown()
                             }) {
@@ -138,6 +180,11 @@ class WidgetDataTextLayoutTest(private val language: String, private val fontSca
                                     sessionStartedAt = System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(24),
                                     tripDistanceKm = 18.4, insideTemp = 22, batTemp = 25, voltage12v = 12.4,
                                     alpha = 1f,
+                                    kind = if (hybrid) VehicleKind.HYBRID else VehicleKind.EV,
+                                    fuelPercent = 54,
+                                    fuelRangeKm = 512,
+                                    petrol = petrol,
+                                    onOpenPetrolDetail = onOpenPetrolDetail,
                                 )
                             }
                         }
@@ -163,7 +210,14 @@ class WidgetDataTextLayoutTest(private val language: String, private val fontSca
                 }.toList()
                 assertTrue("No production text nodes found", texts.isNotEmpty())
                 texts.forEach { assertEquals("System font scale was overridden", fontScale, it.layout.layoutInput.density.fontScale, 0.001f) }
-                check(Snapshot(requireNotNull(context), density, requireNotNull(widget.get()), texts))
+                val actionLabel = requireNotNull(context).getString(R.string.dashboard_petrol_open_detail)
+                val openDetail = descendants(root.semanticsOwner.unmergedRootSemanticsNode)
+                    .filter { it.config.contains(SemanticsActions.OnClick) }
+                    .map { it.config[SemanticsActions.OnClick] }
+                    .singleOrNull { it.label == actionLabel }?.action
+                val window = activity.window.decorView
+                android.util.Log.i("PetrolLayout", "${window.width}x${window.height} density=$density font=$fontScale")
+                check(Snapshot(requireNotNull(context), density, requireNotNull(widget.get()), texts, openDetail))
             }
         }
     }
@@ -181,7 +235,13 @@ class WidgetDataTextLayoutTest(private val language: String, private val fontSca
         node.children.forEach { yieldAll(descendants(it)) }
     }
 
-    private data class Snapshot(val context: Context, val density: Float, val widget: Rect, val texts: List<RenderedText>) {
+    private data class Snapshot(
+        val context: Context,
+        val density: Float,
+        val widget: Rect,
+        val texts: List<RenderedText>,
+        val openPetrolDetail: (() -> Boolean)?,
+    ) {
         fun text(value: String): RenderedText = texts.singleOrNull { it.value == value }
             ?: error("Expected exactly one '$value'; found ${texts.map { it.value }}")
     }

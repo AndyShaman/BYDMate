@@ -2017,6 +2017,21 @@
     <string name="auto_ui_confirm_countdown">Cancels in %1$d s</string>
     <!-- DM-i hybrid (#184) -->
     <string name="dashboard_range_label_battery">on battery</string>
+    <string name="dashboard_petrol_title">Petrol use</string>
+    <string name="dashboard_petrol_open_detail">Open petrol details</string>
+    <string name="dashboard_petrol_this_drive">This drive</string>
+    <string name="dashboard_petrol_recorded_history">Recorded history</string>
+    <string name="dashboard_petrol_period">Petrol in this period</string>
+    <string name="dashboard_petrol_measured">Measured petrol</string>
+    <string name="dashboard_petrol_rate">Petrol consumption</string>
+    <string name="dashboard_petrol_litres_value">%1$.1f L</string>
+    <string name="dashboard_petrol_rate_value">%1$.1f L/100 km</string>
+    <string name="dashboard_petrol_unavailable">Unavailable</string>
+    <string name="dashboard_petrol_partial_value">%1$s (partial)</string>
+    <string name="dashboard_petrol_car_range">Petrol range (car estimate)</string>
+    <string name="dashboard_petrol_cost">Petrol cost</string>
+    <string name="dashboard_petrol_electricity_cost">Electricity cost</string>
+    <string name="widget_petrol_this_drive_value">This drive · %1$s</string>
     <string name="dashboard_fuel_tank">tank</string>
     <string name="dashboard_fuel_range">on fuel</string>
     <string name="dashboard_fuel_popup_tank">Tank</string>

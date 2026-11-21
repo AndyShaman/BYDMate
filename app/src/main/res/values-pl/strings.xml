@@ -2173,6 +2173,21 @@
     <string name="auto_ui_confirm_countdown">Anulowanie za %1$d s</string>
     <!-- DM-i hybrid (#184) -->
     <string name="dashboard_range_label_battery">na baterii</string>
+    <string name="dashboard_petrol_title">Zużycie paliwa</string>
+    <string name="dashboard_petrol_open_detail">Otwórz szczegóły zużycia paliwa</string>
+    <string name="dashboard_petrol_this_drive">Ta jazda</string>
+    <string name="dashboard_petrol_recorded_history">Historia pomiarów</string>
+    <string name="dashboard_petrol_period">Paliwo w tym okresie</string>
+    <string name="dashboard_petrol_measured">Zmierzone paliwo</string>
+    <string name="dashboard_petrol_rate">Spalanie</string>
+    <string name="dashboard_petrol_litres_value">%1$.1f l</string>
+    <string name="dashboard_petrol_rate_value">%1$.1f l/100 km</string>
+    <string name="dashboard_petrol_unavailable">Brak danych</string>
+    <string name="dashboard_petrol_partial_value">%1$s (częściowe dane)</string>
+    <string name="dashboard_petrol_car_range">Zasięg na paliwie (według auta)</string>
+    <string name="dashboard_petrol_cost">Koszt paliwa</string>
+    <string name="dashboard_petrol_electricity_cost">Koszt energii</string>
+    <string name="widget_petrol_this_drive_value">Ta jazda · %1$s</string>
     <string name="dashboard_fuel_tank">zbiornik</string>
     <string name="dashboard_fuel_range">na paliwie</string>
     <string name="dashboard_fuel_popup_tank">Zbiornik</string>

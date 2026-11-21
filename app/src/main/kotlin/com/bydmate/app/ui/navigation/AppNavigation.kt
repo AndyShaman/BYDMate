@@ -61,6 +61,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.bydmate.app.R
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -79,6 +80,8 @@ import com.bydmate.app.ui.settings.UpdateDialog
 import com.bydmate.app.ui.settings.UpdateState
 import com.bydmate.app.ui.theme.*
 import com.bydmate.app.ui.trips.TripsScreen
+import com.bydmate.app.ui.widget.onWidgetPetrolDetailOpened
+import com.bydmate.app.ui.widget.widgetPetrolDetailRequested
 import com.bydmate.app.ui.welcome.WelcomeScreen
 
 // M3 NavigationBar only sets a default minimum of 80 dp, so an explicit height lowers it; each
@@ -123,6 +126,19 @@ fun AppNavigation(
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
+    val openPetrolDetail by widgetPetrolDetailRequested.collectAsStateWithLifecycle()
+    val dashboardRoute = Screen.Dashboard.route
+    val currentRoute = currentDestination?.route
+    LaunchedEffect(openPetrolDetail, currentRoute) {
+        if (!openPetrolDetail) return@LaunchedEffect
+        if (currentRoute != null && currentRoute != "welcome" && currentRoute != dashboardRoute) {
+            navController.navigate(dashboardRoute) {
+                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
 
     var startDestination by remember { mutableStateOf<String?>(null) }
 
@@ -288,6 +304,8 @@ fun AppNavigation(
                     }
                 }
                 DashboardScreen(
+                    openPetrolDetail = openPetrolDetail,
+                    onPetrolDetailOpened = ::onWidgetPetrolDetailOpened,
                     onOpenTechPanel = { navigate("tech_panel") },
                     onOpenTrips = {
                         navigate(Screen.Trips.route) {

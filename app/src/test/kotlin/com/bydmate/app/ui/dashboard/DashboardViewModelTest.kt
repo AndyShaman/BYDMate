@@ -25,11 +25,19 @@ import com.bydmate.app.data.remote.DynamicMetric
 import com.bydmate.app.data.remote.InsightData
 import com.bydmate.app.data.remote.InsightsManager
 import com.bydmate.app.data.remote.OpenRouterClient
+import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.data.repository.BatteryHealthRepository
+import com.bydmate.app.data.repository.CurrentDriveUsage
+import com.bydmate.app.data.repository.HybridUsageRepository
+import com.bydmate.app.data.repository.HybridUsageSnapshot
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.data.repository.TripRepository
 import com.bydmate.app.data.trips.TripCounterResets
+import com.bydmate.app.data.trips.TripCounterUi
+import com.bydmate.app.data.usage.UsageMetric
 import com.bydmate.app.domain.battery.BatteryStateRepository
+import com.bydmate.app.domain.usage.MetricCoverage
+import com.bydmate.app.domain.usage.UsageScopeResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -280,7 +288,8 @@ class DashboardViewModelTest {
         charges: List<com.bydmate.app.data.local.entity.ChargeEntity> = emptyList(),
         settingsRepositoryOverride: SettingsRepository? = null,
         tripDaoOverride: TripDao? = null,
-        vehicleKind: com.bydmate.app.data.nativestack.VehicleKind = com.bydmate.app.data.nativestack.VehicleKind.EV,
+        vehicleKind: VehicleKind = VehicleKind.EV,
+        hybridUsage: HybridUsageRepository = hybridUsageFixture(),
     ): DashboardViewModel {
         val ctx: Context = ApplicationProvider.getApplicationContext()
 
@@ -312,6 +321,7 @@ class DashboardViewModelTest {
             adbVerdictMonitor = adbVerdictMonitor,
             tripCounterResets = TripCounterResets(settingsRepo).also { lastTripCounterResets = it },
             vehicleKindMonitor = com.bydmate.app.data.nativestack.kindMonitor(vehicleKind),
+            hybridUsageRepository = hybridUsage,
             tariffPeriodDao = mockk<com.bydmate.app.data.local.dao.TariffPeriodDao> {
                 io.mockk.coEvery { getAllAsc() } returns tariffPeriods
             },
@@ -388,23 +398,90 @@ class DashboardViewModelTest {
         override fun getByDateRange(from: Long, to: Long): Flow<List<TripEntity>> = flowOf(trips)
     }
 
+    private fun petrolSnapshot(metrics: Map<UsageMetric, MetricCoverage> = emptyMap()): HybridUsageSnapshot =
+        HybridUsageSnapshot(UsageScopeResult(metrics, emptyList(), emptyMap(), emptyMap(), emptySet()), null)
+
+    private fun hybridUsageFixture(): HybridUsageRepository = mockk {
+        every { observe(any(), any()) } returns flowOf(petrolSnapshot())
+        every { observeTripCounter(any()) } answers {
+            TripCounterUi(0.0, 0.0, 0.0, 0.0, 0.0, 0, 0L, firstArg<com.bydmate.app.data.trips.TripResetState>().resetTs)
+                .let { flowOf(it) }
+        }
+    }
+
     @Test
-    fun `on a hybrid the period cards carry the fuel sums of the period trips`() = runTest {
+    fun `hybrid period follows the selected calendar scope and active drive can expire independently`() = runTest {
+        val partial = petrolSnapshot(mapOf(UsageMetric.FUEL to MetricCoverage(
+            3.0, 40.0, 30_000L, hasUnknown = true, distanceMatchedAmount = 2.0)))
+        val zero = petrolSnapshot(mapOf(UsageMetric.FUEL to MetricCoverage(0.0, 25.0, 20_000L, hasUnknown = false)))
+        val current = mockk<CurrentDriveUsage> { every { wholeDrive } returns partial.recorded }
+        val history = MutableStateFlow(partial.copy(currentDrive = current))
+        val week = MutableStateFlow(partial)
+        val month = MutableStateFlow(zero)
+        val usage = hybridUsageFixture().apply {
+            val today = System.currentTimeMillis()
+            val weekFrom = com.bydmate.app.util.CalendarPeriods.startOfWeek(today)
+            val monthFrom = com.bydmate.app.util.CalendarPeriods.startOfMonth(today)
+            every { observe(Long.MIN_VALUE, Long.MAX_VALUE) } returns history
+            every { observe(weekFrom, match { it > today && it - weekFrom <= 8 * 86_400_000L }) } returns week
+            every { observe(monthFrom, match { it - monthFrom >= 27 * 86_400_000L }) } returns month
+        }
         val vm = buildViewModel(
             fakeAutoservice = FakeAutoservice(battery = null, available = false),
             tripDaoOverride = daoWithPeriodTrips(fuelTrips),
-            vehicleKind = com.bydmate.app.data.nativestack.VehicleKind.HYBRID,
+            vehicleKind = VehicleKind.HYBRID,
+            hybridUsage = usage,
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
-        val state = vm.uiState.value
-        assertEquals(com.bydmate.app.data.nativestack.VehicleKind.HYBRID, state.vehicleKind)
-        assertEquals(2.8, state.periodLiters!!, 1e-9)
-        assertEquals("only the km of the trip with litres", 64.0, state.periodLitersKm!!, 1e-9)
-        assertEquals(38.0, state.periodHevKm!!, 1e-9)
-        assertEquals(2.0, state.periodFuelCost!!, 1e-9)
-        // 3.0 − 2.0 from the fuel trip plus the plain 1.0 of the electric one.
-        assertEquals(2.0, state.periodElecCost!!, 1e-9)
+        val initial = vm.uiState.value
+        assertEquals(VehicleKind.HYBRID, initial.vehicleKind)
+        assertEquals(3.0, initial.periodPetrol!!.litres, 0.0)
+        assertEquals(5.0, initial.periodPetrol.litresPer100Km!!, 0.0)
+        assertTrue(initial.periodPetrol.litresPartial)
+        assertTrue(initial.periodPetrol.ratePartial)
+        assertEquals(initial.periodPetrol, initial.currentPetrol)
+        assertEquals(2.0, initial.periodElecCost!!, 1e-9)
+
+        vm.setPeriod(DashboardPeriod.MONTH)
+        assertNull(vm.uiState.value.periodPetrol)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(0.0, vm.uiState.value.periodPetrol!!.litres, 0.0)
+        month.value = partial
+        history.value = partial
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertNull(vm.uiState.value.currentPetrol)
+        assertEquals(3.0, vm.uiState.value.periodPetrol!!.litres, 0.0)
+        assertEquals(3.0, vm.uiState.value.recordedPetrol!!.litres, 0.0)
+    }
+
+    @Test
+    fun `hybrid reset changes only its own factual petrol scope and keeps the battery counter`() = runTest {
+        val usage = hybridUsageFixture().apply {
+            every { observeTripCounter(any()) } answers {
+                val reset = firstArg<com.bydmate.app.data.trips.TripResetState>()
+                val litres = if (reset.resetTs == 0L) 3.0 else 0.0
+                flowOf(TripCounterUi(200.0, 30.0, 30.0, 0.0, 0.0, 1, 1000L, reset.resetTs,
+                    usageMetrics = mapOf(UsageMetric.FUEL to MetricCoverage(litres, 40.0, 1000L, false)),
+                    fuelCost = litres * 2))
+            }
+        }
+        val vm = buildViewModel(
+            fakeAutoservice = FakeAutoservice(battery = null, available = false),
+            vehicleKind = VehicleKind.HYBRID,
+            hybridUsage = usage,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(3.0, vm.uiState.value.trip1!!.fuelLitres!!, 0.0)
+        assertEquals(3.0, vm.uiState.value.trip2!!.fuelLitres!!, 0.0)
+        val before = vm.uiState.value.trip1!!
+        lastTripCounterResets!!.reset(1, 20_000L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(0.0, vm.uiState.value.trip1!!.fuelLitres!!, 0.0)
+        assertEquals(0.0, vm.uiState.value.trip1!!.fuelCost!!, 0.0)
+        assertEquals(3.0, vm.uiState.value.trip2!!.fuelLitres!!, 0.0)
+        assertEquals(before.kwh, vm.uiState.value.trip1!!.kwh, 0.0)
+        assertEquals(0.0, before.kwh, 0.0)
     }
 
     @Test
@@ -465,9 +542,8 @@ class DashboardViewModelTest {
             assertNull(state.mileageHevKm)
             assertNull(state.mileageEvKm)
             assertNull(state.fuelTotalL)
-            // The period sums come from the trips, not from the live snapshot.
-            assertEquals(2.8, state.periodLiters!!, 1e-9)
-            assertEquals(38.0, state.periodHevKm!!, 1e-9)
+            assertNull(state.currentPetrol)
+            assertNull(state.periodPetrol)
         } finally {
             live.value = null
         }
@@ -475,18 +551,21 @@ class DashboardViewModelTest {
 
     @Test
     fun `an EV never reads fuel sums even when trips carry litres`() = runTest {
+        val usage = hybridUsageFixture()
         val vm = buildViewModel(
             fakeAutoservice = FakeAutoservice(battery = null, available = false),
             tripDaoOverride = daoWithPeriodTrips(fuelTrips),
-            vehicleKind = com.bydmate.app.data.nativestack.VehicleKind.EV,
+            vehicleKind = VehicleKind.EV,
+            hybridUsage = usage,
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
         val state = vm.uiState.value
-        assertNull(state.periodLiters)
-        assertNull(state.periodLitersKm)
-        assertNull(state.periodHevKm)
-        assertNull(state.periodFuelCost)
+        assertNull(state.currentPetrol)
+        assertNull(state.periodPetrol)
+        assertNull(state.recordedPetrol)
+        verify(exactly = 0) { usage.observe(any(), any()) }
+        verify(exactly = 0) { usage.observeTripCounter(any()) }
         assertNull(state.periodElecCost)
         assertNull(state.fuelPricePerLiter)
     }

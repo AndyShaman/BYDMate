@@ -26,6 +26,9 @@ import com.bydmate.app.data.vehicle.HelperBootstrap
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.service.TrackingService
+import com.bydmate.app.data.repository.HybridUsageRepository
+import com.bydmate.app.ui.dashboard.HybridPetrolPresentation
+import com.bydmate.app.ui.dashboard.petrolPresentation
 import com.bydmate.app.split.SplitOverlayController
 import com.bydmate.app.split.SplitSessionManager
 import com.bydmate.app.split.SplitSessionState
@@ -50,8 +53,11 @@ import com.bydmate.app.domain.calculator.ConsumptionAggregator
 import com.bydmate.app.domain.calculator.ConsumptionState
 import com.bydmate.app.domain.calculator.Trend
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.StateFlow
 import com.bydmate.app.voice.VoiceStatus
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
@@ -66,6 +72,7 @@ interface SplitWidgetEntryPoint {
     fun splitOverlayController(): SplitOverlayController
     fun helperBootstrap(): HelperBootstrap
     fun vehicleKindMonitor(): VehicleKindMonitor
+    fun hybridUsageRepository(): HybridUsageRepository
 }
 
 /**
@@ -77,6 +84,7 @@ private data class WidgetHybrid(
     val fuelPercent: Int? = null,
     val fuelRangeKm: Int? = null,
     val evRangeKm: Int? = null,
+    val petrol: HybridPetrolPresentation? = null,
 ) {
     fun rangeKm(estimatedRangeKm: Double?): Double? =
         if (kind == VehicleKind.HYBRID) evRangeKm?.toDouble() else estimatedRangeKm
@@ -85,19 +93,58 @@ private data class WidgetHybrid(
         copy(fuelPercent = data?.fuelPercent, fuelRangeKm = data?.fuelRangeKm, evRangeKm = data?.evRangeKm)
 }
 
-/** Car type through the split entry point; on failure the widget simply stays EV. */
-@Suppress("TooGenericExceptionCaught") // runs on the widget scope, which has no exception handler
-private suspend fun collectVehicleKind(appCtx: Context, onKind: (VehicleKind) -> Unit) {
+@Suppress("TooGenericExceptionCaught") // A failed widget subscription must leave the overlay usable.
+private suspend fun collectHybridPetrol(
+    appCtx: Context,
+    onUsage: (VehicleKind, HybridPetrolPresentation?) -> Unit,
+) {
     try {
-        EntryPointAccessors.fromApplication(appCtx, SplitWidgetEntryPoint::class.java)
-            .vehicleKindMonitor()
-            .kind
-            .collect { onKind(it) }
+        val entryPoint = EntryPointAccessors.fromApplication(appCtx, SplitWidgetEntryPoint::class.java)
+        entryPoint.vehicleKindMonitor().kind.collectLatest { kind ->
+            onUsage(kind, null)
+            if (widgetShowsFuel(kind)) {
+                entryPoint.hybridUsageRepository().observe()
+                    .catch { error ->
+                        onUsage(kind, null)
+                        Log.w("WidgetController", "petrol measurements unavailable", error)
+                    }
+                    .collect { snapshot ->
+                        onUsage(kind, snapshot.currentDrive?.wholeDrive?.metrics?.petrolPresentation())
+                    }
+            }
+        }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Log.w("WidgetController", "vehicle kind subscription failed: ${e.message}")
+        onUsage(VehicleKind.UNKNOWN, null)
+        Log.w("WidgetController", "hybrid usage subscription failed", e)
     }
+}
+
+private val petrolDetailRequested = MutableStateFlow(false)
+internal val widgetPetrolDetailRequested = petrolDetailRequested.asStateFlow()
+
+internal fun onWidgetPetrolDetailOpened() {
+    petrolDetailRequested.value = false
+}
+
+@Suppress("TooGenericExceptionCaught") // The overlay stays usable if the app cannot be opened.
+private fun openBydMate(context: Context, showPetrol: Boolean) {
+    try {
+        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+        if (showPetrol) petrolDetailRequested.value = true
+    } catch (e: Exception) {
+        Log.w("WidgetController", "openBydMate failed: ${e.message}")
+    }
+}
+
+private fun localizedContext(appCtx: Context): Context {
+    val lang = LocalePreferences(appCtx).getLanguage() ?: return appCtx
+    val config = Configuration(appCtx.resources.configuration).apply {
+        setLocale(Locale.forLanguageTag(lang))
+    }
+    return appCtx.createConfigurationContext(config)
 }
 
 /**
@@ -271,6 +318,8 @@ object WidgetController {
                     kind = hybrid.kind,
                     fuelPercent = hybrid.fuelPercent,
                     fuelRangeKm = hybrid.fuelRangeKm,
+                    petrol = hybrid.petrol,
+                    onOpenPetrolDetail = { openBydMate(viewCtx, showPetrol = true) },
                 )
             }
             setOnTouchListener(WidgetTouchListener(viewCtx, prefs, metrics))
@@ -385,6 +434,7 @@ object WidgetController {
         dataJob = null
         dataScope?.cancel()
         dataScope = null
+        hybridState.value = hybridState.value.copy(petrol = null)
 
         hideTrashZone()
 
@@ -498,7 +548,11 @@ object WidgetController {
             }
         }
 
-        scope.launch { collectVehicleKind(appCtx) { hybridState.value = hybridState.value.copy(kind = it) } }
+        scope.launch {
+            collectHybridPetrol(appCtx) { kind, petrol ->
+                hybridState.value = hybridState.value.copy(kind = kind, petrol = petrol)
+            }
+        }
 
         // Voice-session listening indicator (Wave B): reuses the existing ClusterEntryPoint Hilt
         // bridge (already used by SteeringWheelKeyService) to reach the @Singleton VoiceController
@@ -777,14 +831,6 @@ object WidgetController {
         splitOverlayRelocaleAction(appCtx)
     }
 
-    private fun localizedContext(appCtx: Context): Context {
-        val lang = LocalePreferences(appCtx).getLanguage() ?: return appCtx
-        val config = Configuration(appCtx.resources.configuration).apply {
-            setLocale(Locale.forLanguageTag(lang))
-        }
-        return appCtx.createConfigurationContext(config)
-    }
-
     private fun dp(context: Context, dp: Int): Int =
         (dp * context.resources.displayMetrics.density).toInt()
 
@@ -1052,7 +1098,7 @@ object WidgetController {
                             handleLeftTap()
                         } else if (!buttonsEnabled) {
                             // Feature off: a right/center tap opens BYDMate, as before.
-                            openBydMate()
+                            openBydMate(context, widgetShowsFuel(hybridState.value.kind))
                         } else {
                             val now = android.os.SystemClock.uptimeMillis()
                             val pending = singleTapRunnable
@@ -1063,7 +1109,7 @@ object WidgetController {
                                 longPressHandler.removeCallbacks(pending)
                                 singleTapRunnable = null
                                 lastTapUpMs = 0L
-                                openBydMate()
+                                openBydMate(context, widgetShowsFuel(hybridState.value.kind))
                             } else {
                                 // First tap: arm a single-tap timer that toggles the panel.
                                 lastTapUpMs = now
@@ -1093,16 +1139,6 @@ object WidgetController {
                 }
             }
             return false
-        }
-
-        private fun openBydMate() {
-            try {
-                val intent = Intent(context, MainActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(intent)
-            } catch (e: Exception) {
-                Log.w(TAG, "openBydMate failed: ${e.message}")
-            }
         }
 
         /** Dispatches to app-launch or split-screen based on the saved mode. */

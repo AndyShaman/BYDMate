@@ -12,7 +12,20 @@ import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.data.local.database.AppDatabase
 import com.bydmate.app.data.local.entity.*
 import com.bydmate.app.data.usage.*
+import com.bydmate.app.data.loop.TimedSnapshot
+import com.bydmate.app.data.remote.diParsData
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import java.util.concurrent.atomic.AtomicLong
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +35,67 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class HybridUsageRepositoryTest {
+    @Test fun `observed drive clears at the producer expiry without new samples`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+        try {
+            val bridge = UsageLiveBridge()
+            val service = bridge.newServiceRun().also { it.start() }
+            val clock = AtomicLong(1_000)
+            val expiry = Channel<Long>()
+            val wake = Channel<Unit>()
+            val profiles = UsageProfileRepository(db)
+            profiles.save(UsageProfile("00000000-0000-0000-0000-000000000001", "install", 1,
+                true, 10, null, null, null, null, null, UsageConditions.LOW))
+            val producer = AdaptiveUsageRepository(db, profiles, { "install" }, clock::get,
+                { 100_000 + clock.get() }, scope, tick = { awaitCancellation() },
+                delayExpiry = { delayMs -> expiry.send(delayMs); wake.receive() }, onLive = service::publish)
+            val repo = HybridUsageRepository(db, bridge, clock::get)
+            producer.startRun()
+            producer.openNative(500, 100_000)
+            suspend fun sample(litres: Double) {
+                val time = clock.get()
+                val data = diParsData(soc = 80, speed = 36, mileage = 0.0, chargeGunState = 1, powerState = 2)
+                    .copy(engineRpm = 0, fuelTotalL = litres, mileageHevKm = 0)
+                producer.sample(TimedSnapshot(data, time, 100_000 + time))
+            }
+            sample(10.0)
+            clock.addAndGet(1_000)
+            sample(11.0)
+            withTimeout(5_000) {
+                val delayMs = expiry.receive()
+                assertEquals(15_001L, delayMs)
+                val drive = repo.observe().first { it.currentDrive?.cut != null }.currentDrive!!
+                assertEquals(1.0, drive.wholeDrive.metrics.getValue(UsageMetric.FUEL).amount, 0.0)
+                // Keep a subscriber across expiry. No new sample, Room insert, or retry is needed.
+                coroutineScope {
+                    val observed = Channel<HybridUsageSnapshot>()
+                    val reader = launch { repo.observe().collect { observed.send(it) } }
+                    assertNotNull(observed.receive().currentDrive)
+                    clock.addAndGet(delayMs)
+                    wake.send(Unit)
+                    val expired = observed.receive()
+                    assertNull(expired.currentDrive)
+                    assertEquals(1.0, expired.recorded.metrics.getValue(UsageMetric.FUEL).amount, 0.0)
+                    reader.cancel()
+                }
+                sample(11.0)
+                assertNotNull(repo.observe().first().currentDrive)
+                producer.disconnect()
+                assertNull(repo.observe().first().currentDrive)
+                clock.addAndGet(1_000)
+                sample(11.0)
+                assertNotNull(repo.observe().first().currentDrive)
+                producer.closeNative(100_000, 100_000 + clock.get())
+                assertNull(repo.observe().first().currentDrive)
+            }
+            producer.stopRun()
+        } finally {
+            scope.cancel()
+            db.close()
+        }
+    }
+
     @Test fun `trip owned finalized fuel wins over checkpoint and observed candidates`() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
         try {
