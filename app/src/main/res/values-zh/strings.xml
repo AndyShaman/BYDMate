@@ -241,6 +241,27 @@
     <string name="settings_update_error">错误：%1$s</string>
     <string name="settings_update_retry_button">重试</string>
     <string name="settings_update_close_button">关闭</string>
+    <string name="private_update_disabled">此版本已停用私有更新。</string>
+    <string name="private_update_auto_title">自动检查更新</string>
+    <string name="private_update_auto_description">打开 BYDMate 时检查私有更新渠道。</string>
+    <string name="private_update_manual_title">BYDMate 更新</string>
+    <string name="private_update_download">下载</string>
+    <string name="private_update_install">安装</string>
+    <string name="private_update_parked">车辆已停稳</string>
+    <string name="private_update_open_settings">打开设置</string>
+    <string name="private_update_cancel">取消下载</string>
+    <string name="private_update_size">下载大小：%1$,d 字节</string>
+    <string name="private_update_ready">版本 %1$s 已准备好安装。</string>
+    <string name="private_update_installed">版本 %1$s 已安装。</string>
+    <string name="private_update_unreachable">无法连接到更新服务器。请检查网络连接后重试。</string>
+    <string name="private_update_transfer_failed">下载已中断。请在网络稳定后重试。</string>
+    <string name="private_update_verify_failed">BYDMate 无法验证此更新。请重新检查更新以获取新文件。</string>
+    <string name="private_update_confirm_parked">打开 Android 安装程序前，请确认车辆已停稳。</string>
+    <string name="private_update_permission">请在 Android 设置中允许 BYDMate 安装应用，然后返回此处选择“安装”。</string>
+    <string name="private_update_preparing">正在验证已下载的更新…</string>
+    <string name="private_update_waiting">请在 Android 安装程序中完成更新。</string>
+    <string name="private_update_installer_unavailable">Android 无法打开安装程序。请重试。</string>
+    <string name="private_update_install_incomplete">安装未完成。请重试。</string>
 
     <!-- Trips screen -->
     <string name="trips_filter_all">全部</string>
@@ -2235,4 +2256,20 @@
     <string name="dashboard_battery_status_clear">未报告警告</string>
     <string name="dashboard_view_trips">查看行程</string>
     <string name="dashboard_current_trip">当前行程</string>
+
+    <string name="dashboard_petrol_title">汽油用量</string>
+    <string name="dashboard_petrol_open_detail">查看汽油用量详情</string>
+    <string name="dashboard_petrol_this_drive">本次行程</string>
+    <string name="dashboard_petrol_recorded_history">历史记录</string>
+    <string name="dashboard_petrol_period">此期间的汽油用量</string>
+    <string name="dashboard_petrol_measured">实测汽油用量</string>
+    <string name="dashboard_petrol_rate">油耗</string>
+    <string name="dashboard_petrol_litres_value">%1$.1f 升</string>
+    <string name="dashboard_petrol_rate_value">%1$.1f 升/100 公里</string>
+    <string name="dashboard_petrol_unavailable">暂无数据</string>
+    <string name="dashboard_petrol_partial_value">%1$s（部分数据）</string>
+    <string name="dashboard_petrol_car_range">燃油续航（车辆估算）</string>
+    <string name="dashboard_petrol_cost">汽油费用</string>
+    <string name="dashboard_petrol_electricity_cost">电费</string>
+    <string name="widget_petrol_this_drive_value">本次行程 · %1$s</string>
 </resources>
