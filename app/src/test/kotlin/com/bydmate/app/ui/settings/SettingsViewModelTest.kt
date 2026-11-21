@@ -46,7 +46,9 @@ import java.io.File
 import com.bydmate.app.data.repository.ChargeRepository
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.data.repository.TripRepository
+import com.bydmate.app.service.PrivateUpdateFlow
 import com.bydmate.app.service.UpdateChecker
+import com.bydmate.app.service.UpdateRoute
 import com.bydmate.app.voice.openclaw.OpenClawConnectionCoordinator
 import com.bydmate.app.voice.openclaw.OpenClawRecoveryState
 import kotlinx.coroutines.Dispatchers
@@ -590,6 +592,20 @@ class SettingsViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle() // cancelled job must not resurrect state
 
         assertEquals(UpdateState.Idle, vm.uiState.value.updateDialogState)
+    }
+
+    @Test fun `private Settings check opens the shared private flow`() = runTest {
+        val updater = mockk<UpdateChecker>(relaxed = true)
+        val flow = mockk<PrivateUpdateFlow>(relaxed = true)
+        every { updater.route } returns UpdateRoute.Private
+        every { updater.privateFlow(any()) } returns flow
+        val vm = buildViewModel { updateChecker = updater }
+        vm.showUpdateDialog()
+        testDispatcher.scheduler.runCurrent()
+
+        coVerify(exactly = 1) { flow.check(manual = true) }
+        coVerify(exactly = 0) { updater.checkForUpdate(any(), any()) }
+        assertTrue(!vm.uiState.value.showUpdateDialog)
     }
 
     @Test fun `resetSeatChannel sets winner to UNKNOWN`() = runTest {

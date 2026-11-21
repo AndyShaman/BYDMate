@@ -16,6 +16,14 @@ class AppStartupDialogsTest {
         assertFalse("Support dialog must be opened only from Settings", source.contains("DonateDialog"))
     }
 
+    @Test fun privateDiscoveryReconcilesOnEveryForegroundWithoutOpeningAnInstaller() {
+        val privateHost = source.substringAfter("private fun PrivateUpdateHost(", "")
+        assertTrue("The private updater is hosted at app startup", privateHost.isNotEmpty())
+        assertTrue(privateHost.contains("repeatOnLifecycle(Lifecycle.State.RESUMED)"))
+        assertTrue(privateHost.contains("flow.reconcile()"))
+        assertTrue(privateHost.contains("flow.runAutomaticChecks("))
+    }
+
     @Test fun updateAndPostInstallDialogsRemainAvailable() {
         assertTrue(source.contains("updateChecker.checkForUpdate("))
         assertTrue(source.contains("UpdateDialog("))

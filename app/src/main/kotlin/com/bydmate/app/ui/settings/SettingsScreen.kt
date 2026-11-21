@@ -49,7 +49,13 @@ import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import com.bydmate.app.service.PrivateUpdateState
+import com.bydmate.app.service.UpdateRoute
 import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.Arrangement
@@ -88,6 +94,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -3313,31 +3320,7 @@ private fun AppSection(state: SettingsUiState, viewModel: SettingsViewModel) {
         }
     }
 
-    SectionHeader(text = stringResource(R.string.settings_update_dialog_title))
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            SettingToggleRow(
-                title = stringResource(R.string.settings_update_check_toggle_label),
-                traceId = "update_check",
-                description = stringResource(R.string.settings_update_check_toggle_description),
-                checked = state.autoCheckUpdates,
-                onCheckedChange = { viewModel.setAutoCheckUpdates(it) },
-            )
-            SettingActionRow(
-                title = stringResource(R.string.settings_update_check_button),
-                description = "BYDMate v${state.appVersion}",
-                buttonLabel = stringResource(R.string.settings_update_check_button),
-                onClick = { viewModel.showUpdateDialog() },
-            )
-        }
-    }
+    UpdateSettings(state, viewModel)
 
     SectionHeader(text = stringResource(R.string.settings_donate_header))
     Card(
@@ -4512,3 +4495,145 @@ private fun remoteDiagnosticStatusLabel(status: String): String = stringResource
         else -> R.string.settings_remote_diagnostics_queued
     },
 )
+
+
+@Composable
+private fun UpdateSettings(state: SettingsUiState, viewModel: SettingsViewModel) {
+    val route = viewModel.updateRoute
+    val privateStatus = viewModel.privateUpdates?.state?.collectAsStateWithLifecycle()?.value
+    SectionHeader(text = stringResource(R.string.settings_update_dialog_title))
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (route == UpdateRoute.Disabled) {
+                Text(stringResource(R.string.private_update_disabled), color = TextSecondary)
+            } else {
+                SettingToggleRow(
+                    title = stringResource(
+                        if (route == UpdateRoute.Private) R.string.private_update_auto_title
+                        else R.string.settings_update_check_toggle_label,
+                    ),
+                    traceId = "update_check",
+                    description = stringResource(
+                        if (route == UpdateRoute.Private) R.string.private_update_auto_description
+                        else R.string.settings_update_check_toggle_description,
+                    ),
+                    checked = state.autoCheckUpdates,
+                    onCheckedChange = viewModel::setAutoCheckUpdates,
+                )
+                val description = when (privateStatus) {
+                    is PrivateUpdateState.Available -> stringResource(
+                        R.string.settings_update_available_version, privateStatus.manifest.versionName,
+                    )
+                    is PrivateUpdateState.Ready -> stringResource(
+                        R.string.private_update_ready, privateStatus.manifest.versionName,
+                    )
+                    is PrivateUpdateState.Installed -> stringResource(
+                        R.string.private_update_installed, privateStatus.versionName,
+                    )
+                    else -> "BYDMate v${state.appVersion}"
+                }
+                SettingActionRow(
+                    title = stringResource(
+                        if (route == UpdateRoute.Private) R.string.private_update_manual_title
+                        else R.string.settings_update_check_button,
+                    ),
+                    description = description,
+                    buttonLabel = stringResource(R.string.settings_update_check_button),
+                    onClick = viewModel::showUpdateDialog,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PrivateUpdateDialog(
+    status: PrivateUpdateState,
+    onAction: () -> Unit,
+    onCancel: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val action = when (status) {
+        PrivateUpdateState.Idle -> R.string.settings_update_check_now_button
+        is PrivateUpdateState.Available -> R.string.private_update_download
+        is PrivateUpdateState.Ready, PrivateUpdateState.InstallerUnavailable -> R.string.private_update_install
+        PrivateUpdateState.ConfirmParked -> R.string.private_update_parked
+        PrivateUpdateState.PermissionRequired -> R.string.private_update_open_settings
+        PrivateUpdateState.TransferFailed, PrivateUpdateState.Unreachable, PrivateUpdateState.VerificationFailed ->
+            R.string.settings_update_retry_button
+        else -> null
+    }
+    val downloading = status is PrivateUpdateState.Downloading
+    AppAlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                stringResource(R.string.settings_update_dialog_title),
+                modifier = Modifier.semantics { heading() },
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val message = when (status) {
+                    PrivateUpdateState.Idle -> null
+                    PrivateUpdateState.Checking -> stringResource(R.string.settings_update_checking)
+                    PrivateUpdateState.UpToDate -> stringResource(R.string.settings_update_up_to_date)
+                    PrivateUpdateState.Unreachable -> stringResource(R.string.private_update_unreachable)
+                    PrivateUpdateState.TransferFailed -> stringResource(R.string.private_update_transfer_failed)
+                    PrivateUpdateState.VerificationFailed -> stringResource(R.string.private_update_verify_failed)
+                    PrivateUpdateState.ConfirmParked -> stringResource(R.string.private_update_confirm_parked)
+                    PrivateUpdateState.PermissionRequired -> stringResource(R.string.private_update_permission)
+                    PrivateUpdateState.PreparingInstaller -> stringResource(R.string.private_update_preparing)
+                    PrivateUpdateState.WaitingForInstaller -> stringResource(R.string.private_update_waiting)
+                    PrivateUpdateState.InstallerUnavailable -> stringResource(R.string.private_update_installer_unavailable)
+                    is PrivateUpdateState.Available -> stringResource(
+                        R.string.settings_update_available_version, status.manifest.versionName,
+                    )
+                    is PrivateUpdateState.Ready -> stringResource(
+                        R.string.private_update_ready, status.manifest.versionName,
+                    )
+                    is PrivateUpdateState.Installed -> stringResource(R.string.private_update_installed, status.versionName)
+                    is PrivateUpdateState.Downloading -> stringResource(
+                        R.string.settings_update_downloading, status.versionName,
+                    )
+                }
+                if (message != null) Text(message, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                when (status) {
+                    is PrivateUpdateState.Available -> {
+                        Text(stringResource(R.string.private_update_size, status.manifest.apkBytes))
+                        if (status.manifest.releaseNotes.isNotBlank()) Text(status.manifest.releaseNotes)
+                    }
+                    is PrivateUpdateState.Ready -> if (status.installNotCompleted) {
+                        Text(stringResource(R.string.private_update_install_incomplete))
+                    }
+                    is PrivateUpdateState.Downloading -> {
+                        LinearProgressIndicator(
+                            progress = { status.percent / 100f },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(stringResource(R.string.update_downloading_progress, status.percent))
+                    }
+                    else -> Unit
+                }
+            }
+        },
+        confirmButton = {
+            if (action != null) Button(onClick = onAction) { Text(stringResource(action)) }
+        },
+        dismissButton = {
+            TextButton(onClick = if (downloading) onCancel else onDismiss) {
+                Text(stringResource(if (downloading) R.string.private_update_cancel else R.string.settings_update_close_button))
+            }
+        },
+    )
+}

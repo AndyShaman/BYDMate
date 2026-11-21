@@ -340,6 +340,27 @@
     <string name="settings_update_error">Błąd: %1$s</string>
     <string name="settings_update_retry_button">Spróbuj ponownie</string>
     <string name="settings_update_close_button">Zamknij</string>
+    <string name="private_update_disabled">Prywatne aktualizacje są wyłączone w tej wersji.</string>
+    <string name="private_update_auto_title">Sprawdzaj aktualizacje automatycznie</string>
+    <string name="private_update_auto_description">Sprawdzaj prywatny kanał aktualizacji po otwarciu BYDMate.</string>
+    <string name="private_update_manual_title">Aktualizacje BYDMate</string>
+    <string name="private_update_download">Pobierz</string>
+    <string name="private_update_install">Zainstaluj</string>
+    <string name="private_update_parked">Samochód jest zaparkowany</string>
+    <string name="private_update_open_settings">Otwórz ustawienia</string>
+    <string name="private_update_cancel">Anuluj pobieranie</string>
+    <string name="private_update_size">Rozmiar do pobrania: %1$,d B</string>
+    <string name="private_update_ready">Wersja %1$s jest gotowa do instalacji.</string>
+    <string name="private_update_installed">Zainstalowano wersję %1$s.</string>
+    <string name="private_update_unreachable">Nie można połączyć się z serwerem aktualizacji. Sprawdź połączenie i spróbuj ponownie.</string>
+    <string name="private_update_transfer_failed">Pobieranie zostało przerwane. Spróbuj ponownie, gdy połączenie będzie stabilne.</string>
+    <string name="private_update_verify_failed">Nie udało się zweryfikować aktualizacji. Sprawdź ponownie, czy można pobrać nową kopię.</string>
+    <string name="private_update_confirm_parked">Przed przejściem do instalatora Androida potwierdź, że samochód jest zaparkowany.</string>
+    <string name="private_update_permission">Zezwól aplikacji BYDMate na instalowanie aplikacji w ustawieniach Androida. Następnie wróć tutaj i wybierz „Zainstaluj”.</string>
+    <string name="private_update_preparing">Sprawdzanie pobranej aktualizacji…</string>
+    <string name="private_update_waiting">Dokończ aktualizację w instalatorze Androida.</string>
+    <string name="private_update_installer_unavailable">Android nie mógł otworzyć instalatora. Możesz spróbować ponownie.</string>
+    <string name="private_update_install_incomplete">Instalacja nie została ukończona. Możesz spróbować ponownie.</string>
 
     <!-- Trips screen -->
     <string name="trips_filter_all">Wszystkie</string>

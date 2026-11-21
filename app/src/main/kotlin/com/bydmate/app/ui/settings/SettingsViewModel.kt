@@ -58,6 +58,7 @@ import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.data.repository.TripRepository
 import com.bydmate.app.service.TrackingService
 import com.bydmate.app.service.UpdateChecker
+import com.bydmate.app.service.UpdateRoute
 import com.bydmate.app.util.applyAppLanguage
 import com.bydmate.app.util.CrashLog
 import com.bydmate.app.util.AppStrings
@@ -2771,7 +2772,18 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") internal construc
         }
     }
 
+    internal val updateRoute get() = updateChecker.route
+    internal val privateUpdates get() = updateChecker.privateFlow(appContext)
+
     fun showUpdateDialog() {
+        when (updateRoute) {
+            UpdateRoute.Private -> {
+                viewModelScope.launch { privateUpdates?.check(manual = true) }
+                return
+            }
+            UpdateRoute.Disabled -> return
+            UpdateRoute.Upstream -> Unit
+        }
         _uiState.update { it.copy(showUpdateDialog = true, updateDialogState = UpdateState.Idle) }
     }
 
@@ -2785,7 +2797,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") internal construc
     }
 
     fun setAutoCheckUpdates(enabled: Boolean) = settingsCallback("updates") {
-        UpdateChecker.setAutoCheckEnabled(appContext, enabled)
+        updateChecker.setAutomaticChecks(appContext, enabled)
         _uiState.update { it.copy(autoCheckUpdates = enabled) }
     }
 

@@ -52,6 +52,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
@@ -61,7 +62,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.bydmate.app.R
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -71,10 +75,14 @@ import androidx.compose.ui.platform.LocalDensity
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
+import com.bydmate.app.service.PrivateUpdateState
 import com.bydmate.app.service.UpdateChecker
+import com.bydmate.app.service.UpdateMotion
+import com.bydmate.app.service.UpdateRoute
 import com.bydmate.app.ui.charges.ChargesScreen
 import com.bydmate.app.ui.automation.AutomationScreen
 import com.bydmate.app.ui.dashboard.DashboardScreen
+import com.bydmate.app.ui.settings.PrivateUpdateDialog
 import com.bydmate.app.ui.settings.SettingsScreen
 import com.bydmate.app.ui.settings.UpdateDialog
 import com.bydmate.app.ui.settings.UpdateState
@@ -148,75 +156,10 @@ fun AppNavigation(
 
     if (startDestination == null) return // Loading
 
-    // Check for updates automatically when the app starts.
-    // UpdateChecker throttles requests itself (10 min between actual GitHub calls).
-    val autoCheckContext = LocalContext.current
-    val autoCheckScope = rememberCoroutineScope()
-    var autoUpdateInfo by remember { mutableStateOf<UpdateChecker.UpdateInfo?>(null) }
-    var autoUpdateState by remember { mutableStateOf<UpdateState?>(null) }
-    var autoUpdateDownloadJob by remember { mutableStateOf<Job?>(null) }
-
-    val currentAppVersion = remember {
-        runCatching {
-            autoCheckContext.packageManager.getPackageInfo(autoCheckContext.packageName, 0).versionName ?: "?"
-        }.getOrDefault("?")
-    }
-    LaunchedEffect(Unit) {
-        if (!UpdateChecker.isAutoCheckEnabled(autoCheckContext)) return@LaunchedEffect
-        try {
-            val info = updateChecker.checkForUpdate(autoCheckContext, forceCheck = false)
-            if (info != null) {
-                autoUpdateInfo = info
-                autoUpdateState = UpdateState.Available(version = info.version, notes = info.releaseNotes)
-            }
-        } catch (_: Exception) {
-            // Ignore silently — offline, rate limit, and similar cases.
-        }
-    }
-    autoUpdateState?.let { dialogState ->
-        UpdateDialog(
-            currentVersion = currentAppVersion,
-            state = dialogState,
-            onCheck = {
-                val info = autoUpdateInfo ?: return@UpdateDialog
-                autoUpdateState = UpdateState.Downloading(info.version, autoCheckContext.getString(R.string.update_downloading_start))
-                autoUpdateDownloadJob = autoCheckScope.launch {
-                    try {
-                        updateChecker.downloadAndInstall(autoCheckContext, info) { progress ->
-                            // Ignore late progress after cancellation (Close pressed),
-                            // otherwise a closed dialog returns in Downloading.
-                            if (isActive) {
-                                autoUpdateState = UpdateState.Downloading(info.version, progress)
-                            }
-                        }
-                    } catch (e: CancellationException) {
-                        throw e // cooperative cancellation from onDismiss, not an error
-                    } catch (e: Exception) {
-                        autoUpdateState = UpdateState.Error(e.message ?: "Download failed")
-                    }
-                }
-            },
-            onDismiss = {
-                autoUpdateDownloadJob?.cancel()
-                autoUpdateDownloadJob = null
-                autoUpdateState = null
-                autoUpdateInfo = null
-            }
-        )
-    }
-
-    // Post-install reminder: first launch of a new version reminds about Disable background Apps.
-    var showPostInstallReminder by remember {
-        mutableStateOf(UpdateChecker.getLastSeenVersion(autoCheckContext) != currentAppVersion)
-    }
-    if (showPostInstallReminder) {
-        PostInstallReminderDialog(
-            version = currentAppVersion,
-            onDismiss = {
-                UpdateChecker.setLastSeenVersion(autoCheckContext, currentAppVersion)
-                showPostInstallReminder = false
-            }
-        )
+    when (updateChecker.route) {
+        UpdateRoute.Upstream -> UpstreamUpdateDialogs(updateChecker)
+        UpdateRoute.Private -> PrivateUpdateHost(updateChecker, normalLaunch = startDestination != "welcome")
+        UpdateRoute.Disabled -> Unit
     }
 
     // The assistant's alias suggestion: one app-wide Save / Dismiss confirmation, whichever screen is open.
@@ -423,5 +366,140 @@ private fun PostInstallReminderDialog(version: String, onDismiss: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+
+@Composable
+private fun UpstreamUpdateDialogs(updateChecker: UpdateChecker) {
+    // Check for updates automatically when the app starts.
+    // UpdateChecker throttles requests itself (10 min between actual GitHub calls).
+    val autoCheckContext = LocalContext.current
+    val autoCheckScope = rememberCoroutineScope()
+    var autoUpdateInfo by remember { mutableStateOf<UpdateChecker.UpdateInfo?>(null) }
+    var autoUpdateState by remember { mutableStateOf<UpdateState?>(null) }
+    var autoUpdateDownloadJob by remember { mutableStateOf<Job?>(null) }
+
+    val currentAppVersion = remember {
+        runCatching {
+            autoCheckContext.packageManager.getPackageInfo(autoCheckContext.packageName, 0).versionName ?: "?"
+        }.getOrDefault("?")
+    }
+    LaunchedEffect(Unit) {
+        if (!UpdateChecker.isAutoCheckEnabled(autoCheckContext)) return@LaunchedEffect
+        try {
+            val info = updateChecker.checkForUpdate(autoCheckContext, forceCheck = false)
+            if (info != null) {
+                autoUpdateInfo = info
+                autoUpdateState = UpdateState.Available(version = info.version, notes = info.releaseNotes)
+            }
+        } catch (_: Exception) {
+            // Ignore silently — offline, rate limit, and similar cases.
+        }
+    }
+    autoUpdateState?.let { dialogState ->
+        UpdateDialog(
+            currentVersion = currentAppVersion,
+            state = dialogState,
+            onCheck = {
+                val info = autoUpdateInfo ?: return@UpdateDialog
+                autoUpdateState = UpdateState.Downloading(info.version, autoCheckContext.getString(R.string.update_downloading_start))
+                autoUpdateDownloadJob = autoCheckScope.launch {
+                    try {
+                        updateChecker.downloadAndInstall(autoCheckContext, info) { progress ->
+                            // Ignore late progress after cancellation (Close pressed),
+                            // otherwise a closed dialog returns in Downloading.
+                            if (isActive) {
+                                autoUpdateState = UpdateState.Downloading(info.version, progress)
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e // cooperative cancellation from onDismiss, not an error
+                    } catch (e: Exception) {
+                        autoUpdateState = UpdateState.Error(e.message ?: "Download failed")
+                    }
+                }
+            },
+            onDismiss = {
+                autoUpdateDownloadJob?.cancel()
+                autoUpdateDownloadJob = null
+                autoUpdateState = null
+                autoUpdateInfo = null
+            }
+        )
+    }
+
+    // Post-install reminder: first launch of a new version reminds about Disable background Apps.
+    var showPostInstallReminder by remember {
+        mutableStateOf(UpdateChecker.getLastSeenVersion(autoCheckContext) != currentAppVersion)
+    }
+    if (showPostInstallReminder) {
+        PostInstallReminderDialog(
+            version = currentAppVersion,
+            onDismiss = {
+                UpdateChecker.setLastSeenVersion(autoCheckContext, currentAppVersion)
+                showPostInstallReminder = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun PrivateUpdateHost(updateChecker: UpdateChecker, normalLaunch: Boolean) {
+    val context = LocalContext.current.applicationContext
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val scope = rememberCoroutineScope()
+    val flow = remember(updateChecker, context) { updateChecker.privateFlow(context) } ?: return
+    val status by flow.state.collectAsStateWithLifecycle()
+    val visible by flow.visible.collectAsStateWithLifecycle()
+    val autoCheckChanged by updateChecker.autoCheckChanged.collectAsStateWithLifecycle()
+    var actionJob by remember { mutableStateOf<Job?>(null) }
+    var moving by remember { mutableStateOf(flow.currentMotion() == UpdateMotion.Driving) }
+
+    LaunchedEffect(flow, lifecycle, normalLaunch, autoCheckChanged) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            flow.reconcile()
+            if (normalLaunch) flow.runAutomaticChecks(context)
+        }
+    }
+    LaunchedEffect(flow, lifecycle, visible) {
+        if (!visible) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            try {
+                while (isActive) {
+                    moving = flow.currentMotion() == UpdateMotion.Driving
+                    if (moving) flow.invalidateParkedConfirmation()
+                    delay(500)
+                }
+            } finally {
+                flow.invalidateParkedConfirmation()
+            }
+        }
+    }
+    if (visible && !moving && flow.currentMotion() != UpdateMotion.Driving) {
+        PrivateUpdateDialog(
+            status = status,
+            onAction = {
+                if (actionJob?.isActive != true) {
+                    fun foreground() = lifecycle.currentState == Lifecycle.State.RESUMED
+                    actionJob = scope.launch {
+                        when (status) {
+                            is PrivateUpdateState.Available, PrivateUpdateState.TransferFailed -> flow.download()
+                            is PrivateUpdateState.Ready, PrivateUpdateState.InstallerUnavailable ->
+                                flow.install(foreground = ::foreground)
+                            PrivateUpdateState.ConfirmParked ->
+                                flow.install(confirmedParked = true, foreground = ::foreground)
+                            PrivateUpdateState.PermissionRequired -> flow.openPermissionSettings(::foreground)
+                            else -> flow.check(manual = true)
+                        }
+                    }
+                }
+            },
+            onCancel = { actionJob?.cancel() },
+            onDismiss = {
+                actionJob?.cancel()
+                flow.dismiss()
+            },
+        )
     }
 }

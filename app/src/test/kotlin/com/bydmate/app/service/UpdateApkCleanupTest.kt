@@ -1,10 +1,18 @@
 package com.bydmate.app.service
 
+import android.app.Application
+import android.content.Context
+import androidx.core.content.FileProvider
+import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.io.File
 
 class UpdateApkCleanupTest {
@@ -115,5 +123,28 @@ class UpdateApkCleanupTest {
     fun `run on missing dir returns zero`() {
         val missing = File(tempFolder.root, "does-not-exist")
         assertEquals(0, UpdateApkCleanup.run(missing, "3.17.5"))
+    }
+}
+
+
+@RunWith(RobolectricTestRunner::class)
+// Keep the FileProvider authority cache separate from the API 29 Settings test sandbox.
+@Config(application = Application::class, sdk = [34])
+class PrivateUpdateFileProviderTest {
+    @Test fun providerExposesVerifiedApksButRefusesPartialAndMetadataPaths() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val directory = File(context.filesDir, "private-updates")
+        val authority = "${context.packageName}.fileprovider"
+        val apk = File(directory, "verified/$APK_SHA256.apk")
+        val uri = FileProvider.getUriForFile(context, authority, apk)
+        assertEquals("content", uri.scheme)
+        assertEquals(authority, uri.authority)
+        assertEquals("/verified_updates/$APK_SHA256.apk", uri.path)
+
+        for (name in listOf("release.json", "download.part.apk", "pending")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                FileProvider.getUriForFile(context, authority, File(directory, name))
+            }
+        }
     }
 }

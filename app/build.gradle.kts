@@ -19,6 +19,12 @@ val keystoreProps = Properties().apply {
     if (keystorePropsFile.exists()) load(FileInputStream(keystorePropsFile))
 }
 
+// Pin routing at build time. A supplied key without a private channel also fails closed.
+val updateChannel = providers.gradleProperty("bydmateUpdateChannel").orElse("upstream").get()
+val updatePublicKey = providers.gradleProperty("bydmateUpdatePublicKey").orElse("").get()
+val safeUpdateChannel = updateChannel.takeIf { it in setOf("upstream", "bydmate-mini") } ?: "disabled"
+val safeUpdatePublicKey = updatePublicKey.takeIf { it.matches(Regex("[A-Za-z0-9+/=]{0,256}")) } ?: "invalid"
+
 android {
     namespace = "com.bydmate.app"
     compileSdk = 34
@@ -32,6 +38,8 @@ android {
         targetSdk = 29
         versionCode = 601
         versionName = "6.1"
+        buildConfigField("String", "UPDATE_CHANNEL", "\"$safeUpdateChannel\"")
+        buildConfigField("String", "UPDATE_PUBLIC_KEY", "\"$safeUpdatePublicKey\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
