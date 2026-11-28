@@ -282,6 +282,7 @@ class SettingsViewModelConnectionsTest {
             voiceModelDownloads = voiceModelDownloads,
             continuousAsr = continuousAsr,
             ttsEngine = ttsEngine,
+            voiceSamples = mockk(relaxed = true),
             seatChannelStore = seatChannelStore,
             helperClient = helperClient,
             helperBootstrap = helperBootstrap,

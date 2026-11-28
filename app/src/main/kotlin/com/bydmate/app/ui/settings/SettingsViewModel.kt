@@ -327,7 +327,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     private val voiceModelDownloads: VoiceModelDownloads,
     private val continuousAsr: ContinuousAsr,
     private val ttsEngine: TtsEngine,
-    private val voiceSamples: VoiceSamples = VoiceSamples.NO_OP,
+    private val voiceSamples: VoiceSamples,
     private val seatChannelStore: SeatChannelStore,
     private val helperClient: com.bydmate.app.data.vehicle.HelperClient,
     private val helperBootstrap: com.bydmate.app.data.vehicle.HelperBootstrap,

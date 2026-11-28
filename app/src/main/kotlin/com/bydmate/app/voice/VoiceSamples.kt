@@ -41,11 +41,6 @@ interface VoiceSamples {
             if (source !in SAMPLE_SOURCES || invalidId) return null
             return "voice_samples/$source/$voiceId.ogg"
         }
-
-        /** Inert implementation used as a default by tests that construct SettingsViewModel without samples. */
-        val NO_OP: VoiceSamples = object : VoiceSamples {
-            override fun play(source: String, voiceId: String): Boolean = false
-        }
     }
 }
 
