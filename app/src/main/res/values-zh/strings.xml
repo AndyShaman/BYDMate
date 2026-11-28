@@ -1344,6 +1344,7 @@
     <string name="voice_listening">聆听中</string>
     <string name="voice_thinking">思考中</string>
     <string name="voice_error_model_missing">语音模型尚未下载。请在设置的助手部分下载。</string>
+    <string name="voice_error_cloud_stt_missing">该语言的语音识别需要 OpenRouter 密钥。请在设置的助手部分添加密钥。</string>
     <string name="voice_block_park_required">需要挂入 P 挡</string>
 
     <!-- GigaAM v3: free-form Russian speech recognition (offline) -->

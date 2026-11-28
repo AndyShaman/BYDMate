@@ -1237,6 +1237,7 @@
     <string name="voice_listening">Listening</string>
     <string name="voice_thinking">Thinking</string>
     <string name="voice_error_model_missing">Voice model is not downloaded. Get it in Settings, Assistant section.</string>
+    <string name="voice_error_cloud_stt_missing">Speech recognition for this language works with an OpenRouter key. Add a key in Settings, Assistant section.</string>
     <string name="voice_block_park_required">Park required</string>
 
     <!-- GigaAM v3: free-form Russian speech recognition (offline) -->

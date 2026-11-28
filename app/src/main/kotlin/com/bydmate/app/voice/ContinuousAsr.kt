@@ -8,6 +8,7 @@ sealed interface ContinuousAsrEvent {
     data class Utterance(val text: String) : ContinuousAsrEvent
     object SpeechStart : ContinuousAsrEvent
     data class SilenceTick(val silentMs: Long) : ContinuousAsrEvent
+    data class DecodeFailed(val reason: String) : ContinuousAsrEvent
 }
 
 interface ContinuousAsr {
@@ -22,4 +23,6 @@ interface ContinuousAsr {
     /** Pre-build the recognizer ahead of the first PTT so its cold model load doesn't
      *  delay transcribe(). Default no-op so fakes/tests don't need to implement it. */
     fun warmUp() {}
+    /** Release cached native handles (e.g. when switching recognition languages). Default no-op. */
+    fun release() {}
 }

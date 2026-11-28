@@ -116,7 +116,8 @@ class TrackingService : Service(), LocationListener {
     @Inject lateinit var motorPresence: com.bydmate.app.data.nativestack.MotorPresence
     @Inject lateinit var continuousAsr: com.bydmate.app.voice.ContinuousAsr
     @Inject lateinit var asrLoadGuard: com.bydmate.app.voice.AsrLoadGuard
-    @Inject lateinit var gigaAmModelManager: com.bydmate.app.voice.GigaAmModelManager
+    @Inject lateinit var asrModels: com.bydmate.app.voice.AsrModels
+    @Inject lateinit var openRouterSttClient: com.bydmate.app.voice.online.OpenRouterSttClient
     @Inject lateinit var voiceGate: com.bydmate.app.voice.VoiceGate
     @Named("ttsLoadGuard") @Inject lateinit var ttsLoadGuard: com.bydmate.app.voice.AsrLoadGuard
     @Inject lateinit var ttsModelManager: com.bydmate.app.voice.TtsModelManager
@@ -770,20 +771,36 @@ class TrackingService : Service(), LocationListener {
         // the voice toggle so we don't load a 226 MiB model for drivers who never enabled voice.
         serviceScope.launch(Dispatchers.IO) {
             runCatching {
+                val voiceLang = com.bydmate.app.voice.VoiceLanguage.fromCode(
+                    getSharedPreferences("voice", Context.MODE_PRIVATE)
+                        .getString(com.bydmate.app.voice.VoiceLanguage.PREF_KEY, null),
+                )
+                val spec = com.bydmate.app.voice.AsrModelSpec.forLanguage(voiceLang)
+                val selectedManager = spec?.let { asrModels.manager(it) }
+                val vadManager = asrModels.vadManager()
+                if (spec == null) {
+                    // Refresh OpenRouter availability off the main thread so cloudReady() is current before PTT.
+                    runCatching { openRouterSttClient.configured() }
+                }
                 // A tripped guard means the last ASR model loads did not finish: a corrupt .onnx
                 // aborting the process from native code (SIGABRT, no Java exception), or just a
                 // process kill mid-load. The files are checked against their known-good hashes
                 // and deleted only when that check says they are bad (AsrGuardRecovery).
                 var outcome = com.bydmate.app.voice.AsrGuardRecovery.Outcome.NOT_TRIPPED
                 if (asrLoadGuard.isTripped()) {
-                    outcome = com.bydmate.app.voice.AsrGuardRecovery(
-                        asrLoadGuard, gigaAmModelManager,
-                        getSharedPreferences(com.bydmate.app.voice.AsrGuardRecovery.PREFS_NAME, Context.MODE_PRIVATE),
-                    ).run()
-                    Log.w(TAG, "ASR load guard tripped: $outcome")
+                    val journal = getSharedPreferences(
+                        com.bydmate.app.voice.AsrGuardRecovery.PREFS_NAME, Context.MODE_PRIVATE,
+                    )
+                    val recovery = if (selectedManager != null) {
+                        com.bydmate.app.voice.AsrGuardRecovery(asrLoadGuard, selectedManager, journal)
+                    } else {
+                        com.bydmate.app.voice.AsrGuardRecovery.vadOnly(asrLoadGuard, vadManager, journal)
+                    }
+                    outcome = recovery.run()
+                    Log.w(TAG, "ASR load guard tripped: $outcome (spec=${spec?.id ?: "cloud"})")
                     Trace.event(TraceArea.VOICE, "asr-guard", "outcome" to outcome.name.lowercase())
                 }
-                val keptMark = gigaAmModelManager.unverifiedKeptBefore()
+                val keptMark = selectedManager?.unverifiedKeptBefore() ?: vadManager.vadUnverifiedKeptBefore()
                 if (!com.bydmate.app.voice.AsrGuardRecovery.warmUpAtStart(outcome, keptMark)) {
                     Log.i(TAG, "ASR pre-warm skipped: outcome=$outcome kept_mark=$keptMark, loads on the first voice press")
                     return@runCatching

@@ -1,0 +1,48 @@
+package com.bydmate.app.voice
+
+/**
+ * On-device speech-recognition model descriptor (sherpa-onnx nemo-ctc archive).
+ * Each spec unpacks into `filesDir/asr/<dirName>` and shares `filesDir/asr/silero_vad.onnx`.
+ */
+@Suppress("LongParameterList")
+data class AsrModelSpec(
+    val id: String,
+    val dirName: String,
+    val url: String,
+    val archiveBytes: Long,
+    val archiveSha256: String?,
+    val sizeMb: Int,
+    val requiredFreeBytes: Long,
+) {
+    companion object {
+        val GIGAAM_V3_RU = AsrModelSpec(
+            id = "gigaam-v3-ru",
+            dirName = "gigaam-v3-ru",
+            url = GigaAmModelManager.MODEL_URL,
+            archiveBytes = GigaAmModelManager.MODEL_ARCHIVE_BYTES,
+            archiveSha256 = null,
+            sizeMb = 226,
+            requiredFreeBytes = GigaAmModelManager.REQUIRED_FREE_BYTES,
+        )
+
+        val GIGAAM_V4_RU_EN = AsrModelSpec(
+            id = "gigaam-v4-ru-en",
+            dirName = "gigaam-v4-ru-en",
+            url = "https://github.com/AndyShaman/BYDMate/releases/download/asr-gigaam-v4/" +
+                "sherpa-onnx-nemo-ctc-gigaam-v4-ru-en-int8.tar.bz2",
+            archiveBytes = 160_261_337L,
+            archiveSha256 = "6191bd6a3f666b4cdeb449d7629b08875de0aaf40afd512426fc27a31b3d064e",
+            sizeMb = 153,
+            requiredFreeBytes = 450L * 1024 * 1024,
+        )
+
+        val ALL: List<AsrModelSpec> = listOf(GIGAAM_V3_RU, GIGAAM_V4_RU_EN)
+
+        /** Recognition model for [language], or null when [language] uses cloud transcription. */
+        fun forLanguage(language: VoiceLanguage): AsrModelSpec? = when (language) {
+            VoiceLanguage.RU -> GIGAAM_V3_RU
+            VoiceLanguage.EN -> GIGAAM_V4_RU_EN
+            else -> null
+        }
+    }
+}

@@ -73,6 +73,7 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
     // Null in tests that build the writer by hand: the ASR model line is then skipped.
     private val asrLoadGuard: com.bydmate.app.voice.AsrLoadGuard? = null,
     private val gigaAmModelManager: com.bydmate.app.voice.GigaAmModelManager? = null,
+    private val asrModels: com.bydmate.app.voice.AsrModels? = null,
 ) {
 
     companion object {
@@ -417,11 +418,22 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
             // known-good hashes exist, and what the last tripped guard did with the files.
             if (asrLoadGuard != null && gigaAmModelManager != null) {
                 try {
+                    val voicePrefs = appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
+                    val voiceLang = com.bydmate.app.voice.VoiceLanguage.fromCode(
+                        voicePrefs.getString(com.bydmate.app.voice.VoiceLanguage.PREF_KEY, null),
+                    )
+                    val spec = com.bydmate.app.voice.AsrModelSpec.forLanguage(voiceLang)
+                    val activeManager = spec?.let { asrModels?.manager(it) } ?: gigaAmModelManager
+                    val vadManager = asrModels?.vadManager() ?: gigaAmModelManager
+                    val modelReady = if (spec == null) "n/a" else activeManager.isModelReady().toString()
+                    val vadReady = vadManager.isVadReady()
+                    val ready = if (spec == null) vadReady else activeManager.isReady()
+                    appendLine("voice_asr: lang=${voiceLang.code} spec=${spec?.id ?: "cloud"} model_ready=$modelReady vad_ready=$vadReady")
                     fun counts(m: Map<String, Int>) = "recognizer=${m[com.bydmate.app.voice.AsrLoadGuard.ARTIFACT_RECOGNIZER] ?: 0}" +
                         "/vad=${m[com.bydmate.app.voice.AsrLoadGuard.ARTIFACT_VAD] ?: 0}"
-                    appendLine("asr_model: ready=${gigaAmModelManager.isReady()} tripped=${asrLoadGuard.isTripped()} " +
+                    appendLine("asr_model: ready=$ready tripped=${asrLoadGuard.isTripped()} " +
                         "inherited=${counts(asrLoadGuard.inheritedCounts())} stored=${counts(asrLoadGuard.storedCounts())} " +
-                        "hashes: ${gigaAmModelManager.manifestState()}")
+                        "hashes: ${activeManager.manifestState()}")
                     appendLine(com.bydmate.app.voice.AsrGuardRecovery.dumpLine(appContext.getSharedPreferences(
                         com.bydmate.app.voice.AsrGuardRecovery.PREFS_NAME, Context.MODE_PRIVATE)))
                 } catch (e: Exception) {

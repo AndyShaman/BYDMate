@@ -2,14 +2,41 @@ package com.bydmate.app.voice.online
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.roundToInt
 
-/** Parses the two PCM shapes online TTS providers hand back: a full RIFF/WAV container
- *  (Gemini/OpenAI) or headerless raw PCM16LE (MiniMax). Both decode to mono float PCM in
- *  [-1, 1], the shape [com.bydmate.app.voice.TtsEngine.playPcm] expects. */
+/** Encodes/decodes PCM16 WAV containers and raw PCM16LE streams used by online TTS and STT. */
 object WavCodec {
     private const val PCM_FORMAT = 1
     private const val PCM16_BITS = 16
     private const val PCM16_MAX = 32_768f
+    private const val WAV_HEADER_BYTES = 44
+    private const val FMT_CHUNK_SIZE = 16
+    private const val RIFF_OVERHEAD = 36
+
+    /** Encodes mono float PCM in [-1, 1] (clipped) as a 44-byte RIFF/WAVE PCM16LE container. */
+    fun encodeWav(samples: FloatArray, sampleRate: Int): ByteArray {
+        val dataBytes = samples.size * 2
+        val buf = ByteBuffer.allocate(WAV_HEADER_BYTES + dataBytes).order(ByteOrder.LITTLE_ENDIAN)
+        buf.put("RIFF".toByteArray(Charsets.US_ASCII))
+        buf.putInt(RIFF_OVERHEAD + dataBytes)
+        buf.put("WAVE".toByteArray(Charsets.US_ASCII))
+        buf.put("fmt ".toByteArray(Charsets.US_ASCII))
+        buf.putInt(FMT_CHUNK_SIZE)
+        buf.putShort(PCM_FORMAT.toShort())
+        buf.putShort(1) // mono
+        buf.putInt(sampleRate)
+        buf.putInt(sampleRate * 2) // byteRate = sampleRate * 1 * 16/8
+        buf.putShort(2) // blockAlign = 1 * 16/8
+        buf.putShort(PCM16_BITS.toShort())
+        buf.put("data".toByteArray(Charsets.US_ASCII))
+        buf.putInt(dataBytes)
+        for (sample in samples) {
+            val clamped = if (sample.isNaN()) 0f else sample.coerceIn(-1f, 1f)
+            val pcm = (clamped * PCM16_MAX).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+            buf.putShort(pcm.toShort())
+        }
+        return buf.array()
+    }
 
     /** Parses a PCM16 mono/stereo WAV (RIFF) into mono FloatArray [-1,1].
      *  @throws IllegalArgumentException on a malformed or non-PCM16 (e.g. IEEE float) WAV. */

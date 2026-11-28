@@ -18,6 +18,7 @@ import com.bydmate.app.voice.online.MiniMaxTtsBackend
 import com.bydmate.app.voice.online.OnlineTtsFailureKind
 import com.bydmate.app.voice.online.OnlineTtsFailureNotifier
 import com.bydmate.app.voice.online.OnlineVoiceCatalog
+import com.bydmate.app.voice.online.OpenRouterSttClient
 import com.bydmate.app.voice.online.OpenRouterTtsBackend
 import com.bydmate.app.voice.online.TtsRouter
 import dagger.Module
@@ -52,8 +53,16 @@ object VoiceModule {
         TtsModelManager(ctx, http)
 
     @Provides @Singleton
-    fun provideGigaAmModelManager(@ApplicationContext ctx: Context, http: OkHttpClient) =
-        GigaAmModelManager(ctx, http)
+    fun provideAsrModels(@ApplicationContext ctx: Context, http: OkHttpClient): AsrModels =
+        AsrModels(ctx, http)
+
+    @Provides @Singleton
+    fun provideGigaAmModelManager(models: AsrModels): GigaAmModelManager =
+        models.manager(AsrModelSpec.GIGAAM_V3_RU)
+
+    @Provides @Singleton
+    fun provideOpenRouterSttClient(http: OkHttpClient, connections: LlmConnectionResolver): OpenRouterSttClient =
+        OpenRouterSttClient(http, connections)
 
     @Provides @Singleton
     fun provideAsrLoadGuard(@ApplicationContext ctx: Context) = AsrLoadGuard(ctx)
@@ -62,10 +71,42 @@ object VoiceModule {
     fun provideTtsLoadGuard(@ApplicationContext ctx: Context): AsrLoadGuard =
         AsrLoadGuard(ctx.getSharedPreferences("tts_load_guard", Context.MODE_PRIVATE))
 
-    @Provides @Singleton
+    /** Direct offline-engine builder, kept as a non-Hilt entry point for the Android 10 head-unit tests. */
     fun provideContinuousAsr(mm: GigaAmModelManager, guard: AsrLoadGuard): ContinuousAsr =
-        GigaAmAsrEngine(mm, loadGuard = guard, warmVad = LegacyHeadUnit.isAndroid10,
-            preRollMs = if (LegacyHeadUnit.isAndroid10) 400 else 0)
+        GigaAmAsrEngine(
+            mm,
+            loadGuard = guard,
+            warmVad = LegacyHeadUnit.isAndroid10,
+            preRollMs = if (LegacyHeadUnit.isAndroid10) 400 else 0,
+        )
+
+    @Provides @Singleton
+    fun provideContinuousAsr(
+        @ApplicationContext ctx: Context,
+        models: AsrModels,
+        guard: AsrLoadGuard,
+        stt: OpenRouterSttClient,
+    ): ContinuousAsr {
+        val prefs = { ctx.getSharedPreferences("voice", Context.MODE_PRIVATE) }
+        val language = { VoiceLanguage.fromCode(prefs().getString(VoiceLanguage.PREF_KEY, null)) }
+        return LanguageRoutedAsr(
+            language = language,
+            engineFor = { spec ->
+                if (spec != null) {
+                    provideContinuousAsr(models.manager(spec), guard)
+                } else {
+                    GigaAmAsrEngine(
+                        modelManager = models.vadManager(),
+                        loadGuard = guard,
+                        warmVad = LegacyHeadUnit.isAndroid10,
+                        preRollMs = if (LegacyHeadUnit.isAndroid10) 400 else 0,
+                        cloudDecode = { samples -> stt.transcribe(samples, GigaAmAsrEngine.SAMPLE_RATE, language()) },
+                        cloudReady = { stt.lastKnownConfigured },
+                    )
+                }
+            },
+        )
+    }
 
     @Provides @Singleton
     fun provideRuStressMarker(mm: TtsModelManager): RuStressMarker =

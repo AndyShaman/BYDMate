@@ -36,7 +36,7 @@ class GigaAmModelManagerTest {
 
     /** Builds a tar.bz2 with the sherpa nemo-ctc archive layout under one top-level dir. */
     private fun makeArchive(entries: Map<String, String>): File {
-        val f = tmp.newFile("gigaam.tar.bz2")
+        val f = tmp.newFile()
         BZip2CompressorOutputStream(f.outputStream()).use { bz ->
             TarArchiveOutputStream(bz).use { tar ->
                 entries.forEach { (name, content) ->

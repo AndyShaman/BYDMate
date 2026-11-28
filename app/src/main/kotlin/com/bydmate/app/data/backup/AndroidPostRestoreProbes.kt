@@ -9,9 +9,11 @@ import com.bydmate.app.data.vehicle.HelperBootstrap
 import com.bydmate.app.data.vehicle.HelperClient
 import com.bydmate.app.ui.widget.WidgetController
 import com.bydmate.app.ui.widget.WidgetPreferences
-import com.bydmate.app.voice.GigaAmModelManager
+import com.bydmate.app.voice.AsrModelSpec
+import com.bydmate.app.voice.AsrModels
 import com.bydmate.app.voice.TtsModelManager
 import com.bydmate.app.voice.TtsVoiceCatalog
+import com.bydmate.app.voice.VoiceLanguage
 import com.bydmate.app.voice.online.OnlineVoiceCatalog
 import com.bydmate.app.voice.online.TtsRouter
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +25,7 @@ class AndroidPostRestoreProbes(
     private val settingsRepository: SettingsRepository,
     private val helperBootstrap: HelperBootstrap,
     private val helperClient: HelperClient,
-    private val gigaAmModelManager: GigaAmModelManager,
+    private val asrModels: AsrModels,
     private val ttsModelManager: TtsModelManager,
 ) : PostRestoreProbes {
 
@@ -49,7 +51,13 @@ class AndroidPostRestoreProbes(
     override fun hasPermission(name: String): Boolean =
         context.checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED
 
-    override fun asrModelReady(): Boolean = gigaAmModelManager.isReady()
+    override fun asrModelReady(): Boolean {
+        val voice = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        val lang = VoiceLanguage.fromCode(voice.getString(VoiceLanguage.PREF_KEY, null))
+        // Online languages transcribe in the cloud and have no local recognition model to download.
+        val spec = AsrModelSpec.forLanguage(lang) ?: return true
+        return asrModels.manager(spec).isReady()
+    }
 
     override fun ttsVoiceReady(voiceId: String): Boolean = ttsModelManager.isReady(TtsVoiceCatalog.byId(voiceId))
 

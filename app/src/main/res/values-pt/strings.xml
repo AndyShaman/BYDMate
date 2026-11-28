@@ -1367,6 +1367,7 @@
     <string name="voice_listening">Ouvindo</string>
     <string name="voice_thinking">Pensando</string>
     <string name="voice_error_model_missing">O modelo de voz não está baixado. Baixe-o em Configurações, seção Assistente.</string>
+    <string name="voice_error_cloud_stt_missing">O reconhecimento de fala neste idioma funciona com uma chave OpenRouter. Adicione a chave em Configurações, seção Assistente.</string>
     <string name="voice_block_park_required">É necessário estar em P</string>
     <string name="settings_asr_gigaam_title">Reconhecimento de fala</string>
     <string name="settings_asr_gigaam_ready">Modelo pronto</string>

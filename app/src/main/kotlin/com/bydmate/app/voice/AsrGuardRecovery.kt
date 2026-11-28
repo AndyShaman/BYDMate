@@ -26,7 +26,19 @@ class AsrGuardRecovery(
         override suspend fun verifyIntegrity() = manager.verifyIntegrity()
         override fun unverifiedKeptBefore() = manager.unverifiedKeptBefore()
         override suspend fun markUnverifiedKept() = manager.markUnverifiedKept()
-        override suspend fun delete() = manager.delete()
+        override suspend fun delete() {
+            // Keep the shared VAD intact for other languages when only the recognition model failed.
+            val vadIntact = manager.verifyVadIntegrity() == Integrity.INTACT
+            manager.delete()
+            if (!vadIntact) manager.deleteVad()
+        }
+    }
+
+    private class VadOnlyFiles(private val manager: GigaAmModelManager) : Files {
+        override suspend fun verifyIntegrity() = manager.verifyVadIntegrity()
+        override fun unverifiedKeptBefore() = manager.vadUnverifiedKeptBefore()
+        override suspend fun markUnverifiedKept() = manager.markVadUnverifiedKept()
+        override suspend fun delete() = manager.deleteVad()
     }
 
     /** The part of [GigaAmModelManager] this needs; an interface so the decision is unit-tested. */
@@ -77,6 +89,13 @@ class AsrGuardRecovery(
         const val KEY_LAST_AT = "last_at"
         const val KEY_LAST = "last"
         const val KEY_COUNT_PREFIX = "count_"
+
+        /** Recovery for online voice languages that load only the shared silero VAD. */
+        fun vadOnly(
+            guard: AsrLoadGuard,
+            manager: GigaAmModelManager,
+            journal: SharedPreferences,
+        ): AsrGuardRecovery = AsrGuardRecovery(guard, VadOnlyFiles(manager), journal)
 
         fun decide(integrity: Integrity, unverifiedKeptBefore: Boolean): Outcome = when (integrity) {
             Integrity.INTACT -> Outcome.KEPT_INTACT

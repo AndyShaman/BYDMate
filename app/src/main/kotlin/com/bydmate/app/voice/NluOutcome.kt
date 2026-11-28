@@ -8,6 +8,7 @@ object VoiceRefusal {
     const val VALUE_UNKNOWN = "value_unknown"
     const val ASR_EMPTY = "asr_empty"
     const val ASR_FAILED = "asr_failed"
+    const val CLOUD_STT_FAILED = "cloud_stt_failed"
     const val MODEL_MISSING = "asr_model_missing"
     const val ECHO = "echo"
     const val AGENT_FOLLOWUP_WINDOW = "agent_followup_window"

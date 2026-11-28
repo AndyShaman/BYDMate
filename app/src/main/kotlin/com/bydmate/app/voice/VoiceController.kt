@@ -289,24 +289,33 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                 startContinuousSession(ptt)
             }
         } else {
-            // GigaAM model missing: preserve the degraded UX the legacy path produced —
-            // overlay + journal ERROR.
+            // ASR not ready (offline model missing for RU/EN, or cloud key / VAD missing for
+            // online languages): preserve the degraded UX -- overlay + journal ERROR.
             if (!busy.compareAndSet(false, true)) return
             // A prior continuous-session hard stop (stopContinuousSession()) leaves stopRequested
             // set; only startContinuousSession() used to clear it. Without this reset, announce()
             // below would silently suppress this branch's overlay+speech forever for a user who
             // can never start a continuous session again to reset the flag (I-1).
             stopRequested.set(false)
-            val msg = appStrings.get(R.string.voice_error_model_missing)
+            val identity = agentIdentity()
+            val msgRes = if (identity.language.offline) {
+                R.string.voice_error_model_missing
+            } else {
+                R.string.voice_error_cloud_stt_missing
+            }
+            val msg = appStrings.get(msgRes)
+            // The message is in the UI language; only Russian speaks it verbatim, other voice
+            // languages speak their own terse failed phrase.
+            val spoken = if (identity.language == VoiceLanguage.RU) msg else identity.language.failed
             _state.value = VoiceUiState.NotUnderstood("")
             record(
                 VoiceJournalEntry(transcript = "", route = VoiceJournalEntry.Route.REFUSED, detail = "",
                     outcome = VoiceJournalEntry.Outcome.ERROR, reason = msg, refusal = VoiceRefusal.MODEL_MISSING),
-                "GigaAM model not ready"
+                if (identity.language.offline) "GigaAM model not ready" else "Cloud STT not ready"
             )
             busy.set(false)
             scheduleIdleReset()
-            scope.launch { announce("Голос", msg, msg) }
+            scope.launch { announce("Голос", msg, spoken) }
         }
     }
 
@@ -396,6 +405,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             // road-noise case ("nothing happened") shows up in the voice history.
             var heardSpeech = false
             var utterances = 0
+            var decodeFailures = 0
             try {
                 // Wave P: no session cap; silence auto-stop below is the only auto-exit.
                 // The mark runs on the capture thread when the frame is read, not when it is
@@ -466,6 +476,23 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                                 silentMs += tickMs
                             }
                             if (silentMs >= SILENCE_AUTOSTOP_MS && !agentTurn) throw StopSession
+                        }
+                        is ContinuousAsrEvent.DecodeFailed -> {
+                            decodeFailures++
+                            lastEventMs = System.currentTimeMillis()
+                            earcon.fail()
+                            Log.w(TAG, "Cloud STT decode failed: ${ev.reason}")
+                            record(
+                                VoiceJournalEntry(
+                                    transcript = "",
+                                    route = VoiceJournalEntry.Route.REFUSED,
+                                    detail = "",
+                                    outcome = VoiceJournalEntry.Outcome.ERROR,
+                                    reason = ev.reason,
+                                    refusal = VoiceRefusal.CLOUD_STT_FAILED,
+                                ),
+                                "Cloud STT decode failed: ${ev.reason}",
+                            )
                         }
                         is ContinuousAsrEvent.Utterance -> {
                             utterances++
@@ -548,7 +575,8 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                 runCatching { hideListeningOverlay() }
                 sessionJob = null
                 // Before busy is released: a new session resets the reason.
-                if (heardSpeech && utterances == 0 && stopReason?.startsWith("error") != true) {
+                val noDecodedPhrase = utterances == 0 && decodeFailures == 0
+                if (heardSpeech && noDecodedPhrase && stopReason?.startsWith("error") != true) {
                     record(VoiceJournalEntry(transcript = "", route = VoiceJournalEntry.Route.REFUSED, detail = "",
                         outcome = VoiceJournalEntry.Outcome.NOT_UNDERSTOOD,
                         reason = "речь не выделена из шума", refusal = VoiceRefusal.NO_SEGMENT),

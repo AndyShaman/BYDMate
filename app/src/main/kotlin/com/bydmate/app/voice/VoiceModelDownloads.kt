@@ -21,17 +21,19 @@ import javax.inject.Singleton
  * the Settings screen or setup wizard closes, and every screen observes the same state.
  */
 @Singleton
-class VoiceModelDownloads internal constructor(
+class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
     private val tts: TtsModelManager,
     private val gigaAm: GigaAmModelManager,
     private val ruStressMarker: RuStressMarker,
     private val continuousAsr: ContinuousAsr,
     private val scope: CoroutineScope,
+    private val asrManager: (AsrModelSpec) -> GigaAmModelManager = { gigaAm },
 ) {
     @Inject
     constructor(
         tts: TtsModelManager,
         gigaAm: GigaAmModelManager,
+        asrModels: AsrModels,
         ruStressMarker: RuStressMarker,
         continuousAsr: ContinuousAsr,
     ) : this(
@@ -40,8 +42,10 @@ class VoiceModelDownloads internal constructor(
         ruStressMarker = ruStressMarker,
         continuousAsr = continuousAsr,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        asrManager = asrModels::manager,
     )
 
+    @Suppress("LongParameterList")
     data class State(
         val ttsReady: Set<String> = emptySet(),
         val ttsProgress: Map<String, Int> = emptyMap(),
@@ -50,14 +54,61 @@ class VoiceModelDownloads internal constructor(
         val gigaAmProgress: Int = -1,
         val gigaAmPhase: GigaAmModelManager.Phase? = null,
         val gigaAmFailure: Throwable? = null,
-    )
+        val vadReady: Boolean = false,
+        val vadProgress: Int = -1,
+        val vadFailure: Throwable? = null,
+        val asrReady: Set<String> = emptySet(),
+        val asrProgress: Map<String, Int> = emptyMap(),
+        val asrPhase: Map<String, GigaAmModelManager.Phase> = emptyMap(),
+        val asrFailure: Map<String, Throwable> = emptyMap(),
+    ) {
+        internal fun withAsrStart(specId: String, isV3: Boolean): State = copy(
+            asrProgress = asrProgress + (specId to 0),
+            asrPhase = asrPhase + (specId to GigaAmModelManager.Phase.DOWNLOAD),
+            asrFailure = asrFailure - specId,
+            gigaAmProgress = if (isV3) 0 else gigaAmProgress,
+            gigaAmPhase = if (isV3) GigaAmModelManager.Phase.DOWNLOAD else gigaAmPhase,
+            gigaAmFailure = if (isV3) null else gigaAmFailure,
+        )
+
+        internal fun withAsrProgress(
+            specId: String,
+            isV3: Boolean,
+            phase: GigaAmModelManager.Phase,
+            pct: Int,
+        ): State = if (specId !in asrProgress) this else copy(
+            asrProgress = asrProgress + (specId to pct),
+            asrPhase = asrPhase + (specId to phase),
+            gigaAmProgress = if (isV3) pct else gigaAmProgress,
+            gigaAmPhase = if (isV3) phase else gigaAmPhase,
+        )
+
+        internal fun withAsrFinish(
+            specId: String,
+            isV3: Boolean,
+            ready: Boolean,
+            vadReady: Boolean,
+            err: Throwable?,
+        ): State = copy(
+            asrProgress = asrProgress - specId,
+            asrPhase = asrPhase - specId,
+            asrReady = if (ready) asrReady + specId else asrReady - specId,
+            asrFailure = if (err != null) asrFailure + (specId to err) else asrFailure - specId,
+            vadReady = vadReady,
+            gigaAmProgress = if (isV3) -1 else gigaAmProgress,
+            gigaAmPhase = if (isV3) null else gigaAmPhase,
+            gigaAmReady = if (isV3) ready else gigaAmReady,
+            gigaAmFailure = if (isV3) err else gigaAmFailure,
+        )
+    }
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
 
     private val jobsLock = Any()
     private val ttsJobs = mutableMapOf<String, Job>() // keyed by modelDirId
-    private var gigaAmJob: Job? = null
+    private val asrJobs = mutableMapOf<String, Job>() // keyed by AsrModelSpec.id
+    private var vadJob: Job? = null
     private var stateGen = 0L
 
     init {
@@ -70,12 +121,16 @@ class VoiceModelDownloads internal constructor(
             val genBefore = synchronized(jobsLock) { stateGen }
             val ttsReady = TtsVoiceCatalog.ALL.filter { tts.isReady(it) }.map { it.id }.toSet()
             val gigaAmReady = gigaAm.isReady()
+            val vadReady = gigaAm.isVadReady()
+            val asrReady = AsrModelSpec.ALL.filter { asrManager(it).isReady() }.map { it.id }.toSet()
             synchronized(jobsLock) {
                 if (stateGen != genBefore) return@launch
                 _state.update {
                     it.copy(
                         ttsReady = ttsReady,
                         gigaAmReady = gigaAmReady,
+                        vadReady = vadReady,
+                        asrReady = asrReady,
                     )
                 }
             }
@@ -183,83 +238,99 @@ class VoiceModelDownloads internal constructor(
         scope.launch { tts.delete(dirId) }
     }
 
-    /** Downloads the offline GigaAM speech-recognition model and warms up ASR on success. */
-    fun downloadGigaAm() {
+    /** Downloads the Russian GigaAM v3 speech-recognition model and warms up ASR on success. */
+    fun downloadGigaAm() = downloadAsr(AsrModelSpec.GIGAAM_V3_RU)
+
+    /** Cancels any in-flight Russian GigaAM v3 download and removes the model files from disk. */
+    fun deleteGigaAm() = deleteAsr(AsrModelSpec.GIGAAM_V3_RU)
+
+    /** Downloads only the shared speech detector (silero VAD) for online voice languages. */
+    fun downloadVad() {
         synchronized(jobsLock) {
-            if (_state.value.gigaAmProgress >= 0) return // already downloading
-            _state.update {
-                it.copy(
-                    gigaAmProgress = 0,
-                    gigaAmPhase = GigaAmModelManager.Phase.DOWNLOAD,
-                    gigaAmFailure = null,
-                )
-            }
-            Log.i(TAG, "download start: gigaam")
-            gigaAmJob = scope.launch {
+            if (vadJob != null) return
+            _state.update { it.copy(vadProgress = 0, vadFailure = null) }
+            Log.i(TAG, "download start: vad")
+            vadJob = scope.launch {
                 val me = coroutineContext[Job]
                 try {
-                    val result = gigaAm.download { phase, pct ->
-                        // A late delivery after deleteGigaAm() reset progress to -1 (idle) must
-                        // not resurrect an in-progress state.
-                        _state.update {
-                            if (it.gigaAmProgress < 0) it
-                            else it.copy(gigaAmProgress = pct, gigaAmPhase = phase)
-                        }
+                    val result = gigaAm.downloadVad { pct ->
+                        _state.update { if (it.vadProgress < 0) it else it.copy(vadProgress = pct) }
                     }
                     coroutineContext.ensureActive()
-                    val ready = gigaAm.isReady()
+                    val ready = gigaAm.isVadReady()
                     val err = result.exceptionOrNull()
-                    if (err == null) {
-                        Log.i(TAG, "download ok: gigaam")
-                    } else {
-                        Log.w(TAG, "download failed: gigaam (${err.javaClass.simpleName})")
-                    }
+                    if (err == null) Log.i(TAG, "download ok: vad")
+                    else Log.w(TAG, "download failed: vad (${err.javaClass.simpleName})")
                     synchronized(jobsLock) {
-                        if (gigaAmJob !== me) return@launch
-                        gigaAmJob = null
+                        if (vadJob !== me) return@launch
+                        vadJob = null
                         stateGen++
-                        _state.update {
-                            it.copy(
-                                gigaAmProgress = -1,
-                                gigaAmPhase = null,
-                                gigaAmReady = ready,
-                                gigaAmFailure = err,
-                            )
-                        }
+                        _state.update { it.copy(vadReady = ready, vadProgress = -1, vadFailure = err) }
                     }
-                    // Pre-warm the recognizer right after a successful download so the first PTT
-                    // doesn't pay the cold model-load cost.
-                    if (result.isSuccess) {
-                        scope.launch { runCatching { continuousAsr.warmUp() } }
-                    }
+                    if (result.isSuccess) scope.launch { runCatching { continuousAsr.warmUp() } }
                 } finally {
-                    synchronized(jobsLock) {
-                        if (gigaAmJob === me) gigaAmJob = null
-                    }
+                    synchronized(jobsLock) { if (vadJob === me) vadJob = null }
                 }
             }
         }
     }
 
-    /** Cancels any in-flight GigaAM download and removes the model files from disk. */
-    fun deleteGigaAm() {
-        Log.i(TAG, "delete: gigaam")
+    /** Downloads the ASR model for [spec] and warms up ASR on success. */
+    fun downloadAsr(spec: AsrModelSpec) {
+        val isV3 = spec.id == AsrModelSpec.GIGAAM_V3_RU.id
+        val manager = asrManager(spec)
         synchronized(jobsLock) {
-            gigaAmJob?.cancel()
-            gigaAmJob = null
+            if (asrJobs.containsKey(spec.id)) return // already downloading this spec
+            _state.update { it.withAsrStart(spec.id, isV3) }
+            Log.i(TAG, "download start: asr/${spec.id}")
+            asrJobs[spec.id] = scope.launch {
+                val me = coroutineContext[Job]
+                try {
+                    val result = manager.download { phase, pct ->
+                        _state.update { it.withAsrProgress(spec.id, isV3, phase, pct) }
+                    }
+                    coroutineContext.ensureActive()
+                    val ready = manager.isReady()
+                    val vadReady = gigaAm.isVadReady() || manager.isVadReady()
+                    val err = result.exceptionOrNull()
+                    if (err == null) Log.i(TAG, "download ok: asr/${spec.id}")
+                    else Log.w(TAG, "download failed: asr/${spec.id} (${err.javaClass.simpleName})")
+                    synchronized(jobsLock) {
+                        if (asrJobs[spec.id] !== me) return@launch
+                        asrJobs.remove(spec.id)
+                        stateGen++
+                        _state.update { it.withAsrFinish(spec.id, isV3, ready, vadReady, err) }
+                    }
+                    if (result.isSuccess) scope.launch { runCatching { continuousAsr.warmUp() } }
+                } finally {
+                    synchronized(jobsLock) { if (asrJobs[spec.id] === me) asrJobs.remove(spec.id) }
+                }
+            }
+        }
+    }
+
+    /** Cancels any in-flight download for [spec] and removes its model files from disk (keeping shared VAD). */
+    fun deleteAsr(spec: AsrModelSpec) {
+        val isV3 = spec.id == AsrModelSpec.GIGAAM_V3_RU.id
+        Log.i(TAG, "delete: asr/${spec.id}")
+        synchronized(jobsLock) {
+            asrJobs.remove(spec.id)?.cancel()
             stateGen++
-            _state.update {
-                it.copy(
-                    gigaAmReady = false,
-                    gigaAmProgress = -1,
-                    gigaAmPhase = null,
-                    gigaAmFailure = null,
+            _state.update { s ->
+                s.copy(
+                    asrReady = s.asrReady - spec.id,
+                    asrProgress = s.asrProgress - spec.id,
+                    asrPhase = s.asrPhase - spec.id,
+                    asrFailure = s.asrFailure - spec.id,
+                    gigaAmReady = if (isV3) false else s.gigaAmReady,
+                    gigaAmProgress = if (isV3) -1 else s.gigaAmProgress,
+                    gigaAmPhase = if (isV3) null else s.gigaAmPhase,
+                    gigaAmFailure = if (isV3) null else s.gigaAmFailure,
                 )
             }
         }
-        // Suspend delete: serialized against download's commit section inside
-        // the manager, so a cancelled download can't recreate the files after us.
-        scope.launch { gigaAm.delete() }
+        // Suspend delete: serialized against download's commit section inside the manager.
+        scope.launch { asrManager(spec).delete() }
     }
 
     companion object {
