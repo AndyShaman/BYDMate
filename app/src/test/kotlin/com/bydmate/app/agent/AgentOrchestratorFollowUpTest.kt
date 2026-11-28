@@ -41,11 +41,11 @@ class AgentOrchestratorFollowUpTest {
 
     @Test fun no_follow_up_when_question_follows_a_tool_call() = runTest {
         // A question asked AFTER the agent already acted is rhetorical, not a clarification.
-        coEvery { tools.execute(any()) } returns """{"result":"ok"}"""
+        coEvery { tools.execute(any()) } returns """{"soc_percent":80}"""
         val o = orchestrator(FakeBackend(replies = ArrayDeque(listOf(
-            toolCall("vehicle_control"), answer("Приоткрыл окно. Опять в форточку дышать собрался?"),
+            toolCall("get_vehicle_state"), answer("Заряд 80%. Забыл зарядить?"),
         ))))
-        o.ask("открой окно")
+        o.ask("какой заряд")
         assertFalse(o.expectsFollowUp())
     }
 
@@ -78,5 +78,13 @@ class AgentOrchestratorFollowUpTest {
             AgentResult.Error("Нет связи с сервером, скажи простую команду"),
             o.ask("что нового в мире"),
         )
+    }
+
+    // --- Round A: Arabic question mark ---
+
+    @Test fun follow_up_expected_after_arabic_clarifying_question() = runTest {
+        val o = orchestrator(FakeBackend(replies = ArrayDeque(listOf(answer("هل أفتح نافذة السائق؟")))))
+        o.ask("افتح النافذة")
+        assertTrue(o.expectsFollowUp())
     }
 }

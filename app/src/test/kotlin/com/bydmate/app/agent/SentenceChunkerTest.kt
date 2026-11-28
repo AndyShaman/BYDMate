@@ -61,4 +61,14 @@ class SentenceChunkerTest {
         c.feed("Готово. ")
         assertNull(c.flush())
     }
+
+    // --- Round A: Arabic question mark ---
+
+    @Test
+    fun `arabic question mark terminates a sentence like ascii question mark`() {
+        val c = SentenceChunker()
+        val out = c.feed("هل أفتح النافذة؟ حسنا")
+        assertEquals(listOf("هل أفتح النافذة؟"), out)
+        assertEquals("حسنا", c.flush())
+    }
 }

@@ -57,11 +57,11 @@ class AgentTraceTest {
     }
 
     @Test fun tool_round_and_turn_are_traced() = runTest {
-        coEvery { tools.execute(any(), any()) } returns """{"ok":true}"""
+        coEvery { tools.execute(any(), any()) } returns """{"ok":true,"status":"ожидает подтверждения на экране"}"""
         val backend = FakeBackend(ArrayDeque(listOf(
             Result.success(AgentReply(null, listOf(
                 AgentToolCall("c1", "vehicle_control", """{"command":"windows_close_all"}""")))),
-            Result.success(AgentReply("Окна закрыты", emptyList())),
+            Result.success(AgentReply("Подтвердите на экране", emptyList())),
         )))
         val lines = mutableListOf<String>()
         orchestrator(backend, lines).ask("закрой окна") { }

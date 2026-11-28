@@ -80,10 +80,12 @@ class AgentOrchestratorFillerTest {
 
     @Test fun `filler is not spoken for a fast tool`() = runTest {
         coEvery { tools.execute(any()) } returns """{"ok":true}"""
-        val backend = FakeBackend(replies = ArrayDeque(listOf(toolCall("vehicle_control"), answer("Готово."))))
+        val backend = FakeBackend(replies = ArrayDeque(listOf(toolCall("vehicle_control"))))
         val lines = mutableListOf<String>()
         val fillers = mutableListOf<String>()
-        orchestrator(backend, lines).ask("закрой окна", onFiller = { fillers += it }, onSentence = {})
+        val result = orchestrator(backend, lines).ask("закрой окна", onFiller = { fillers += it }, onSentence = {})
+        assertTrue(result is AgentResult.Answer)
+        assertEquals(1, backend.requests.size)
         assertTrue(fillers.isEmpty())
         assertFalse(lines.any { it.startsWith("filler:") })
     }

@@ -42,4 +42,19 @@ class VoiceNormalizerTest {
         assertNull(VoiceNormalizer.number("1000"))
         assertNull(VoiceNormalizer.number("5a"))
     }
+
+    // --- Round A: multilingual folding in tokens() ---
+
+    @Test fun tokens_fold_arabic_digits_and_parse_number() {
+        assertEquals(listOf("поставь", "22"), VoiceNormalizer.tokens("поставь ٢٢"))
+        assertEquals(22, VoiceNormalizer.number(VoiceNormalizer.tokens("٢٢").single()))
+    }
+
+    @Test fun tokens_strip_combining_stress_mark() {
+        assertEquals(listOf("замок"), VoiceNormalizer.tokens("за\u0301мок"))
+    }
+
+    @Test fun tokens_keep_percent_expansion() {
+        assertEquals(listOf("50", "процентов"), VoiceNormalizer.tokens("50%"))
+    }
 }

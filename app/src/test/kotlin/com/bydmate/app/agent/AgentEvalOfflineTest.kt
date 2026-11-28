@@ -81,11 +81,14 @@ class AgentEvalOfflineTest {
             """{"ok":true}"""
         }
         for (case in AgentEvalCases.ACT) {
-            val backend = FakeBackend(listOf(
-                Result.success(AgentReply(null, listOf(
-                    AgentToolCall("c1", case.tool!!, """{"command":"${case.args.firstOrNull() ?: ""}"}""")))),
-                Result.success(AgentReply("Готово", emptyList())),
-            ))
+            val toolReply = Result.success(AgentReply(null, listOf(
+                AgentToolCall("c1", case.tool!!, """{"command":"${case.args.firstOrNull() ?: ""}"}"""))))
+            val replies = if (case.tool in setOf("vehicle_control", "media_volume")) {
+                listOf(toolReply)
+            } else {
+                listOf(toolReply, Result.success(AgentReply("Готово", emptyList())))
+            }
+            val backend = FakeBackend(replies)
             val result = AgentOrchestrator(backend, tools, repo).ask(case.utterance)
             assertTrue(case.utterance, result is AgentResult.Answer)
         }

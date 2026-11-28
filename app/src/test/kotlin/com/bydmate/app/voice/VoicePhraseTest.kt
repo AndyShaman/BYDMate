@@ -34,4 +34,17 @@ class VoicePhraseTest {
         assertFalse(VoicePhrase.isExact("открой окно в машине", "окно в"))
         assertFalse(VoicePhrase.isExact("окновать", "окно"))
     }
+
+    // --- Round A: multilingual folding ---
+
+    @Test fun `isExact folds Turkish dotted I, apostrophes, Arabic harakat and Arabic digits`() {
+        assertTrue(VoicePhrase.isExact("İPTAL ET", "iptal et"))
+        assertTrue(VoicePhrase.isExact("o'n", "oʻn"))
+        assertTrue(VoicePhrase.isExact("أَغْلِقِ النَّافِذَةَ", "اغلق النافذة"))
+        assertTrue(VoicePhrase.isExact("٢٢", "22"))
+    }
+
+    @Test fun `normalize still drops Russian filler words`() {
+        assertEquals("открой окно", VoicePhrase.normalize("Открой окно, пожалуйста"))
+    }
 }

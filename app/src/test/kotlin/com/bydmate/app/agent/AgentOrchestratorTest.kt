@@ -417,14 +417,14 @@ class AgentOrchestratorTest {
 
     @Test
     fun `different arguments are not treated as a repeat and both execute`() = runTest {
-        val call1 = AgentToolCall("c1", "vehicle_control", """{"action":"windows_open_all"}""")
-        val call2 = AgentToolCall("c2", "vehicle_control", """{"action":"windows_close_all"}""")
+        val call1 = AgentToolCall("c1", "get_vehicle_state", """{"section":"battery"}""")
+        val call2 = AgentToolCall("c2", "get_vehicle_state", """{"section":"climate"}""")
         val executedCalls = mutableListOf<AgentToolCall>()
         coEvery { tools.execute(any()) } answers { executedCalls += firstArg<AgentToolCall>(); """{"ok":true}""" }
         val backend = FakeBackend(replies = ArrayDeque(listOf(
             Result.success(AgentReply(null, listOf(call1, call2))), answer("готово"),
         )))
-        val result = orchestrator(backend).ask("открой и закрой окна")
+        val result = orchestrator(backend).ask("проверь батарею и климат")
         assertTrue(result is AgentResult.Answer)
         assertEquals(2, executedCalls.size)
     }
@@ -526,5 +526,75 @@ class AgentOrchestratorTest {
 
         val sys = (backend.requests.single()[1] as AgentMessage.System).content
         assertFalse(sys, sys.contains("сколько до дома"))
+    }
+
+    // --- Round A: reply-language directive (AgentIdentity.language) ---
+
+    @Test
+    fun `RU identity sends identical system messages to default identity without language directive`() = runTest {
+        coEvery { repo.isAgentEnabled() } returns true
+        coEvery { tools.schemas() } returns JSONArray()
+
+        val defaultBackend = FakeBackend(replies = ArrayDeque(listOf(answer("Готово"))))
+        val defaultOrch = AgentOrchestrator(
+            defaultBackend, tools, repo,
+            identity = { com.bydmate.app.voice.AgentIdentity("", com.bydmate.app.voice.AgentPersona.NAVIGATOR) },
+        ).also { it.nowMs = { clock } }
+        defaultOrch.ask("какой заряд")
+
+        val ruBackend = FakeBackend(replies = ArrayDeque(listOf(answer("Готово"))))
+        val ruOrch = AgentOrchestrator(
+            ruBackend, tools, repo,
+            identity = {
+                com.bydmate.app.voice.AgentIdentity(
+                    "", com.bydmate.app.voice.AgentPersona.NAVIGATOR,
+                    language = com.bydmate.app.voice.VoiceLanguage.RU,
+                )
+            },
+        ).also { it.nowMs = { clock } }
+        ruOrch.ask("какой заряд")
+
+        val defaultSys = defaultBackend.requests.single().filterIsInstance<AgentMessage.System>()
+        val ruSys = ruBackend.requests.single().filterIsInstance<AgentMessage.System>()
+        assertEquals(defaultSys, ruSys)
+        assertFalse(ruSys.any { it.content.contains("ЯЗЫК:") })
+    }
+
+    @Test
+    fun `DE identity keeps static system message identical and appends German language directive`() = runTest {
+        coEvery { repo.isAgentEnabled() } returns true
+        coEvery { tools.schemas() } returns JSONArray()
+
+        val ruBackend = FakeBackend(replies = ArrayDeque(listOf(answer("Готово"))))
+        val ruOrch = AgentOrchestrator(
+            ruBackend, tools, repo,
+            identity = {
+                com.bydmate.app.voice.AgentIdentity(
+                    "", com.bydmate.app.voice.AgentPersona.NAVIGATOR,
+                    language = com.bydmate.app.voice.VoiceLanguage.RU,
+                )
+            },
+        ).also { it.nowMs = { clock } }
+        ruOrch.ask("какой заряд")
+
+        val deBackend = FakeBackend(replies = ArrayDeque(listOf(answer("Fertig."))))
+        val deOrch = AgentOrchestrator(
+            deBackend, tools, repo,
+            identity = {
+                com.bydmate.app.voice.AgentIdentity(
+                    "", com.bydmate.app.voice.AgentPersona.NAVIGATOR,
+                    language = com.bydmate.app.voice.VoiceLanguage.DE,
+                )
+            },
+        ).also { it.nowMs = { clock } }
+        deOrch.ask("wie ist der akku")
+
+        val ruSys = ruBackend.requests.single().filterIsInstance<AgentMessage.System>()
+        val deSys = deBackend.requests.single().filterIsInstance<AgentMessage.System>()
+        assertEquals(ruSys.first(), deSys.first())
+        val lastSys = deSys.last().content
+        assertTrue(lastSys, lastSys.contains("ЯЗЫК:"))
+        assertTrue(lastSys, lastSys.contains("German"))
+        assertTrue(lastSys, lastSys.contains("Отвечай только на этом языке"))
     }
 }

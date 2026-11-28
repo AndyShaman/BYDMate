@@ -30,4 +30,23 @@ class AgentNameMatcherTest {
     @Test fun `name-only utterance is returned unchanged`() {
         assertEquals("Лео", AgentNameMatcher.stripLeadingName("Лео", "Лео"))
     }
+
+    // --- Round A: multilingual folding ---
+
+    @Test fun `matches Turkish dotted and dotless I regardless of case`() {
+        assertTrue(AgentNameMatcher.matches("IŞIK kapıyı aç", "Işık"))
+        assertTrue(AgentNameMatcher.matches("ışık, kapıyı aç", "IŞIK"))
+    }
+
+    @Test fun `matches Arabic name ignoring harakat`() {
+        assertTrue(AgentNameMatcher.matches("سَارَة افتحي النافذة", "سارة"))
+    }
+
+    @Test fun `matches Uzbek name across apostrophe variants`() {
+        assertTrue(AgentNameMatcher.matches("O'ktam, oynani och", "Oʻktam"))
+    }
+
+    @Test fun `stripLeadingName removes Turkish wake name ignoring I case`() {
+        assertEquals("kapıyı aç", AgentNameMatcher.stripLeadingName("Işık kapıyı aç", "IŞIK"))
+    }
 }

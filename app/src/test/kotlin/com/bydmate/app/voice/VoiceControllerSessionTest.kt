@@ -2222,4 +2222,19 @@ class VoiceControllerSessionTest {
         controller.onPttPressed()
         awaitTrue { !controller.listening.value }
     }
+
+    // --- Round A: Arabic question mark keeps close-after-command session open ---
+
+    @Test fun `toggle on - an Arabic agent question keeps the session listening`() {
+        val fakeAsr = FakeContinuousAsr(ready = true)
+        val controller = makeController(fakeAsr, mockk(relaxed = true),
+            agentOrchestrator = answeringAgent("هل أفتح نافذة السائق؟ "), closeAfterCommand = true)
+        controller.dialogClearDelayMs = 50L
+        startSession(controller, fakeAsr)
+
+        fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("расскажи анекдот"))
+        awaitTrue { controller.state.value is VoiceUiState.AgentAnswer }
+        Thread.sleep(shortDwellMs)
+        assertTrue(controller.listening.value)
+    }
 }

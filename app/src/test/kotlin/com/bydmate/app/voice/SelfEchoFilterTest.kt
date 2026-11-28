@@ -175,4 +175,33 @@ class SelfEchoFilterTest {
         // containment = 1/2 = 0.5 < 0.75
         assertFalse(filter.isEcho("раз окно"))
     }
+
+    // --- Round A: multilingual folding (VoiceText.fold) ---
+
+    @Test
+    fun `arabic command when nothing was spoken is not echo`() {
+        val filter = SelfEchoFilter(now = { 0L })
+        assertFalse(filter.isEcho("افتح النافذة"))
+    }
+
+    @Test
+    fun `arabic transcript matching recent spoken phrase is echo`() {
+        val filter = SelfEchoFilter(now = { 0L })
+        filter.noteSpoken("تم فتح النافذة")
+        assertTrue(filter.isEcho("تم فتح النافذة"))
+    }
+
+    @Test
+    fun `polish spoken phrase filters matching transcript and lets other command through`() {
+        val filter = SelfEchoFilter(now = { 0L })
+        filter.noteSpoken("Włączam podgrzewanie kierownicy.")
+        assertTrue(filter.isEcho("włączam podgrzewanie kierownicy"))
+        assertFalse(filter.isEcho("otwórz okno kierowcy"))
+    }
+
+    @Test
+    fun `punctuation-only transcript remains garbage echo`() {
+        val filter = SelfEchoFilter(now = { 0L })
+        assertTrue(filter.isEcho("..."))
+    }
 }
