@@ -77,12 +77,12 @@ import com.bydmate.app.cluster.DEFAULT_VOICE_KEYCODE
 import com.bydmate.app.cluster.voiceCompanionsToCsv
 import com.bydmate.app.voice.AgentPersona
 import com.bydmate.app.voice.TtsGender
-import com.bydmate.app.voice.RuStressMarker
 import com.bydmate.app.voice.TtsEngine
 import com.bydmate.app.voice.TtsModelManager
 import com.bydmate.app.voice.TtsVoiceCatalog
 import com.bydmate.app.voice.GigaAmModelManager
 import com.bydmate.app.voice.ContinuousAsr
+import com.bydmate.app.voice.VoiceModelDownloads
 import com.bydmate.app.voice.online.TtsRouter
 import java.io.File
 import java.security.SecureRandom
@@ -315,9 +315,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     private val insightsManager: InsightsManager,
     private val localePreferences: LocalePreferences,
     private val backupManager: BackupManager,
-    private val ttsModelManager: TtsModelManager,
-    private val ruStressMarker: RuStressMarker,
-    private val gigaAmModelManager: GigaAmModelManager,
+    private val voiceModelDownloads: VoiceModelDownloads,
     private val continuousAsr: ContinuousAsr,
     private val ttsEngine: TtsEngine,
     private val seatChannelStore: SeatChannelStore,
@@ -420,11 +418,32 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
 
     init {
         loadSettings()
+        observeVoiceModelDownloads()
         observeAutoBackup()
         loadTariffPeriods()
         observeLogRecorder()
         observeLogSender()
         refreshFidRecorder()
+    }
+
+    /** Mirrors the app-wide model download state so progress survives closing Settings. */
+    private fun observeVoiceModelDownloads() {
+        viewModelScope.launch {
+            voiceModelDownloads.state.collect { downloads ->
+                _uiState.update {
+                    it.copy(
+                        ttsReadyVoices = downloads.ttsReady,
+                        ttsDownloadProgress = downloads.ttsProgress,
+                        ttsDownloadFailed = downloads.ttsFailed,
+                        gigaAmModelReady = downloads.gigaAmReady,
+                        gigaAmDownloadProgress = downloads.gigaAmProgress,
+                        gigaAmDownloadPhase = downloads.gigaAmPhase,
+                        gigaAmDownloadFailed = downloads.gigaAmFailure != null,
+                        gigaAmSpaceShortfall = SpaceShortfall.from(downloads.gigaAmFailure),
+                    )
+                }
+            }
+        }
     }
 
     /**
@@ -551,8 +570,8 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                 appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
                     .getString("tts_voice", TtsModelManager.DEFAULT_VOICE_ID) ?: TtsModelManager.DEFAULT_VOICE_ID,
             ).id
-            val ttsReadyVoices = TtsVoiceCatalog.ALL.filter { ttsModelManager.isReady(it) }
-                .map { it.id }.toSet()
+            // Re-read on-disk readiness: a model can be removed outside the holder (e.g. AsrGuardRecovery).
+            voiceModelDownloads.refresh()
             val ttsRate = appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
                 .getFloat("tts_rate", 1.0f)
             val ttsLiveliness = appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
@@ -568,8 +587,6 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             } else rawTtsSource
             val minimaxProvider = settingsRepository.getString(SettingsRepository.KEY_MINIMAX_TTS_PROVIDER, "official")
             val minimaxKeySet = settingsRepository.getString(SettingsRepository.KEY_MINIMAX_TTS_KEY, "").isNotBlank()
-
-            val gigaAmReady = gigaAmModelManager.isReady()
 
             val agentEnabled = settingsRepository.isAgentEnabled()
             val agentName = appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
@@ -632,13 +649,11 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                     closeAfterCommand = closeAfterCommand,
                     ttsEnabled = ttsEnabled,
                     ttsVoice = ttsVoice,
-                    ttsReadyVoices = ttsReadyVoices,
                     ttsRate = ttsRate,
                     ttsLiveliness = ttsLiveliness,
                     ttsSource = ttsSource,
                     minimaxProvider = minimaxProvider,
                     minimaxKeySet = minimaxKeySet,
-                    gigaAmModelReady = gigaAmReady,
                     agentEnabled = agentEnabled,
                     agentName = agentName,
                     agentPersona = agentPersona,
@@ -1315,61 +1330,13 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         ttsEngine.reload()
     }
 
-    private val ttsDownloadJobs = mutableMapOf<String, Job>()
-
     /** Downloads the model for [voiceId]. Voices sharing a modelDirId (artem/alena) become
      *  ready together, since they share the same on-disk download. */
-    fun downloadTtsVoice(voiceId: String) {
-        if (_uiState.value.ttsDownloadProgress.containsKey(voiceId)) return   // already downloading
-        val voice = TtsVoiceCatalog.byId(voiceId)
-        val siblingIds = TtsVoiceCatalog.ALL.filter { it.modelDirId == voice.modelDirId }.map { it.id }.toSet()
-        ttsDownloadJobs[voiceId] = viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    ttsDownloadProgress = it.ttsDownloadProgress + (voiceId to 0),
-                    ttsDownloadFailed = it.ttsDownloadFailed - voiceId,
-                )
-            }
-            val result = ttsModelManager.download(voice) { pct ->
-                // A late delivery after deleteTtsVoice() removed this voice's progress
-                // entry (idle) must not resurrect an in-progress state.
-                _uiState.update {
-                    if (!it.ttsDownloadProgress.containsKey(voiceId)) it
-                    else it.copy(ttsDownloadProgress = it.ttsDownloadProgress + (voiceId to pct))
-                }
-            }
-            if (result.isSuccess && ttsModelManager.ensureStressDict(voice)) {
-                ruStressMarker.preload()
-            }
-            val ready = ttsModelManager.isReady(voice)
-            _uiState.update {
-                it.copy(
-                    ttsDownloadProgress = it.ttsDownloadProgress - voiceId,
-                    ttsReadyVoices = if (ready) it.ttsReadyVoices + siblingIds else it.ttsReadyVoices - siblingIds,
-                    ttsDownloadFailed = if (result.isFailure) it.ttsDownloadFailed + voiceId else it.ttsDownloadFailed - voiceId,
-                )
-            }
-            ttsDownloadJobs.remove(voiceId)
-        }
-    }
+    fun downloadTtsVoice(voiceId: String) = voiceModelDownloads.downloadTts(voiceId)
 
     /** Deletes the on-disk model for [voiceId]. Clears readiness for every voice sharing
      *  its modelDirId (artem/alena), since the delete removes their shared download. */
-    fun deleteTtsVoice(voiceId: String) {
-        ttsDownloadJobs.remove(voiceId)?.cancel()
-        val voice = TtsVoiceCatalog.byId(voiceId)
-        val siblingIds = TtsVoiceCatalog.ALL.filter { it.modelDirId == voice.modelDirId }.map { it.id }.toSet()
-        _uiState.update {
-            it.copy(
-                ttsReadyVoices = it.ttsReadyVoices - siblingIds,
-                ttsDownloadProgress = it.ttsDownloadProgress - voiceId,
-                ttsDownloadFailed = it.ttsDownloadFailed - voiceId,
-            )
-        }
-        // Suspend delete: serialized against download's commit section inside
-        // the manager, so a cancelled download can't recreate the dir after us.
-        viewModelScope.launch { ttsModelManager.delete(voice.modelDirId) }
-    }
+    fun deleteTtsVoice(voiceId: String) = voiceModelDownloads.deleteTts(voiceId)
 
     /** Speed slider (0.7-1.4). Reloads the engine so the new rate takes effect immediately. */
     fun setTtsRate(rate: Float) {
@@ -1440,61 +1407,9 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
 
     // --- GigaAM v3 ASR (free-form Russian speech recognition, offline) ---
 
-    private var gigaAmDownloadJob: Job? = null
+    fun downloadGigaAmModel() = voiceModelDownloads.downloadGigaAm()
 
-    fun downloadGigaAmModel() {
-        if (_uiState.value.gigaAmDownloadProgress >= 0) return   // already downloading
-        gigaAmDownloadJob = viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    gigaAmDownloadProgress = 0,
-                    gigaAmDownloadPhase = GigaAmModelManager.Phase.DOWNLOAD,
-                    gigaAmDownloadFailed = false,
-                    gigaAmSpaceShortfall = null,
-                )
-            }
-            val result = gigaAmModelManager.download { phase, pct ->
-                // A late delivery after deleteGigaAmModel() reset progress to -1 (idle) must
-                // not resurrect an in-progress state.
-                _uiState.update {
-                    if (it.gigaAmDownloadProgress < 0) it
-                    else it.copy(gigaAmDownloadProgress = pct, gigaAmDownloadPhase = phase)
-                }
-            }
-            _uiState.update {
-                it.copy(
-                    gigaAmDownloadProgress = -1,
-                    gigaAmDownloadPhase = null,
-                    gigaAmModelReady = gigaAmModelManager.isReady(),
-                    gigaAmDownloadFailed = result.isFailure,
-                    gigaAmSpaceShortfall = SpaceShortfall.from(result.exceptionOrNull()),
-                )
-            }
-            // Pre-warm the recognizer right after a successful download so the first PTT
-            // doesn't pay the cold model-load cost (Task 5).
-            if (result.isSuccess) {
-                viewModelScope.launch(Dispatchers.IO) { runCatching { continuousAsr.warmUp() } }
-            }
-            gigaAmDownloadJob = null
-        }
-    }
-
-    fun deleteGigaAmModel() {
-        gigaAmDownloadJob?.cancel()
-        gigaAmDownloadJob = null
-        _uiState.update {
-            it.copy(
-                gigaAmModelReady = false,
-                gigaAmDownloadProgress = -1,
-                gigaAmDownloadPhase = null,
-                gigaAmDownloadFailed = false,
-                gigaAmSpaceShortfall = null,
-            )
-        }
-        // Suspend delete: serialized against download's commit section inside
-        // the manager, so a cancelled download can't recreate the files after us.
-        viewModelScope.launch { gigaAmModelManager.delete() }
-    }
+    fun deleteGigaAmModel() = voiceModelDownloads.deleteGigaAm()
 
     // --- Voice agent (hidden) ---
 
