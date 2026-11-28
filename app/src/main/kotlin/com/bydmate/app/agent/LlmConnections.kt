@@ -87,6 +87,9 @@ class LlmConnectionResolver @Inject constructor(
         const val ID_CUSTOM = "custom"
         const val OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
         const val GOOGLE_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+        /** Default for new users only: the Lite tier, cheapest and fastest of the current line,
+         *  which is what the voice path is tuned for. */
+        const val DEFAULT_OPENROUTER_MODEL = "google/gemini-3.5-flash-lite"
         const val DEFAULT_GOOGLE_MODEL = "gemini-3.5-flash-lite"
         // Selector label when the user left the custom connection unnamed (agent UI is Russian-first).
         internal const val DEFAULT_CUSTOM_LABEL = "Своё"

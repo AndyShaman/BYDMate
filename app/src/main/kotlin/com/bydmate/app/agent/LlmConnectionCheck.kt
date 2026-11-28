@@ -41,16 +41,26 @@ class LlmConnectionCheck internal constructor(
     /** Signals [check] was called for a slot that is not configured (no network call was made). */
     class NotConfiguredException : IllegalStateException("Connection is not configured")
 
-    /** Sends the probe prompt to [id] and records the result. Fails with [NotConfiguredException] when unset. */
-    suspend fun check(id: String): Result<Unit> {
-        val conn = resolver.get(id) ?: return Result.failure(NotConfiguredException())
+    /** Sends the probe prompt to [conn] without recording any status. */
+    suspend fun probe(conn: LlmConnection): Result<Unit> {
         val messages = JSONArray().put(
             JSONObject().put("role", "user").put("content", PROBE_PROMPT)
         )
-        val result = client.chatRaw(conn.baseUrl, conn.apiKey, conn.model, messages, null)
-        val at = nowMs()
-        record(conn, ok = result.isSuccess, atMs = at)
-        return result.map { Unit }
+        return client.chatRaw(conn.baseUrl, conn.apiKey, conn.model, messages, null).map { Unit }
+    }
+
+    /** Records [ok] against the currently stored credentials for [connId]; no-op when unconfigured. */
+    suspend fun markChecked(connId: String, ok: Boolean) {
+        val conn = resolver.get(connId) ?: return
+        record(conn, ok = ok, atMs = nowMs())
+    }
+
+    /** Sends the probe prompt to [id] and records the result. Fails with [NotConfiguredException] when unset. */
+    suspend fun check(id: String): Result<Unit> {
+        val conn = resolver.get(id) ?: return Result.failure(NotConfiguredException())
+        val result = probe(conn)
+        markChecked(id, result.isSuccess)
+        return result
     }
 
     /** Stored check status for [id], or [CheckStatus.Unchecked] if missing, unconfigured, or edited since. */

@@ -1609,7 +1609,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         private const val TAG = "SettingsViewModel"
         /** Default for new users only (decision Andy 2026-09-25): the Lite tier, cheapest and
          *  fastest of the current line, which is what the voice path is tuned for. */
-        internal const val DEFAULT_OPENROUTER_MODEL = "google/gemini-3.5-flash-lite"
+        internal const val DEFAULT_OPENROUTER_MODEL = LlmConnectionResolver.DEFAULT_OPENROUTER_MODEL
         private const val PREVIEW_VOICE_TEXT =
             "Маршрут построен. Через двести метров поверните направо."
         private const val AGENT_TEST_PROMPT =
