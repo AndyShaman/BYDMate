@@ -73,6 +73,8 @@ import com.bydmate.app.agent.LlmConnectionCheck
 import com.bydmate.app.agent.LlmConnectionResolver
 import com.bydmate.app.data.vehicle.HelperBootstrap
 import com.bydmate.app.data.vehicle.HelperClient
+import com.bydmate.app.voice.TtsGender
+import com.bydmate.app.voice.online.OnlineVoiceCatalog
 import com.bydmate.app.voice.online.TtsRouter
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
@@ -2402,5 +2404,79 @@ class SettingsViewModelTest {
         assertEquals("RUB", vm.uiState.value.currency)
         assertEquals("₽", vm.uiState.value.currencySymbol)
         assertEquals(SettingsRepository.Currency("RUB", "₽"), settingsRepo.getCurrency())
+    }
+
+    // A fresh install with empty voice prefs must show default Gemini and Seed voices in settings UI.
+    @Test
+    fun `onlineVoiceSelection loads defaults for Gemini and Seed when nothing is stored`() = runTest {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        ctx.getSharedPreferences("voice", Context.MODE_PRIVATE).edit().clear().commit()
+
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val selection = vm.uiState.value.onlineVoiceSelection
+        assertEquals("Charon", selection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, TtsGender.MALE)])
+        assertEquals("Kore", selection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, TtsGender.FEMALE)])
+        assertEquals(
+            "multi_male_pavel_v3_uranus_bigtts",
+            selection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, TtsGender.MALE)],
+        )
+        assertEquals(
+            "multi_female_audiobookolen_v3_uranus_bigtts",
+            selection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, TtsGender.FEMALE)],
+        )
+    }
+
+    // Picking a Seed male voice must persist it, activate Seed, update UI state, and leave the female voice untouched.
+    @Test
+    fun `selectOnlineVoice persists voice and source and leaves other gender at default`() = runTest {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val vladId = "multi_male_vlad_v3_uranus_bigtts"
+        vm.selectOnlineVoice(OnlineVoiceCatalog.SEED, vladId)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(vladId, prefs.getString("tts_online_voice_seed_m", null))
+        assertEquals(OnlineVoiceCatalog.SEED, prefs.getString("tts_source", null))
+        assertEquals(OnlineVoiceCatalog.SEED, vm.uiState.value.ttsSource)
+        assertEquals(
+            vladId,
+            vm.uiState.value.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, TtsGender.MALE)],
+        )
+        assertEquals(
+            "multi_female_audiobookolen_v3_uranus_bigtts",
+            vm.uiState.value.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, TtsGender.FEMALE)],
+        )
+        assertNull(prefs.getString("tts_online_voice_seed_f", null))
+    }
+
+    // Tapping preview on an online voice row must save that voice and source before speaking the sample line.
+    @Test
+    fun `listenOnlineVoice with voiceId selects the voice and source and speaks sample once`() = runTest {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+
+        val vm = buildViewModel(ttsEngine = ttsEngine)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.listenOnlineVoice(OnlineVoiceCatalog.GEMINI, "Puck")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("Puck", prefs.getString("tts_online_voice_gemini_m", null))
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
+        assertEquals(
+            "Puck",
+            vm.uiState.value.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, TtsGender.MALE)],
+        )
+        verify(exactly = 1) { ttsEngine.speak(any()) }
     }
 }

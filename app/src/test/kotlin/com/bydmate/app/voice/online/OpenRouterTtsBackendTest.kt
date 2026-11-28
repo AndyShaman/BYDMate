@@ -14,6 +14,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -34,8 +35,7 @@ class OpenRouterTtsBackendTest {
         backend = OpenRouterTtsBackend(
             id = "gemini",
             model = "google/gemini-3.8-flash-tts",
-            maleVoice = "Charon",
-            femaleVoice = "Kore",
+            voiceFor = { if (it == TtsGender.MALE) "Charon" else "Kore" },
             http = OkHttpClient(),
             connections = connections,
         )
@@ -265,5 +265,83 @@ class OpenRouterTtsBackendTest {
         } catch (e: IOException) {
             assertTrue("message should mention 'empty audio'", e.message!!.contains("empty audio"))
         }
+    }
+
+    // Switching the voice in settings must apply to the very next spoken sentence without rebuilding the backend.
+    @Test
+    fun `synthesize reads voiceFor on every call so voice changes apply immediately`() = runTest {
+        stubConnection()
+        var male = "Charon"
+        val dynamicBackend = OpenRouterTtsBackend(
+            id = "gemini",
+            model = "google/gemini-3.8-flash-tts",
+            voiceFor = { if (it == TtsGender.MALE) male else "Kore" },
+            http = OkHttpClient(),
+            connections = connections,
+        )
+        server.enqueue(MockResponse()
+            .addHeader("Content-Type", "audio/pcm;rate=24000;channels=1")
+            .setBody(Buffer().write(rawPcm16())))
+        server.enqueue(MockResponse()
+            .addHeader("Content-Type", "audio/pcm;rate=24000;channels=1")
+            .setBody(Buffer().write(rawPcm16())))
+
+        dynamicBackend.synthesize("раз", TtsGender.MALE)
+        val firstSent = JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals("Charon", firstSent.getString("voice"))
+
+        male = "Puck"
+        dynamicBackend.synthesize("два", TtsGender.MALE)
+        val secondSent = JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals("Puck", secondSent.getString("voice"))
+    }
+
+    // Stale voiceIdentity would make the phrase cache replay audio synthesized with the previous voice.
+    @Test
+    fun `voiceIdentity tracks current voiceFor result and contains the model`() = runTest {
+        var male = "Charon"
+        val model = "google/gemini-3.8-flash-tts"
+        val dynamicBackend = OpenRouterTtsBackend(
+            id = "gemini",
+            model = model,
+            voiceFor = { if (it == TtsGender.MALE) male else "Kore" },
+            http = OkHttpClient(),
+            connections = connections,
+        )
+
+        val before = dynamicBackend.voiceIdentity(TtsGender.MALE)
+        male = "Puck"
+        val after = dynamicBackend.voiceIdentity(TtsGender.MALE)
+
+        assertNotEquals(before, after)
+        assertTrue(before.contains(model))
+        assertTrue(after.contains(model))
+    }
+
+    // Seed uses the OpenRouter speech endpoint and returns 24 kHz headerless PCM that must play at the right pitch.
+    @Test
+    fun `seed backend posts seed model and voice id and decodes 24 kHz PCM`() = runTest {
+        stubConnection()
+        val seedVoice = "multi_male_pavel_v3_uranus_bigtts"
+        val seedBackend = OpenRouterTtsBackend(
+            id = OnlineVoiceCatalog.SEED,
+            model = OnlineVoiceCatalog.SEED_MODEL,
+            voiceFor = { seedVoice },
+            http = OkHttpClient(),
+            connections = connections,
+        )
+        server.enqueue(MockResponse()
+            .addHeader("Content-Type", "audio/pcm;rate=24000;channels=1")
+            .setBody(Buffer().write(rawPcm16(200))))
+
+        val pcm = seedBackend.synthesize("привет", TtsGender.MALE)
+
+        val req = server.takeRequest()
+        assertEquals("/api/v1/audio/speech", req.path)
+        val sent = JSONObject(req.body.readUtf8())
+        assertEquals("bytedance-seed/seed-tts-3-0", sent.getString("model"))
+        assertEquals(seedVoice, sent.getString("voice"))
+        assertEquals(24_000, pcm.sampleRate)
+        assertEquals(200, pcm.samples.size)
     }
 }
