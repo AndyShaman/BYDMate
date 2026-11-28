@@ -130,4 +130,36 @@ class LlmConnectionCheckTest {
         val otherValues = dao.map.filterKeys { it != SettingsRepository.KEY_OPENROUTER_API_KEY }.values
         assertTrue(otherValues.none { it.contains("sk-or-test-key") })
     }
+
+    @Test
+    fun `probe succeeds without writing any settings key`() = runTest {
+        val conn = LlmConnection(
+            id = LlmConnectionResolver.ID_OPENROUTER,
+            label = "OpenRouter",
+            baseUrl = LlmConnectionResolver.OPENROUTER_BASE_URL,
+            apiKey = "sk-or-candidate",
+            model = "openai/gpt-4o-mini",
+        )
+        coEvery { client.chatRaw(any(), any(), any(), any(), any(), any()) } returns
+            Result.success(JSONObject("""{"content":"ok"}"""))
+
+        val result = checker.probe(conn)
+
+        assertTrue(result.isSuccess)
+        assertTrue(dao.map.isEmpty())
+    }
+
+    @Test
+    fun `markChecked records Ok and Failed against stored values using clock`() = runTest {
+        dao.map[SettingsRepository.KEY_OPENROUTER_API_KEY] = "sk-or-test-key"
+        dao.map[SettingsRepository.KEY_OPENROUTER_MODEL] = "openai/gpt-4o-mini"
+
+        now = 5000L
+        checker.markChecked(LlmConnectionResolver.ID_OPENROUTER, true)
+        assertEquals(CheckStatus.Ok(5000L), checker.status(LlmConnectionResolver.ID_OPENROUTER))
+
+        now = 6000L
+        checker.markChecked(LlmConnectionResolver.ID_OPENROUTER, false)
+        assertEquals(CheckStatus.Failed(6000L), checker.status(LlmConnectionResolver.ID_OPENROUTER))
+    }
 }
