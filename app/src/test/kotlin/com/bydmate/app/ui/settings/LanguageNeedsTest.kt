@@ -1,0 +1,198 @@
+package com.bydmate.app.ui.settings
+
+import com.bydmate.app.voice.AsrModelSpec
+import com.bydmate.app.voice.VoiceLanguage
+import com.bydmate.app.voice.online.OnlineVoiceCatalog
+import com.bydmate.app.voice.online.TtsRouter
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class LanguageNeedsTest {
+
+    @Test
+    fun `RU checks v3 recognition model and VAD when offline voice is ready`() {
+        val v3 = AsrModelSpec.GIGAAM_V3_RU.id
+        assertEquals(
+            emptyList<LanguageNeed>(),
+            languageNeeds(
+                language = VoiceLanguage.RU,
+                openRouterKeySet = false,
+                asrReady = setOf(v3),
+                vadReady = true,
+                ttsSource = TtsRouter.OFFLINE,
+                ttsVoice = "dmitri",
+                ttsReady = setOf("dmitri"),
+            ),
+        )
+
+        assertEquals(
+            listOf(LanguageNeed.RECOGNITION_MODEL),
+            languageNeeds(
+                language = VoiceLanguage.RU,
+                openRouterKeySet = false,
+                asrReady = emptySet(),
+                vadReady = true,
+                ttsSource = TtsRouter.OFFLINE,
+                ttsVoice = "dmitri",
+                ttsReady = setOf("dmitri"),
+            ),
+        )
+
+        assertEquals(
+            listOf(LanguageNeed.SPEECH_DETECTOR),
+            languageNeeds(
+                language = VoiceLanguage.RU,
+                openRouterKeySet = false,
+                asrReady = setOf(v3),
+                vadReady = false,
+                ttsSource = TtsRouter.OFFLINE,
+                ttsVoice = "dmitri",
+                ttsReady = setOf("dmitri"),
+            ),
+        )
+    }
+
+    @Test
+    fun `EN checks v4 recognition model and offline voice readiness in enum order`() {
+        val v4 = AsrModelSpec.GIGAAM_V4_RU_EN.id
+        assertEquals(
+            listOf(LanguageNeed.RECOGNITION_MODEL, LanguageNeed.VOICE),
+            languageNeeds(
+                language = VoiceLanguage.EN,
+                openRouterKeySet = false,
+                asrReady = emptySet(),
+                vadReady = true,
+                ttsSource = TtsRouter.OFFLINE,
+                ttsVoice = "mark",
+                ttsReady = emptySet(),
+            ),
+        )
+
+        assertEquals(
+            emptyList<LanguageNeed>(),
+            languageNeeds(
+                language = VoiceLanguage.EN,
+                openRouterKeySet = false,
+                asrReady = setOf(v4),
+                vadReady = true,
+                ttsSource = TtsRouter.OFFLINE,
+                ttsVoice = "mark",
+                ttsReady = setOf("mark"),
+            ),
+        )
+    }
+
+    @Test
+    fun `DE requires VAD and OpenRouter key when missing and never requires RECOGNITION_MODEL`() {
+        assertEquals(
+            emptyList<LanguageNeed>(),
+            languageNeeds(
+                language = VoiceLanguage.DE,
+                openRouterKeySet = true,
+                asrReady = emptySet(),
+                vadReady = true,
+                ttsSource = OnlineVoiceCatalog.GEMINI,
+                ttsVoice = "dmitri",
+                ttsReady = emptySet(),
+            ),
+        )
+
+        assertEquals(
+            listOf(LanguageNeed.SPEECH_DETECTOR, LanguageNeed.OPENROUTER_KEY),
+            languageNeeds(
+                language = VoiceLanguage.DE,
+                openRouterKeySet = false,
+                asrReady = emptySet(),
+                vadReady = false,
+                ttsSource = OnlineVoiceCatalog.GEMINI,
+                ttsVoice = "dmitri",
+                ttsReady = emptySet(),
+            ),
+        )
+
+        assertEquals(
+            listOf(LanguageNeed.SPEECH_DETECTOR, LanguageNeed.OPENROUTER_KEY),
+            languageNeeds(
+                language = VoiceLanguage.DE,
+                openRouterKeySet = false,
+                asrReady = setOf(AsrModelSpec.GIGAAM_V3_RU.id, AsrModelSpec.GIGAAM_V4_RU_EN.id),
+                vadReady = false,
+                ttsSource = OnlineVoiceCatalog.GEMINI,
+                ttsVoice = "dmitri",
+                ttsReady = emptySet(),
+            ),
+        )
+    }
+
+    @Test
+    fun `KK with offline source and missing key never lists VOICE for non-Kazakh offline voice`() {
+        assertEquals(
+            listOf(LanguageNeed.OPENROUTER_KEY),
+            languageNeeds(
+                language = VoiceLanguage.KK,
+                openRouterKeySet = false,
+                asrReady = emptySet(),
+                vadReady = true,
+                ttsSource = TtsRouter.OFFLINE,
+                ttsVoice = "mark",
+                ttsReady = emptySet(),
+            ),
+        )
+
+        assertEquals(
+            listOf(LanguageNeed.SPEECH_DETECTOR, LanguageNeed.OPENROUTER_KEY),
+            languageNeeds(
+                language = VoiceLanguage.KK,
+                openRouterKeySet = false,
+                asrReady = emptySet(),
+                vadReady = false,
+                ttsSource = TtsRouter.OFFLINE,
+                ttsVoice = "dmitri",
+                ttsReady = emptySet(),
+            ),
+        )
+    }
+
+    @Test
+    fun `gemini and seed ttsSources never yield VOICE`() {
+        val sources = listOf(OnlineVoiceCatalog.GEMINI, OnlineVoiceCatalog.SEED)
+        for (source in sources) {
+            assertEquals(
+                emptyList<LanguageNeed>(),
+                languageNeeds(
+                    language = VoiceLanguage.RU,
+                    openRouterKeySet = true,
+                    asrReady = setOf(AsrModelSpec.GIGAAM_V3_RU.id),
+                    vadReady = true,
+                    ttsSource = source,
+                    ttsVoice = "dmitri",
+                    ttsReady = emptySet(),
+                ),
+            )
+            assertEquals(
+                emptyList<LanguageNeed>(),
+                languageNeeds(
+                    language = VoiceLanguage.EN,
+                    openRouterKeySet = true,
+                    asrReady = setOf(AsrModelSpec.GIGAAM_V4_RU_EN.id),
+                    vadReady = true,
+                    ttsSource = source,
+                    ttsVoice = "mark",
+                    ttsReady = emptySet(),
+                ),
+            )
+            assertEquals(
+                emptyList<LanguageNeed>(),
+                languageNeeds(
+                    language = VoiceLanguage.DE,
+                    openRouterKeySet = true,
+                    asrReady = emptySet(),
+                    vadReady = true,
+                    ttsSource = source,
+                    ttsVoice = "dmitri",
+                    ttsReady = emptySet(),
+                ),
+            )
+        }
+    }
+}

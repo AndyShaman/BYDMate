@@ -2,6 +2,7 @@ package com.bydmate.app.ui.setup
 
 import com.bydmate.app.agent.LlmConnectionResolver
 import com.bydmate.app.ui.settings.SettingsUiState
+import com.bydmate.app.voice.AsrModelSpec
 import com.bydmate.app.voice.ContinuousAsr
 import com.bydmate.app.voice.GigaAmModelManager
 import com.bydmate.app.voice.RuStressMarker
@@ -61,6 +62,7 @@ class AssistantSetupViewModelTest {
         val voiceEnabledCalls = mutableListOf<Boolean>()
         val ttsEnabledCalls = mutableListOf<Boolean>()
         val selectPrimaryConnCalls = mutableListOf<String>()
+        val voiceLanguageCalls = mutableListOf<String>()
         var reloadConnectionsCount = 0
 
         override fun setAgentEnabled(enabled: Boolean) {
@@ -79,6 +81,10 @@ class AssistantSetupViewModelTest {
             selectPrimaryConnCalls += id
         }
 
+        override fun setVoiceLanguage(code: String) {
+            voiceLanguageCalls += code
+        }
+
         override fun reloadConnections() {
             reloadConnectionsCount++
         }
@@ -91,12 +97,14 @@ class AssistantSetupViewModelTest {
         gigaAm: GigaAmModelManager = mockk<GigaAmModelManager>(relaxed = true).also {
             coEvery { it.download(any()) } returns Result.success(Unit)
         },
+        asrManager: (AsrModelSpec) -> GigaAmModelManager = { gigaAm },
     ): VoiceModelDownloads = VoiceModelDownloads(
         tts = tts,
         gigaAm = gigaAm,
         ruStressMarker = RuStressMarker { null },
         continuousAsr = mockk<ContinuousAsr>(relaxed = true),
         scope = CoroutineScope(SupervisorJob() + testDispatcher),
+        asrManager = asrManager,
     )
 
     private fun TestScope.buildViewModel(
@@ -118,7 +126,7 @@ class AssistantSetupViewModelTest {
     }
 
     @Test
-    fun `attach with loaded defaults starts in SMART openrouter at MODE with all 7 steps`() = runTest(testDispatcher) {
+    fun `attach with loaded defaults starts in SMART openrouter at LANGUAGE with all 8 steps`() = runTest(testDispatcher) {
         val vm = buildViewModel()
         val port = FakeSettingsPort(SettingsUiState(loaded = true))
 
@@ -128,9 +136,12 @@ class AssistantSetupViewModelTest {
         val s = vm.state.value
         assertEquals(SetupMode.SMART, s.mode)
         assertEquals(LlmConnectionResolver.ID_OPENROUTER, s.connection)
-        assertEquals(SetupStep.MODE, s.step)
+        assertEquals("ru", s.language)
+        assertEquals(SetupStep.LANGUAGE, s.step)
+        assertTrue(s.canAdvance)
         assertEquals(
             listOf(
+                SetupStep.LANGUAGE,
                 SetupStep.MODE,
                 SetupStep.CONNECTION,
                 SetupStep.KEY,
@@ -149,9 +160,20 @@ class AssistantSetupViewModelTest {
         vm.attach(FakeSettingsPort())
         advanceUntilIdle()
 
+        vm.next() // LANGUAGE -> MODE
+        advanceUntilIdle()
+        assertEquals(SetupStep.MODE, vm.state.value.step)
+
         vm.chooseMode(SetupMode.OFFLINE)
         assertEquals(
-            listOf(SetupStep.MODE, SetupStep.VOICE, SetupStep.RECOGNITION, SetupStep.BUTTON, SetupStep.TEST),
+            listOf(
+                SetupStep.LANGUAGE,
+                SetupStep.MODE,
+                SetupStep.VOICE,
+                SetupStep.RECOGNITION,
+                SetupStep.BUTTON,
+                SetupStep.TEST,
+            ),
             vm.state.value.steps,
         )
 
@@ -163,6 +185,7 @@ class AssistantSetupViewModelTest {
         vm.chooseMode(SetupMode.SMART)
         assertEquals(
             listOf(
+                SetupStep.LANGUAGE,
                 SetupStep.MODE,
                 SetupStep.CONNECTION,
                 SetupStep.KEY,
@@ -191,8 +214,7 @@ class AssistantSetupViewModelTest {
         assertEquals(SetupMode.SMART, vmSmart.state.value.mode)
         assertEquals(LlmConnectionResolver.ID_GOOGLE, vmSmart.state.value.connection)
 
-        vmSmart.next()
-        advanceUntilIdle()
+        advanceSteps(vmSmart, 2) // LANGUAGE -> MODE -> CONNECTION
         assertEquals(SetupStep.CONNECTION, vmSmart.state.value.step)
 
         vmSmart.attach(FakeSettingsPort(SettingsUiState(loaded = true, agentEnabled = false, voiceEnabled = true)))
@@ -227,8 +249,7 @@ class AssistantSetupViewModelTest {
         assertEquals(SetupMode.OFFLINE, vm.state.value.mode)
         assertEquals(LlmConnectionResolver.ID_GOOGLE, vm.state.value.connection)
 
-        vm.next() // MODE -> VOICE in OFFLINE
-        advanceUntilIdle()
+        advanceSteps(vm, 2) // LANGUAGE -> MODE -> VOICE in OFFLINE
         assertEquals(SetupStep.VOICE, vm.state.value.step)
 
         port.settings.value = port.settings.value.copy(
@@ -250,7 +271,7 @@ class AssistantSetupViewModelTest {
         val vmGoogle = buildViewModel()
         vmGoogle.attach(googlePort)
         advanceUntilIdle()
-        vmGoogle.next() // -> CONNECTION
+        advanceSteps(vmGoogle, 2) // LANGUAGE -> MODE -> CONNECTION
         vmGoogle.chooseConnection(LlmConnectionResolver.ID_GOOGLE)
         vmGoogle.next() // -> KEY
         advanceUntilIdle()
@@ -266,7 +287,7 @@ class AssistantSetupViewModelTest {
         val vmCustom = buildViewModel()
         vmCustom.attach(customPort)
         advanceUntilIdle()
-        vmCustom.next() // -> CONNECTION
+        advanceSteps(vmCustom, 2) // LANGUAGE -> MODE -> CONNECTION
         vmCustom.chooseConnection(LlmConnectionResolver.ID_CUSTOM)
         vmCustom.next() // -> KEY
         advanceUntilIdle()
@@ -288,7 +309,7 @@ class AssistantSetupViewModelTest {
         val vmOr = buildViewModel()
         vmOr.attach(orPort)
         advanceUntilIdle()
-        vmOr.next() // -> CONNECTION
+        advanceSteps(vmOr, 2) // LANGUAGE -> MODE -> CONNECTION
         vmOr.next() // -> KEY
         advanceUntilIdle()
         assertFalse(vmOr.state.value.canAdvance)
@@ -314,7 +335,7 @@ class AssistantSetupViewModelTest {
         val vm = buildViewModel()
         vm.attach(port)
         advanceUntilIdle()
-        advanceSteps(vm, 2) // MODE -> CONNECTION -> KEY
+        advanceSteps(vm, 3) // LANGUAGE -> MODE -> CONNECTION -> KEY
         assertEquals(SetupStep.KEY, vm.state.value.step)
 
         vm.next()
@@ -326,7 +347,7 @@ class AssistantSetupViewModelTest {
         val vmSkip = buildViewModel()
         vmSkip.attach(skipPort)
         advanceUntilIdle()
-        advanceSteps(vmSkip, 2) // -> KEY
+        advanceSteps(vmSkip, 3) // -> KEY
         assertEquals(SetupStep.KEY, vmSkip.state.value.step)
 
         vmSkip.skipKey()
@@ -355,6 +376,8 @@ class AssistantSetupViewModelTest {
         val vm = buildViewModel(downloads = downloads)
         vm.attach(port)
         advanceUntilIdle() // let attach read the loaded settings before the driver chooses
+        vm.next() // LANGUAGE -> MODE
+        advanceUntilIdle()
         vm.chooseMode(SetupMode.OFFLINE)
         advanceUntilIdle()
         vm.next() // MODE -> VOICE
@@ -389,8 +412,8 @@ class AssistantSetupViewModelTest {
         val vm = buildViewModel(downloads = downloads)
         vm.attach(port)
         advanceUntilIdle() // let attach read the loaded settings before the driver chooses
-        // Online voices exist only in SMART mode: MODE -> CONNECTION -> KEY -> VOICE
-        advanceSteps(vm, 3)
+        // Online voices exist only in SMART mode: LANGUAGE -> MODE -> CONNECTION -> KEY -> VOICE
+        advanceSteps(vm, 4)
         assertEquals(SetupStep.VOICE, vm.state.value.step)
 
         vm.next() // -> RECOGNITION
@@ -414,6 +437,8 @@ class AssistantSetupViewModelTest {
         val vm = buildViewModel(downloads = downloads)
         vm.attach(FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "offline", ttsVoice = "irina")))
         advanceUntilIdle() // let attach read the loaded settings before the driver chooses
+        vm.next() // LANGUAGE -> MODE
+        advanceUntilIdle()
         vm.chooseMode(SetupMode.OFFLINE)
         advanceUntilIdle()
 
@@ -431,6 +456,8 @@ class AssistantSetupViewModelTest {
         val vmReady = buildViewModel(downloads = buildDownloads(gigaAm = readyGigaAm))
         vmReady.attach(FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "offline", ttsVoice = "irina")))
         advanceUntilIdle() // let attach read the loaded settings before the driver chooses
+        vmReady.next() // LANGUAGE -> MODE
+        advanceUntilIdle()
         vmReady.chooseMode(SetupMode.OFFLINE)
         advanceUntilIdle()
 
@@ -447,6 +474,8 @@ class AssistantSetupViewModelTest {
         val vmAllowed = buildViewModel(micGranted = { true })
         vmAllowed.attach(allowedPort)
         advanceUntilIdle() // let attach read the loaded settings before the driver chooses
+        vmAllowed.next() // LANGUAGE -> MODE
+        advanceUntilIdle()
         vmAllowed.chooseMode(SetupMode.OFFLINE)
         advanceUntilIdle()
         advanceSteps(vmAllowed, 3) // MODE -> VOICE -> RECOGNITION -> BUTTON
@@ -467,6 +496,8 @@ class AssistantSetupViewModelTest {
         val vmDenied = buildViewModel(micGranted = { allowed })
         vmDenied.attach(deniedPort)
         advanceUntilIdle() // let attach read the loaded settings before the driver chooses
+        vmDenied.next() // LANGUAGE -> MODE
+        advanceUntilIdle()
         vmDenied.chooseMode(SetupMode.OFFLINE)
         advanceUntilIdle()
         advanceSteps(vmDenied, 3) // -> BUTTON
@@ -505,8 +536,8 @@ class AssistantSetupViewModelTest {
         vm.attach(port)
         advanceUntilIdle()
 
-        // SMART -> TEST (6 next calls: MODE->CONN->KEY->VOICE->RECOGNITION->BUTTON->TEST)
-        advanceSteps(vm, 6)
+        // SMART -> TEST (7 next calls: LANGUAGE->MODE->CONN->KEY->VOICE->RECOGNITION->BUTTON->TEST)
+        advanceSteps(vm, 7)
         assertEquals(SetupStep.TEST, vm.state.value.step)
         assertEquals(listOf(true), port.agentEnabledCalls)
 
@@ -544,6 +575,8 @@ class AssistantSetupViewModelTest {
         val vm = buildViewModel(journal = journal)
         vm.attach(FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "offline", ttsVoice = "irina")))
         advanceUntilIdle() // let attach read the loaded settings before the driver chooses
+        vm.next() // LANGUAGE -> MODE
+        advanceUntilIdle()
         vm.chooseMode(SetupMode.OFFLINE)
         advanceUntilIdle()
 
@@ -595,6 +628,8 @@ class AssistantSetupViewModelTest {
         val vm = buildViewModel(journal = journal)
         vm.attach(FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "offline", ttsVoice = "irina")))
         advanceUntilIdle()
+        vm.next() // LANGUAGE -> MODE
+        advanceUntilIdle()
         vm.chooseMode(SetupMode.OFFLINE)
         nowMs = 2_000L
         advanceSteps(vm, 4) // -> TEST
@@ -617,7 +652,7 @@ class AssistantSetupViewModelTest {
     }
 
     @Test
-    fun `back navigates per active mode steps and stays on MODE`() = runTest(testDispatcher) {
+    fun `back navigates per active mode steps and stays on LANGUAGE`() = runTest(testDispatcher) {
         val port = FakeSettingsPort(
             SettingsUiState(
                 loaded = true,
@@ -629,7 +664,7 @@ class AssistantSetupViewModelTest {
         val vmSmart = buildViewModel()
         vmSmart.attach(port)
         advanceUntilIdle()
-        advanceSteps(vmSmart, 3) // MODE -> CONNECTION -> KEY -> VOICE
+        advanceSteps(vmSmart, 4) // LANGUAGE -> MODE -> CONNECTION -> KEY -> VOICE
         assertEquals(SetupStep.VOICE, vmSmart.state.value.step)
         vmSmart.back()
         assertEquals(SetupStep.KEY, vmSmart.state.value.step)
@@ -637,6 +672,8 @@ class AssistantSetupViewModelTest {
         val vmOffline = buildViewModel()
         vmOffline.attach(FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "gemini")))
         advanceUntilIdle() // let attach read the loaded settings before the driver chooses
+        vmOffline.next() // LANGUAGE -> MODE
+        advanceUntilIdle()
         vmOffline.chooseMode(SetupMode.OFFLINE)
         advanceUntilIdle()
         vmOffline.next() // MODE -> VOICE
@@ -645,7 +682,9 @@ class AssistantSetupViewModelTest {
         vmOffline.back()
         assertEquals(SetupStep.MODE, vmOffline.state.value.step)
         vmOffline.back()
-        assertEquals(SetupStep.MODE, vmOffline.state.value.step)
+        assertEquals(SetupStep.LANGUAGE, vmOffline.state.value.step)
+        vmOffline.back()
+        assertEquals(SetupStep.LANGUAGE, vmOffline.state.value.step)
     }
 
     @Test
@@ -662,7 +701,7 @@ class AssistantSetupViewModelTest {
         vm.attach(port)
         advanceUntilIdle()
 
-        advanceSteps(vm, 5) // MODE -> CONNECTION -> KEY -> VOICE -> RECOGNITION -> BUTTON
+        advanceSteps(vm, 6) // LANGUAGE -> MODE -> CONNECTION -> KEY -> VOICE -> RECOGNITION -> BUTTON
         assertEquals(SetupStep.BUTTON, vm.state.value.step)
         assertTrue(port.agentEnabledCalls.isEmpty())
     }
@@ -675,6 +714,8 @@ class AssistantSetupViewModelTest {
             )
             val vmOffline = buildViewModel()
             vmOffline.attach(offlinePort)
+            advanceUntilIdle()
+            vmOffline.next() // LANGUAGE -> MODE
             advanceUntilIdle()
             vmOffline.chooseMode(SetupMode.OFFLINE)
             vmOffline.next() // MODE -> VOICE
@@ -698,9 +739,312 @@ class AssistantSetupViewModelTest {
             val vmSmart = buildViewModel()
             vmSmart.attach(smartPort)
             advanceUntilIdle()
-            advanceSteps(vmSmart, 3) // MODE -> CONNECTION -> KEY -> VOICE
+            advanceSteps(vmSmart, 4) // LANGUAGE -> MODE -> CONNECTION -> KEY -> VOICE
 
             assertEquals(SetupStep.VOICE, vmSmart.state.value.step)
             assertTrue(vmSmart.state.value.canAdvance)
+        }
+
+    // --- Round E: language step, online-only locks, and per-language recognition ---
+
+    @Test
+    fun `attach initializes language from settings and next from LANGUAGE advances to MODE`() = runTest(testDispatcher) {
+        val vm = buildViewModel()
+        vm.attach(FakeSettingsPort(SettingsUiState(loaded = true, voiceLanguage = "en")))
+        advanceUntilIdle()
+
+        val s = vm.state.value
+        assertEquals(SetupStep.LANGUAGE, s.step)
+        assertEquals("en", s.language)
+        assertTrue(s.canAdvance)
+        assertEquals(8, s.steps.size)
+        assertEquals(SetupStep.LANGUAGE, s.steps.first())
+
+        vm.next()
+        advanceUntilIdle()
+        assertEquals(SetupStep.MODE, vm.state.value.step)
+
+        vm.back()
+        advanceUntilIdle()
+        assertEquals(SetupStep.LANGUAGE, vm.state.value.step)
+
+        vm.back()
+        advanceUntilIdle()
+        assertEquals(SetupStep.LANGUAGE, vm.state.value.step)
+    }
+
+    @Test
+    fun `chooseLanguage updates language and port on LANGUAGE and ignores unknown codes or other steps`() =
+        runTest(testDispatcher) {
+            val port = FakeSettingsPort(SettingsUiState(loaded = true))
+            val vm = buildViewModel()
+            vm.attach(port)
+            advanceUntilIdle()
+
+            vm.chooseLanguage("en")
+            advanceUntilIdle()
+            assertEquals("en", vm.state.value.language)
+            assertEquals(listOf("en"), port.voiceLanguageCalls)
+
+            vm.chooseLanguage("xx")
+            advanceUntilIdle()
+            assertEquals("en", vm.state.value.language)
+            assertEquals(listOf("en"), port.voiceLanguageCalls)
+
+            vm.next() // LANGUAGE -> MODE
+            advanceUntilIdle()
+            assertEquals(SetupStep.MODE, vm.state.value.step)
+
+            vm.chooseLanguage("ru")
+            advanceUntilIdle()
+            assertEquals("en", vm.state.value.language)
+            assertEquals(listOf("en"), port.voiceLanguageCalls)
+        }
+
+    @Test
+    fun `chooseLanguage to online-only language resets OFFLINE and GOOGLE to SMART and OPENROUTER`() =
+        runTest(testDispatcher) {
+            val port = FakeSettingsPort(SettingsUiState(loaded = true))
+            val vm = buildViewModel()
+            vm.attach(port)
+            advanceUntilIdle()
+
+            advanceSteps(vm, 2) // LANGUAGE -> MODE -> CONNECTION
+            vm.chooseConnection(LlmConnectionResolver.ID_GOOGLE)
+            assertEquals(LlmConnectionResolver.ID_GOOGLE, vm.state.value.connection)
+
+            vm.back() // -> MODE
+            vm.chooseMode(SetupMode.OFFLINE)
+            assertEquals(SetupMode.OFFLINE, vm.state.value.mode)
+
+            vm.back() // -> LANGUAGE
+            vm.chooseLanguage("de")
+            advanceUntilIdle()
+
+            val s = vm.state.value
+            assertEquals("de", s.language)
+            assertEquals(SetupMode.SMART, s.mode)
+            assertEquals(LlmConnectionResolver.ID_OPENROUTER, s.connection)
+            assertEquals(
+                listOf(
+                    SetupStep.LANGUAGE,
+                    SetupStep.MODE,
+                    SetupStep.CONNECTION,
+                    SetupStep.KEY,
+                    SetupStep.VOICE,
+                    SetupStep.RECOGNITION,
+                    SetupStep.BUTTON,
+                    SetupStep.TEST,
+                ),
+                s.steps,
+            )
+            assertEquals(listOf("de"), port.voiceLanguageCalls)
+        }
+
+    @Test
+    fun `online-only language locks mode to SMART connection to OPENROUTER and forbids skipKey`() =
+        runTest(testDispatcher) {
+            val port = FakeSettingsPort(SettingsUiState(loaded = true))
+            val vm = buildViewModel()
+            vm.attach(port)
+            advanceUntilIdle()
+
+            vm.chooseLanguage("de")
+            vm.next() // -> MODE
+            advanceUntilIdle()
+
+            vm.chooseMode(SetupMode.OFFLINE)
+            assertEquals(SetupMode.SMART, vm.state.value.mode)
+            assertEquals(8, vm.state.value.steps.size)
+
+            vm.next() // -> CONNECTION
+            advanceUntilIdle()
+            assertEquals(SetupStep.CONNECTION, vm.state.value.step)
+
+            vm.chooseConnection(LlmConnectionResolver.ID_GOOGLE)
+            assertEquals(LlmConnectionResolver.ID_OPENROUTER, vm.state.value.connection)
+
+            vm.chooseConnection(LlmConnectionResolver.ID_CUSTOM)
+            assertEquals(LlmConnectionResolver.ID_OPENROUTER, vm.state.value.connection)
+
+            vm.chooseConnection(LlmConnectionResolver.ID_OPENROUTER)
+            assertEquals(LlmConnectionResolver.ID_OPENROUTER, vm.state.value.connection)
+
+            vm.next() // -> KEY
+            advanceUntilIdle()
+            assertEquals(SetupStep.KEY, vm.state.value.step)
+
+            vm.skipKey()
+            advanceUntilIdle()
+            assertEquals(SetupStep.KEY, vm.state.value.step)
+            assertTrue(port.selectPrimaryConnCalls.isEmpty())
+        }
+
+    @Test
+    fun `English allows OFFLINE mode and skipKey as today`() = runTest(testDispatcher) {
+        val port = FakeSettingsPort(SettingsUiState(loaded = true))
+        val vm = buildViewModel()
+        vm.attach(port)
+        advanceUntilIdle()
+
+        vm.chooseLanguage("en")
+        vm.next() // -> MODE
+        advanceUntilIdle()
+
+        vm.chooseMode(SetupMode.OFFLINE)
+        assertEquals(SetupMode.OFFLINE, vm.state.value.mode)
+        assertEquals(6, vm.state.value.steps.size)
+
+        vm.chooseMode(SetupMode.SMART)
+        assertEquals(SetupMode.SMART, vm.state.value.mode)
+
+        advanceSteps(vm, 2) // MODE -> CONNECTION -> KEY
+        assertEquals(SetupStep.KEY, vm.state.value.step)
+
+        vm.skipKey()
+        advanceUntilIdle()
+        assertEquals(SetupStep.VOICE, vm.state.value.step)
+        assertTrue(port.selectPrimaryConnCalls.isEmpty())
+    }
+
+    @Test
+    fun `attach with online-only voiceLanguage overrides OFFLINE settings to SMART openrouter`() =
+        runTest(testDispatcher) {
+            val port = FakeSettingsPort(
+                SettingsUiState(
+                    loaded = true,
+                    voiceLanguage = "de",
+                    agentEnabled = false,
+                    voiceEnabled = true,
+                    primaryConn = LlmConnectionResolver.ID_GOOGLE,
+                ),
+            )
+            val vm = buildViewModel()
+            vm.attach(port)
+            advanceUntilIdle()
+
+            val s = vm.state.value
+            assertEquals("de", s.language)
+            assertEquals(SetupMode.SMART, s.mode)
+            assertEquals(LlmConnectionResolver.ID_OPENROUTER, s.connection)
+            assertEquals(SetupStep.LANGUAGE, s.step)
+            assertEquals(8, s.steps.size)
+        }
+
+    @Test
+    fun `entering RECOGNITION for English downloads v4 only when missing and never downloads v3`() =
+        runTest(testDispatcher) {
+            val v3Missing = mockk<GigaAmModelManager>(relaxed = true).also {
+                every { it.isReady() } returns false
+                coEvery { it.download(any()) } returns Result.success(Unit)
+            }
+            val v4Missing = mockk<GigaAmModelManager>(relaxed = true).also {
+                every { it.isReady() } returns false
+                coEvery { it.download(any()) } returns Result.success(Unit)
+            }
+            val downloadsMissing = buildDownloads(
+                gigaAm = v3Missing,
+                asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Missing else v3Missing },
+            )
+            val vmMissing = buildViewModel(downloads = downloadsMissing)
+            vmMissing.attach(
+                FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "offline", ttsVoice = "mark")),
+            )
+            advanceUntilIdle()
+            vmMissing.chooseLanguage("en")
+            vmMissing.next() // -> MODE
+            vmMissing.chooseMode(SetupMode.OFFLINE)
+            advanceSteps(vmMissing, 2) // MODE -> VOICE -> RECOGNITION
+
+            assertEquals(SetupStep.RECOGNITION, vmMissing.state.value.step)
+            coVerify(exactly = 1) { v4Missing.download(any()) }
+            coVerify(exactly = 0) { v3Missing.download(any()) }
+            coVerify(exactly = 0) { v3Missing.downloadVad(any()) }
+
+            val v3Ready = mockk<GigaAmModelManager>(relaxed = true).also {
+                every { it.isReady() } returns false
+            }
+            val v4Ready = mockk<GigaAmModelManager>(relaxed = true).also {
+                every { it.isReady() } returns true
+            }
+            val downloadsReady = buildDownloads(
+                gigaAm = v3Ready,
+                asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Ready else v3Ready },
+            )
+            val vmReady = buildViewModel(downloads = downloadsReady)
+            vmReady.attach(
+                FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "offline", ttsVoice = "mark")),
+            )
+            advanceUntilIdle()
+            vmReady.chooseLanguage("en")
+            vmReady.next() // -> MODE
+            vmReady.chooseMode(SetupMode.OFFLINE)
+            advanceSteps(vmReady, 2) // MODE -> VOICE -> RECOGNITION
+
+            assertEquals(SetupStep.RECOGNITION, vmReady.state.value.step)
+            coVerify(exactly = 0) { v4Ready.download(any()) }
+            coVerify(exactly = 0) { v3Ready.download(any()) }
+            coVerify(exactly = 0) { v3Ready.downloadVad(any()) }
+        }
+
+    @Test
+    fun `entering RECOGNITION for online-only language downloads only VAD when missing`() =
+        runTest(testDispatcher) {
+            val v3MissingVad = mockk<GigaAmModelManager>(relaxed = true).also {
+                every { it.isVadReady() } returns false
+                coEvery { it.downloadVad(any()) } returns Result.success(Unit)
+            }
+            val v4Unused = mockk<GigaAmModelManager>(relaxed = true)
+            val downloadsMissingVad = buildDownloads(
+                gigaAm = v3MissingVad,
+                asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Unused else v3MissingVad },
+            )
+            val vmMissingVad = buildViewModel(downloads = downloadsMissingVad)
+            vmMissingVad.attach(
+                FakeSettingsPort(
+                    SettingsUiState(
+                        loaded = true,
+                        openRouterApiKey = "sk",
+                        openRouterModel = "m",
+                        ttsSource = "gemini",
+                    ),
+                ),
+            )
+            advanceUntilIdle()
+            vmMissingVad.chooseLanguage("de")
+            advanceSteps(vmMissingVad, 5) // LANGUAGE -> MODE -> CONNECTION -> KEY -> VOICE -> RECOGNITION
+
+            assertEquals(SetupStep.RECOGNITION, vmMissingVad.state.value.step)
+            coVerify(exactly = 1) { v3MissingVad.downloadVad(any()) }
+            coVerify(exactly = 0) { v3MissingVad.download(any()) }
+            coVerify(exactly = 0) { v4Unused.download(any()) }
+
+            val v3ReadyVad = mockk<GigaAmModelManager>(relaxed = true).also {
+                every { it.isVadReady() } returns true
+            }
+            val v4ReadyUnused = mockk<GigaAmModelManager>(relaxed = true)
+            val downloadsReadyVad = buildDownloads(
+                gigaAm = v3ReadyVad,
+                asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4ReadyUnused else v3ReadyVad },
+            )
+            val vmReadyVad = buildViewModel(downloads = downloadsReadyVad)
+            vmReadyVad.attach(
+                FakeSettingsPort(
+                    SettingsUiState(
+                        loaded = true,
+                        openRouterApiKey = "sk",
+                        openRouterModel = "m",
+                        ttsSource = "gemini",
+                    ),
+                ),
+            )
+            advanceUntilIdle()
+            vmReadyVad.chooseLanguage("de")
+            advanceSteps(vmReadyVad, 5) // -> RECOGNITION
+
+            assertEquals(SetupStep.RECOGNITION, vmReadyVad.state.value.step)
+            coVerify(exactly = 0) { v3ReadyVad.downloadVad(any()) }
+            coVerify(exactly = 0) { v3ReadyVad.download(any()) }
+            coVerify(exactly = 0) { v4ReadyUnused.download(any()) }
         }
 }
