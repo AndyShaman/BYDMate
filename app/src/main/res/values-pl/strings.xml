@@ -2508,7 +2508,7 @@
     <string name="setup_key_from_phone_heading">Z telefonu</string>
     <string name="setup_key_from_phone_desc">Skieruj aparat na kod, wklej klucz na otwartej stronie i dotknij \"Wyślij do auta\".</string>
     <string name="setup_key_in_car_heading">Lub tutaj, w aucie</string>
-    <string name="setup_key_input_placeholder">Dotknij, aby wpisać klucz</string>
+    <string name="setup_key_input_placeholder">Wpisz klucz</string>
     <string name="setup_key_url_placeholder">https://…</string>
     <string name="setup_key_paste">Wklej</string>
     <string name="setup_key_check">Sprawdź</string>

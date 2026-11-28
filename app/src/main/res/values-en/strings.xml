@@ -2356,7 +2356,7 @@
     <string name="setup_key_from_phone_heading">From phone</string>
     <string name="setup_key_from_phone_desc">Point your camera at the code, paste the key on the opened page, and tap \"Send to car\".</string>
     <string name="setup_key_in_car_heading">Or here, in the car</string>
-    <string name="setup_key_input_placeholder">Tap to enter key</string>
+    <string name="setup_key_input_placeholder">Enter key</string>
     <string name="setup_key_url_placeholder">https://…</string>
     <string name="setup_key_paste">Paste</string>
     <string name="setup_key_check">Check</string>

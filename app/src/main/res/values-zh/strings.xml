@@ -1370,8 +1370,8 @@
     <string name="settings_tts_subtitle">智能体出声回答，无需联网。</string>
     <string name="settings_tts_download_failed">语音包下载失败</string>
     <string name="settings_voice_volume_hint">回复音量由系统 Voice 声道控制：方向盘音量按键或车辆的声音设置</string>
-    <string name="settings_tts_voice_irina">Irina</string>
-    <string name="settings_tts_voice_ruslan">Ruslan</string>
+    <string name="settings_tts_voice_irina">伊琳娜</string>
+    <string name="settings_tts_voice_ruslan">鲁斯兰</string>
     <string name="settings_tts_voice_alena">Alyona</string>
     <string name="settings_tts_voice_dmitri">德米特里</string>
     <string name="settings_tts_voice_mark">马克</string>
@@ -2457,7 +2457,7 @@
     <string name="setup_key_from_phone_heading">通过手机</string>
     <string name="setup_key_from_phone_desc">扫码打开页面，粘贴密钥后点击“发送到车机”。</string>
     <string name="setup_key_in_car_heading">或直接在车机输入</string>
-    <string name="setup_key_input_placeholder">点击输入密钥</string>
+    <string name="setup_key_input_placeholder">输入密钥</string>
     <string name="setup_key_url_placeholder">https://…</string>
     <string name="setup_key_paste">粘贴</string>
     <string name="setup_key_check">验证</string>

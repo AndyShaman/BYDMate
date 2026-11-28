@@ -2359,7 +2359,7 @@
     <string name="setup_key_from_phone_heading">Pelo celular</string>
     <string name="setup_key_from_phone_desc">Aponte a câmera para o código, cole a chave na página aberta e toque em \"Enviar ao carro\".</string>
     <string name="setup_key_in_car_heading">Ou aqui, no carro</string>
-    <string name="setup_key_input_placeholder">Toque para digitar a chave</string>
+    <string name="setup_key_input_placeholder">Digitar chave</string>
     <string name="setup_key_url_placeholder">https://…</string>
     <string name="setup_key_paste">Colar</string>
     <string name="setup_key_check">Verificar</string>

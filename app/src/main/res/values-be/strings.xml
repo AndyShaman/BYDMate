@@ -1405,9 +1405,9 @@
     <string name="settings_tts_subtitle">Агент адказвае ўголас, працуе без інтэрнэту.</string>
     <string name="settings_tts_download_failed">Не ўдалося спампаваць голас</string>
     <string name="settings_voice_volume_hint">Гучнасць адказаў рэгулюецца сістэмным каналам Voice: кнопкі гучнасці на рулі ці Налады гуку машыны</string>
-    <string name="settings_tts_voice_irina">Irina</string>
+    <string name="settings_tts_voice_irina">Ірына</string>
     <string name="settings_tts_voice_dmitri">Дзмітрый</string>
-    <string name="settings_tts_voice_ruslan">Ruslan</string>
+    <string name="settings_tts_voice_ruslan">Руслан</string>
     <string name="settings_tts_voice_alena">Алена</string>
     <string name="settings_tts_voice_mark">Марк</string>
     <string name="settings_tts_voice_sofia">Соф\'я</string>
@@ -2508,7 +2508,7 @@
     <string name="setup_key_from_phone_heading">З тэлефона</string>
     <string name="setup_key_from_phone_desc">Навядзіце камеру на код, устаўце ключ на адкрытай старонцы і націсніце «Адправіць у машыну».</string>
     <string name="setup_key_in_car_heading">Або тут, у машыне</string>
-    <string name="setup_key_input_placeholder">Націсніце, каб увесці ключ</string>
+    <string name="setup_key_input_placeholder">Увесці ключ</string>
     <string name="setup_key_url_placeholder">https://…</string>
     <string name="setup_key_paste">Уставіць</string>
     <string name="setup_key_check">Праверыць</string>
