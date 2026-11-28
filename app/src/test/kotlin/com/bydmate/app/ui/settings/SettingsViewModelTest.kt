@@ -729,6 +729,39 @@ class SettingsViewModelTest {
         }
     }
 
+    // Stage-1 «Прослушать» on a voice row: the row's voice becomes the selected one and says the
+    // sample, a local voice through the local engine, an online source through the router.
+    @Test fun `listening to a voice row selects it and speaks the sample through the right path`() = runTest {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+        val vm = buildViewModel(ttsEngine = ttsEngine)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.listenOfflineVoice("ruslan")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("ruslan", vm.uiState.value.ttsVoice)
+        assertEquals(com.bydmate.app.voice.online.TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
+        assertEquals("ruslan", prefs.getString("tts_voice", null))
+        assertEquals(com.bydmate.app.voice.online.TtsRouter.OFFLINE, prefs.getString("tts_source", null))
+        verify(exactly = 1) { ttsEngine.speakOffline(any()) }
+        verify(exactly = 0) { ttsEngine.speak(any()) }
+
+        vm.listenOnlineVoice("gemini")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("gemini", vm.uiState.value.ttsSource)
+        assertEquals("gemini", prefs.getString("tts_source", null))
+        verify(exactly = 1) { ttsEngine.speak(any()) }
+        verify(exactly = 1) { ttsEngine.speakOffline(any()) }
+
+        // MiniMax without its own key cannot be selected, so nothing is said either.
+        vm.listenOnlineVoice("minimax")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("gemini", vm.uiState.value.ttsSource)
+        verify(exactly = 1) { ttsEngine.speak(any()) }
+    }
+
     /**
      * Fix (Finding 3b): enabling Voice must best-effort re-bind the a11y key service (the same
      * daemon call ClusterProjectionManager.enableStarControl uses) — otherwise the PTT key filter
