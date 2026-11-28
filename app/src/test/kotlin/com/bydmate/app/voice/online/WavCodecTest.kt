@@ -94,4 +94,68 @@ class WavCodecTest {
         assertEquals(50, pcm.samples.size)
         assertTrue(pcm.samples.all { it in -1f..1f })
     }
+
+    // Accepts +/-1 around +/-16384 and [-32768, -32767] for -1f so either 32767f or 32768f scaling passes.
+    @Test
+    fun `encodeWav writes standard 44-byte RIFF header and little-endian PCM16 samples`() {
+        val wav = WavCodec.encodeWav(floatArrayOf(0f, 0.5f, -0.5f, 1f, -1f), 16_000)
+        assertEquals(54, wav.size)
+
+        val buf = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN)
+        fun tag(): String = ByteArray(4).also { buf.get(it) }.toString(Charsets.US_ASCII)
+
+        assertEquals("RIFF", tag())
+        assertEquals(46, buf.int)
+        assertEquals("WAVE", tag())
+        assertEquals("fmt ", tag())
+        assertEquals(16, buf.int)
+        assertEquals(1, buf.short.toInt())
+        assertEquals(1, buf.short.toInt())
+        assertEquals(16_000, buf.int)
+        assertEquals(32_000, buf.int)
+        assertEquals(2, buf.short.toInt())
+        assertEquals(16, buf.short.toInt())
+        assertEquals("data", tag())
+        assertEquals(10, buf.int)
+
+        assertEquals(0, buf.short.toInt())
+        val halfPos = buf.short.toInt()
+        assertTrue("expected 16384 +/- 1, got $halfPos", halfPos in 16_383..16_385)
+        val halfNeg = buf.short.toInt()
+        assertTrue("expected -16384 +/- 1, got $halfNeg", halfNeg in -16_385..-16_383)
+        assertEquals(32_767, buf.short.toInt())
+        val minNeg = buf.short.toInt()
+        assertTrue("expected -32768 or -32767, got $minNeg", minNeg in -32_768..-32_767)
+    }
+
+    @Test
+    fun `encodeWav clips samples outside minus one to one`() {
+        val wav = WavCodec.encodeWav(floatArrayOf(2f, -2f), 16_000)
+        val buf = ByteBuffer.wrap(wav, 44, 4).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(32_767, buf.short.toInt())
+        val clippedNeg = buf.short.toInt()
+        assertTrue("expected -32768 or -32767, got $clippedNeg", clippedNeg in -32_768..-32_767)
+    }
+
+    @Test
+    fun `encodeWav and decodeWav round-trip within 1 over 16384`() {
+        val x = FloatArray(100) { i -> sin(2.0 * PI * i / 100.0).toFloat() }
+        x[0] = 0f
+        x[1] = 0.5f
+        x[2] = -0.5f
+        x[3] = 1f
+        x[4] = -1f
+
+        val decoded = WavCodec.decodeWav(WavCodec.encodeWav(x, 16_000))
+
+        assertEquals(16_000, decoded.sampleRate)
+        assertEquals(x.size, decoded.samples.size)
+        val tolerance = 1f / 16_384f
+        for (i in x.indices) {
+            assertTrue(
+                "sample[$i]: expected ${x[i]} +/- $tolerance, got ${decoded.samples[i]}",
+                abs(decoded.samples[i] - x[i]) <= tolerance,
+            )
+        }
+    }
 }

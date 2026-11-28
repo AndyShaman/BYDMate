@@ -970,11 +970,13 @@ class VoiceControllerSessionTest {
 
     // #87: the resource string the else-branch of onPttPressed announces.
     private val modelMissingMsg = "Голосовая модель не загружена. Скачайте её в Настройках, раздел Голос-агент."
+    private val cloudSttMissingMsg = "Для этого языка нужен ключ OpenRouter в Настройках, раздел Агент."
 
     private fun stubbedContext(): Context = mockk<Context>(relaxed = true).also {
         every { it.getString(R.string.voice_listening) } returns "Слушаю"
         every { it.getString(R.string.voice_thinking) } returns "Думаю"
         every { it.getString(R.string.voice_error_model_missing) } returns modelMissingMsg
+        every { it.getString(R.string.voice_error_cloud_stt_missing) } returns cloudSttMissingMsg
     }
 
     @Test fun `starting a continuous session shows the listening overlay`() {
@@ -2236,5 +2238,53 @@ class VoiceControllerSessionTest {
         awaitTrue { controller.state.value is VoiceUiState.AgentAnswer }
         Thread.sleep(shortDwellMs)
         assertTrue(controller.listening.value)
+    }
+
+    // --- Round C: cloud STT decode failures and missing-cloud-key PTT announcement ---
+
+    @Test fun `DecodeFailed plays fail earcon and keeps the continuous session open`() {
+        val fakeAsr = FakeContinuousAsr(ready = true)
+        val dispatcher = mockk<ActionDispatcher>(relaxed = true)
+        coEvery { dispatcher.dispatch(any<ActionDef>(), any()) } returns DispatchResult(true)
+        val earcon = mockk<VoiceEarcon>(relaxed = true)
+        val controller = makeController(fakeAsr, dispatcher, earcon = earcon, context = stubbedContext())
+
+        startSession(controller, fakeAsr)
+        clearMocks(earcon)
+
+        fakeAsr.events.tryEmit(ContinuousAsrEvent.DecodeFailed("timeout"))
+        awaitVerify { verify(exactly = 1) { earcon.fail() } }
+        assertTrue(controller.listening.value)
+
+        fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("закрой окна"))
+        awaitVerify { coVerify(exactly = 1) { dispatcher.dispatch(match { it.command == "车窗关闭" }, any()) } }
+        assertTrue(controller.listening.value)
+    }
+
+    @Test fun `ptt when not ready on DE shows cloud stt missing string and speaks DE failed`() {
+        val fakeAsr = FakeContinuousAsr(ready = false)
+        val dispatcher = mockk<ActionDispatcher>(relaxed = true)
+        val journal = VoiceJournal()
+        val ttsEngine = quietTtsEngine()
+        val controller = makeController(
+            fakeAsr,
+            dispatcher,
+            ttsEngine = ttsEngine,
+            journal = journal,
+            context = stubbedContext(),
+            agentIdentity = { AgentIdentity("", AgentPersona.NAVIGATOR, language = VoiceLanguage.DE) },
+            ttsEnabled = true,
+        )
+        val answers = Collections.synchronizedList(mutableListOf<String>())
+        controller.showAnswerHook = { text -> answers.add(text) }
+
+        controller.onPttPressed()
+
+        assertEquals(VoiceUiState.NotUnderstood(""), controller.state.value)
+        assertEquals(1, journal.entries.value.size)
+        assertEquals(VoiceJournalEntry.Outcome.ERROR, journal.entries.value.first().outcome)
+        assertFalse(controller.listening.value)
+        awaitTrue { answers.contains(cloudSttMissingMsg) }
+        awaitVerify { verify(exactly = 1) { ttsEngine.speak(VoiceLanguage.DE.failed) } }
     }
 }
