@@ -171,6 +171,10 @@ object VoiceModule {
     }
 
     @Provides @Singleton
+    fun provideVoiceSamples(@ApplicationContext ctx: Context, ttsEngine: TtsEngine): VoiceSamples =
+        AssetVoiceSamples(ctx.assets, ttsEngine)
+
+    @Provides @Singleton
     fun provideAgentIdentity(@ApplicationContext context: Context): () -> AgentIdentity = {
         val prefs = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
         AgentIdentity(

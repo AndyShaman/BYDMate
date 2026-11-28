@@ -85,6 +85,7 @@ import com.bydmate.app.voice.TtsVoiceCatalog
 import com.bydmate.app.voice.GigaAmModelManager
 import com.bydmate.app.voice.ContinuousAsr
 import com.bydmate.app.voice.VoiceModelDownloads
+import com.bydmate.app.voice.VoiceSamples
 import com.bydmate.app.voice.online.OnlineVoiceCatalog
 import com.bydmate.app.voice.online.TtsRouter
 import java.io.File
@@ -326,6 +327,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     private val voiceModelDownloads: VoiceModelDownloads,
     private val continuousAsr: ContinuousAsr,
     private val ttsEngine: TtsEngine,
+    private val voiceSamples: VoiceSamples = VoiceSamples.NO_OP,
     private val seatChannelStore: SeatChannelStore,
     private val helperClient: com.bydmate.app.data.vehicle.HelperClient,
     private val helperBootstrap: com.bydmate.app.data.vehicle.HelperBootstrap,
@@ -1503,11 +1505,17 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         ttsEngine.speakOffline(PREVIEW_VOICE_TEXT)
     }
 
-    /** Selects the offline voice, switches TTS to offline, and plays the sample line locally. */
+    /**
+     * Plays the recorded sample for the offline voice [voiceId]. When the voice is already
+     * downloaded, selects it and switches TTS to offline; otherwise plays the sample only without
+     * changing preferences or starting a download.
+     */
     fun listenOfflineVoice(voiceId: String) {
-        setTtsVoice(voiceId)
-        setTtsSource(TtsRouter.OFFLINE)
-        ttsEngine.speakOffline(PREVIEW_VOICE_TEXT)
+        if (voiceId in _uiState.value.ttsReadyVoices) {
+            setTtsVoice(voiceId)
+            setTtsSource(TtsRouter.OFFLINE)
+        }
+        voiceSamples.play(TtsRouter.OFFLINE, voiceId)
     }
 
     /**
@@ -1528,19 +1536,31 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         Log.d("SettingsViewModel", "selectOnlineVoice: source=$source gender=${voice.gender} id=${voice.id}")
     }
 
-    /** Selects an online TTS source (and optional voice) and plays the sample line if accepted. */
+    /**
+     * Selects an online TTS source (and optional [voiceId]) and plays its preview if accepted:
+     * Gemini and Seed play the recorded sample for the chosen voice (or the voice currently
+     * selected for the active agent gender); MiniMax has no recorded samples and synthesizes live.
+     */
     fun listenOnlineVoice(source: String, voiceId: String? = null) {
         if (source == MINIMAX_SOURCE && !_uiState.value.minimaxKeySet) return
         if (voiceId != null) {
             if (OnlineVoiceCatalog.findById(source, voiceId) == null) {
-                Log.w("SettingsViewModel", "listenOnlineVoice: unknown voice id=$voiceId for source=$source")
+                Log.w(TAG, "listenOnlineVoice: unknown voice id=$voiceId for source=$source")
                 return
             }
             selectOnlineVoice(source, voiceId)
         } else {
             setTtsSource(source)
         }
-        if (_uiState.value.ttsSource == source) {
+        if (_uiState.value.ttsSource != source) return
+        if (source in OnlineVoiceCatalog.SELECTABLE_SOURCES) {
+            val targetVoiceId = voiceId ?: run {
+                val gender = if (_uiState.value.agentGender == "f") TtsGender.FEMALE else TtsGender.MALE
+                val stored = _uiState.value.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(source, gender)]
+                OnlineVoiceCatalog.resolve(source, gender, stored).id
+            }
+            voiceSamples.play(source, targetVoiceId)
+        } else {
             ttsEngine.speak(PREVIEW_VOICE_TEXT)
         }
     }

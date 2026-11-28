@@ -149,30 +149,28 @@ fun VoiceChooser(
                                 }
                             }
                         } else null,
-                        trailing = if (ready) {
-                            {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    VoicePlayButton(
-                                        enabled = true,
+                        trailing = {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                VoicePlayButton(
+                                    enabled = true,
+                                    onClick = {
+                                        Trace.event(TraceArea.USER, "setup_voice_listen", "id" to voice.id)
+                                        onListenOffline(voice.id)
+                                    },
+                                )
+                                if (ready && onDeleteOffline != null) {
+                                    VoiceDeleteButton(
                                         onClick = {
-                                            Trace.event(TraceArea.USER, "setup_voice_listen", "id" to voice.id)
-                                            onListenOffline(voice.id)
+                                            Trace.event(TraceArea.USER, "settings_voice_delete", "id" to voice.id)
+                                            onDeleteOffline(voice.id)
                                         },
                                     )
-                                    if (onDeleteOffline != null) {
-                                        VoiceDeleteButton(
-                                            onClick = {
-                                                Trace.event(TraceArea.USER, "settings_voice_delete", "id" to voice.id)
-                                                onDeleteOffline(voice.id)
-                                            },
-                                        )
-                                    }
                                 }
                             }
-                        } else null,
+                        },
                     )
                 }
             }
