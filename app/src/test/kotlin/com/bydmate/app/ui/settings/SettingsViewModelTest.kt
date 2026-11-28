@@ -206,6 +206,7 @@ class SettingsViewModelTest {
     // --- Factory ---
 
     private lateinit var settingsDao: FakeSettingsDao
+    private lateinit var settingsRepo: SettingsRepository
 
     // Tariff fixture: fields rather than factory parameters, the factory is long enough.
     private var exportCostCalculator: com.bydmate.app.domain.cost.CostCalculator? = null
@@ -271,7 +272,7 @@ class SettingsViewModelTest {
         val ctx: Context = ApplicationProvider.getApplicationContext()
 
         settingsDao = FakeSettingsDao()
-        val settingsRepo = SettingsRepository(settingsDao, mockk<LocalePreferences>(relaxed = true))
+        settingsRepo = SettingsRepository(settingsDao, mockk<LocalePreferences>(relaxed = true))
 
         val tripDao = object : StubTripDao() {
             override fun getAll(): Flow<List<TripEntity>> = flowOf(emptyList())
@@ -2330,5 +2331,74 @@ class SettingsViewModelTest {
         vm.disconnectTelegramBackup()
         testDispatcher.scheduler.advanceUntilIdle()
         assertFalse(vm.uiState.value.lastLogSent)
+    }
+
+    // --- Step 4c: custom currency ---
+
+    @Test
+    fun `saveCustomCurrency trims and persists custom currency and symbol`() = runTest {
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.saveCustomCurrency("  сомони ")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(SettingsRepository.CUSTOM_CURRENCY_CODE, vm.uiState.value.currency)
+        assertEquals("сомони", vm.uiState.value.currencySymbol)
+        assertEquals(
+            SettingsRepository.Currency(SettingsRepository.CUSTOM_CURRENCY_CODE, "сомони"),
+            settingsRepo.getCurrency(),
+        )
+    }
+
+    @Test
+    fun `saveCustomCurrency ignores blank input and leaves state and storage unchanged`() = runTest {
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.saveCurrency("RUB")
+        testDispatcher.scheduler.advanceUntilIdle()
+        val storageBefore = settingsDao.map.toMap()
+
+        vm.saveCustomCurrency("   ")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("RUB", vm.uiState.value.currency)
+        assertEquals("₽", vm.uiState.value.currencySymbol)
+        assertEquals(storageBefore, settingsDao.map)
+    }
+
+    @Test
+    fun `saveCustomCurrency caps symbol at CUSTOM_CURRENCY_MAX_CHARS in state and storage`() = runTest {
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        val longText = "abcdefghijk"
+        val expectedSymbol = longText.take(SettingsRepository.CUSTOM_CURRENCY_MAX_CHARS)
+
+        vm.saveCustomCurrency(longText)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(SettingsRepository.CUSTOM_CURRENCY_CODE, vm.uiState.value.currency)
+        assertEquals(expectedSymbol, vm.uiState.value.currencySymbol)
+        assertEquals(expectedSymbol, settingsDao.map[SettingsRepository.KEY_CURRENCY_CUSTOM])
+        assertEquals(
+            SettingsRepository.Currency(SettingsRepository.CUSTOM_CURRENCY_CODE, expectedSymbol),
+            settingsRepo.getCurrency(),
+        )
+    }
+
+    @Test
+    fun `saveCurrency switches back from custom currency to standard currency and symbol`() = runTest {
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.saveCustomCurrency("сомони")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(SettingsRepository.CUSTOM_CURRENCY_CODE, vm.uiState.value.currency)
+
+        vm.saveCurrency("RUB")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("RUB", vm.uiState.value.currency)
+        assertEquals("₽", vm.uiState.value.currencySymbol)
+        assertEquals(SettingsRepository.Currency("RUB", "₽"), settingsRepo.getCurrency())
     }
 }

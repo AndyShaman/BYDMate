@@ -3,7 +3,9 @@ package com.bydmate.app.ui.settings
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.agent.AgentOrchestrator
+import com.bydmate.app.agent.CheckStatus
 import com.bydmate.app.agent.LlmConnection
+import com.bydmate.app.agent.LlmConnectionCheck
 import com.bydmate.app.agent.LlmConnectionResolver
 import com.bydmate.app.data.backup.BackupManager
 import com.bydmate.app.data.local.EnergyDataReader
@@ -169,12 +171,14 @@ class SettingsViewModelConnectionsTest {
     // --- Factory ---
 
     private lateinit var settingsDao: FakeSettingsDao
+    private lateinit var settingsRepo: SettingsRepository
 
-    private fun buildViewModel(): SettingsViewModel {
+    private fun buildViewModel(useRealResolver: Boolean = false): SettingsViewModel {
         val ctx: Context = ApplicationProvider.getApplicationContext()
 
         settingsDao = FakeSettingsDao()
-        val settingsRepo = SettingsRepository(settingsDao, mockk<LocalePreferences>(relaxed = true))
+        settingsRepo = SettingsRepository(settingsDao, mockk<LocalePreferences>(relaxed = true))
+        val activeResolver = if (useRealResolver) LlmConnectionResolver(settingsRepo) else llmConnectionResolver
 
         val tripDao = StubTripDao()
         val tripPointDao = StubTripPointDao()
@@ -234,7 +238,7 @@ class SettingsViewModelConnectionsTest {
             windowChannelStore = windowChannelStore,
             helperClient = helperClient,
             helperBootstrap = helperBootstrap,
-            llmConnectionResolver = llmConnectionResolver,
+            llmConnectionResolver = activeResolver,
             energyDataDeadDetector = energyDataDeadDetector,
             hudController = mockk(relaxed = true),
             fidPushChannel = mockk(relaxed = true),
@@ -275,7 +279,7 @@ class SettingsViewModelConnectionsTest {
             helperClient = helperClient,
             helperBootstrap = helperBootstrap,
             agentOrchestrator = agentOrchestrator,
-            llmConnectionResolver = llmConnectionResolver,
+            llmConnectionResolver = activeResolver,
             openRouterClient = openRouterClient,
             energyDataDeadDetector = energyDataDeadDetector,
             logRecorder = logRecorder,
@@ -654,5 +658,89 @@ class SettingsViewModelConnectionsTest {
 
         assertEquals("g", vm.uiState.value.googleApiKey)
         assertTrue(vm.uiState.value.googleConfigured)
+    }
+
+    // --- Step 4c: per-connection check status ---
+
+    @Test fun `loadSettings populates connChecks for configured connection and keeps unconfigured non-Ok`() = runTest {
+        val vm = buildViewModel(useRealResolver = true)
+        settingsDao.map[SettingsRepository.KEY_OPENROUTER_API_KEY] = "sk-or-test"
+        settingsDao.map[SettingsRepository.KEY_OPENROUTER_MODEL] = "openai/gpt-4o-mini"
+        val fixedAt = 1_700_000_000_000L
+        val checker = LlmConnectionCheck(LlmConnectionResolver(settingsRepo), openRouterClient, settingsRepo) { fixedAt }
+        checker.markChecked(LlmConnectionResolver.ID_OPENROUTER, true)
+
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(
+            CheckStatus.Ok(fixedAt),
+            vm.uiState.value.connChecks[LlmConnectionResolver.ID_OPENROUTER],
+        )
+        val googleStatus = vm.uiState.value.connChecks[LlmConnectionResolver.ID_GOOGLE]
+        assertTrue(googleStatus == null || googleStatus == CheckStatus.Unchecked)
+    }
+
+    @Test fun `testConnection updates connChecks to Ok on success and Failed on network error`() = runTest {
+        val vm = buildViewModel(useRealResolver = true)
+        settingsDao.map[SettingsRepository.KEY_OPENROUTER_API_KEY] = "sk-or-test"
+        settingsDao.map[SettingsRepository.KEY_OPENROUTER_MODEL] = "openai/gpt-4o-mini"
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val message = JSONObject().put("role", "assistant").put("content", "готов")
+        coEvery {
+            openRouterClient.chatRaw(
+                LlmConnectionResolver.OPENROUTER_BASE_URL,
+                "sk-or-test",
+                "openai/gpt-4o-mini",
+                any<JSONArray>(),
+                null,
+            )
+        } returns Result.success(message)
+
+        vm.testConnection(LlmConnectionResolver.ID_OPENROUTER)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.connChecks[LlmConnectionResolver.ID_OPENROUTER] is CheckStatus.Ok)
+
+        coEvery {
+            openRouterClient.chatRaw(
+                LlmConnectionResolver.OPENROUTER_BASE_URL,
+                "sk-or-test",
+                "openai/gpt-4o-mini",
+                any<JSONArray>(),
+                null,
+            )
+        } returns Result.failure(java.io.IOException("network error"))
+
+        vm.testConnection(LlmConnectionResolver.ID_OPENROUTER)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.connChecks[LlmConnectionResolver.ID_OPENROUTER] is CheckStatus.Failed)
+    }
+
+    @Test fun `reloadConnections invalidates connChecks when key changes in storage and picks up new markChecked`() = runTest {
+        val vm = buildViewModel(useRealResolver = true)
+        settingsDao.map[SettingsRepository.KEY_OPENROUTER_API_KEY] = "sk-or-old"
+        settingsDao.map[SettingsRepository.KEY_OPENROUTER_MODEL] = "openai/gpt-4o-mini"
+        val oldAt = 1_700_000_000_000L
+        LlmConnectionCheck(LlmConnectionResolver(settingsRepo), openRouterClient, settingsRepo) { oldAt }
+            .markChecked(LlmConnectionResolver.ID_OPENROUTER, true)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(CheckStatus.Ok(oldAt), vm.uiState.value.connChecks[LlmConnectionResolver.ID_OPENROUTER])
+
+        // Key changes in storage behind the ViewModel's back (as KeyIntake does).
+        settingsDao.map[SettingsRepository.KEY_OPENROUTER_API_KEY] = "sk-or-new"
+        vm.reloadConnections()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(CheckStatus.Unchecked, vm.uiState.value.connChecks[LlmConnectionResolver.ID_OPENROUTER])
+
+        val newAt = 1_700_000_123_000L
+        LlmConnectionCheck(LlmConnectionResolver(settingsRepo), openRouterClient, settingsRepo) { newAt }
+            .markChecked(LlmConnectionResolver.ID_OPENROUTER, true)
+        vm.reloadConnections()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(CheckStatus.Ok(newAt), vm.uiState.value.connChecks[LlmConnectionResolver.ID_OPENROUTER])
     }
 }

@@ -6,6 +6,7 @@ import com.bydmate.app.data.autoservice.AdbConnectFailure
 import com.bydmate.app.data.autoservice.AdbOnDeviceClient
 import com.bydmate.app.data.local.HistoryImporter
 import com.bydmate.app.data.local.LocalePreferences
+import com.bydmate.app.data.local.dao.FakeSettingsDao
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.data.repository.TripRepository
 import com.bydmate.app.ui.widget.WidgetController
@@ -61,8 +62,8 @@ class WelcomeViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun viewModel() =
-        WelcomeViewModel(ctx, settingsRepository, localePreferences, tripRepository, historyImporter, adbClient)
+    private fun viewModel(repo: SettingsRepository = settingsRepository) =
+        WelcomeViewModel(ctx, repo, localePreferences, tripRepository, historyImporter, adbClient)
 
     @Test
     fun `steps start at 1, stop at TOTAL_STEPS and never go below 1`() {
@@ -192,5 +193,48 @@ class WelcomeViewModelTest {
         coVerify { settingsRepository.setString(SettingsRepository.KEY_DC_TARIFF, "20") }
         coVerify(exactly = 0) { settingsRepository.setString(SettingsRepository.KEY_TRIP_COST_TARIFF, any()) }
         assertTrue(vm.uiState.value.isComplete)
+    }
+
+    // --- Step 4c: custom currency ---
+
+    @Test
+    fun `setCustomCurrency sets custom code, symbol and currencyTouched, and survives setLanguage`() {
+        val vm = viewModel()
+        vm.setCustomCurrency("сомони")
+
+        assertEquals(SettingsRepository.CUSTOM_CURRENCY_CODE, vm.uiState.value.currency)
+        assertEquals("сомони", vm.uiState.value.currencySymbol)
+        assertTrue(vm.uiState.value.currencyTouched)
+
+        vm.setLanguage("zh")
+
+        assertEquals(SettingsRepository.CUSTOM_CURRENCY_CODE, vm.uiState.value.currency)
+        assertEquals("сомони", vm.uiState.value.currencySymbol)
+        assertTrue(vm.uiState.value.currencyTouched)
+    }
+
+    @Test
+    fun `startBydMate saves custom currency symbol so repository getCurrency returns it`() = runTest(testDispatcher) {
+        val realRepo = SettingsRepository(FakeSettingsDao(), localePreferences)
+        val vm = viewModel(realRepo)
+        vm.setCustomCurrency("сомони")
+
+        vm.startBydMate()
+        advanceUntilIdle()
+
+        assertEquals(
+            SettingsRepository.Currency(SettingsRepository.CUSTOM_CURRENCY_CODE, "сомони"),
+            realRepo.getCurrency(),
+        )
+    }
+
+    @Test
+    fun `setCustomCurrency ignores blank input and leaves state unchanged`() {
+        val vm = viewModel()
+        val before = vm.uiState.value
+
+        vm.setCustomCurrency("  ")
+
+        assertEquals(before, vm.uiState.value)
     }
 }
