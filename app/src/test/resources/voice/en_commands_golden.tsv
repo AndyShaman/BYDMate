@@ -1,0 +1,476 @@
+utterance	expected	category	danger
+open the window	主驾打开100	windows	danger
+roll down the window	主驾打开100	windows	danger
+Open the driver's window.	主驾打开100	windows	danger
+lower my window	主驾打开100	windows	danger
+Open the front left window 100%.	主驾打开100	windows	danger
+open the driver's window all the way	主驾打开100	windows	danger
+close the window	主驾打开0	windows	
+roll up the window	主驾打开0	windows	
+Close my window.	主驾打开0	windows	
+Set the window to 0%.	主驾打开0	windows	
+open the window halfway	主驾半开	windows	danger
+Open the window 50%.	主驾半开	windows	danger
+roll down the driver's window to 50 percent	主驾半开	windows	danger
+open the window three quarters	主驾半开	windows	danger
+open the window to 80 percent	主驾半开	windows	danger
+crack the window	主驾通风	windows	danger
+open the window a little	主驾通风	windows	danger
+open the window slightly	主驾通风	windows	danger
+Open the window 25%.	主驾通风	windows	danger
+open the window to 30 percent	主驾通风	windows	danger
+open the window a quarter	主驾通风	windows	danger
+open the driver's window a third	主驾通风	windows	danger
+open the window to 10 percent	主驾通风	windows	danger
+open the passenger window	副驾打开100	windows	danger
+roll down the front right window	副驾打开100	windows	danger
+Open the passenger's window.	副驾打开100	windows	danger
+close the passenger window	副驾打开0	windows	
+roll up the front right window	副驾打开0	windows	
+open the passenger window halfway	副驾半开	windows	danger
+Open the passenger window 50%.	副驾半开	windows	danger
+crack the passenger window	副驾通风	windows	danger
+open the passenger window to 30%	副驾通风	windows	danger
+open the passenger window a little	副驾通风	windows	danger
+open the rear left window	后左打开100	windows	danger
+open the left window	后左打开100	windows	danger
+close the rear left window	后左打开0	windows	
+roll up the left window	后左打开0	windows	
+crack the left window	后左通风	windows	danger
+open the rear left window a bit	后左通风	windows	danger
+open the rear right window	后右打开100	windows	danger
+open the right window	后右打开100	windows	danger
+open all the windows	车窗全开	windows	danger
+roll down all windows	车窗全开	windows	danger
+Open the windows 100%.	车窗全开	windows	danger
+close all the windows	车窗关闭	windows	
+roll up all windows	车窗关闭	windows	
+Close the windows.	车窗关闭	windows	
+open all windows halfway	车窗半开	windows	danger
+Open the windows 50%.	车窗半开	windows	danger
+open the windows to three quarters	车窗半开	windows	danger
+crack all the windows	车窗通风	windows	danger
+vent the windows	车窗通风	windows	danger
+Open the windows 25%.	车窗通风	windows	danger
+open the front windows	前排车窗全开	windows	danger
+roll down the front windows	前排车窗全开	windows	danger
+close the front windows	前排车窗关闭	windows	
+close the driver and passenger windows	前排车窗关闭	windows	
+vent the front windows	前排车窗通风	windows	danger
+crack the front windows	前排车窗通风	windows	danger
+open the rear windows	后排车窗全开	windows	danger
+open the back windows	后排车窗全开	windows	danger
+open the rear windows halfway	后排车窗半开	windows	danger
+Open the back windows 50%.	后排车窗半开	windows	danger
+vent the rear windows	后排车窗通风	windows	danger
+crack the back windows	后排车窗通风	windows	danger
+turn on vent mode	车窗通风+天窗通风	windows	danger
+vent mode	车窗通风+天窗通风	windows	danger
+turn off vent mode	车窗关闭+天窗打开0	windows	
+close all windows and the sunroof	车窗关闭+天窗打开0	windows	
+open all windows except the driver's	副驾打开100+后左打开100+后右打开100	windows	danger
+open the windows except my window	副驾打开100+后左打开100+后右打开100	windows	danger
+close all windows except the driver's	副驾打开0+后左打开0+后右打开0	windows	
+close the windows except the front left	副驾打开0+后左打开0+后右打开0	windows	
+crack all windows except mine	副驾通风+后左通风+后右通风	windows	danger
+open the windows slightly except the driver's	副驾通风+后左通风+后右通风	windows	danger
+open all windows except the passenger's	主驾打开100+后左打开100+后右打开100	windows	danger
+open the windows except the front right	主驾打开100+后左打开100+后右打开100	windows	danger
+open all windows except the rear ones	主驾打开100+副驾打开100	windows	danger
+open the windows except the back windows	主驾打开100+副驾打开100	windows	danger
+close all windows except the rear left and rear right	主驾打开0+副驾打开0	windows	
+close the windows except the back left and back right	主驾打开0+副驾打开0	windows	
+open all windows except the driver and passenger windows	后左打开100+后右打开100	windows	danger
+open the windows except the front ones	后左打开100+后右打开100	windows	danger
+close all windows except the driver and passenger windows	后左打开0+后右打开0	windows	
+close the windows except the front ones	后左打开0+后右打开0	windows	
+open the sunroof	天窗打开100	sunroof	danger
+open the sunroof all the way	天窗打开100	sunroof	danger
+Open the sunroof completely.	天窗打开100	sunroof	danger
+close the sunroof	天窗打开0	sunroof	
+Shut the sunroof.	天窗打开0	sunroof	
+open the sunroof halfway	天窗打开50	sunroof	danger
+Open the sunroof 50%.	天窗打开50	sunroof	danger
+open the sunroof to 80 percent	天窗打开50	sunroof	danger
+tilt the sunroof	天窗通风	sunroof	danger
+crack the sunroof	天窗通风	sunroof	danger
+open the sunroof a little	天窗通风	sunroof	danger
+Open the sunroof 30%.	天窗通风	sunroof	danger
+open the sunroof to 7%	天窗通风	sunroof	danger
+open the sunshade	遮阳帘打开	sunroof	
+Open the sunroof shade.	遮阳帘打开	sunroof	
+close the sunshade	遮阳帘关闭	sunroof	
+Close the sunroof shade.	遮阳帘关闭	sunroof	
+open all windows and the sunroof	车窗全开+天窗打开100	sunroof	danger
+open the windows and sunroof	车窗全开+天窗打开100	sunroof	danger
+open the sunroof and all windows	天窗打开100+车窗全开	sunroof	danger
+open the sunroof and the windows	天窗打开100+车窗全开	sunroof	danger
+open the sunroof and close the windows	天窗打开100+车窗关闭	sunroof	danger
+open the sunroof and close all windows	天窗打开100+车窗关闭	sunroof	danger
+close the sunroof and also the windows	天窗打开0+车窗关闭	sunroof	
+close the sunroof and the windows	天窗打开0+车窗关闭	sunroof	
+close the sunroof and sunshade	天窗打开0+遮阳帘关闭	sunroof	
+close the sunroof and the shade	天窗打开0+遮阳帘关闭	sunroof	
+open the driver's window and close the sunroof	主驾打开100+天窗打开0	sunroof	danger
+roll down my window and close the sunroof	主驾打开100+天窗打开0	sunroof	danger
+turn on seat heating	主驾座椅加热1档	seats	
+turn on the driver's seat heater	主驾座椅加热1档	seats	
+Set driver seat heating to level 2.	主驾座椅加热2档	seats	
+driver seat heat level two	主驾座椅加热2档	seats	
+Set driver seat heating to level 3.	主驾座椅加热3档	seats	
+driver seat heat max	主驾座椅加热3档	seats	
+turn off seat heating	主驾座椅加热关闭	seats	
+turn off the driver's seat heater	主驾座椅加热关闭	seats	
+turn on passenger seat heating	副驾座椅加热1档	seats	
+heat the passenger seat	副驾座椅加热1档	seats	
+Set passenger seat heating to level 2.	副驾座椅加热2档	seats	
+passenger seat heat level two	副驾座椅加热2档	seats	
+Set passenger seat heating to level 3.	副驾座椅加热3档	seats	
+passenger seat heat max	副驾座椅加热3档	seats	
+turn off passenger seat heating	副驾座椅加热关闭	seats	
+turn off the passenger seat heater	副驾座椅加热关闭	seats	
+turn on front seat heating	主驾座椅加热1档+副驾座椅加热1档	seats	
+turn on heating for both seats	主驾座椅加热1档+副驾座椅加热1档	seats	
+turn off front seat heating	主驾座椅加热关闭+副驾座椅加热关闭	seats	
+turn off heating for all seats	主驾座椅加热关闭+副驾座椅加热关闭	seats	
+turn on seat ventilation	主驾座椅通风1档	seats	
+turn on the driver's seat cooling	主驾座椅通风1档	seats	
+Set driver seat ventilation to level 2.	主驾座椅通风2档	seats	
+driver seat cooling level two	主驾座椅通风2档	seats	
+Set driver seat ventilation to level 3.	主驾座椅通风3档	seats	
+driver seat ventilation max	主驾座椅通风3档	seats	
+turn off seat ventilation	主驾座椅通风关闭	seats	
+turn off the driver's seat cooling	主驾座椅通风关闭	seats	
+turn on passenger seat ventilation	副驾座椅通风1档	seats	
+cool the passenger seat	副驾座椅通风1档	seats	
+Set passenger seat ventilation to level 2.	副驾座椅通风2档	seats	
+passenger seat cooling level two	副驾座椅通风2档	seats	
+Set passenger seat ventilation to level 3.	副驾座椅通风3档	seats	
+passenger seat ventilation max	副驾座椅通风3档	seats	
+turn on ventilation for all seats	主驾座椅通风1档+副驾座椅通风1档	seats	
+turn on front seat cooling	主驾座椅通风1档+副驾座椅通风1档	seats	
+set both seats ventilation to max	主驾座椅通风3档+副驾座椅通风3档	seats	
+front seat cooling level 3	主驾座椅通风3档+副驾座椅通风3档	seats	
+turn off ventilation for all seats	主驾座椅通风关闭+副驾座椅通风关闭	seats	
+turn off front seat cooling	主驾座椅通风关闭+副驾座椅通风关闭	seats	
+turn on steering wheel and seat heating	方向盘加热+主驾座椅加热1档+副驾座椅加热1档	seats	
+heat the steering wheel and seats	方向盘加热+主驾座椅加热1档+副驾座椅加热1档	seats	
+Turn on the A/C.	自动空调	climate	
+turn on climate control	自动空调	climate	
+Turn off the A/C.	关闭空调	climate	
+turn off climate control	关闭空调	climate	
+Turn on auto A/C.	自动空调+空调自动	climate	
+set climate to auto	自动空调+空调自动	climate	
+turn on cabin ventilation	打开空调通风	climate	
+turn on fresh air ventilation	打开空调通风	climate	
+turn on air recirculation	内循环	climate	
+enable recirculation	内循环	climate	
+turn off air recirculation	外循环	climate	
+disable recirculation	外循环	climate	
+turn on windshield defrost	吹前挡	climate	
+turn on the front defroster	吹前挡	climate	
+turn off windshield defrost	关闭吹前挡	climate	
+turn off the front defroster	关闭吹前挡	climate	
+set airflow to face	吹面	climate	
+blow air to the face	吹面	climate	
+set airflow to face and feet	吹面吹脚	climate	
+blow air to face and feet	吹面吹脚	climate	
+set airflow to feet	吹脚	climate	
+blow air to the feet	吹脚	climate	
+set airflow to feet and windshield	吹脚除霜	climate	
+blow air to feet and windshield	吹脚除霜	climate	
+set airflow to windshield	除霜	climate	
+blow air to the windshield	除霜	climate	
+Set the temperature to 21°C.	设置温度21	climate	
+set twenty one degrees	设置温度21	climate	
+Set 22°C.	设置温度22	climate	
+set the temperature to twenty two degrees	设置温度22	climate	
+Set 24°C.	设置温度24	climate	
+temperature twenty four degrees	设置温度24	climate	
+Set 25°C.	设置温度25	climate	
+set temperature to twenty five degrees	设置温度25	climate	
+Set 26°C.	设置温度26	climate	
+temperature twenty six degrees	设置温度26	climate	
+make it warmer	TEMP:+1	climate	
+I'm cold.	TEMP:+1	climate	
+warmer	TEMP:+1	climate	
+make it cooler	TEMP:-1	climate	
+It's hot in here.	TEMP:-1	climate	
+cooler	TEMP:-1	climate	
+Set fan speed to 1.	风量1	fan	
+fan speed minimum	风量1	fan	
+Set fan speed to 2.	风量2	fan	
+fan speed two	风量2	fan	
+Set fan speed to 3.	风量3	fan	
+fan speed three	风量3	fan	
+Set fan speed to 4.	风量4	fan	
+fan speed four	风量4	fan	
+Set fan speed to 5.	风量5	fan	
+fan speed five	风量5	fan	
+Set fan speed to 7.	风量7	fan	
+fan speed max	风量7	fan	
+turn on mirror heating	后视镜加热	mirrors	
+turn on heated mirrors	后视镜加热	mirrors	
+turn off mirror heating	关闭后视镜加热	mirrors	
+turn off heated mirrors	关闭后视镜加热	mirrors	
+turn on steering wheel heating	方向盘加热	steering heat	
+turn on the heated steering wheel	方向盘加热	steering heat	
+turn off steering wheel heating	关闭方向盘加热	steering heat	
+turn off the steering wheel heater	关闭方向盘加热	steering heat	
+Lock the car.	车门上锁	locks	
+lock the doors	车门上锁	locks	
+Unlock the car.	车门解锁	locks	
+unlock the doors	车门解锁	locks	
+Open the trunk.	开后备箱	locks	
+pop the trunk	开后备箱	locks	
+Close the trunk.	关后备箱	locks	
+shut the trunk	关后备箱	locks	
+Open the frunk.	前备箱打开	locks	
+open the front trunk	前备箱打开	locks	
+Close the frunk.	前备箱关闭	locks	
+close the front trunk	前备箱关闭	locks	
+open the frunk and close the windows	前备箱打开+车窗关闭	locks	
+open the front trunk and close all windows	前备箱打开+车窗关闭	locks	
+turn up the volume	VOL:+1	media	
+Louder.	VOL:+1	media	
+turn down the volume	VOL:-1	media	
+Quieter.	VOL:-1	media	
+Set volume to 10%.	VOL:10	media	
+volume ten	VOL:10	media	
+Set the volume to 20.	VOL:20	media	
+volume twenty	VOL:20	media	
+Set volume to 50%.	VOL:50	media	
+volume fifty	VOL:50	media	
+mute the sound	VOL:mute	media	
+Mute.	VOL:mute	media	
+unmute the sound	VOL:unmute	media	
+Unmute.	VOL:unmute	media	
+play Yandex Music	MUSIC	media	
+open Yandex Music	MUSIC	media	
+Yandex Music	MUSIC	media	
+turn on ambient lighting	氛围灯打开	misc	
+turn on ambient light	氛围灯打开	misc	
+turn off ambient lighting	氛围灯关闭	misc	
+turn off ambient light	氛围灯关闭	misc	
+turn on interior lights	打开车内灯	misc	
+turn on the cabin light	打开车内灯	misc	
+turn off interior lights	关闭车内灯	misc	
+turn off the cabin light	关闭车内灯	misc	
+turn on DRL	打开日行灯	misc	
+turn on daytime running lights	打开日行灯	misc	
+turn off DRL	关闭日行灯	misc	
+turn off daytime running lights	关闭日行灯	misc	
+Turn on the HUD.	打开抬头显示	hud	
+turn on head up display	打开抬头显示	hud	
+Turn off the HUD.	关闭抬头显示	hud	
+turn off head up display	关闭抬头显示	hud	
+turn off the HUD and turn off steering wheel heating	关闭抬头显示+关闭方向盘加热	hud	
+turn off head up display and also turn off steering wheel heat	关闭抬头显示+关闭方向盘加热	hud	
+let's go home	NAVIGATE:home	navigation	
+drive home	NAVIGATE:home	navigation	
+let's go to work	NAVIGATE:work	navigation	
+drive to work	NAVIGATE:work	navigation	
+build route home	ROUTE:home	navigation	
+route home	ROUTE:home	navigation	
+build route to work	ROUTE:work	navigation	
+route to work	ROUTE:work	navigation	
+open navigation	OPEN_NAVIGATOR	navigation	
+launch the navigator	OPEN_NAVIGATOR	navigation	
+Navigation.	OPEN_NAVIGATOR	navigation	
+raise the spoiler	打开尾翼	spoiler	
+open the spoiler	打开尾翼	spoiler	
+lower the spoiler	关闭尾翼	spoiler	
+close the spoiler	关闭尾翼	spoiler	
+turn on spoiler auto mode	尾翼自动模式	spoiler	
+set spoiler to auto	尾翼自动模式	spoiler	
+raise the spoiler and close the windows	打开尾翼+车窗关闭	spoiler	
+open the spoiler and close all windows	打开尾翼+车窗关闭	spoiler	
+eco mode	ECO模式	drive mode	
+turn on eco mode	ECO模式	drive mode	
+normal mode	普通模式	drive mode	
+set normal mode	普通模式	drive mode	
+sport mode	运动模式	drive mode	
+turn on sport mode	运动模式	drive mode	
+snow mode	雪地模式	drive mode	
+set snow mode	雪地模式	drive mode	
+sand mode	沙地模式	drive mode	
+turn on sand mode	沙地模式	drive mode	
+mud mode	泥地模式	drive mode	
+set mud mode	泥地模式	drive mode	
+mountain mode	山地模式	drive mode	
+turn on mountain mode	山地模式	drive mode	
+smart mode	智能模式	drive mode	
+set smart mode	智能模式	drive mode	
+What's the outside temperature?	ASK:outside_temp	questions	
+how warm is it outside	ASK:outside_temp	questions	
+What's the cabin temperature?	ASK:cabin_temp	questions	
+what is the temperature inside	ASK:cabin_temp	questions	
+what is the battery charge	ASK:soc	questions	
+What's the battery level?	ASK:soc	questions	
+What's the range?	ASK:range	questions	
+how much range do i have	ASK:range	questions	
+What's the climate set to?	ASK:ac_temp	questions	
+what temperature is the A/C set to	ASK:ac_temp	questions	
+Open the driver's window 15%.	主驾通风	windows	danger
+Open the windows 10%.	车窗通风	windows	danger
+Open the sunroof 20%.	天窗通风	sunroof	danger
+Open the front windows 100%.	前排车窗全开	windows	danger
+Close the front windows completely.	前排车窗关闭	windows	
+Heat the driver's seat.	主驾座椅加热1档	seats	
+Shut off the driver's seat heater.	主驾座椅加热关闭	seats	
+Cool the driver's seat.	主驾座椅通风1档	seats	
+Heat the steering wheel.	方向盘加热	steering heat	
+Switch off the steering wheel heater.	关闭方向盘加热	steering heat	
+Switch on mirror heating.	后视镜加热	mirrors	
+Switch off mirror heating.	关闭后视镜加热	mirrors	
+Switch on air recirculation.	内循环	climate	
+Switch off air recirculation.	外循环	climate	
+Switch on windshield defrost.	吹前挡	climate	
+Switch off windshield defrost.	关闭吹前挡	climate	
+Set the A/C to auto.	自动空调+空调自动	climate	
+Set climate to 22°C.	设置温度22	climate	
+Increase temperature.	TEMP:+1	climate	
+Decrease temperature.	TEMP:-1	climate	
+Increase volume.	VOL:+1	media	
+Decrease volume.	VOL:-1	media	
+Start Yandex Music.	MUSIC	media	
+Switch on ambient lighting.	氛围灯打开	misc	
+Switch off ambient lighting.	氛围灯关闭	misc	
+Switch on interior lights.	打开车内灯	misc	
+Switch off interior lights.	关闭车内灯	misc	
+Enable sport mode.	运动模式	drive mode	
+Enable eco mode.	ECO模式	drive mode	
+Extend the spoiler.	打开尾翼	spoiler	
+Retract the spoiler.	关闭尾翼	spoiler	
+How many degrees outside?	ASK:outside_temp	questions	
+How many degrees in the cabin?	ASK:cabin_temp	questions	
+How much battery is left?	ASK:soc	questions	
+What is the driving range?	ASK:range	questions	
+What is the A/C temperature?	ASK:ac_temp	questions	
+Navigate home.	NAVIGATE:home	navigation	
+Navigate to work.	NAVIGATE:work	navigation	
+Start the navigator.	OPEN_NAVIGATOR	navigation	
+Switch on the DRL.	打开日行灯	misc	
+Switch off the DRL.	关闭日行灯	misc	
+don't open the window	UNRECOGNIZED	windows	danger
+Do not open the driver's window.	UNRECOGNIZED	windows	danger
+never mind open the window	UNRECOGNIZED	windows	danger
+open the window if it rains	UNRECOGNIZED	windows	danger
+open the window later	UNRECOGNIZED	windows	danger
+open the window tomorrow	UNRECOGNIZED	windows	danger
+we will open the windows soon	UNRECOGNIZED	windows	danger
+I am opening the window	UNRECOGNIZED	windows	danger
+would have opened the window	UNRECOGNIZED	windows	danger
+is the window open	UNRECOGNIZED	windows	danger
+is the window closed	UNRECOGNIZED	windows	danger
+the window is open	UNRECOGNIZED	windows	danger
+open the window 5 percent	UNRECOGNIZED	windows	danger
+Open the passenger window 5%.	UNRECOGNIZED	windows	danger
+open the window to 9 percent	UNRECOGNIZED	windows	danger
+open the window to 0 percent	UNRECOGNIZED	windows	danger
+open the window five centimeters	UNRECOGNIZED	windows	danger
+open the window an inch	UNRECOGNIZED	windows	danger
+open the window a finger width	UNRECOGNIZED	windows	danger
+open the window completely halfway	UNRECOGNIZED	windows	danger
+open the window max minimum	UNRECOGNIZED	windows	danger
+open two windows	UNRECOGNIZED	windows	danger
+open the third window	UNRECOGNIZED	windows	danger
+open the driver's rear window	UNRECOGNIZED	windows	danger
+open the left and right windows	UNRECOGNIZED	windows	danger
+open all left windows	UNRECOGNIZED	windows	danger
+open the windows except	UNRECOGNIZED	windows	danger
+close the windows except	UNRECOGNIZED	windows	danger
+open the windows except the window	UNRECOGNIZED	windows	danger
+open the windows except front left and right	UNRECOGNIZED	windows	danger
+close the windows slightly	UNRECOGNIZED	windows	danger
+open the rear ones	UNRECOGNIZED	windows	
+close everything	UNRECOGNIZED	windows	
+windows	UNRECOGNIZED	windows	danger
+close the windows and doors	UNRECOGNIZED	windows	danger
+wait and open the windows	UNRECOGNIZED	windows	danger
+open close the window	UNRECOGNIZED	windows	danger
+open the window to	UNRECOGNIZED	windows	danger
+open the window in the cabin	UNRECOGNIZED	windows	danger
+open the window side	UNRECOGNIZED	windows	danger
+don't open the sunroof	UNRECOGNIZED	sunroof	danger
+Do not open the sunroof.	UNRECOGNIZED	sunroof	danger
+cancel open the sunroof	UNRECOGNIZED	sunroof	danger
+open the sunroof 5 percent	UNRECOGNIZED	sunroof	danger
+Open the sunroof 4%.	UNRECOGNIZED	sunroof	danger
+open the sunroof two inches	UNRECOGNIZED	sunroof	danger
+open the sunroof later	UNRECOGNIZED	sunroof	danger
+I opened the sunroof yesterday	UNRECOGNIZED	sunroof	danger
+open the windows and sunroof halfway	UNRECOGNIZED	sunroof	danger
+open the sunroof halfway and the windows	UNRECOGNIZED	sunroof	danger
+open the sunroof except the shade	UNRECOGNIZED	sunroof	danger
+no close the sunroof	UNRECOGNIZED	sunroof	danger
+set seat heating to level 5	UNRECOGNIZED	seats	
+turn on rear seat heating	UNRECOGNIZED	seats	
+turn on the driver's right seat heating	UNRECOGNIZED	seats	
+turn on seat heating to 3 percent	UNRECOGNIZED	seats	
+turn on heating for all seats except passenger	UNRECOGNIZED	seats	
+turn off steering wheel heat and seat heat	UNRECOGNIZED	seats	
+turn off driver seat heat and passenger seat heat	UNRECOGNIZED	seats	
+set 72°F	UNRECOGNIZED	climate	
+Set the temperature to 72°F.	UNRECOGNIZED	climate	
+Set 22.5°C.	UNRECOGNIZED	climate	
+set temperature to 22.5 degrees	UNRECOGNIZED	climate	
+Set the temperature to 40°C.	UNRECOGNIZED	climate	
+set temperature to 14 degrees	UNRECOGNIZED	climate	
+make it 2 degrees warmer	UNRECOGNIZED	climate	
+Turn on the A/C to 22°C.	UNRECOGNIZED	climate	
+I am not cold	UNRECOGNIZED	climate	
+not hot	UNRECOGNIZED	climate	
+cold wind from the window	UNRECOGNIZED	climate	danger
+hot and cold	UNRECOGNIZED	climate	
+temperature	UNRECOGNIZED	climate	
+set fan speed to 10	UNRECOGNIZED	fan	
+turn on the fan	UNRECOGNIZED	fan	
+turn off the fan	UNRECOGNIZED	fan	
+stronger fan	UNRECOGNIZED	fan	
+fold the mirrors	UNRECOGNIZED	mirrors	
+turn on mirror cooling	UNRECOGNIZED	mirrors	
+turn on steering wheel cooling	UNRECOGNIZED	steering heat	
+turn the steering wheel left	UNRECOGNIZED	steering heat	
+steering wheel heat	UNRECOGNIZED	steering heat	
+close the door	UNRECOGNIZED	locks	
+open the door	UNRECOGNIZED	locks	
+open the doors	UNRECOGNIZED	locks	
+is the car unlocked	UNRECOGNIZED	locks	
+crack the trunk	UNRECOGNIZED	locks	
+open the trunk halfway	UNRECOGNIZED	locks	
+crack the front trunk	UNRECOGNIZED	locks	
+we will open the trunk tomorrow	UNRECOGNIZED	locks	
+open the front and rear trunk	UNRECOGNIZED	locks	
+play music	UNRECOGNIZED	media	
+turn off music	UNRECOGNIZED	media	
+play Spotify	UNRECOGNIZED	media	
+next track	UNRECOGNIZED	media	
+pause	UNRECOGNIZED	media	
+turn volume up by 5	UNRECOGNIZED	media	
+What's the weather?	UNRECOGNIZED	misc	
+What time is it?	UNRECOGNIZED	misc	
+call mom	UNRECOGNIZED	misc	
+tell me a joke	UNRECOGNIZED	misc	
+open settings	UNRECOGNIZED	misc	
+open YouTube	UNRECOGNIZED	misc	
+turn on the radio	UNRECOGNIZED	misc	
+turn on hazard lights	UNRECOGNIZED	misc	
+turn off headlights	UNRECOGNIZED	misc	
+never mind	UNRECOGNIZED	misc	
+close the cup holder	UNRECOGNIZED	misc	
+turn off the agent	UNRECOGNIZED	misc	
+What's the weather outside?	UNRECOGNIZED	questions	
+Where is the nearest charger?	UNRECOGNIZED	questions	
+Will the battery last until home?	UNRECOGNIZED	questions	
+How many kilometers left?	UNRECOGNIZED	questions	
+How many degrees?	UNRECOGNIZED	questions	
+what is the battery charge and close the windows	UNRECOGNIZED	questions	danger
+turn on projection	UNRECOGNIZED	hud	
+turn off projection on the cluster	UNRECOGNIZED	hud	
+home	UNRECOGNIZED	navigation	
+let's go to the store	UNRECOGNIZED	navigation	
+turn off spoiler auto mode	UNRECOGNIZED	spoiler	
+raise the spoiler halfway	UNRECOGNIZED	spoiler	
+turn off sport mode	UNRECOGNIZED	drive mode	
+close the windows and sport mode	UNRECOGNIZED	drive mode	danger
