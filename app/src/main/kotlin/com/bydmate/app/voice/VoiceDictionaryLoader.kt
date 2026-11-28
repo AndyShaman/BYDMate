@@ -30,7 +30,10 @@ private val NAME = Regex("[a-z0-9_]+")
 private class TemplateLine(val options: List<List<Node>>, val def: DictTemplate)
 
 /** Reads the dictionary text (format in the resource header) and expands it into phrases. */
-internal class VoiceDictionaryLoader(text: String) {
+internal class VoiceDictionaryLoader(
+    text: String,
+    private val pack: VoiceLangPack = VoiceLangPack.RU,
+) {
 
     private val rules = HashMap<String, List<List<Node>>>()
     private val slots = HashMap<String, List<SlotGroup>>()
@@ -72,7 +75,7 @@ internal class VoiceDictionaryLoader(text: String) {
             val arrow = template.indexOf("=>")
             require(arrow > 0) { "$where: no \"=>\" in \"$body\"" }
             val output = CommandExpr.parse(template.substring(arrow + 2).trim())
-            val options = SyntaxReader(template.substring(0, arrow), where).read()
+            val options = SyntaxReader(template.substring(0, arrow), where, pack).read()
             templates.add(TemplateLine(options, DictTemplate(line, solo, output)))
             return
         }
@@ -81,7 +84,7 @@ internal class VoiceDictionaryLoader(text: String) {
         require(name !in rules && name !in slots) { "$where: \"$name\" defined twice" }
         val rest = body.substringAfter(':').trim()
         when (head) {
-            "rule" -> rules[name] = SyntaxReader(rest, where).read()
+            "rule" -> rules[name] = SyntaxReader(rest, where, pack).read()
             "range" -> slots[name] = listOf(SlotGroup(null, emptyList(), listOf(range(rest, where))))
             else -> slots[name] = splitTop(rest, ';').map { readGroup(it, where) }
         }
@@ -94,7 +97,7 @@ internal class VoiceDictionaryLoader(text: String) {
         require(value.isNotEmpty() && value.none(Char::isWhitespace)) { "$where: bad list value \"$value\"" }
         val forms = splitTop(group.substring(0, arrow), '|').map { it.trim() }
         val (ranges, phrases) = forms.partition { RANGE.matches(it) }
-        return SlotGroup(value, phrases.flatMap { SyntaxReader(it, where).read() }, ranges.map { range(it, where) })
+        return SlotGroup(value, phrases.flatMap { SyntaxReader(it, where, pack).read() }, ranges.map { range(it, where) })
     }
 
     private fun expand(seq: List<Node>): List<Part> =
@@ -177,7 +180,11 @@ internal class VoiceDictionaryLoader(text: String) {
 }
 
 /** Reads template syntax: words, <rule>, {slot}, [optional part], (a|b) choice, top-level a|b. */
-private class SyntaxReader(private val text: String, private val where: String) {
+private class SyntaxReader(
+    private val text: String,
+    private val where: String,
+    private val pack: VoiceLangPack,
+) {
     private var i = 0
 
     fun read(): List<List<Node>> = alternatives(null)
@@ -232,8 +239,8 @@ private class SyntaxReader(private val text: String, private val where: String) 
 
     /** Template words normalized like the utterance; a filler could never match, so it is an error. */
     private fun literal(words: CharSequence): List<Node> {
-        val tokens = VoiceNormalizer.tokens(words.toString())
-        require(tokens.none { it in VoiceDictionary.FILLERS }) { "$where: filler word in \"$words\"" }
-        return VoiceNormalizer.digits(tokens).map { Node.Word(it) }
+        val tokens = pack.tokens(words.toString())
+        require(pack.dropFillers(tokens).size == tokens.size) { "$where: filler word in \"$words\"" }
+        return pack.digits(tokens).map { Node.Word(it) }
     }
 }

@@ -61,19 +61,20 @@ class VoiceDictionary internal constructor(
         /** Politeness and address words: dropped from the utterance anywhere, never in a template. */
         val FILLERS: Set<String> = VoicePhrase.FILLERS + setOf("спасибо", "хочу", "я")
 
-        fun load(): VoiceDictionary {
-            val stream = requireNotNull(VoiceDictionary::class.java.classLoader?.getResourceAsStream(RESOURCE)) {
-                "$RESOURCE is missing"
+        fun load(pack: VoiceLangPack = VoiceLangPack.RU): VoiceDictionary {
+            val stream = requireNotNull(VoiceDictionary::class.java.classLoader?.getResourceAsStream(pack.resource)) {
+                "${pack.resource} is missing"
             }
-            return parse(stream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+            return parse(stream.bufferedReader(Charsets.UTF_8).use { it.readText() }, pack)
         }
 
         /** Throws [IllegalArgumentException] naming the line on any error in [text]. */
-        fun parse(text: String): VoiceDictionary = VoiceDictionaryLoader(text).build()
+        fun parse(text: String, pack: VoiceLangPack = VoiceLangPack.RU): VoiceDictionary =
+            VoiceDictionaryLoader(text, pack).build()
 
-        /** The words matching reads: [VoiceNormalizer.tokens] without [FILLERS], numbers as digits. */
-        fun words(text: String): List<String> =
-            VoiceNormalizer.digits(VoiceNormalizer.tokens(text).filterNot { it in FILLERS })
+        /** The words matching reads: [pack] tokens without fillers, numbers as digits. */
+        fun words(text: String, pack: VoiceLangPack = VoiceLangPack.RU): List<String> =
+            pack.words(text)
     }
 }
 

@@ -807,7 +807,7 @@ class TrackingService : Service(), LocationListener {
                 }
                 if (voiceGate.isEnabled()) {
                     continuousAsr.warmUp()
-                    com.bydmate.app.voice.NluParser.warmUp()
+                    com.bydmate.app.voice.NluParser.warmUp(voiceLang)
                 }
             }
             // TTS guard: symmetric check in its own runCatching so ASR path is unaffected.

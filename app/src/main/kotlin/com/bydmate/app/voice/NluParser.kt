@@ -23,9 +23,10 @@ sealed interface ParseResult {
 }
 
 /**
- * Offline Russian voice commands. A phrase runs only when it equals, word for word after
- * normalization, a phrase of the built-in dictionary ([VoiceDictionary]). "A и B" / "A а также B"
- * runs when every part is a dictionary command of its own; anything else is
+ * Offline voice commands for languages with a built-in dictionary ([VoiceLangPack]). A phrase
+ * runs only when it equals, word for word after normalization, a phrase of that pack's dictionary
+ * ([VoiceDictionary]). Compounds joined by the pack's joiners run when every part is a dictionary
+ * command of its own; anything else (including languages without an offline pack) is
  * [ParseResult.Unrecognized] and goes to the agent. Deterministic and pure.
  */
 object NluParser {
@@ -33,69 +34,76 @@ object NluParser {
     private const val TAG = "NluParser"
 
     // A corrupt resource must never surface as internal_error: a failed load is logged once
-    // here (by "by lazy") and every phrase after it goes to the agent instead, same as one the
+    // per pack (by lazy) and every phrase after it goes to the agent instead, same as one the
     // dictionary itself does not recognize.
-    private val dictionary: VoiceDictionary? by lazy {
+    private val dictionaries: Map<VoiceLangPack, Lazy<VoiceDictionary?>> =
+        VoiceLangPack.entries.associateWith { pack -> lazy { loadDictionary(pack) } }
+
+    private fun loadDictionary(pack: VoiceLangPack): VoiceDictionary? {
         val start = System.currentTimeMillis()
-        runCatching { VoiceDictionary.load() }
+        return runCatching { VoiceDictionary.load(pack) }
             .onSuccess {
                 val ms = System.currentTimeMillis() - start
-                Log.i(TAG, "dictionary loaded: templates=${it.templateCount} keys=${it.keyCount} in $ms ms")
+                Log.i(
+                    TAG,
+                    "dictionary loaded (${pack.language.code}): templates=${it.templateCount} keys=${it.keyCount} in $ms ms",
+                )
             }
-            .onFailure { Log.e(TAG, "dictionary failed to load", it) }
+            .onFailure { Log.e(TAG, "dictionary failed to load (${pack.language.code})", it) }
             .getOrNull()
     }
 
     /** Load the dictionary ahead of the first command so it never waits on the parse, and log a
      *  self-test so a car log settles whether it loaded without waiting for a real command. */
-    fun warmUp() {
-        val dict = dictionary
-        if (dict == null) {
-            Log.w(TAG, "self-test: dictionary unavailable")
+    fun warmUp(language: VoiceLanguage = VoiceLanguage.RU) {
+        val pack = VoiceLangPack.of(language)
+        if (pack == null) {
+            Log.i(TAG, "warm-up skipped: no offline dictionary for ${language.code}")
             return
         }
-        val result = parse("закрой люк", dict)
+        val dict = dictionaries.getValue(pack).value
+        if (dict == null) {
+            Log.w(TAG, "self-test (${language.code}): dictionary unavailable")
+            return
+        }
+        val result = parse(pack.selfTestPhrase, dict, pack)
         val summary = (result as? ParseResult.Command)?.commands?.joinToString(",") ?: result::class.simpleName
-        Log.i(TAG, "self-test: закрой люк -> $summary")
+        Log.i(TAG, "self-test: ${pack.selfTestPhrase} -> $summary")
     }
 
-    fun parse(text: String): ParseResult = parse(text, dictionary)
+    fun parse(text: String, language: VoiceLanguage = VoiceLanguage.RU): ParseResult {
+        val pack = VoiceLangPack.of(language) ?: return ParseResult.Unrecognized
+        return parse(text, dictionaries.getValue(pack).value, pack)
+    }
 
     /** [dict] is the loaded dictionary or null, exposed here so a failed load can be exercised
      *  without pointing [NluParser] at a broken resource. */
-    internal fun parse(text: String, dict: VoiceDictionary?): ParseResult {
+    internal fun parse(
+        text: String,
+        dict: VoiceDictionary?,
+        pack: VoiceLangPack = VoiceLangPack.RU,
+    ): ParseResult {
         if (dict == null) {
             // Logged per call on purpose: the load itself may have happened before a log
             // recording started, and this line is what tells a load failure from a miss.
             Log.w(TAG, "dictionary unavailable, phrase goes to the agent")
             return ParseResult.Unrecognized
         }
-        val words = VoiceDictionary.words(text)
+        val words = pack.words(text)
         if (words.isEmpty()) return ParseResult.Unrecognized
-        val result = dict.match(words) ?: compound(words, dict) ?: ParseResult.Unrecognized
+        val result = dict.match(words) ?: compound(words, dict, pack) ?: ParseResult.Unrecognized
         if (result is ParseResult.Unrecognized) Log.i(TAG, "no match: words=${words.joinToString(" ").take(80)}")
         return result
     }
 
-    /** Every part between «и» / «а также» as its commands, or null when some part is not a
-     *  command of its own (a step, the volume, a question and a verbless phrase never are). */
-    private fun compound(words: List<String>, dictionary: VoiceDictionary): ParseResult? {
-        val parts = split(words)
+    /** Every part between the pack's compound joiners as its commands, or null when some part is
+     *  not a command of its own (a step, the volume, a question and a verbless phrase never are). */
+    private fun compound(words: List<String>, dictionary: VoiceDictionary, pack: VoiceLangPack): ParseResult? {
+        val parts = pack.split(words)
         if (parts.size < 2) return null
         val commands = parts.map { part ->
             (dictionary.match(part, inCompound = true) as? ParseResult.Command)?.commands ?: return null
         }
         return ParseResult.Command(commands.flatten())
-    }
-
-    private fun split(words: List<String>): List<List<String>> {
-        val parts = mutableListOf(mutableListOf<String>())
-        var i = 0
-        while (i < words.size) {
-            val also = words[i] == "а" && words.getOrNull(i + 1) == "также"
-            if (words[i] == "и" || also) parts.add(mutableListOf()) else parts.last().add(words[i])
-            i += if (also) 2 else 1
-        }
-        return parts
     }
 }

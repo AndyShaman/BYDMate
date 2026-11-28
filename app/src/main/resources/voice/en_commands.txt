@@ -1,0 +1,357 @@
+# BYDMate built-in voice commands, English.
+#
+# A phrase runs offline only when it equals one phrase of this file, word for word. Anything
+# else goes to the cloud agent (or gets "Sorry, I didn't get that" without it). "A and B",
+# "A and also B" and "A and then B" run when every part is a command of this file on its own.
+#
+# Both the phrase and the template words are normalized the same way: lower case, apostrophes and
+# punctuation out, "°C"/"°c"/"°" -> "degrees", "%" -> "percent", "+" -> "plus", leading "-" before
+# a digit -> "minus", "A/C" -> "ac", English number words -> digits ("twenty two" -> 22).
+# Filler words (please, hey, thanks, okay, ok, the, a, an, me, just) and filler sequences (thank
+# you, can you, could you, would you, will you, i want to, i would like to, id like to) are
+# dropped from the phrase and may not appear here.
+#
+# Lines ("#" starts a comment; a line starting with a space continues the previous one):
+#   rule NAME: a|b|...                       alternatives, used as <NAME>
+#   list NAME: forms => VALUE ; forms => VALUE
+#                                            slot used as {NAME}; forms are |-separated phrases in
+#                                            template syntax or number ranges like 10..49
+#   range NAME: 16..33                       slot whose value is the number said
+#   TEMPLATE => COMMAND                      a phrase and what it runs
+#   solo TEMPLATE => COMMAND                 the same, but only as the whole phrase, never as one
+#                                            part of "A and B" (a phrase without its own verb would
+#                                            take the other part's verb there)
+# Template syntax: words, <rule>, {slot}, [optional part], (a|b) choice, a|b at the top level.
+# COMMAND: dispatch strings joined by " + ", each {slot} replaced by its value; a value of several
+# symbols "a,b" repeats the command once per symbol, in that order. Built-ins:
+#   TEMP +1, TEMP -1    cabin temperature one step up or down
+#   VOL PAYLOAD         media volume: +1, -1, mute, unmute or a level
+#   ASK QUESTION        a question answered from the car's readings, nothing runs: outside_temp,
+#                       cabin_temp, soc, range, ac_temp; a value the car does not report sends
+#                       the phrase to the agent
+#   MUSIC               Yandex Music's personal mix, as the agent's play_music starts it with no
+#                       query
+#   NAVIGATE SHORTCUT   a route to Home or Work (home, work), started
+#   ROUTE SHORTCUT      the same route, only built: the driver starts it
+#   OPEN_NAVIGATOR      the navigator chosen for routes, launched as the agent's launch_app does
+# Every template phrase is checked against app/src/test/resources/voice/en_commands_golden.tsv.
+
+# ---- Verbs ---------------------------------------------------------------------------------
+
+rule open: open|roll down|lower
+rule close: close|roll up|shut
+# Lids (sunroof, shade, trunk, frunk) only open and close: "roll down"/"roll up" say nothing clear.
+rule open_lid: open
+rule close_lid: close|shut
+rule ajar: crack|vent
+rule set: set|put
+rule on: turn on|switch on|enable
+rule off: turn off|switch off|shut off|disable
+
+# ---- How far an opening goes ---------------------------------------------------------------
+# A spoken share maps to the widest detent that does not exceed it: windows 10 (vent), 50, 100;
+# the sunroof 7 (tilt), 50, 100. Below the smallest detent nothing matches.
+
+rule full: all way|completely|fully|full|max|maximum
+rule half: halfway|half way|half
+rule little: little|bit|little bit|slightly
+rule prep: to|at|by
+rule pct_word: percent
+list frac: [to] [1] quarter|[to] [1] third => 通风 ; [to] 3 quarters => 半开
+list pct1: 10..49 => 通风 ; 50..99 => 半开 ; 100 => 打开100
+list pcts: 10..49 => 通风 ; 50..99 => 半开 ; 100 => 全开
+list set1: 0 => 打开0 ; 10..49 => 通风 ; 50..99 => 半开 ; 100 => 打开100
+list sets: 0 => 关闭 ; 10..49 => 通风 ; 50..99 => 半开 ; 100 => 全开
+list roof_pct: 7..49 => 天窗通风 ; 50..99 => 天窗打开50 ; 100 => 天窗打开100
+list roof_frac: [to] [1] quarter|[to] [1] third => 天窗通风 ; [to] 3 quarters => 天窗打开50
+
+# ---- Windows -------------------------------------------------------------------------------
+# A bare singular "window" and "my window" are the driver's; "left"/"right" alone are the rear
+# ones (the front ones are the driver's and the passenger's).
+
+list win: window|my window|driver window|drivers window|front left window => 主驾 ;
+    passenger window|passengers window|front right window => 副驾 ;
+    left window|rear left window|back left window => 后左 ;
+    right window|rear right window|back right window => 后右
+list wins: windows|all windows => 车窗 ;
+    front windows|all front windows|driver and passenger windows|drivers and passengers windows => 前排车窗 ;
+    rear windows|all rear windows|back windows|all back windows => 后排车窗
+
+# Fully open or closed.
+<open> {win} [<full>] => {win}打开100
+<open> {wins} [<full>] => {wins}全开
+<close> {win} [all way|completely|fully] => {win}打开0
+<close> {wins} [all way|completely|fully] => {wins}关闭
+
+# Halfway.
+(<open>|<close>|<ajar>|<set>) {win} [to] <half> => {win}半开
+solo {win} [to] <half> => {win}半开
+(<open>|<close>|<ajar>|<set>) {wins} [to] <half> => {wins}半开
+solo {wins} [to] <half> => {wins}半开
+
+# The vent detent: crack, vent, a little, slightly.
+<ajar> {win} [<little>] => {win}通风
+<open> {win} <little> => {win}通风
+solo {win} <little> => {win}通风
+<ajar> {wins} [<little>] => {wins}通风
+<open> {wins} <little> => {wins}通风
+solo {wins} <little> => {wins}通风
+<on> vent mode => 车窗通风 + 天窗通风
+solo vent mode => 车窗通风 + 天窗通风
+<off> vent mode => 车窗关闭 + 天窗打开0
+
+# A share by number or fraction.
+<open> {win} [<prep>] {pct1} [<pct_word>] => {win}{pct1}
+<set> {win} to {set1} [<pct_word>] => {win}{set1}
+<open> {win} {frac} => {win}{frac}
+solo {win} <prep> {pct1} [<pct_word>] => {win}{pct1}
+solo {win} {pct1} <pct_word> => {win}{pct1}
+solo {win} {frac} => {win}{frac}
+<open> {wins} [<prep>] {pcts} [<pct_word>] => {wins}{pcts}
+<set> {wins} to {sets} [<pct_word>] => {wins}{sets}
+<open> {wins} {frac} => {wins}{frac}
+solo {wins} <prep> {pcts} [<pct_word>] => {wins}{pcts}
+solo {wins} {pcts} <pct_word> => {wins}{pcts}
+solo {wins} {frac} => {wins}{frac}
+
+# Every window but some: each door that is left gets its own command.
+rule all_wins: windows|all windows
+list kept: driver [window]|drivers [window]|my window|mine|front left [window] => 副驾,后左,后右 ;
+    passenger [window]|passengers [window]|front right [window] => 主驾,后左,后右 ;
+    rear left [window]|back left [window] => 主驾,副驾,后右 ;
+    rear right [window]|back right [window] => 主驾,副驾,后左 ;
+    rear [windows|ones]|back [windows|ones]
+        |rear left [window] and rear right [window]
+        |back left [window] and back right [window] => 主驾,副驾 ;
+    front [windows|ones]|driver and passenger [windows]|drivers and passengers [windows] => 后左,后右
+<open> <all_wins> except {kept} => {kept}打开100
+<close> <all_wins> except {kept} => {kept}打开0
+<ajar> <all_wins> except {kept} => {kept}通风
+<open> <all_wins> <little> except {kept} => {kept}通风
+
+# ---- Sunroof and its shade -----------------------------------------------------------------
+
+rule roof: sunroof
+<open_lid> <roof> [<full>] => 天窗打开100
+<close_lid> <roof> [all way|completely|fully] => 天窗打开0
+(<open_lid>|<close_lid>|<ajar>|<set>) <roof> [to] <half> => 天窗打开50
+solo <roof> [to] <half> => 天窗打开50
+(<ajar>|tilt) <roof> [<little>] => 天窗通风
+<open_lid> <roof> <little> => 天窗通风
+solo <roof> <little> => 天窗通风
+<open_lid> <roof> [<prep>] {roof_pct} [<pct_word>] => {roof_pct}
+<open_lid> <roof> {roof_frac} => {roof_frac}
+rule shade: sunshade|sunroof shade|shade
+<open_lid> (sunshade|sunroof shade) => 遮阳帘打开
+<close_lid> (sunshade|sunroof shade) => 遮阳帘关闭
+
+# Windows and the sunroof together.
+<open_lid> <all_wins> (and|and also) <roof> => 车窗全开 + 天窗打开100
+<open_lid> <roof> (and|and also) <all_wins> => 天窗打开100 + 车窗全开
+<close_lid> <all_wins> (and|and also) <roof> => 车窗关闭 + 天窗打开0
+<close_lid> <roof> (and|and also) <all_wins> => 天窗打开0 + 车窗关闭
+<close_lid> <roof> (and|and also) <shade> => 天窗打开0 + 遮阳帘关闭
+
+# ---- Seats ---------------------------------------------------------------------------------
+# A seat without a side is the driver's; left-hand drive means left is driver and right is
+# passenger. Levels 1..3; "max"/"maximum" is 3. Verbless seat phrases are solo so "turn off
+# X and seat heat" never turns seat heating on.
+
+rule heat_noun: heating|heat|heater
+rule cool_noun: ventilation|cooling
+list seat_pre: seat|my seat|driver seat|drivers seat|front left seat|left seat => 主驾 ;
+    passenger seat|passengers seat|front right seat|right seat => 副驾 ;
+    front seat|front seats|both seats|all seats => 主驾,副驾
+list seat_for: driver seat|drivers seat|front left seat|left seat => 主驾 ;
+    passenger seat|passengers seat|front right seat|right seat => 副驾 ;
+    front seats|both seats|all seats => 主驾,副驾
+list seat_lvl: [to] [level] 1|[to] min|[to] minimum => 1 ;
+    [to] [level] 2 => 2 ;
+    [to] [level] 3|[to] max|[to] maximum => 3
+
+<on> {seat_pre} <heat_noun> => {seat_pre}座椅加热1档
+<on> <heat_noun> for {seat_for} => {seat_for}座椅加热1档
+heat {seat_pre} => {seat_pre}座椅加热1档
+(<on>|<set>) {seat_pre} <heat_noun> {seat_lvl} => {seat_pre}座椅加热{seat_lvl}档
+(<on>|<set>) <heat_noun> for {seat_for} {seat_lvl} => {seat_for}座椅加热{seat_lvl}档
+solo {seat_pre} <heat_noun> => {seat_pre}座椅加热1档
+solo {seat_pre} <heat_noun> {seat_lvl} => {seat_pre}座椅加热{seat_lvl}档
+<off> {seat_pre} <heat_noun> => {seat_pre}座椅加热关闭
+<off> <heat_noun> for {seat_for} => {seat_for}座椅加热关闭
+
+<on> {seat_pre} <cool_noun> => {seat_pre}座椅通风1档
+<on> <cool_noun> for {seat_for} => {seat_for}座椅通风1档
+cool {seat_pre} => {seat_pre}座椅通风1档
+(<on>|<set>) {seat_pre} <cool_noun> {seat_lvl} => {seat_pre}座椅通风{seat_lvl}档
+(<on>|<set>) <cool_noun> for {seat_for} {seat_lvl} => {seat_for}座椅通风{seat_lvl}档
+solo {seat_pre} <cool_noun> => {seat_pre}座椅通风1档
+solo {seat_pre} <cool_noun> {seat_lvl} => {seat_pre}座椅通风{seat_lvl}档
+<off> {seat_pre} <cool_noun> => {seat_pre}座椅通风关闭
+<off> <cool_noun> for {seat_for} => {seat_for}座椅通风关闭
+
+# ---- Steering wheel and mirrors ------------------------------------------------------------
+
+rule wheel_heat: steering wheel (heating|heat|heater)|heated steering wheel
+<on> <wheel_heat> => 方向盘加热
+heat steering wheel => 方向盘加热
+<on> steering wheel and seat <heat_noun> => 方向盘加热 + 主驾座椅加热1档 + 副驾座椅加热1档
+heat steering wheel and seats => 方向盘加热 + 主驾座椅加热1档 + 副驾座椅加热1档
+<off> <wheel_heat> => 关闭方向盘加热
+
+rule mirror_heat: mirror heating|mirror heat|mirror heater|heated mirrors|mirrors heating
+<on> <mirror_heat> => 后视镜加热
+<off> <mirror_heat> => 关闭后视镜加热
+
+# ---- Climate -------------------------------------------------------------------------------
+
+rule ac: ac|air conditioning|air conditioner|climate|climate control
+<on> <ac> => 自动空调
+<off> <ac> => 关闭空调
+<on> auto <ac> => 自动空调 + 空调自动
+<set> <ac> to auto => 自动空调 + 空调自动
+solo <ac> auto => 自动空调 + 空调自动
+<on> (cabin|fresh air) ventilation => 打开空调通风
+<on> [air] recirculation => 内循环
+<off> [air] recirculation => 外循环
+rule defrost: windshield defrost|windshield defroster|front defrost|front defroster
+<on> <defrost> => 吹前挡
+<off> <defrost> => 关闭吹前挡
+
+# Blow direction (ac_wind_mode 1..5).
+list airflow: face => 吹面 ;
+    face and feet => 吹面吹脚 ;
+    feet => 吹脚 ;
+    feet and windshield => 吹脚除霜 ;
+    windshield => 除霜
+(<set>|blow air) [airflow] to {airflow} => {airflow}
+solo airflow [to] {airflow} => {airflow}
+
+range temp: 16..33
+rule deg: degree|degrees
+<set> [temperature|climate|ac] [to] {temp} <deg> => 设置温度{temp}
+<set> (temperature|climate) [to] {temp} => 设置温度{temp}
+solo temperature [to] {temp} [<deg>] => 设置温度{temp}
+solo {temp} <deg> => 设置温度{temp}
+
+make it warmer|im cold|i am cold|increase temperature|temperature up => TEMP +1
+solo warmer => TEMP +1
+make it cooler|its hot [in here]|it is hot [in here]|im hot|i am hot|decrease temperature|temperature down => TEMP -1
+solo cooler => TEMP -1
+
+# Fan speed 1..7.
+range fan: 1..7
+rule fan_obj: fan|fan speed
+list fan_lvl: [to] min|[to] minimum => 1 ; [to] max|[to] maximum => 7
+<set> <fan_obj> [to] {fan} => 风量{fan}
+solo <fan_obj> [to] {fan} => 风量{fan}
+<set> <fan_obj> {fan_lvl} => 风量{fan_lvl}
+solo <fan_obj> {fan_lvl} => 风量{fan_lvl}
+
+# ---- Media volume --------------------------------------------------------------------------
+
+range vol: 0..100
+turn up volume|volume up|increase volume|turn volume up => VOL +1
+solo louder => VOL +1
+turn down volume|volume down|decrease volume|turn volume down => VOL -1
+solo quieter => VOL -1
+mute [sound|volume|audio] => VOL mute
+unmute [sound|volume|audio] => VOL unmute
+<set> volume [to] {vol} [<pct_word>] => VOL {vol}
+solo volume [to] {vol} [<pct_word>] => VOL {vol}
+
+# ---- Yandex Music --------------------------------------------------------------------------
+# Only with "yandex": a bare "play music" names no app and stays with the agent.
+
+(play|open|start|launch) yandex music => MUSIC
+solo yandex music => MUSIC
+
+# ---- Navigation ----------------------------------------------------------------------------
+# Home and Work only with a verb or "route": a bare "home" says too little.
+
+list home_work: home => home ; to work => work
+(lets go|go|drive|navigate) {home_work} => NAVIGATE {home_work}
+build route {home_work} => ROUTE {home_work}
+solo route {home_work} => ROUTE {home_work}
+(open|launch|start) (navigation|navigator) => OPEN_NAVIGATOR
+solo (navigation|navigator) => OPEN_NAVIGATOR
+
+# ---- Locks and trunk -----------------------------------------------------------------------
+# "close the door" said to a passenger is not addressed to the car: only lock/unlock verbs.
+
+lock (car|doors) => 车门上锁
+unlock (car|doors) => 车门解锁
+(<open_lid>|pop) [rear] trunk => 开后备箱
+<close_lid> [rear] trunk => 关后备箱
+# The front trunk opens only on a standing car: the dispatcher's speed gate holds it.
+rule frunk: frunk|front trunk
+(<open_lid>|pop) <frunk> => 前备箱打开
+<close_lid> <frunk> => 前备箱关闭
+
+# ---- Spoiler -------------------------------------------------------------------------------
+# "raise"/"lower" are the spoiler's own up and down here, the opposite of a window. There is
+# no "auto off": that phrase goes to the agent.
+
+rule spoiler_up: raise|open|extend
+rule spoiler_down: lower|close|retract
+<spoiler_up> spoiler => 打开尾翼
+<spoiler_down> spoiler => 关闭尾翼
+<on> spoiler auto mode => 尾翼自动模式
+<set> spoiler to auto [mode] => 尾翼自动模式
+solo spoiler auto [mode] => 尾翼自动模式
+
+# ---- Lights --------------------------------------------------------------------------------
+
+rule ambient: ambient lighting|ambient light|ambient lights
+<on> <ambient> => 氛围灯打开
+<off> <ambient> => 氛围灯关闭
+rule cabin_light: interior lights|interior light|cabin lights|cabin light
+<on> <cabin_light> => 打开车内灯
+<off> <cabin_light> => 关闭车内灯
+rule drl: drl|daytime running lights
+<on> <drl> => 打开日行灯
+<off> <drl> => 关闭日行灯
+
+# ---- HUD -----------------------------------------------------------------------------------
+# Only with a word that names the HUD: a bare "projection" stays with the agent.
+
+rule hud: hud|head up display|heads up display
+<on> <hud> => 打开抬头显示
+<off> <hud> => 关闭抬头显示
+
+# ---- Drive mode ----------------------------------------------------------------------------
+# Terrain modes switch only up to 15 km/h: the dispatcher's gate, not the dictionary. A mode
+# without a verb is solo: "close the windows and sport mode" must not switch sport on.
+
+list drive: eco mode => ECO模式 ;
+    normal mode => 普通模式 ;
+    sport mode => 运动模式 ;
+    snow mode => 雪地模式 ;
+    sand mode => 沙地模式 ;
+    mud mode => 泥地模式 ;
+    mountain mode => 山地模式 ;
+    smart mode => 智能模式
+(<on>|<set>) {drive} => {drive}
+solo {drive} => {drive}
+
+# ---- Questions -----------------------------------------------------------------------------
+# Answered from the car's own readings. Weather, chargers and anything longer stay with the
+# agent; a question never takes part in "A and B".
+
+solo (whats|what is) outside temperature => ASK outside_temp
+solo (whats|what is) temperature outside => ASK outside_temp
+solo how (warm|cold) is it outside => ASK outside_temp
+solo how many degrees [is it] outside => ASK outside_temp
+
+solo (whats|what is) (cabin|inside|interior) temperature => ASK cabin_temp
+solo (whats|what is) temperature (in cabin|inside) => ASK cabin_temp
+solo how many degrees [is it] (in cabin|inside) => ASK cabin_temp
+
+solo (whats|what is) battery (charge|level|percentage) => ASK soc
+solo how much battery [is] left => ASK soc
+
+solo (whats|what is) [driving] range => ASK range
+solo how much range do i have => ASK range
+
+solo (whats|what is) (climate|ac) set to => ASK ac_temp
+solo (whats|what is) (climate|ac) temperature => ASK ac_temp
+solo what temperature is (climate|ac) set to => ASK ac_temp

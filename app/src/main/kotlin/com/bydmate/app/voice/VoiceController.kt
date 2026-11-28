@@ -700,23 +700,26 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         return parse(text)
     }
 
-    private fun parse(text: String): Resolution = when (val o = NluOutcome.of(NluParser.parse(text))) {
-        is NluOutcome.Refused -> Resolution.None(o.reason)
-        is NluOutcome.Understood -> when (val r = o.result) {
-            is ParseResult.Command -> Resolution.Cmd(r.commands, VoiceCommandLabels.of(r.commands))
-            is ParseResult.RelativeTemp -> Resolution.RelTemp(r.sign)
-            is ParseResult.Volume -> Resolution.Vol(r.payload)
-            ParseResult.Music -> Resolution.Music
-            is ParseResult.Navigate -> Resolution.Navigate(r.shortcut, r.go)
-            ParseResult.OpenNavigator -> Resolution.OpenNavigator
-            // A value the car does not report goes to the agent, never a made-up answer; so does
-            // every question while the snapshot is not live: it is never cleared on transport
-            // loss, and the range, kept elsewhere, would be just as old.
-            is ParseResult.Ask -> r.question
-                .takeIf { gate.snapshotAgeMs()?.let { it <= ASK_MAX_SNAPSHOT_AGE_MS } == true }
-                ?.answer(gate.vehicleSnapshot(), gate.rangeKm())
-                ?.let { Resolution.Answer(r.question, it) } ?: Resolution.None(VoiceRefusal.VALUE_UNKNOWN)
-            ParseResult.Unrecognized -> Resolution.None(VoiceRefusal.UNRECOGNIZED)
+    private fun parse(text: String): Resolution {
+        val language = agentIdentity().language
+        return when (val o = NluOutcome.of(NluParser.parse(text, language))) {
+            is NluOutcome.Refused -> Resolution.None(o.reason)
+            is NluOutcome.Understood -> when (val r = o.result) {
+                is ParseResult.Command -> Resolution.Cmd(r.commands, VoiceCommandLabels.of(r.commands))
+                is ParseResult.RelativeTemp -> Resolution.RelTemp(r.sign)
+                is ParseResult.Volume -> Resolution.Vol(r.payload)
+                ParseResult.Music -> Resolution.Music
+                is ParseResult.Navigate -> Resolution.Navigate(r.shortcut, r.go)
+                ParseResult.OpenNavigator -> Resolution.OpenNavigator
+                // A value the car does not report goes to the agent, never a made-up answer; so does
+                // every question while the snapshot is not live: it is never cleared on transport
+                // loss, and the range, kept elsewhere, would be just as old.
+                is ParseResult.Ask -> r.question
+                    .takeIf { gate.snapshotAgeMs()?.let { it <= ASK_MAX_SNAPSHOT_AGE_MS } == true }
+                    ?.answer(gate.vehicleSnapshot(), gate.rangeKm(), language)
+                    ?.let { Resolution.Answer(r.question, it) } ?: Resolution.None(VoiceRefusal.VALUE_UNKNOWN)
+                ParseResult.Unrecognized -> Resolution.None(VoiceRefusal.UNRECOGNIZED)
+            }
         }
     }
 
