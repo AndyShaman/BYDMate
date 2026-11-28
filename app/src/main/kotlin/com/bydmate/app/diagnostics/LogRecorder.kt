@@ -515,6 +515,11 @@ class LogRecorder internal constructor(
             // retries, the per-round token usage line (prompt cache hits via cached_tokens) and
             // the push-to-talk connection prewarm.
             "TtsRouter:*", "LlmAgentBackend:*", "OpenRouterClient:*", "HttpPrewarm:*",
+            // Assistant setup wave: wizard steps and writes, key entry from the phone page and
+            // by hand (session start/end, outcome per slot, never the key), the car's LAN
+            // address pick, the z.ai -> custom migration and the app-wide model downloads.
+            "AssistantSetupVM:*", "KeyEntryVM:*", "KeyPageServer:*", "KeyIntake:*",
+            "CarLanAddressSource:*", "LlmConnectionMigration:*", "VoiceModelDownloads:*",
             // Drive mode switch: one line per attempt (flag, target before/after, speed, verdict).
             "DriveModeChannel:*",
             // Telegram reports: build (items taken / skipped, length), send, outbox add/drain/drop.
