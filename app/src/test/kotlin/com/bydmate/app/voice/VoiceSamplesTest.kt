@@ -15,7 +15,7 @@ class VoiceSamplesTest {
     @Test
     fun `every offline catalog voice has a non-empty sample asset`() {
         for (voice in TtsVoiceCatalog.ALL) {
-            val path = VoiceSamples.assetPath(TtsRouter.OFFLINE, voice.id)
+            val path = VoiceSamples.assetPath(TtsRouter.OFFLINE, voice.id, VoiceLanguage.RU)
             assertNotNull("Missing assetPath for offline/${voice.id}", path)
             val file = File("src/main/assets", path!!)
             assertTrue("Sample missing or empty for offline/${voice.id}: ${file.path}", file.isFile && file.length() > 0)
@@ -27,7 +27,7 @@ class VoiceSamplesTest {
     fun `every Gemini and Seed catalog voice has a non-empty sample asset`() {
         for (source in listOf(OnlineVoiceCatalog.GEMINI, OnlineVoiceCatalog.SEED)) {
             for (voice in OnlineVoiceCatalog.voices(source)) {
-                val path = VoiceSamples.assetPath(source, voice.id)
+                val path = VoiceSamples.assetPath(source, voice.id, VoiceLanguage.RU)
                 assertNotNull("Missing assetPath for $source/${voice.id}", path)
                 val file = File("src/main/assets", path!!)
                 assertTrue("Sample missing or empty for $source/${voice.id}: ${file.path}", file.isFile && file.length() > 0)
@@ -38,12 +38,47 @@ class VoiceSamplesTest {
     // Wrong assetPath mapping would play the wrong file or try to load a non-existent MiniMax asset.
     @Test
     fun `assetPath maps known sources to ogg paths and returns null for minimax or unknown`() {
-        assertNull(VoiceSamples.assetPath("minimax", "x"))
-        assertNull(VoiceSamples.assetPath("garbage", "x"))
-        assertEquals("voice_samples/offline/dmitri.ogg", VoiceSamples.assetPath("offline", "dmitri"))
+        assertNull(VoiceSamples.assetPath("minimax", "x", VoiceLanguage.RU))
+        assertNull(VoiceSamples.assetPath("garbage", "x", VoiceLanguage.RU))
+        assertEquals("voice_samples/offline/dmitri.ogg", VoiceSamples.assetPath("offline", "dmitri", VoiceLanguage.RU))
         assertEquals(
             "voice_samples/seed/multi_male_pavel_v3_uranus_bigtts.ogg",
-            VoiceSamples.assetPath("seed", "multi_male_pavel_v3_uranus_bigtts"),
+            VoiceSamples.assetPath("seed", "multi_male_pavel_v3_uranus_bigtts", VoiceLanguage.RU),
         )
+    }
+
+    @Test
+    fun `every non-Russian Supertonic language has non-empty mark and sofia sample assets`() {
+        val languages = VoiceLanguage.entries.filter { it != VoiceLanguage.RU && it.supertonicLang != null }
+        for (lang in languages) {
+            for (id in listOf("mark", "sofia")) {
+                val path = VoiceSamples.assetPath(TtsRouter.OFFLINE, id, lang)
+                assertEquals("voice_samples/${lang.code}/offline/$id.ogg", path)
+                val file = File("src/main/assets", path!!)
+                assertTrue(
+                    "Sample missing or empty for ${lang.code}/offline/$id: ${file.path}",
+                    file.isFile && file.length() > 0,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `Russian assetPath stays unchanged for offline, gemini, and seed`() {
+        assertEquals("voice_samples/offline/mark.ogg", VoiceSamples.assetPath("offline", "mark", VoiceLanguage.RU))
+        assertEquals("voice_samples/gemini/Kore.ogg", VoiceSamples.assetPath("gemini", "Kore", VoiceLanguage.RU))
+        assertEquals(
+            "voice_samples/seed/multi_male_pavel_v3_uranus_bigtts.ogg",
+            VoiceSamples.assetPath("seed", "multi_male_pavel_v3_uranus_bigtts", VoiceLanguage.RU),
+        )
+    }
+
+    @Test
+    fun `assetPath returns null when voice or source has no sample for the language`() {
+        assertNull(VoiceSamples.assetPath("offline", "dmitri", VoiceLanguage.EN))
+        assertNull(VoiceSamples.assetPath("offline", "mark", VoiceLanguage.KK))
+        assertNull(VoiceSamples.assetPath("gemini", "Kore", VoiceLanguage.EN))
+        assertNull(VoiceSamples.assetPath("seed", "multi_male_pavel_v3_uranus_bigtts", VoiceLanguage.DE))
+        assertNull(VoiceSamples.assetPath("minimax", "x", VoiceLanguage.RU))
     }
 }

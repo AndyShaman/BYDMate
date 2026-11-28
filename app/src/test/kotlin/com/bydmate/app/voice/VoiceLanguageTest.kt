@@ -102,4 +102,16 @@ class VoiceLanguageTest {
         assertEquals(VoiceLanguage.RU.notUnderstood, VoiceLanguage.RU.outcome("Не понял"))
         assertNull(VoiceLanguage.RU.outcome("Снаружи 5 градусов"))
     }
+
+    @Test
+    fun `outcomePhrases returns persona phrases for Russian and language outcomes otherwise`() {
+        assertEquals(
+            AgentPersona.NAVIGATOR.phrases(TtsGender.MALE),
+            VoiceLanguage.RU.outcomePhrases(AgentPersona.NAVIGATOR, TtsGender.MALE),
+        )
+        assertEquals(
+            listOf(VoiceLanguage.DE.done, VoiceLanguage.DE.failed, VoiceLanguage.DE.notUnderstood),
+            VoiceLanguage.DE.outcomePhrases(AgentPersona.SNARKY, TtsGender.FEMALE),
+        )
+    }
 }

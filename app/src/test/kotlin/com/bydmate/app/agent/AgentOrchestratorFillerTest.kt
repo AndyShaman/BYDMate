@@ -1,6 +1,9 @@
 package com.bydmate.app.agent
 
 import com.bydmate.app.data.repository.SettingsRepository
+import com.bydmate.app.voice.AgentIdentity
+import com.bydmate.app.voice.AgentPersona
+import com.bydmate.app.voice.VoiceLanguage
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
@@ -39,10 +42,14 @@ class AgentOrchestratorFillerTest {
     private val repo = mockk<SettingsRepository>()
     private var clock = 1_000_000L
 
-    private fun orchestrator(backend: AgentBackend, lines: MutableList<String> = mutableListOf()): AgentOrchestrator {
+    private fun orchestrator(
+        backend: AgentBackend,
+        lines: MutableList<String> = mutableListOf(),
+        identity: () -> AgentIdentity = { AgentIdentity("", AgentPersona.NAVIGATOR) },
+    ): AgentOrchestrator {
         coEvery { repo.isAgentEnabled() } returns true
         coEvery { tools.schemas() } returns JSONArray()
-        return AgentOrchestrator(backend, tools, repo).also {
+        return AgentOrchestrator(backend, tools, repo, identity = identity).also {
             it.nowMs = { clock }
             it.trace = { line -> lines += line }
         }
@@ -155,5 +162,21 @@ class AgentOrchestratorFillerTest {
         replayed.filterIsInstance<AgentMessage.Tool>().forEach { msg ->
             assertFalse(msg.content.contains(fillers[0]))
         }
+    }
+
+    @Test fun `filler is not spoken when identity language is not Russian`() = runTest {
+        coEvery { tools.execute(any()) } returns """{"results":[]}"""
+        val backend = FakeBackend(replies = ArrayDeque(listOf(toolCall("web_search"), answer("Gefunden."))))
+        val lines = mutableListOf<String>()
+        var fillerCalled = false
+        val orch = orchestrator(
+            backend,
+            lines,
+            identity = { AgentIdentity("", AgentPersona.NAVIGATOR, language = VoiceLanguage.DE) },
+        )
+        val result = orch.ask("was ist auf der Straße", onFiller = { fillerCalled = true }, onSentence = {})
+        assertTrue(result is AgentResult.Answer)
+        assertFalse(fillerCalled)
+        assertFalse(lines.any { it.startsWith("filler:") })
     }
 }

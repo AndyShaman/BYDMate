@@ -1,6 +1,8 @@
 package com.bydmate.app.voice
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TtsVoiceCatalogTest {
@@ -58,5 +60,59 @@ class TtsVoiceCatalogTest {
         assertEquals("sofia", TtsVoiceCatalog.counterpart(TtsVoiceCatalog.byId("mark")).id)
         // alena is the only VITS_MULTI voice left: counterpart falls back to the default male
         assertEquals("dmitri", TtsVoiceCatalog.counterpart(TtsVoiceCatalog.byId("alena")).id)
+    }
+
+    @Test fun `voice languages separate Russian-only voices from Supertonic voices`() {
+        listOf("dmitri", "ruslan", "irina", "alena").forEach { id ->
+            val v = TtsVoiceCatalog.byId(id)
+            assertEquals(id, setOf("ru"), v.languages)
+            assertTrue(v.speaks(VoiceLanguage.RU))
+            assertFalse(v.speaks(VoiceLanguage.EN))
+        }
+        val expectedSupertonic = setOf("ru", "en", "pl", "ro", "uk", "ar", "de", "tr")
+        listOf("mark", "sofia").forEach { id ->
+            val v = TtsVoiceCatalog.byId(id)
+            assertEquals(id, expectedSupertonic, v.languages)
+            assertTrue(v.speaks(VoiceLanguage.EN))
+            assertFalse(v.speaks(VoiceLanguage.KK))
+        }
+    }
+
+    @Test fun `every non-Russian voice language belongs to SUPERTONIC with matching supertonicLang`() {
+        for (voice in TtsVoiceCatalog.ALL) {
+            for (code in voice.languages) {
+                if (code == "ru") continue
+                assertEquals(voice.id, TtsVoiceEngine.SUPERTONIC, voice.engine)
+                assertEquals("${voice.id}/$code", code, VoiceLanguage.fromCode(code).supertonicLang)
+            }
+        }
+    }
+
+    @Test fun `byGender filters by language while preserving Russian catalog order`() {
+        assertEquals(listOf("mark"), TtsVoiceCatalog.byGender(TtsGender.MALE, VoiceLanguage.EN).map { it.id })
+        assertEquals(listOf("sofia"), TtsVoiceCatalog.byGender(TtsGender.FEMALE, VoiceLanguage.EN).map { it.id })
+        assertTrue(TtsVoiceCatalog.byGender(TtsGender.MALE, VoiceLanguage.KK).isEmpty())
+        assertTrue(TtsVoiceCatalog.byGender(TtsGender.FEMALE, VoiceLanguage.UZ).isEmpty())
+        assertEquals(
+            TtsVoiceCatalog.byGender(TtsGender.MALE),
+            TtsVoiceCatalog.byGender(TtsGender.MALE, VoiceLanguage.RU),
+        )
+        assertEquals(
+            TtsVoiceCatalog.byGender(TtsGender.FEMALE),
+            TtsVoiceCatalog.byGender(TtsGender.FEMALE, VoiceLanguage.RU),
+        )
+    }
+
+    @Test fun `counterpart picks opposite-gender voice speaking the language or falls back when none speaks it`() {
+        assertEquals("sofia", TtsVoiceCatalog.counterpart(TtsVoiceCatalog.byId("mark"), VoiceLanguage.EN).id)
+        assertEquals("sofia", TtsVoiceCatalog.counterpart(TtsVoiceCatalog.byId("dmitri"), VoiceLanguage.EN).id)
+        assertEquals(
+            TtsVoiceCatalog.counterpart(TtsVoiceCatalog.byId("dmitri")),
+            TtsVoiceCatalog.counterpart(TtsVoiceCatalog.byId("dmitri"), VoiceLanguage.RU),
+        )
+        assertEquals(
+            TtsVoiceCatalog.counterpart(TtsVoiceCatalog.byId("dmitri")),
+            TtsVoiceCatalog.counterpart(TtsVoiceCatalog.byId("dmitri"), VoiceLanguage.KK),
+        )
     }
 }

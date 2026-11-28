@@ -74,6 +74,8 @@ import com.bydmate.app.agent.LlmConnectionResolver
 import com.bydmate.app.data.vehicle.HelperBootstrap
 import com.bydmate.app.data.vehicle.HelperClient
 import com.bydmate.app.voice.TtsGender
+import com.bydmate.app.voice.TtsVoiceCatalog
+import com.bydmate.app.voice.VoiceLanguage
 import com.bydmate.app.voice.online.OnlineVoiceCatalog
 import com.bydmate.app.voice.online.TtsRouter
 import kotlinx.coroutines.CompletableDeferred
@@ -754,7 +756,7 @@ class SettingsViewModelTest {
         assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
         assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
         verify(exactly = 0) { ttsEngine.speak(any()) }
-        verify(exactly = 0) { voiceSamples.play(any(), any()) }
+        verify(exactly = 0) { voiceSamples.play(any(), any(), any()) }
     }
 
     /**
@@ -2468,7 +2470,7 @@ class SettingsViewModelTest {
             "Puck",
             vm.uiState.value.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, TtsGender.MALE)],
         )
-        verify(exactly = 1) { voiceSamples.play(OnlineVoiceCatalog.GEMINI, "Puck") }
+        verify(exactly = 1) { voiceSamples.play(OnlineVoiceCatalog.GEMINI, "Puck", VoiceLanguage.RU) }
         verify(exactly = 0) { ttsEngine.speak(any()) }
     }
 
@@ -2497,7 +2499,7 @@ class SettingsViewModelTest {
         assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
         assertEquals("ruslan", vm.uiState.value.ttsVoice)
         assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
-        verify(exactly = 1) { voiceSamples.play(TtsRouter.OFFLINE, "ruslan") }
+        verify(exactly = 1) { voiceSamples.play(TtsRouter.OFFLINE, "ruslan", VoiceLanguage.RU) }
         verify(exactly = 0) { ttsEngine.speakOffline(any()) }
     }
 
@@ -2524,7 +2526,7 @@ class SettingsViewModelTest {
         vm.listenOfflineVoice("sofia")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        verify(exactly = 1) { voiceSamples.play(TtsRouter.OFFLINE, "sofia") }
+        verify(exactly = 1) { voiceSamples.play(TtsRouter.OFFLINE, "sofia", VoiceLanguage.RU) }
         assertEquals("dmitri", prefs.getString("tts_voice", null))
         assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
         assertEquals("dmitri", vm.uiState.value.ttsVoice)
@@ -2549,7 +2551,7 @@ class SettingsViewModelTest {
 
         assertEquals(OnlineVoiceCatalog.SEED, prefs.getString("tts_source", null))
         assertEquals(OnlineVoiceCatalog.SEED, maleVm.uiState.value.ttsSource)
-        verify(exactly = 1) { maleVoiceSamples.play(OnlineVoiceCatalog.SEED, "multi_male_pavel_v3_uranus_bigtts") }
+        verify(exactly = 1) { maleVoiceSamples.play(OnlineVoiceCatalog.SEED, "multi_male_pavel_v3_uranus_bigtts", VoiceLanguage.RU) }
 
         prefs.edit().clear().putString("agent_gender", "f").commit()
         val femaleVoiceSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
@@ -2562,7 +2564,7 @@ class SettingsViewModelTest {
 
         assertEquals(OnlineVoiceCatalog.SEED, prefs.getString("tts_source", null))
         assertEquals(OnlineVoiceCatalog.SEED, femaleVm.uiState.value.ttsSource)
-        verify(exactly = 1) { femaleVoiceSamples.play(OnlineVoiceCatalog.SEED, "multi_female_audiobookolen_v3_uranus_bigtts") }
+        verify(exactly = 1) { femaleVoiceSamples.play(OnlineVoiceCatalog.SEED, "multi_female_audiobookolen_v3_uranus_bigtts", VoiceLanguage.RU) }
     }
 
     // MiniMax has no recorded samples, so tapping «Прослушать» on MiniMax with a saved key must still synthesize live via ttsEngine.
@@ -2584,6 +2586,434 @@ class SettingsViewModelTest {
 
         assertEquals("minimax", vm.uiState.value.ttsSource)
         verify(exactly = 1) { ttsEngine.speak(any()) }
-        verify(exactly = 0) { voiceSamples.play(any(), any()) }
+        verify(exactly = 0) { voiceSamples.play(any(), any(), any()) }
+    }
+
+    // --- Round B: voice language selection, voice/source switching, gender & previews ---
+
+    private fun voicePrefs(): SharedPreferences =
+        ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("voice", Context.MODE_PRIVATE)
+
+    @Test
+    fun `loadSettings reads voice_language from voice prefs and defaults unknown or missing to ru`() = runTest {
+        val prefs = voicePrefs()
+
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "de").commit()
+        val deVm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("de", deVm.uiState.value.voiceLanguage)
+
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "xx").commit()
+        val unknownVm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("ru", unknownVm.uiState.value.voiceLanguage)
+
+        prefs.edit().clear().commit()
+        val missingVm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("ru", missingVm.uiState.value.voiceLanguage)
+    }
+
+    @Test
+    fun `setVoiceLanguage persists code to voice prefs and updates uiState`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear().commit()
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setVoiceLanguage("en")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("en", vm.uiState.value.voiceLanguage)
+        assertEquals("en", prefs.getString(VoiceLanguage.PREF_KEY, null))
+    }
+
+    @Test
+    fun `setVoiceLanguage RU to EN switches dmitri to mark and keeps offline when mark not ready and no OpenRouter key`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "ru")
+            .putString("agent_gender", "m")
+            .putString("tts_voice", "dmitri")
+            .putString("tts_source", TtsRouter.OFFLINE)
+            .commit()
+        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
+        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("dmitri")) } returns true
+
+        val vm = buildViewModel(ttsModelManager = ttsModelManager)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setVoiceLanguage("en")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("mark", vm.uiState.value.ttsVoice)
+        assertEquals("mark", prefs.getString("tts_voice", null))
+        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
+        assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
+    }
+
+    @Test
+    fun `setVoiceLanguage RU to EN switches irina to sofia and keeps offline when sofia is ready`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "ru")
+            .putString("agent_gender", "f")
+            .putString("tts_voice", "irina")
+            .putString("tts_source", TtsRouter.OFFLINE)
+            .commit()
+        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
+        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("sofia")) } returns true
+
+        val vm = buildViewModel(ttsModelManager = ttsModelManager)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setVoiceLanguage("en")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("sofia", vm.uiState.value.ttsVoice)
+        assertEquals("sofia", prefs.getString("tts_voice", null))
+        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
+        assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
+    }
+
+    @Test
+    fun `setVoiceLanguage RU to EN switches dmitri to mark and switches to gemini when mark not ready and OpenRouter key is set`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "ru")
+            .putString("agent_gender", "m")
+            .putString("tts_voice", "dmitri")
+            .putString("tts_source", TtsRouter.OFFLINE)
+            .commit()
+        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
+        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("dmitri")) } returns true
+
+        val vm = buildViewModel(ttsModelManager = ttsModelManager)
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.saveOpenRouterApiKey("sk-test")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setVoiceLanguage("en")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("mark", vm.uiState.value.ttsVoice)
+        assertEquals("mark", prefs.getString("tts_voice", null))
+        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+    }
+
+    @Test
+    fun `setVoiceLanguage RU to EN switches dmitri to mark and stays offline when mark is ready even with OpenRouter key`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "ru")
+            .putString("agent_gender", "m")
+            .putString("tts_voice", "dmitri")
+            .putString("tts_source", TtsRouter.OFFLINE)
+            .commit()
+        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
+        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("dmitri")) } returns true
+        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("mark")) } returns true
+
+        val vm = buildViewModel(ttsModelManager = ttsModelManager)
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.saveOpenRouterApiKey("sk-test")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setVoiceLanguage("en")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("mark", vm.uiState.value.ttsVoice)
+        assertEquals("mark", prefs.getString("tts_voice", null))
+        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
+        assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
+    }
+
+    @Test
+    fun `setVoiceLanguage RU to DE switches minimax to gemini when MiniMax and OpenRouter keys are set`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "ru")
+            .putString("tts_source", "minimax")
+            .commit()
+
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.setMinimaxKey("mm-key")
+        vm.saveOpenRouterApiKey("sk-test")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setVoiceLanguage("de")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+    }
+
+    @Test
+    fun `setVoiceLanguage keeps seed for DE and switches seed to gemini for KK`() = runTest {
+        val prefs = voicePrefs()
+
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "ru")
+            .putString("agent_gender", "m")
+            .putString("tts_source", OnlineVoiceCatalog.SEED)
+            .commit()
+        val deVm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        deVm.saveOpenRouterApiKey("sk-test")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        deVm.setVoiceLanguage("de")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(OnlineVoiceCatalog.SEED, deVm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.SEED, prefs.getString("tts_source", null))
+
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "ru")
+            .putString("agent_gender", "m")
+            .putString("tts_source", OnlineVoiceCatalog.SEED)
+            .commit()
+        val kkVm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        kkVm.saveOpenRouterApiKey("sk-test")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        kkVm.setVoiceLanguage("kk")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(OnlineVoiceCatalog.GEMINI, kkVm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+    }
+
+    @Test
+    fun `setVoiceLanguage EN to KK keeps mark and switches offline to gemini when OpenRouter key is set`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "en")
+            .putString("agent_gender", "m")
+            .putString("tts_voice", "mark")
+            .putString("tts_source", TtsRouter.OFFLINE)
+            .commit()
+        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
+        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("mark")) } returns true
+
+        val vm = buildViewModel(ttsModelManager = ttsModelManager)
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.saveOpenRouterApiKey("sk-test")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setVoiceLanguage("kk")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("mark", vm.uiState.value.ttsVoice)
+        assertEquals("mark", prefs.getString("tts_voice", null))
+        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+    }
+
+    @Test
+    fun `setVoiceLanguage EN to RU keeps mark and leaves tts_source unchanged`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "en")
+            .putString("agent_gender", "m")
+            .putString("tts_voice", "mark")
+            .putString("tts_source", TtsRouter.OFFLINE)
+            .commit()
+        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
+        every { ttsModelManager.isReady(TtsVoiceCatalog.byId("mark")) } returns true
+
+        val vm = buildViewModel(ttsModelManager = ttsModelManager)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setVoiceLanguage("ru")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("mark", vm.uiState.value.ttsVoice)
+        assertEquals("mark", prefs.getString("tts_voice", null))
+        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
+        assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
+    }
+
+    @Test
+    fun `setVoiceLanguage RU to RU leaves preferences untouched apart from voice_language`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "ru")
+            .putString("agent_gender", "m")
+            .putString("tts_voice", "dmitri")
+            .putString("tts_source", TtsRouter.OFFLINE)
+            .commit()
+        val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+
+        val vm = buildViewModel(ttsEngine = ttsEngine)
+        testDispatcher.scheduler.advanceUntilIdle()
+        val beforeOtherPrefs = prefs.all.filterKeys { it != VoiceLanguage.PREF_KEY }
+
+        vm.setVoiceLanguage("ru")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(beforeOtherPrefs, prefs.all.filterKeys { it != VoiceLanguage.PREF_KEY })
+        assertEquals("dmitri", vm.uiState.value.ttsVoice)
+        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
+        verify(exactly = 0) { ttsEngine.reload() }
+    }
+
+    @Test
+    fun `setAgentGender female while language is EN switches mark to sofia instead of Russian Piper voices`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "en")
+            .putString("agent_gender", "m")
+            .putString("tts_voice", "mark")
+            .commit()
+
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setAgentGender("f")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("f", vm.uiState.value.agentGender)
+        assertEquals("sofia", vm.uiState.value.ttsVoice)
+        assertEquals("sofia", prefs.getString("tts_voice", null))
+    }
+
+    @Test
+    fun `listenOfflineVoice plays recorded sample for active voice language`() = runTest {
+        val prefs = voicePrefs()
+
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "de").commit()
+        val deSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+        val deVm = buildViewModel(voiceSamples = deSamples)
+        testDispatcher.scheduler.advanceUntilIdle()
+        deVm.listenOfflineVoice("mark")
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { deSamples.play(TtsRouter.OFFLINE, "mark", VoiceLanguage.DE) }
+
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
+        val ruSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+        val ruVm = buildViewModel(voiceSamples = ruSamples)
+        testDispatcher.scheduler.advanceUntilIdle()
+        ruVm.listenOfflineVoice("mark")
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { ruSamples.play(TtsRouter.OFFLINE, "mark", VoiceLanguage.RU) }
+    }
+
+    @Test
+    fun `listenOnlineVoice gemini Kore while language is DE with OpenRouter key selects Kore and speaks DE preview live`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "de")
+            .putString("tts_source", TtsRouter.OFFLINE)
+            .commit()
+        val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+        val voiceSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+
+        val vm = buildViewModel(ttsEngine = ttsEngine, voiceSamples = voiceSamples)
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.saveOpenRouterApiKey("sk-test")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.listenOnlineVoice(OnlineVoiceCatalog.GEMINI, "Kore")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(
+            "Kore",
+            prefs.getString(OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, TtsGender.FEMALE), null),
+        )
+        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+        verify(exactly = 1) { ttsEngine.speak(VoiceLanguage.DE.previewPhrase) }
+        verify(exactly = 0) { voiceSamples.play(any(), any(), any()) }
+    }
+
+    @Test
+    fun `listenOnlineVoice gemini Kore while language is DE without OpenRouter key is a no-op`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "de")
+            .putString("tts_source", TtsRouter.OFFLINE)
+            .commit()
+        val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+        val voiceSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+
+        val vm = buildViewModel(ttsEngine = ttsEngine, voiceSamples = voiceSamples)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.listenOnlineVoice(OnlineVoiceCatalog.GEMINI, "Kore")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
+        assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
+        assertNull(prefs.getString(OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, TtsGender.FEMALE), null))
+        verify(exactly = 0) { ttsEngine.speak(any()) }
+        verify(exactly = 0) { voiceSamples.play(any(), any(), any()) }
+    }
+
+    @Test
+    fun `listenOnlineVoice ignores sources unsupported for the active voice language`() = runTest {
+        val prefs = voicePrefs()
+
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "kk")
+            .putString("tts_source", OnlineVoiceCatalog.GEMINI)
+            .commit()
+        val kkEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+        val kkSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+        val kkVm = buildViewModel(ttsEngine = kkEngine, voiceSamples = kkSamples)
+        testDispatcher.scheduler.advanceUntilIdle()
+        kkVm.saveOpenRouterApiKey("sk-test")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        kkVm.listenOnlineVoice(OnlineVoiceCatalog.SEED, null)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(OnlineVoiceCatalog.GEMINI, kkVm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+        verify(exactly = 0) { kkEngine.speak(any()) }
+        verify(exactly = 0) { kkSamples.play(any(), any(), any()) }
+
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "de")
+            .putString("tts_source", OnlineVoiceCatalog.GEMINI)
+            .commit()
+        val deEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+        val deSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+        val deVm = buildViewModel(ttsEngine = deEngine, voiceSamples = deSamples)
+        testDispatcher.scheduler.advanceUntilIdle()
+        deVm.setMinimaxKey("mm-key")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        deVm.listenOnlineVoice("minimax", null)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(OnlineVoiceCatalog.GEMINI, deVm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+        verify(exactly = 0) { deEngine.speak(any()) }
+        verify(exactly = 0) { deSamples.play(any(), any(), any()) }
+    }
+
+    @Test
+    fun `previewVoice speaks DE previewPhrase for DE and keeps Russian preview text for RU`() = runTest {
+        val prefs = voicePrefs()
+
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "de").commit()
+        val deEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+        val deVm = buildViewModel(ttsEngine = deEngine)
+        testDispatcher.scheduler.advanceUntilIdle()
+        deVm.previewVoice()
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { deEngine.reload() }
+        verify(exactly = 1) { deEngine.speakOffline(VoiceLanguage.DE.previewPhrase) }
+
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
+        val ruEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+        val ruVm = buildViewModel(ttsEngine = ruEngine)
+        testDispatcher.scheduler.advanceUntilIdle()
+        ruVm.previewVoice()
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { ruEngine.reload() }
+        verify(exactly = 1) { ruEngine.speakOffline("Маршрут построен. Через двести метров поверните направо.") }
     }
 }

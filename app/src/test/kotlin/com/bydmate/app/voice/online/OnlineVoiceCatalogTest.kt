@@ -1,7 +1,10 @@
 package com.bydmate.app.voice.online
 
 import com.bydmate.app.voice.TtsGender
+import com.bydmate.app.voice.VoiceLanguage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -99,5 +102,96 @@ class OnlineVoiceCatalogTest {
     fun `prefKey formats source and gender suffix`() {
         assertEquals("tts_online_voice_seed_m", OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, TtsGender.MALE))
         assertEquals("tts_online_voice_gemini_f", OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, TtsGender.FEMALE))
+    }
+
+    @Test
+    fun `every Gemini voice speaks all 10 supported language codes`() {
+        val allCodes = VoiceLanguage.entries.map { it.code }.toSet()
+        for (voice in OnlineVoiceCatalog.voices(OnlineVoiceCatalog.GEMINI)) {
+            assertEquals(voice.id, allCodes, voice.languages)
+        }
+    }
+
+    @Test
+    fun `seed voices filter by language with only Pavel and Olena speaking non-Russian supported languages`() {
+        assertEquals(
+            OnlineVoiceCatalog.voices(OnlineVoiceCatalog.SEED, TtsGender.MALE),
+            OnlineVoiceCatalog.voices(OnlineVoiceCatalog.SEED, TtsGender.MALE, VoiceLanguage.RU),
+        )
+        assertEquals(
+            OnlineVoiceCatalog.voices(OnlineVoiceCatalog.SEED, TtsGender.FEMALE),
+            OnlineVoiceCatalog.voices(OnlineVoiceCatalog.SEED, TtsGender.FEMALE, VoiceLanguage.RU),
+        )
+        val nonRuSupported = listOf(
+            VoiceLanguage.EN, VoiceLanguage.PL, VoiceLanguage.RO, VoiceLanguage.UK,
+            VoiceLanguage.AR, VoiceLanguage.DE, VoiceLanguage.TR,
+        )
+        for (lang in nonRuSupported) {
+            assertEquals(
+                lang.name,
+                listOf("multi_male_pavel_v3_uranus_bigtts"),
+                OnlineVoiceCatalog.voices(OnlineVoiceCatalog.SEED, TtsGender.MALE, lang).map { it.id },
+            )
+            assertEquals(
+                lang.name,
+                listOf("multi_female_audiobookolen_v3_uranus_bigtts"),
+                OnlineVoiceCatalog.voices(OnlineVoiceCatalog.SEED, TtsGender.FEMALE, lang).map { it.id },
+            )
+        }
+        assertTrue(OnlineVoiceCatalog.voices(OnlineVoiceCatalog.SEED, TtsGender.MALE, VoiceLanguage.KK).isEmpty())
+        assertTrue(OnlineVoiceCatalog.voices(OnlineVoiceCatalog.SEED, TtsGender.FEMALE, VoiceLanguage.UZ).isEmpty())
+    }
+
+    @Test
+    fun `supports reports language availability per TTS source`() {
+        for (lang in VoiceLanguage.entries) {
+            assertTrue(lang.name, OnlineVoiceCatalog.supports(OnlineVoiceCatalog.GEMINI, lang))
+            assertFalse(lang.name, OnlineVoiceCatalog.supports("offline", lang))
+            assertFalse(lang.name, OnlineVoiceCatalog.supports("nope", lang))
+        }
+        assertFalse(OnlineVoiceCatalog.supports(OnlineVoiceCatalog.SEED, VoiceLanguage.KK))
+        assertFalse(OnlineVoiceCatalog.supports(OnlineVoiceCatalog.SEED, VoiceLanguage.UZ))
+        (VoiceLanguage.entries - setOf(VoiceLanguage.KK, VoiceLanguage.UZ)).forEach { lang ->
+            assertTrue(lang.name, OnlineVoiceCatalog.supports(OnlineVoiceCatalog.SEED, lang))
+        }
+        assertTrue(OnlineVoiceCatalog.supports("minimax", VoiceLanguage.RU))
+        VoiceLanguage.entries.filter { it != VoiceLanguage.RU }.forEach { lang ->
+            assertFalse(lang.name, OnlineVoiceCatalog.supports("minimax", lang))
+        }
+    }
+
+    @Test
+    fun `resolve with language picks stored voice when it speaks language, else default for language or null`() {
+        val pavel = OnlineVoiceCatalog.findById(OnlineVoiceCatalog.SEED, "multi_male_pavel_v3_uranus_bigtts")
+        val vlad = OnlineVoiceCatalog.findById(OnlineVoiceCatalog.SEED, "multi_male_vlad_v3_uranus_bigtts")
+        val geminiFemaleDefault = OnlineVoiceCatalog.defaultVoice(OnlineVoiceCatalog.GEMINI, TtsGender.FEMALE)
+
+        assertEquals(
+            pavel,
+            OnlineVoiceCatalog.resolve(
+                OnlineVoiceCatalog.SEED,
+                TtsGender.MALE,
+                "multi_male_vlad_v3_uranus_bigtts",
+                VoiceLanguage.DE,
+            ),
+        )
+        assertEquals(
+            vlad,
+            OnlineVoiceCatalog.resolve(
+                OnlineVoiceCatalog.SEED,
+                TtsGender.MALE,
+                "multi_male_vlad_v3_uranus_bigtts",
+                VoiceLanguage.RU,
+            ),
+        )
+        assertNull(OnlineVoiceCatalog.resolve(OnlineVoiceCatalog.SEED, TtsGender.MALE, null, VoiceLanguage.KK))
+        assertEquals(
+            "Kore",
+            OnlineVoiceCatalog.resolve(OnlineVoiceCatalog.GEMINI, TtsGender.FEMALE, "Kore", VoiceLanguage.AR)?.id,
+        )
+        assertEquals(
+            geminiFemaleDefault,
+            OnlineVoiceCatalog.resolve(OnlineVoiceCatalog.GEMINI, TtsGender.FEMALE, "Puck", VoiceLanguage.AR),
+        )
     }
 }
