@@ -2604,4 +2604,25 @@
     <string name="settings_currency_custom_hint">Jak wyświetlać w cenie</string>
     <string name="settings_currency_custom_example">Przykład: 0,45 %1$s za kWh</string>
     <string name="settings_currency_custom_save">Zapisz</string>
+    <string name="setup_step_language">Język</string>
+    <string name="setup_lang_q">W jakim języku rozmawiać z asystentem?</string>
+    <string name="setup_lang_hint">Możesz to później zmienić w ustawieniach.</string>
+    <string name="setup_lang_online_badge">przez internet</string>
+    <string name="setup_mode_offline_disabled_lang">Ten język działa tylko z internetem</string>
+    <string name="setup_conn_disabled_online_lang">Rozpoznawanie mowy dla tego języka wymaga klucza OpenRouter</string>
+    <string name="setup_asr_desc_en">Model rozpoznawania mowy angielskiej, %1$d MB. Pobierany raz.</string>
+    <string name="setup_asr_desc_online">Mowa w tym języku jest rozpoznawana w chmurze przez klucz OpenRouter. Pobierzemy tylko detektor mowy, 2 MB.</string>
+    <string name="setup_asr_hint_online">Aby asystent słyszał początek i koniec wypowiedzi.</string>
+    <string name="setup_asr_vad_ready">Detektor mowy gotowy</string>
+    <string name="setup_asr_vad_failed">Nie udało się pobrać detektora mowy</string>
+    <string name="settings_assistant_lang_offline_and_online">offline i online</string>
+    <string name="settings_assistant_lang_online_only">tylko online</string>
+    <string name="settings_assistant_lang_page_title">Język asystenta</string>
+    <string name="settings_lang_need_recognition">Potrzebne rozpoznawanie mowy dla tego języka, %1$d MB</string>
+    <string name="settings_lang_need_vad">Potrzebny detektor mowy, 2 MB</string>
+    <string name="settings_lang_need_openrouter">Potrzebny klucz OpenRouter: mowa w tym języku jest rozpoznawana w chmurze</string>
+    <string name="settings_lang_need_voice">Trzeba pobrać głos</string>
+    <string name="settings_lang_action_download">Pobierz</string>
+    <string name="settings_lang_ready">Wszystko gotowe dla tego języka</string>
+    <string name="settings_agent_locked_desc">Dla tego języka asystent działa tylko z internetem</string>
 </resources>

@@ -2452,4 +2452,25 @@
     <string name="settings_currency_custom_hint">How to show it in prices</string>
     <string name="settings_currency_custom_example">Example: 0.45 %1$s per kWh</string>
     <string name="settings_currency_custom_save">Save</string>
+    <string name="setup_step_language">Language</string>
+    <string name="setup_lang_q">Which language to speak with the assistant?</string>
+    <string name="setup_lang_hint">You can change it later in settings.</string>
+    <string name="setup_lang_online_badge">online</string>
+    <string name="setup_mode_offline_disabled_lang">This language works online only</string>
+    <string name="setup_conn_disabled_online_lang">Speech recognition for this language uses an OpenRouter key</string>
+    <string name="setup_asr_desc_en">English speech recognition model, %1$d MB. Downloaded once.</string>
+    <string name="setup_asr_desc_online">Speech in this language is recognized in the cloud with your OpenRouter key. We will only download the speech detector, 2 MB.</string>
+    <string name="setup_asr_hint_online">So the assistant hears when you start and finish speaking.</string>
+    <string name="setup_asr_vad_ready">Speech detector is ready</string>
+    <string name="setup_asr_vad_failed">Failed to download speech detector</string>
+    <string name="settings_assistant_lang_offline_and_online">offline and online</string>
+    <string name="settings_assistant_lang_online_only">online only</string>
+    <string name="settings_assistant_lang_page_title">Assistant language</string>
+    <string name="settings_lang_need_recognition">Speech recognition is needed for this language, %1$d MB</string>
+    <string name="settings_lang_need_vad">Speech detector is needed, 2 MB</string>
+    <string name="settings_lang_need_openrouter">OpenRouter key is needed: speech in this language is recognized in the cloud</string>
+    <string name="settings_lang_need_voice">Voice download is needed</string>
+    <string name="settings_lang_action_download">Download</string>
+    <string name="settings_lang_ready">Everything is ready for this language</string>
+    <string name="settings_agent_locked_desc">For this language the assistant works online only</string>
 </resources>

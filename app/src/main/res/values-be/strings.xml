@@ -2604,4 +2604,25 @@
     <string name="settings_currency_custom_hint">Як паказваць у цане</string>
     <string name="settings_currency_custom_example">Прыклад: 0,45 %1$s за кВт·г</string>
     <string name="settings_currency_custom_save">Захаваць</string>
+    <string name="setup_step_language">Мова</string>
+    <string name="setup_lang_q">На якой мове размаўляць з памочнікам?</string>
+    <string name="setup_lang_hint">Змяніць можна потым у наладах.</string>
+    <string name="setup_lang_online_badge">праз інтэрнэт</string>
+    <string name="setup_mode_offline_disabled_lang">Для гэтай мовы толькі з інтэрнэтам</string>
+    <string name="setup_conn_disabled_online_lang">Для гэтай мовы распазнаванне маўлення працуе праз ключ OpenRouter</string>
+    <string name="setup_asr_desc_en">Мадэль распазнавання англійскага маўлення, %1$d МБ. Спампоўваецца адзін раз.</string>
+    <string name="setup_asr_desc_online">Маўленне на гэтай мове распазнаецца ў воблаку праз ключ OpenRouter. Спампуем толькі дэтэктар маўлення, 2 МБ.</string>
+    <string name="setup_asr_hint_online">Каб памочнік чуў пачатак і канец фразы.</string>
+    <string name="setup_asr_vad_ready">Дэтэктар маўлення гатовы</string>
+    <string name="setup_asr_vad_failed">Не ўдалося спампаваць дэтэктар маўлення</string>
+    <string name="settings_assistant_lang_offline_and_online">без інтэрнэту і з інтэрнэтам</string>
+    <string name="settings_assistant_lang_online_only">толькі з інтэрнэтам</string>
+    <string name="settings_assistant_lang_page_title">Мова памочніка</string>
+    <string name="settings_lang_need_recognition">Патрэбна распазнаванне маўлення для гэтай мовы, %1$d МБ</string>
+    <string name="settings_lang_need_vad">Патрэбны дэтэктар маўлення, 2 МБ</string>
+    <string name="settings_lang_need_openrouter">Патрэбны ключ OpenRouter: маўленне на гэтай мове распазнаецца ў воблаку</string>
+    <string name="settings_lang_need_voice">Трэба спампаваць голас</string>
+    <string name="settings_lang_action_download">Спампаваць</string>
+    <string name="settings_lang_ready">Усё гатова для гэтай мовы</string>
+    <string name="settings_agent_locked_desc">Для гэтай мовы памочнік працуе толькі з інтэрнэтам</string>
 </resources>

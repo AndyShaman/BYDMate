@@ -80,9 +80,10 @@ import com.bydmate.app.ui.theme.TextSecondary
 import com.bydmate.app.voice.AgentPersona
 import com.bydmate.app.voice.TtsGender
 import com.bydmate.app.voice.TtsVoiceCatalog
+import com.bydmate.app.voice.VoiceLanguage
 import com.bydmate.app.voice.online.OnlineVoiceCatalog
 
-private enum class AssistantPage { MAIN, CONNECTION, VOICE, BUTTON, MORE }
+private enum class AssistantPage { MAIN, LANGUAGE, CONNECTION, VOICE, BUTTON, MORE }
 
 private data class KeyPillSpec(
     val icon: ImageVector,
@@ -164,6 +165,12 @@ internal fun VoiceSettingsContent(
             AssistantPersonaAndMemory(state = state, viewModel = viewModel)
             AssistantMoreRow(onClick = { openPage(AssistantPage.MORE) })
         }
+        AssistantPage.LANGUAGE -> AssistantLanguagePage(
+            state = state,
+            viewModel = viewModel,
+            onBack = { openPage(AssistantPage.MAIN) },
+            onOpenConnection = { openPage(AssistantPage.CONNECTION) },
+        )
         AssistantPage.CONNECTION -> AssistantConnectionPage(
             state = state,
             viewModel = viewModel,
@@ -402,26 +409,28 @@ private fun AssistantSummaryTiles(
         null
     }
 
+    val voiceLanguage = VoiceLanguage.fromCode(state.voiceLanguage)
+    val langSecondLine = stringResource(
+        if (voiceLanguage.offline) R.string.settings_assistant_lang_offline_and_online
+        else R.string.settings_assistant_lang_online_only,
+    )
+
     val currentGender = if (state.agentGender == "f") TtsGender.FEMALE else TtsGender.MALE
     val (voiceValue, voiceSecondLine) = if (!state.ttsEnabled) {
         stringResource(R.string.settings_assistant_voice_off) to null
     } else {
         when (state.ttsSource) {
             OnlineVoiceCatalog.GEMINI -> {
-                val voice = OnlineVoiceCatalog.resolve(
-                    OnlineVoiceCatalog.GEMINI,
-                    currentGender,
-                    state.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, currentGender)],
-                )
+                val stored = state.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, currentGender)]
+                val voice = OnlineVoiceCatalog.resolve(OnlineVoiceCatalog.GEMINI, currentGender, stored, voiceLanguage)
+                    ?: OnlineVoiceCatalog.resolve(OnlineVoiceCatalog.GEMINI, currentGender, stored)
                 val voiceName = voice.labelRes?.let { stringResource(it) } ?: voice.id
                 "Gemini · $voiceName" to stringResource(R.string.settings_assistant_voice_online_sub)
             }
             OnlineVoiceCatalog.SEED -> {
-                val voice = OnlineVoiceCatalog.resolve(
-                    OnlineVoiceCatalog.SEED,
-                    currentGender,
-                    state.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, currentGender)],
-                )
+                val stored = state.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, currentGender)]
+                val voice = OnlineVoiceCatalog.resolve(OnlineVoiceCatalog.SEED, currentGender, stored, voiceLanguage)
+                    ?: OnlineVoiceCatalog.resolve(OnlineVoiceCatalog.SEED, currentGender, stored)
                 val voiceName = voice.labelRes?.let { stringResource(it) } ?: voice.id
                 "Seed · $voiceName" to stringResource(R.string.settings_assistant_voice_online_sub)
             }
@@ -435,33 +444,53 @@ private fun AssistantSummaryTiles(
         if (state.voiceKeycode == 0) DEFAULT_VOICE_KEYCODE else state.voiceKeycode,
     )
 
+    val langTile: @Composable (Modifier) -> Unit = { mod ->
+        AssistantTile(
+            label = stringResource(R.string.setup_step_language),
+            value = voiceLanguage.nativeName,
+            secondLine = langSecondLine,
+            onClick = { onOpenPage(AssistantPage.LANGUAGE) },
+            modifier = mod,
+        )
+    }
+    val connTile: @Composable (Modifier) -> Unit = { mod ->
+        AssistantTile(
+            label = stringResource(R.string.setup_step_connection),
+            value = connValue,
+            secondLine = connSecondLine,
+            onClick = { onOpenPage(AssistantPage.CONNECTION) },
+            modifier = mod,
+        )
+    }
+    val voiceTile: @Composable (Modifier) -> Unit = { mod ->
+        AssistantTile(
+            label = stringResource(R.string.setup_step_voice),
+            value = voiceValue,
+            secondLine = voiceSecondLine,
+            onClick = { onOpenPage(AssistantPage.VOICE) },
+            modifier = mod,
+        )
+    }
+    val buttonTile: @Composable (Modifier) -> Unit = { mod ->
+        AssistantTile(
+            label = stringResource(R.string.setup_step_button),
+            value = buttonValue,
+            secondLine = null,
+            onClick = { onOpenPage(AssistantPage.BUTTON) },
+            modifier = mod,
+        )
+    }
+
     val wrapTiles = LocalDensity.current.fontScale >= 1.25f
     if (!wrapTiles) {
         Row(
             modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            AssistantTile(
-                label = stringResource(R.string.setup_step_connection),
-                value = connValue,
-                secondLine = connSecondLine,
-                onClick = { onOpenPage(AssistantPage.CONNECTION) },
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-            )
-            AssistantTile(
-                label = stringResource(R.string.setup_step_voice),
-                value = voiceValue,
-                secondLine = voiceSecondLine,
-                onClick = { onOpenPage(AssistantPage.VOICE) },
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-            )
-            AssistantTile(
-                label = stringResource(R.string.setup_step_button),
-                value = buttonValue,
-                secondLine = null,
-                onClick = { onOpenPage(AssistantPage.BUTTON) },
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-            )
+            langTile(Modifier.weight(1f).fillMaxHeight())
+            connTile(Modifier.weight(1f).fillMaxHeight())
+            voiceTile(Modifier.weight(1f).fillMaxHeight())
+            buttonTile(Modifier.weight(1f).fillMaxHeight())
         }
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -469,28 +498,16 @@ private fun AssistantSummaryTiles(
                 modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                AssistantTile(
-                    label = stringResource(R.string.setup_step_connection),
-                    value = connValue,
-                    secondLine = connSecondLine,
-                    onClick = { onOpenPage(AssistantPage.CONNECTION) },
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                )
-                AssistantTile(
-                    label = stringResource(R.string.setup_step_voice),
-                    value = voiceValue,
-                    secondLine = voiceSecondLine,
-                    onClick = { onOpenPage(AssistantPage.VOICE) },
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                )
+                langTile(Modifier.weight(1f).fillMaxHeight())
+                connTile(Modifier.weight(1f).fillMaxHeight())
             }
-            AssistantTile(
-                label = stringResource(R.string.setup_step_button),
-                value = buttonValue,
-                secondLine = null,
-                onClick = { onOpenPage(AssistantPage.BUTTON) },
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                voiceTile(Modifier.weight(1f).fillMaxHeight())
+                buttonTile(Modifier.weight(1f).fillMaxHeight())
+            }
         }
     }
 }

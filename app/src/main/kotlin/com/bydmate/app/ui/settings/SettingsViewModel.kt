@@ -78,6 +78,7 @@ import com.bydmate.app.service.BootReceiver
 import com.bydmate.app.cluster.DEFAULT_VOICE_KEYCODE
 import com.bydmate.app.cluster.voiceCompanionsToCsv
 import com.bydmate.app.voice.AgentPersona
+import com.bydmate.app.voice.AsrModelSpec
 import com.bydmate.app.voice.TtsGender
 import com.bydmate.app.voice.TtsEngine
 import com.bydmate.app.voice.TtsModelManager
@@ -260,6 +261,14 @@ data class SettingsUiState(
     val gigaAmDownloadFailed: Boolean = false,
     /** Non-null when the failure was the storage precheck rather than the network. */
     val gigaAmSpaceShortfall: SpaceShortfall? = null,
+    val vadReady: Boolean = false,
+    val vadDownloadProgress: Int = -1,
+    val vadDownloadFailed: Boolean = false,
+    val asrReady: Set<String> = emptySet(),
+    val asrDownloadProgress: Map<String, Int> = emptyMap(),
+    val asrDownloadPhase: Map<String, GigaAmModelManager.Phase> = emptyMap(),
+    val asrDownloadFailed: Set<String> = emptySet(),
+    val asrSpaceShortfall: Map<String, SpaceShortfall> = emptyMap(),
     /** When true, the native BYD voice assistant is disabled (pm disable-user). */
     val disableNativeAssistant: Boolean = false,
     /** The warning shown before [disableNativeAssistant] is switched on. */
@@ -309,6 +318,8 @@ data class SettingsUiState(
         LlmConnectionResolver.ID_CUSTOM -> customConfigured
         else -> openRouterConfigured
     }
+    /** Online-only voice languages depend on cloud recognition and the agent, so the agent stays on. */
+    val agentLocked: Boolean get() = !VoiceLanguage.fromCode(voiceLanguage).offline
     /** The saved log can go to the user's own bot: a finished recording, none running, a bot bound, not already sent (#324, #417). */
     val canSendLogToTelegram: Boolean get() = lastLogPath != null && !isRecordingLogs && tgBackupBinding != null && !lastLogSent
     /** No bot bound: the saved log goes through the system share sheet instead (#380). */
@@ -445,6 +456,16 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                         gigaAmDownloadPhase = downloads.gigaAmPhase,
                         gigaAmDownloadFailed = downloads.gigaAmFailure != null,
                         gigaAmSpaceShortfall = SpaceShortfall.from(downloads.gigaAmFailure),
+                        vadReady = downloads.vadReady,
+                        vadDownloadProgress = downloads.vadProgress,
+                        vadDownloadFailed = downloads.vadFailure != null,
+                        asrReady = downloads.asrReady,
+                        asrDownloadProgress = downloads.asrProgress,
+                        asrDownloadPhase = downloads.asrPhase,
+                        asrDownloadFailed = downloads.asrFailure.keys,
+                        asrSpaceShortfall = downloads.asrFailure.mapNotNull { (id, err) ->
+                            SpaceShortfall.from(err)?.let { s -> id to s }
+                        }.toMap(),
                     )
                 }
             }
@@ -1648,9 +1669,14 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
 
     fun deleteGigaAmModel() = voiceModelDownloads.deleteGigaAm()
 
+    fun downloadAsrModel(spec: AsrModelSpec) = voiceModelDownloads.downloadAsr(spec)
+
+    fun downloadVad() = voiceModelDownloads.downloadVad()
+
     // --- Voice agent (hidden) ---
 
     override fun setAgentEnabled(enabled: Boolean) {
+        if (!enabled && _uiState.value.agentLocked) return
         _uiState.update { it.copy(agentEnabled = enabled) }
         viewModelScope.launch { settingsRepository.setAgentEnabled(enabled) }
     }
@@ -1696,11 +1722,14 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
      * Switches the voice-assistant language, persists it to SharedPreferences("voice"), and
      * reconciles the offline voice and TTS source so the active voice can speak the new language.
      */
-    fun setVoiceLanguage(code: String) {
+    override fun setVoiceLanguage(code: String) {
         val target = VoiceLanguage.fromCode(code)
         val previous = VoiceLanguage.fromCode(_uiState.value.voiceLanguage)
         appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
             .edit().putString(VoiceLanguage.PREF_KEY, target.code).apply()
+        if (!target.offline && !_uiState.value.agentEnabled) {
+            setAgentEnabled(true)
+        }
         if (target == previous) return
         _uiState.update { it.copy(voiceLanguage = target.code) }
         reconcileVoiceForLanguage(target)

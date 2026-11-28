@@ -203,6 +203,7 @@
     <ID>InstanceOfCheckForException:WindowChannelRouter.kt$WindowChannelRouter$e is CancellationException</ID>
     <ID>LargeClass:AdbRestoreManagerTest.kt$AdbRestoreManagerTest</ID>
     <ID>LargeClass:AgentTools.kt$AgentTools</ID>
+    <ID>LargeClass:AssistantSetupViewModelTest.kt$AssistantSetupViewModelTest</ID>
     <ID>LargeClass:AutoserviceChargingDetectorTest.kt$AutoserviceChargingDetectorTest</ID>
     <ID>LargeClass:ClusterProjectionManager.kt$ClusterProjectionManager</ID>
     <ID>LargeClass:DiagnosticDumpWriter.kt$DiagnosticDumpWriter</ID>

@@ -5,8 +5,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bydmate.app.agent.LlmConnectionResolver
 import com.bydmate.app.ui.settings.SettingsUiState
+import com.bydmate.app.voice.AsrModelSpec
 import com.bydmate.app.voice.VoiceJournal
 import com.bydmate.app.voice.VoiceJournalEntry
+import com.bydmate.app.voice.VoiceLanguage
 import com.bydmate.app.voice.VoiceModelDownloads
 import com.bydmate.app.voice.online.TtsRouter
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -72,21 +74,53 @@ class AssistantSetupViewModel internal constructor(
         this.port = port
         portJob?.cancel()
         portJob = viewModelScope.launch {
-            port.settings.collect { settings -> onSettings(settings) }
+            port.settings.collect { settings ->
+                if (!initialized && settings.loaded) {
+                    initialized = true
+                    val next = initialSetupState(_state.value, settings, VALID_CONNECTIONS)
+                    Log.i(TAG, "initialized from settings lang=${next.language} mode=${next.mode} connection=${next.connection}")
+                    _state.value = next
+                } else {
+                    _state.update { cur ->
+                        cur.copy(canAdvance = canAdvanceFor(cur.step, cur.mode, cur.connection, settings))
+                    }
+                }
+            }
+        }
+    }
+
+    fun chooseLanguage(code: String) {
+        if (_state.value.step != SetupStep.LANGUAGE) return
+        val lang = VoiceLanguage.entries.firstOrNull { it.code == code } ?: return
+        Log.i(TAG, "chooseLanguage lang=${lang.code}")
+        port?.setVoiceLanguage(lang.code)
+        _state.update { cur ->
+            if (!lang.offline) {
+                cur.copy(
+                    language = lang.code,
+                    mode = SetupMode.SMART,
+                    connection = LlmConnectionResolver.ID_OPENROUTER,
+                    steps = stepsFor(SetupMode.SMART),
+                )
+            } else {
+                cur.copy(language = lang.code)
+            }
         }
     }
 
     fun chooseMode(mode: SetupMode) {
-        if (_state.value.step != SetupStep.MODE) return
+        val cur = _state.value
+        if (cur.step != SetupStep.MODE) return
+        if (mode == SetupMode.OFFLINE && cur.isOnlineOnlyLanguage) return
         Log.i(TAG, "chooseMode mode=$mode")
-        _state.update { cur ->
-            cur.copy(mode = mode, steps = stepsFor(mode))
-        }
+        _state.update { it.copy(mode = mode, steps = stepsFor(mode)) }
     }
 
     fun chooseConnection(connection: String) {
-        if (_state.value.step != SetupStep.CONNECTION) return
+        val cur = _state.value
+        if (cur.step != SetupStep.CONNECTION) return
         if (connection !in VALID_CONNECTIONS) return
+        if (connection != LlmConnectionResolver.ID_OPENROUTER && cur.isOnlineOnlyLanguage) return
         Log.i(TAG, "chooseConnection connection=$connection")
         _state.update { it.copy(connection = connection) }
     }
@@ -119,6 +153,7 @@ class AssistantSetupViewModel internal constructor(
     fun skipKey() {
         val cur = _state.value
         if (cur.step != SetupStep.KEY) return
+        if (cur.isOnlineOnlyLanguage) return
         val idx = cur.steps.indexOf(cur.step)
         if (idx < 0 || idx + 1 >= cur.steps.size) return
         Log.i(TAG, "skipKey connection=${cur.connection}")
@@ -157,45 +192,13 @@ class AssistantSetupViewModel internal constructor(
         _state.update { it.copy(finished = true) }
     }
 
-    private fun onSettings(settings: SettingsUiState) {
-        if (!initialized && settings.loaded) {
-            initialized = true
-            val mode = when {
-                settings.agentEnabled -> SetupMode.SMART
-                settings.voiceEnabled -> SetupMode.OFFLINE
-                else -> SetupMode.SMART
-            }
-            val connection = settings.primaryConn.takeIf { it in VALID_CONNECTIONS }
-                ?: LlmConnectionResolver.ID_OPENROUTER
-            val steps = stepsFor(mode)
-            Log.i(TAG, "initialized from settings mode=$mode connection=$connection")
-            _state.update { cur ->
-                cur.copy(
-                    mode = mode,
-                    connection = connection,
-                    steps = steps,
-                    canAdvance = canAdvanceFor(cur.step, mode, connection, settings),
-                )
-            }
-        } else {
-            _state.update { cur ->
-                cur.copy(canAdvance = canAdvanceFor(cur.step, cur.mode, cur.connection, settings))
-            }
-        }
-    }
-
     private fun enterStep(target: SetupStep, prev: SetupUiState) {
         Log.i(TAG, "step ${prev.step} -> $target mode=${prev.mode}")
         var micNeeded = prev.micNeeded
         var clearTest = false
 
         when (target) {
-            SetupStep.RECOGNITION -> {
-                if (!downloads.state.value.gigaAmReady) {
-                    Log.i(TAG, "start gigaam download")
-                    downloads.downloadGigaAm()
-                }
-            }
+            SetupStep.RECOGNITION -> startRecognitionDownload(downloads, prev.language)
             SetupStep.BUTTON -> {
                 if (mic.granted()) {
                     micNeeded = false
@@ -236,5 +239,27 @@ class AssistantSetupViewModel internal constructor(
             LlmConnectionResolver.ID_GOOGLE,
             LlmConnectionResolver.ID_CUSTOM,
         )
+    }
+}
+
+private fun startRecognitionDownload(downloads: VoiceModelDownloads, languageCode: String) {
+    val lang = VoiceLanguage.fromCode(languageCode)
+    val snap = downloads.state.value
+    when {
+        lang == VoiceLanguage.RU -> if (!snap.gigaAmReady) {
+            Log.i("AssistantSetupVM", "start gigaam download")
+            downloads.downloadGigaAm()
+        }
+        lang == VoiceLanguage.EN -> {
+            val spec = AsrModelSpec.GIGAAM_V4_RU_EN
+            if (spec.id !in snap.asrReady) {
+                Log.i("AssistantSetupVM", "start asr download spec=${spec.id}")
+                downloads.downloadAsr(spec)
+            }
+        }
+        !snap.vadReady -> {
+            Log.i("AssistantSetupVM", "start vad download lang=${lang.code}")
+            downloads.downloadVad()
+        }
     }
 }

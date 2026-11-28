@@ -2455,4 +2455,25 @@
     <string name="settings_currency_custom_hint">Como mostrar no preço</string>
     <string name="settings_currency_custom_example">Exemplo: 0,45 %1$s por kWh</string>
     <string name="settings_currency_custom_save">Guardar</string>
+    <string name="setup_step_language">Idioma</string>
+    <string name="setup_lang_q">Em que idioma falar com o assistente?</string>
+    <string name="setup_lang_hint">Pode alterar mais tarde nas definições.</string>
+    <string name="setup_lang_online_badge">online</string>
+    <string name="setup_mode_offline_disabled_lang">Este idioma funciona apenas com internet</string>
+    <string name="setup_conn_disabled_online_lang">O reconhecimento de voz deste idioma funciona através da chave OpenRouter</string>
+    <string name="setup_asr_desc_en">Modelo de reconhecimento de voz em inglês, %1$d MB. Transferido uma vez.</string>
+    <string name="setup_asr_desc_online">A voz neste idioma é reconhecida na nuvem com a chave OpenRouter. Só transferimos o detetor de voz, 2 MB.</string>
+    <string name="setup_asr_hint_online">Para o assistente detetar quando começa e termina de falar.</string>
+    <string name="setup_asr_vad_ready">Detetor de voz pronto</string>
+    <string name="setup_asr_vad_failed">Falha ao transferir o detetor de voz</string>
+    <string name="settings_assistant_lang_offline_and_online">offline e online</string>
+    <string name="settings_assistant_lang_online_only">apenas online</string>
+    <string name="settings_assistant_lang_page_title">Idioma do assistente</string>
+    <string name="settings_lang_need_recognition">É necessário reconhecimento de voz para este idioma, %1$d MB</string>
+    <string name="settings_lang_need_vad">É necessário o detetor de voz, 2 MB</string>
+    <string name="settings_lang_need_openrouter">É necessária a chave OpenRouter: a voz neste idioma é reconhecida na nuvem</string>
+    <string name="settings_lang_need_voice">É necessário transferir a voz</string>
+    <string name="settings_lang_action_download">Transferir</string>
+    <string name="settings_lang_ready">Tudo pronto para este idioma</string>
+    <string name="settings_agent_locked_desc">Para este idioma o assistente funciona apenas com internet</string>
 </resources>

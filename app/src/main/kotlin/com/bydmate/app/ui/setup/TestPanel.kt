@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import com.bydmate.app.R
 import com.bydmate.app.ui.theme.AccentGreen
 import com.bydmate.app.ui.theme.TextPrimary
+import com.bydmate.app.voice.VoiceLanguage
 
 /**
  * Live voice test panel on the final step of the setup wizard. Displays the suggested phrase,
@@ -34,6 +35,7 @@ import com.bydmate.app.ui.theme.TextPrimary
  */
 @Composable
 fun TestPanel(
+    samplePhrase: String,
     heard: String?,
     answer: String?,
     ok: Boolean?,
@@ -68,7 +70,7 @@ fun TestPanel(
         ) {
             SetupSectionCaption(stringResource(R.string.setup_test_say_heading))
             Text(
-                text = stringResource(R.string.setup_test_sample_phrase),
+                text = stringResource(R.string.setup_test_answer_quoted, samplePhrase.ifBlank { VoiceLanguage.RU.testPhrase }),
                 color = TextPrimary,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.SemiBold,

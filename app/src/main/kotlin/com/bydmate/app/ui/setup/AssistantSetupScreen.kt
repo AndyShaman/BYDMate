@@ -67,6 +67,7 @@ import com.bydmate.app.ui.theme.NavyMid
 import com.bydmate.app.ui.theme.TextMuted
 import com.bydmate.app.ui.theme.TextPrimary
 import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.voice.VoiceLanguage
 import com.bydmate.app.voice.online.TtsRouter
 
 private const val LOG_TAG = "AssistantSetupVM"
@@ -144,7 +145,12 @@ fun AssistantSetupScreen(
                 val contentScroll = rememberScrollState()
                 LaunchedEffect(state.step) { contentScroll.scrollTo(0) }
 
-                val (question, hint) = stepQuestionAndHint(state.step, state.connection)
+                val selectedLanguage = VoiceLanguage.fromCode(state.language)
+                val (question, hint) = stepQuestionAndHint(
+                    step = state.step,
+                    connection = state.connection,
+                    onlineOnly = state.isOnlineOnlyLanguage,
+                )
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -172,8 +178,16 @@ fun AssistantSetupScreen(
                             .verticalScroll(contentScroll),
                     ) {
                         when (state.step) {
+                            SetupStep.LANGUAGE -> VoiceLanguageGrid(
+                                selectedCode = state.language,
+                                onChoose = { code ->
+                                    Trace.event(TraceArea.USER, "setup_language", "lang" to code)
+                                    setupVm.chooseLanguage(code)
+                                },
+                            )
                             SetupStep.MODE -> ModeStepContent(
                                 selected = state.mode,
+                                onlineOnly = state.isOnlineOnlyLanguage,
                                 onChoose = { mode ->
                                     Trace.event(TraceArea.USER, "setup_mode", "mode" to mode.name)
                                     setupVm.chooseMode(mode)
@@ -181,6 +195,7 @@ fun AssistantSetupScreen(
                             )
                             SetupStep.CONNECTION -> ConnectionStepContent(
                                 selected = state.connection,
+                                onlineOnly = state.isOnlineOnlyLanguage,
                                 onChoose = { conn ->
                                     Trace.event(TraceArea.USER, "setup_connection", "conn" to conn)
                                     setupVm.chooseConnection(conn)
@@ -209,15 +224,13 @@ fun AssistantSetupScreen(
                                 onSelectOnline = settingsVm::setTtsSource,
                                 onListenOffline = settingsVm::listenOfflineVoice,
                                 onListenOnline = settingsVm::listenOnlineVoice,
+                                voiceLanguage = selectedLanguage,
                                 showOnline = state.mode != SetupMode.OFFLINE,
                             )
-                            SetupStep.RECOGNITION -> RecognitionPanel(
-                                ready = settings.gigaAmModelReady,
-                                downloadProgress = settings.gigaAmDownloadProgress,
-                                downloadPhase = settings.gigaAmDownloadPhase,
-                                downloadFailed = settings.gigaAmDownloadFailed,
-                                spaceShortfall = settings.gigaAmSpaceShortfall,
-                                onRetry = settingsVm::downloadGigaAmModel,
+                            SetupStep.RECOGNITION -> LanguageRecognitionPanel(
+                                language = selectedLanguage,
+                                settings = settings,
+                                settingsVm = settingsVm,
                             )
                             SetupStep.BUTTON -> ButtonLearnPanel(
                                 currentKeycode = settings.voiceKeycode,
@@ -227,6 +240,7 @@ fun AssistantSetupScreen(
                                 onMicPermission = setupVm::onMicPermission,
                             )
                             SetupStep.TEST -> TestPanel(
+                                samplePhrase = selectedLanguage.testPhrase,
                                 heard = state.testHeard,
                                 answer = state.testAnswer,
                                 ok = state.testOk,
@@ -239,7 +253,7 @@ fun AssistantSetupScreen(
                 HorizontalDivider(color = CardBorder, thickness = 1.dp)
                 WizardFooter(
                     showBack = !isFirst,
-                    showSkip = state.step == SetupStep.KEY,
+                    showSkip = state.step == SetupStep.KEY && !state.isOnlineOnlyLanguage,
                     isLast = isLast,
                     canAdvance = state.canAdvance,
                     onBack = {
@@ -422,6 +436,7 @@ private fun WizardFooter(
 @Composable
 private fun ModeStepContent(
     selected: SetupMode,
+    onlineOnly: Boolean,
     onChoose: (SetupMode) -> Unit,
 ) {
     Row(
@@ -432,8 +447,10 @@ private fun ModeStepContent(
             title = stringResource(R.string.setup_mode_offline_title),
             description = stringResource(R.string.setup_mode_offline_desc),
             badge = stringResource(R.string.setup_mode_offline_badge),
-            badgeHighlighted = true,
+            badgeHighlighted = !onlineOnly,
             selected = selected == SetupMode.OFFLINE,
+            enabled = !onlineOnly,
+            disabledReason = if (onlineOnly) stringResource(R.string.setup_mode_offline_disabled_lang) else null,
             onClick = { onChoose(SetupMode.OFFLINE) },
             modifier = Modifier.weight(1f),
         )
@@ -451,6 +468,7 @@ private fun ModeStepContent(
 @Composable
 private fun ConnectionStepContent(
     selected: String,
+    onlineOnly: Boolean,
     onChoose: (String) -> Unit,
 ) {
     var showGetKeyQr by remember { mutableStateOf(false) }
@@ -461,6 +479,12 @@ private fun ConnectionStepContent(
     }
     LaunchedEffect(selected) {
         if (getKeyUrl == null) showGetKeyQr = false
+    }
+
+    val onlineDisabledReason = if (onlineOnly) {
+        stringResource(R.string.setup_conn_disabled_online_lang)
+    } else {
+        null
     }
 
     Column(
@@ -479,12 +503,16 @@ private fun ConnectionStepContent(
             description = stringResource(R.string.setup_conn_google_desc),
             warning = stringResource(R.string.setup_conn_google_warn),
             selected = selected == LlmConnectionResolver.ID_GOOGLE,
+            enabled = !onlineOnly,
+            disabledReason = onlineDisabledReason,
             onClick = { onChoose(LlmConnectionResolver.ID_GOOGLE) },
         )
         SetupOptionCard(
             title = stringResource(R.string.setup_conn_custom_title),
             description = stringResource(R.string.setup_conn_custom_desc),
             selected = selected == LlmConnectionResolver.ID_CUSTOM,
+            enabled = !onlineOnly,
+            disabledReason = onlineDisabledReason,
             onClick = { onChoose(LlmConnectionResolver.ID_CUSTOM) },
         )
 
@@ -594,6 +622,7 @@ private fun KeyStepContent(
 }
 
 private fun stepRailLabelRes(step: SetupStep): Int = when (step) {
+    SetupStep.LANGUAGE -> R.string.setup_step_language
     SetupStep.MODE -> R.string.setup_step_mode
     SetupStep.CONNECTION -> R.string.setup_step_connection
     SetupStep.KEY -> R.string.setup_step_key
@@ -604,7 +633,12 @@ private fun stepRailLabelRes(step: SetupStep): Int = when (step) {
 }
 
 @Composable
-private fun stepQuestionAndHint(step: SetupStep, connection: String): Pair<String, String> = when (step) {
+private fun stepQuestionAndHint(
+    step: SetupStep,
+    connection: String,
+    onlineOnly: Boolean,
+): Pair<String, String> = when (step) {
+    SetupStep.LANGUAGE -> stringResource(R.string.setup_lang_q) to stringResource(R.string.setup_lang_hint)
     SetupStep.MODE -> stringResource(R.string.setup_mode_q) to stringResource(R.string.setup_mode_hint)
     SetupStep.CONNECTION -> stringResource(R.string.setup_conn_q) to stringResource(R.string.setup_conn_hint)
     SetupStep.KEY -> {
@@ -616,7 +650,9 @@ private fun stepQuestionAndHint(step: SetupStep, connection: String): Pair<Strin
         stringResource(titleRes) to stringResource(R.string.setup_key_hint)
     }
     SetupStep.VOICE -> stringResource(R.string.setup_voice_q) to stringResource(R.string.setup_voice_hint)
-    SetupStep.RECOGNITION -> stringResource(R.string.setup_asr_q) to stringResource(R.string.setup_asr_hint)
+    SetupStep.RECOGNITION -> stringResource(R.string.setup_asr_q) to stringResource(
+        if (onlineOnly) R.string.setup_asr_hint_online else R.string.setup_asr_hint,
+    )
     SetupStep.BUTTON -> stringResource(R.string.setup_btn_q) to stringResource(R.string.setup_btn_hint)
     SetupStep.TEST -> stringResource(R.string.setup_test_q) to stringResource(R.string.setup_test_hint)
 }

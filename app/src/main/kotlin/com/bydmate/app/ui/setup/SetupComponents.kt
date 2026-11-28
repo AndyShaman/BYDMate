@@ -8,10 +8,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,10 +33,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bydmate.app.R
 import com.bydmate.app.ui.theme.AccentGreen
 import com.bydmate.app.ui.theme.CardBorder
 import com.bydmate.app.ui.theme.CardSurfaceElevated
@@ -43,6 +50,7 @@ import com.bydmate.app.ui.theme.SocYellow
 import com.bydmate.app.ui.theme.TextMuted
 import com.bydmate.app.ui.theme.TextPrimary
 import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.voice.VoiceLanguage
 
 /** Uppercase section caption matching the assistant setup mock. */
 @Composable
@@ -93,6 +101,7 @@ fun SetupOptionCard(
     badge: String? = null,
     badgeHighlighted: Boolean = false,
     enabled: Boolean = true,
+    disabledReason: String? = null,
     centerVertically: Boolean = false,
     extraContent: (@Composable ColumnScope.() -> Unit)? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
@@ -139,21 +148,30 @@ fun SetupOptionCard(
                         SetupBadge(text = badge, highlighted = badgeHighlighted)
                     }
                 }
-                if (description != null) {
+                if (!enabled && disabledReason != null) {
                     Text(
-                        text = description,
+                        text = disabledReason,
                         color = TextSecondary,
                         fontSize = 14.sp,
                         lineHeight = 20.sp,
                     )
-                }
-                if (warning != null) {
-                    Text(
-                        text = warning,
-                        color = SocYellow,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
-                    )
+                } else {
+                    if (description != null) {
+                        Text(
+                            text = description,
+                            color = TextSecondary,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                        )
+                    }
+                    if (warning != null) {
+                        Text(
+                            text = warning,
+                            color = SocYellow,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                        )
+                    }
                 }
                 if (extraContent != null) {
                     extraContent()
@@ -340,6 +358,48 @@ fun SetupGhostButton(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/**
+ * 10-language option grid shared between the wizard's LANGUAGE step and the manual Assistant
+ * language page. Uses 3 columns by default and wraps to 2 columns at font scale >= 1.25.
+ */
+@Composable
+fun VoiceLanguageGrid(
+    selectedCode: String,
+    onChoose: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val columns = if (LocalDensity.current.fontScale >= 1.25f) 2 else 3
+    val offlineBadge = stringResource(R.string.setup_mode_offline_badge)
+    val onlineBadge = stringResource(R.string.setup_lang_online_badge)
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        VoiceLanguage.entries.chunked(columns).forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                row.forEach { lang ->
+                    SetupOptionCard(
+                        title = lang.nativeName,
+                        badge = if (lang.offline) offlineBadge else onlineBadge,
+                        badgeHighlighted = lang.offline,
+                        selected = lang.code == selectedCode,
+                        centerVertically = true,
+                        onClick = { onChoose(lang.code) },
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                }
+                repeat(columns - row.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
     }
 }
 

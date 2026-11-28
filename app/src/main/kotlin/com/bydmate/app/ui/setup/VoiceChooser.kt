@@ -46,13 +46,31 @@ import com.bydmate.app.ui.theme.TextMuted
 import com.bydmate.app.ui.theme.TextSecondary
 import com.bydmate.app.voice.TtsGender
 import com.bydmate.app.voice.TtsVoiceCatalog
+import com.bydmate.app.voice.VoiceLanguage
 import com.bydmate.app.voice.online.OnlineVoiceCatalog
 import com.bydmate.app.voice.online.TtsRouter
 
+private const val MINIMAX_SOURCE = "minimax"
+
+/** TTS source tiles available for [language] and [gender], in VoiceChooser display order. */
+fun ttsSourcesFor(language: VoiceLanguage, gender: TtsGender): List<String> = buildList {
+    if (TtsVoiceCatalog.byGender(gender, language).isNotEmpty()) {
+        add(TtsRouter.OFFLINE)
+    }
+    if (OnlineVoiceCatalog.voices(OnlineVoiceCatalog.GEMINI, gender, language).isNotEmpty()) {
+        add(OnlineVoiceCatalog.GEMINI)
+    }
+    if (OnlineVoiceCatalog.voices(OnlineVoiceCatalog.SEED, gender, language).isNotEmpty()) {
+        add(OnlineVoiceCatalog.SEED)
+    }
+    if (OnlineVoiceCatalog.supports(MINIMAX_SOURCE, language)) {
+        add(MINIMAX_SOURCE)
+    }
+}
+
 /**
  * Reusable voice picker shared between the setup wizard's VOICE step and the manual Voice settings
- * page. Filters local voices by the top «Мужской / Женский» segmented switch and lists online
- * voices (Gemini, Seed, MiniMax) in the right column.
+ * page. Filters local and online voices by [voiceLanguage] and the top «Мужской / Женский» switch.
  */
 @Composable
 fun VoiceChooser(
@@ -69,6 +87,7 @@ fun VoiceChooser(
     onListenOffline: (String) -> Unit,
     onListenOnline: (String) -> Unit,
     modifier: Modifier = Modifier,
+    voiceLanguage: VoiceLanguage = VoiceLanguage.RU,
     // Settings pass this so a downloaded local voice can be removed; the wizard leaves it null.
     onDeleteOffline: ((String) -> Unit)? = null,
     // Wizard in OFFLINE mode hides the online column so the user stays on local voices.
@@ -81,6 +100,13 @@ fun VoiceChooser(
 ) {
     val isFemale = agentGender == "f"
     val currentGender = if (isFemale) TtsGender.FEMALE else TtsGender.MALE
+    val availableSources = ttsSourcesFor(voiceLanguage, currentGender)
+    val offlineVoices = TtsVoiceCatalog.byGender(currentGender, voiceLanguage)
+    val showOfflineCol = TtsRouter.OFFLINE in availableSources
+    val showGemini = OnlineVoiceCatalog.GEMINI in availableSources
+    val showSeed = OnlineVoiceCatalog.SEED in availableSources
+    val showMinimax = MINIMAX_SOURCE in availableSources
+    val showOnlineCol = showOnline && (showGemini || showSeed || showMinimax)
     val genderWord = stringResource(
         if (isFemale) R.string.setup_voice_gender_word_female
         else R.string.setup_voice_gender_word_male,
@@ -104,166 +130,178 @@ fun VoiceChooser(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.Top,
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                SetupSectionCaption(stringResource(R.string.setup_voice_offline_heading))
-                TtsVoiceCatalog.byGender(currentGender).forEach { voice ->
-                    val ready = voice.id in readyVoices
-                    val progress = downloadProgress[voice.id]
-                    val failed = voice.id in downloadFailed
-                    SetupOptionCard(
-                        title = stringResource(voice.labelRes),
-                        description = stringResource(R.string.setup_voice_local_meta, genderWord, voice.sizeMb),
-                        selected = selectedSource == TtsRouter.OFFLINE && selectedVoiceId == voice.id,
-                        centerVertically = true,
-                        onClick = {
-                            Trace.event(TraceArea.USER, "setup_voice_select", "id" to voice.id)
-                            onSelectOffline(voice.id)
-                        },
-                        extraContent = if (progress != null || failed) {
-                            {
-                                if (progress != null) {
-                                    LinearProgressIndicator(
-                                        progress = { (progress / 100f).coerceIn(0f, 1f) },
-                                        color = AccentGreen,
-                                        trackColor = CardSurface,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(top = 6.dp)
-                                            .height(6.dp)
-                                            .clip(RoundedCornerShape(3.dp)),
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.settings_voice_model_downloading, progress),
-                                        color = TextSecondary,
-                                        fontSize = 12.sp,
-                                    )
-                                } else if (failed) {
-                                    Text(
-                                        text = stringResource(R.string.setup_voice_download_failed),
-                                        color = SocRed,
-                                        fontSize = 12.sp,
-                                    )
+            if (showOfflineCol) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SetupSectionCaption(stringResource(R.string.setup_voice_offline_heading))
+                    offlineVoices.forEach { voice ->
+                        val ready = voice.id in readyVoices
+                        val progress = downloadProgress[voice.id]
+                        val failed = voice.id in downloadFailed
+                        SetupOptionCard(
+                            title = stringResource(voice.labelRes),
+                            description = stringResource(R.string.setup_voice_local_meta, genderWord, voice.sizeMb),
+                            selected = selectedSource == TtsRouter.OFFLINE && selectedVoiceId == voice.id,
+                            centerVertically = true,
+                            onClick = {
+                                Trace.event(TraceArea.USER, "setup_voice_select", "id" to voice.id)
+                                onSelectOffline(voice.id)
+                            },
+                            extraContent = if (progress != null || failed) {
+                                {
+                                    if (progress != null) {
+                                        LinearProgressIndicator(
+                                            progress = { (progress / 100f).coerceIn(0f, 1f) },
+                                            color = AccentGreen,
+                                            trackColor = CardSurface,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(top = 6.dp)
+                                                .height(6.dp)
+                                                .clip(RoundedCornerShape(3.dp)),
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.settings_voice_model_downloading, progress),
+                                            color = TextSecondary,
+                                            fontSize = 12.sp,
+                                        )
+                                    } else if (failed) {
+                                        Text(
+                                            text = stringResource(R.string.setup_voice_download_failed),
+                                            color = SocRed,
+                                            fontSize = 12.sp,
+                                        )
+                                    }
                                 }
-                            }
-                        } else null,
-                        trailing = {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                VoicePlayButton(
-                                    enabled = true,
-                                    onClick = {
-                                        Trace.event(TraceArea.USER, "setup_voice_listen", "id" to voice.id)
-                                        onListenOffline(voice.id)
-                                    },
-                                )
-                                if (ready && onDeleteOffline != null) {
-                                    VoiceDeleteButton(
+                            } else null,
+                            trailing = {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    VoicePlayButton(
+                                        enabled = true,
                                         onClick = {
-                                            Trace.event(TraceArea.USER, "settings_voice_delete", "id" to voice.id)
-                                            onDeleteOffline(voice.id)
+                                            Trace.event(TraceArea.USER, "setup_voice_listen", "id" to voice.id)
+                                            onListenOffline(voice.id)
                                         },
                                     )
+                                    if (ready && onDeleteOffline != null) {
+                                        VoiceDeleteButton(
+                                            onClick = {
+                                                Trace.event(TraceArea.USER, "settings_voice_delete", "id" to voice.id)
+                                                onDeleteOffline(voice.id)
+                                            },
+                                        )
+                                    }
                                 }
-                            }
-                        },
-                    )
+                            },
+                        )
+                    }
                 }
             }
 
-            if (showOnline) {
+            if (showOnlineCol) {
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     SetupSectionCaption(stringResource(R.string.setup_voice_online_heading))
-                    SetupOptionCard(
-                        title = "Gemini",
-                        description = stringResource(R.string.setup_voice_gemini_meta),
-                        selected = selectedSource == OnlineVoiceCatalog.GEMINI,
-                        centerVertically = true,
-                        onClick = {
-                            Trace.event(TraceArea.USER, "setup_voice_select", "id" to OnlineVoiceCatalog.GEMINI)
-                            onSelectOnline(OnlineVoiceCatalog.GEMINI)
-                        },
-                        trailing = {
-                            VoicePlayButton(
-                                enabled = true,
-                                onClick = {
-                                    Trace.event(TraceArea.USER, "setup_voice_listen", "id" to OnlineVoiceCatalog.GEMINI)
-                                    onListenOnline(OnlineVoiceCatalog.GEMINI)
-                                },
+                    if (showGemini) {
+                        SetupOptionCard(
+                            title = "Gemini",
+                            description = stringResource(R.string.setup_voice_gemini_meta),
+                            selected = selectedSource == OnlineVoiceCatalog.GEMINI,
+                            centerVertically = true,
+                            onClick = {
+                                Trace.event(TraceArea.USER, "setup_voice_select", "id" to OnlineVoiceCatalog.GEMINI)
+                                onSelectOnline(OnlineVoiceCatalog.GEMINI)
+                            },
+                            trailing = {
+                                VoicePlayButton(
+                                    enabled = true,
+                                    onClick = {
+                                        Trace.event(TraceArea.USER, "setup_voice_listen", "id" to OnlineVoiceCatalog.GEMINI)
+                                        onListenOnline(OnlineVoiceCatalog.GEMINI)
+                                    },
+                                )
+                            },
+                        )
+                        if (showOnlineVoicePicker && selectedSource == OnlineVoiceCatalog.GEMINI) {
+                            OnlineVoiceList(
+                                source = OnlineVoiceCatalog.GEMINI,
+                                gender = currentGender,
+                                language = voiceLanguage,
+                                onlineVoiceSelection = onlineVoiceSelection,
+                                onSelect = onSelectOnlineVoice,
+                                onListen = onListenOnlineVoice,
                             )
-                        },
-                    )
-                    if (showOnlineVoicePicker && selectedSource == OnlineVoiceCatalog.GEMINI) {
-                        OnlineVoiceList(
-                            source = OnlineVoiceCatalog.GEMINI,
-                            gender = currentGender,
-                            onlineVoiceSelection = onlineVoiceSelection,
-                            onSelect = onSelectOnlineVoice,
-                            onListen = onListenOnlineVoice,
+                        }
+                    }
+                    if (showSeed) {
+                        SetupOptionCard(
+                            title = "Seed",
+                            description = stringResource(R.string.setup_voice_gemini_meta),
+                            selected = selectedSource == OnlineVoiceCatalog.SEED,
+                            centerVertically = true,
+                            onClick = {
+                                Trace.event(TraceArea.USER, "setup_voice_select", "id" to OnlineVoiceCatalog.SEED)
+                                onSelectOnline(OnlineVoiceCatalog.SEED)
+                            },
+                            trailing = {
+                                VoicePlayButton(
+                                    enabled = true,
+                                    onClick = {
+                                        Trace.event(TraceArea.USER, "setup_voice_listen", "id" to OnlineVoiceCatalog.SEED)
+                                        onListenOnline(OnlineVoiceCatalog.SEED)
+                                    },
+                                )
+                            },
+                        )
+                        if (showOnlineVoicePicker && selectedSource == OnlineVoiceCatalog.SEED) {
+                            OnlineVoiceList(
+                                source = OnlineVoiceCatalog.SEED,
+                                gender = currentGender,
+                                language = voiceLanguage,
+                                onlineVoiceSelection = onlineVoiceSelection,
+                                onSelect = onSelectOnlineVoice,
+                                onListen = onListenOnlineVoice,
+                            )
+                        }
+                    }
+                    if (showMinimax) {
+                        SetupOptionCard(
+                            title = "MiniMax",
+                            description = stringResource(R.string.setup_voice_minimax_meta),
+                            selected = selectedSource == MINIMAX_SOURCE,
+                            enabled = minimaxKeySet,
+                            centerVertically = true,
+                            onClick = {
+                                Trace.event(TraceArea.USER, "setup_voice_select", "id" to MINIMAX_SOURCE)
+                                onSelectOnline(MINIMAX_SOURCE)
+                            },
+                            trailing = {
+                                VoicePlayButton(
+                                    enabled = minimaxKeySet,
+                                    onClick = {
+                                        Trace.event(TraceArea.USER, "setup_voice_listen", "id" to MINIMAX_SOURCE)
+                                        onListenOnline(MINIMAX_SOURCE)
+                                    },
+                                )
+                            },
                         )
                     }
-                    SetupOptionCard(
-                        title = "Seed",
-                        description = stringResource(R.string.setup_voice_gemini_meta),
-                        selected = selectedSource == OnlineVoiceCatalog.SEED,
-                        centerVertically = true,
-                        onClick = {
-                            Trace.event(TraceArea.USER, "setup_voice_select", "id" to OnlineVoiceCatalog.SEED)
-                            onSelectOnline(OnlineVoiceCatalog.SEED)
-                        },
-                        trailing = {
-                            VoicePlayButton(
-                                enabled = true,
-                                onClick = {
-                                    Trace.event(TraceArea.USER, "setup_voice_listen", "id" to OnlineVoiceCatalog.SEED)
-                                    onListenOnline(OnlineVoiceCatalog.SEED)
-                                },
-                            )
-                        },
-                    )
-                    if (showOnlineVoicePicker && selectedSource == OnlineVoiceCatalog.SEED) {
-                        OnlineVoiceList(
-                            source = OnlineVoiceCatalog.SEED,
-                            gender = currentGender,
-                            onlineVoiceSelection = onlineVoiceSelection,
-                            onSelect = onSelectOnlineVoice,
-                            onListen = onListenOnlineVoice,
+                    if (showOfflineCol) {
+                        Text(
+                            text = stringResource(R.string.setup_voice_offline_fallback),
+                            color = TextSecondary,
+                            fontSize = 14.sp,
+                            lineHeight = 19.sp,
+                            modifier = Modifier.padding(top = 4.dp),
                         )
                     }
-                    SetupOptionCard(
-                        title = "MiniMax",
-                        description = stringResource(R.string.setup_voice_minimax_meta),
-                        selected = selectedSource == "minimax",
-                        enabled = minimaxKeySet,
-                        centerVertically = true,
-                        onClick = {
-                            Trace.event(TraceArea.USER, "setup_voice_select", "id" to "minimax")
-                            onSelectOnline("minimax")
-                        },
-                        trailing = {
-                            VoicePlayButton(
-                                enabled = minimaxKeySet,
-                                onClick = {
-                                    Trace.event(TraceArea.USER, "setup_voice_listen", "id" to "minimax")
-                                    onListenOnline("minimax")
-                                },
-                            )
-                        },
-                    )
-                    Text(
-                        text = stringResource(R.string.setup_voice_offline_fallback),
-                        color = TextSecondary,
-                        fontSize = 14.sp,
-                        lineHeight = 19.sp,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
                 }
             }
         }
@@ -274,16 +312,18 @@ fun VoiceChooser(
 private fun OnlineVoiceList(
     source: String,
     gender: TtsGender,
+    language: VoiceLanguage,
     onlineVoiceSelection: Map<String, String>,
     onSelect: (source: String, voiceId: String) -> Unit,
     onListen: (source: String, voiceId: String) -> Unit,
 ) {
-    val voices = OnlineVoiceCatalog.voices(source, gender)
+    val voices = OnlineVoiceCatalog.voices(source, gender, language)
     val selectedId = OnlineVoiceCatalog.resolve(
         source,
         gender,
         onlineVoiceSelection[OnlineVoiceCatalog.prefKey(source, gender)],
-    ).id
+        language,
+    )?.id
     Column(
         modifier = Modifier
             .fillMaxWidth()

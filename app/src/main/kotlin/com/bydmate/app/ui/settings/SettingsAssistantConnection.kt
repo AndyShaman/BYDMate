@@ -120,9 +120,13 @@ internal fun AssistantConnectionPage(
             SettingToggleRow(
                 title = stringResource(R.string.setup_mode_smart_title),
                 traceId = "agent_enable",
-                description = stringResource(R.string.agent_enable_desc),
-                checked = state.agentEnabled,
+                description = stringResource(
+                    if (state.agentLocked) R.string.settings_agent_locked_desc
+                    else R.string.agent_enable_desc,
+                ),
+                checked = state.agentEnabled || state.agentLocked,
                 onCheckedChange = { viewModel.setAgentEnabled(it) },
+                enabled = !state.agentLocked,
             )
         }
     }

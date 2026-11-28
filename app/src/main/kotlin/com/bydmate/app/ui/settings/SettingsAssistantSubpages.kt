@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -13,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.RadioButtonChecked
@@ -20,6 +22,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -49,15 +53,225 @@ import com.bydmate.app.ui.setup.SetupGhostButton
 import com.bydmate.app.ui.setup.SetupSecondaryButton
 import com.bydmate.app.ui.setup.SetupStatusBanner
 import com.bydmate.app.ui.setup.VoiceChooser
+import com.bydmate.app.ui.setup.VoiceLanguageGrid
 import com.bydmate.app.ui.theme.AccentGreen
 import com.bydmate.app.ui.theme.CardSurface
 import com.bydmate.app.ui.theme.CardSurfaceElevated
 import com.bydmate.app.ui.theme.SocRed
 import com.bydmate.app.ui.theme.TextPrimary
 import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.voice.AsrModelSpec
 import com.bydmate.app.voice.GigaAmModelManager
+import com.bydmate.app.voice.VoiceLanguage
 import java.util.Locale
 import kotlin.math.roundToInt
+
+@Composable
+internal fun AssistantLanguagePage(
+    state: SettingsUiState,
+    viewModel: SettingsViewModel,
+    onBack: () -> Unit,
+    onOpenConnection: () -> Unit,
+) {
+    val selectedLang = VoiceLanguage.fromCode(state.voiceLanguage)
+    val needs = languageNeeds(
+        language = selectedLang,
+        openRouterKeySet = state.openRouterApiKey.isNotBlank(),
+        asrReady = state.asrReady,
+        vadReady = state.vadReady,
+        ttsSource = state.ttsSource,
+        ttsVoice = state.ttsVoice,
+        ttsReady = state.ttsReadyVoices,
+    )
+
+    AssistantBackRow(onBack = onBack)
+    SectionHeader(text = stringResource(R.string.settings_assistant_lang_page_title))
+
+    VoiceLanguageGrid(
+        selectedCode = state.voiceLanguage,
+        onChoose = { code ->
+            Trace.event(TraceArea.USER, "settings_voice_language", "lang" to code)
+            viewModel.setVoiceLanguage(code)
+        },
+    )
+
+    if (needs.isEmpty()) {
+        SetupStatusBanner(
+            icon = Icons.Outlined.CheckCircle,
+            title = stringResource(R.string.settings_lang_ready),
+            tone = SetupBannerTone.Positive,
+        )
+    } else {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            needs.forEach { need ->
+                LanguageNeedRow(
+                    need = need,
+                    language = selectedLang,
+                    state = state,
+                    viewModel = viewModel,
+                    onOpenConnection = onOpenConnection,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LanguageNeedRow(
+    need: LanguageNeed,
+    language: VoiceLanguage,
+    state: SettingsUiState,
+    viewModel: SettingsViewModel,
+    onOpenConnection: () -> Unit,
+) {
+    when (need) {
+        LanguageNeed.RECOGNITION_MODEL -> {
+            val spec = AsrModelSpec.forLanguage(language) ?: return
+            val isV3 = spec == AsrModelSpec.GIGAAM_V3_RU
+            val progress = if (isV3) state.gigaAmDownloadProgress else state.asrDownloadProgress[spec.id] ?: -1
+            val phase = if (isV3) state.gigaAmDownloadPhase else state.asrDownloadPhase[spec.id]
+            val failed = if (isV3) state.gigaAmDownloadFailed else spec.id in state.asrDownloadFailed
+            val shortfall = if (isV3) state.gigaAmSpaceShortfall else state.asrSpaceShortfall[spec.id]
+            val errorText = when {
+                !failed -> null
+                shortfall != null -> stringResource(
+                    R.string.settings_asr_gigaam_no_space,
+                    shortfall.requiredMb,
+                    shortfall.availableMb,
+                )
+                else -> stringResource(R.string.settings_asr_gigaam_download_failed)
+            }
+            LanguageNeedCard(
+                text = stringResource(R.string.settings_lang_need_recognition, spec.sizeMb),
+                buttonLabel = stringResource(R.string.settings_lang_action_download),
+                progress = progress.takeIf { it >= 0 },
+                phase = phase,
+                errorText = errorText,
+                onAction = {
+                    Trace.event(TraceArea.USER, "settings_lang_download_asr", "id" to spec.id)
+                    if (isV3) viewModel.downloadGigaAmModel() else viewModel.downloadAsrModel(spec)
+                },
+            )
+        }
+        LanguageNeed.SPEECH_DETECTOR -> {
+            LanguageNeedCard(
+                text = stringResource(R.string.settings_lang_need_vad),
+                buttonLabel = stringResource(R.string.settings_lang_action_download),
+                progress = state.vadDownloadProgress.takeIf { it >= 0 },
+                phase = null,
+                errorText = if (state.vadDownloadFailed) stringResource(R.string.setup_asr_vad_failed) else null,
+                onAction = {
+                    Trace.event(TraceArea.USER, "settings_lang_download_vad")
+                    viewModel.downloadVad()
+                },
+            )
+        }
+        LanguageNeed.OPENROUTER_KEY -> {
+            LanguageNeedCard(
+                text = stringResource(R.string.settings_lang_need_openrouter),
+                buttonLabel = stringResource(R.string.settings_conn_enter_key),
+                progress = null,
+                phase = null,
+                errorText = null,
+                onAction = {
+                    Trace.event(TraceArea.USER, "settings_lang_open_connection")
+                    onOpenConnection()
+                },
+            )
+        }
+        LanguageNeed.VOICE -> {
+            val voiceId = state.ttsVoice
+            LanguageNeedCard(
+                text = stringResource(R.string.settings_lang_need_voice),
+                buttonLabel = stringResource(R.string.settings_lang_action_download),
+                progress = state.ttsDownloadProgress[voiceId],
+                phase = null,
+                errorText = if (voiceId in state.ttsDownloadFailed) {
+                    stringResource(R.string.setup_voice_download_failed)
+                } else {
+                    null
+                },
+                onAction = {
+                    Trace.event(TraceArea.USER, "settings_lang_download_voice", "id" to voiceId)
+                    viewModel.downloadTtsVoice(voiceId)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun LanguageNeedCard(
+    text: String,
+    buttonLabel: String,
+    progress: Int?,
+    phase: GigaAmModelManager.Phase?,
+    errorText: String?,
+    onAction: () -> Unit,
+) {
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = text,
+                    color = TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    lineHeight = 20.sp,
+                )
+                if (progress != null) {
+                    LinearProgressIndicator(
+                        progress = { (progress / 100f).coerceIn(0f, 1f) },
+                        color = AccentGreen,
+                        trackColor = CardSurface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                    )
+                    val phaseRes = when (phase) {
+                        GigaAmModelManager.Phase.UNPACK -> R.string.settings_voice_model_unpacking
+                        else -> R.string.settings_voice_model_downloading
+                    }
+                    Text(
+                        text = stringResource(phaseRes, progress),
+                        color = TextSecondary,
+                        fontSize = 13.sp,
+                    )
+                } else if (errorText != null) {
+                    Text(
+                        text = errorText,
+                        color = SocRed,
+                        fontSize = 13.sp,
+                    )
+                }
+            }
+            if (progress == null) {
+                SetupSecondaryButton(
+                    text = buttonLabel,
+                    onClick = onAction,
+                )
+            }
+        }
+    }
+}
 
 @Composable
 internal fun AssistantVoicePage(
@@ -88,6 +302,8 @@ internal fun AssistantVoicePage(
         }
     }
 
+    val voiceLanguage = VoiceLanguage.fromCode(state.voiceLanguage)
+
     VoiceChooser(
         agentGender = state.agentGender,
         selectedVoiceId = state.ttsVoice,
@@ -101,6 +317,7 @@ internal fun AssistantVoicePage(
         onSelectOnline = viewModel::setTtsSource,
         onListenOffline = viewModel::listenOfflineVoice,
         onListenOnline = viewModel::listenOnlineVoice,
+        voiceLanguage = voiceLanguage,
         onDeleteOffline = viewModel::deleteTtsVoice,
         showOnlineVoicePicker = true,
         onlineVoiceSelection = state.onlineVoiceSelection,
@@ -125,23 +342,25 @@ internal fun AssistantVoicePage(
     VoiceTuningCard(state = state, viewModel = viewModel)
     SettingHint(stringResource(R.string.settings_voice_volume_hint))
 
-    MiniMaxSettingsCard(
-        state = state,
-        keyPanelOpen = minimaxKeyOpen,
-        keyEntryVm = keyEntryVm,
-        onSelectProvider = viewModel::setMinimaxProvider,
-        onToggleKeyPanel = {
-            minimaxKeyOpen = !minimaxKeyOpen
-            Trace.event(TraceArea.USER, "settings_key_panel", "slot" to KeySlot.MINIMAX.name, "open" to minimaxKeyOpen)
-        },
-        onDeleteKey = {
-            Trace.event(TraceArea.USER, "settings_conn_delete_key", "slot" to KeySlot.MINIMAX.name)
-            minimaxKeyOpen = false
-            viewModel.setMinimaxKey("")
-        },
-        onStored = { viewModel.reloadConnections() },
-        onCloseKeyPanel = { minimaxKeyOpen = false },
-    )
+    if (voiceLanguage == VoiceLanguage.RU) {
+        MiniMaxSettingsCard(
+            state = state,
+            keyPanelOpen = minimaxKeyOpen,
+            keyEntryVm = keyEntryVm,
+            onSelectProvider = viewModel::setMinimaxProvider,
+            onToggleKeyPanel = {
+                minimaxKeyOpen = !minimaxKeyOpen
+                Trace.event(TraceArea.USER, "settings_key_panel", "slot" to KeySlot.MINIMAX.name, "open" to minimaxKeyOpen)
+            },
+            onDeleteKey = {
+                Trace.event(TraceArea.USER, "settings_conn_delete_key", "slot" to KeySlot.MINIMAX.name)
+                minimaxKeyOpen = false
+                viewModel.setMinimaxKey("")
+            },
+            onStored = { viewModel.reloadConnections() },
+            onCloseKeyPanel = { minimaxKeyOpen = false },
+        )
+    }
 }
 
 @Composable

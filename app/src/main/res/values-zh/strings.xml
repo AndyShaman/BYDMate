@@ -2553,4 +2553,25 @@
     <string name="settings_currency_custom_hint">价格中的显示符号</string>
     <string name="settings_currency_custom_example">示例：0.45 %1$s / kWh</string>
     <string name="settings_currency_custom_save">保存</string>
+    <string name="setup_step_language">语言</string>
+    <string name="setup_lang_q">用哪种语言与助手对话？</string>
+    <string name="setup_lang_hint">之后可在设置中更改。</string>
+    <string name="setup_lang_online_badge">需联网</string>
+    <string name="setup_mode_offline_disabled_lang">此语言仅支持联网使用</string>
+    <string name="setup_conn_disabled_online_lang">此语言的语音识别需要通过 OpenRouter 密钥运行</string>
+    <string name="setup_asr_desc_en">英语语音识别模型，%1$d MB。只需下载一次。</string>
+    <string name="setup_asr_desc_online">此语言的语音通过 OpenRouter 密钥在云端识别。只需下载语音检测器，2 MB。</string>
+    <string name="setup_asr_hint_online">让助手识别说话的开始和结束。</string>
+    <string name="setup_asr_vad_ready">语音检测器已就绪</string>
+    <string name="setup_asr_vad_failed">下载语音检测器失败</string>
+    <string name="settings_assistant_lang_offline_and_online">离线和在线</string>
+    <string name="settings_assistant_lang_online_only">仅在线</string>
+    <string name="settings_assistant_lang_page_title">助手语言</string>
+    <string name="settings_lang_need_recognition">此语言需要下载语音识别模型，%1$d MB</string>
+    <string name="settings_lang_need_vad">需要下载语音检测器，2 MB</string>
+    <string name="settings_lang_need_openrouter">需要 OpenRouter 密钥：此语言的语音在云端识别</string>
+    <string name="settings_lang_need_voice">需要下载语音</string>
+    <string name="settings_lang_action_download">下载</string>
+    <string name="settings_lang_ready">此语言已全部就绪</string>
+    <string name="settings_agent_locked_desc">此语言下助手仅支持联网工作</string>
 </resources>
