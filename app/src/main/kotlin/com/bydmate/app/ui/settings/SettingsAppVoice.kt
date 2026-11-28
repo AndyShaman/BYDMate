@@ -546,9 +546,17 @@ private val PINNED_RECOMMENDED_MODEL_IDS = listOf(RECOMMENDED_MODEL_FAST, RECOMM
 internal fun pinRecommendedModels(models: List<OpenRouterModel>): List<OpenRouterModel> {
     val byId = models.associateBy { it.id }
     val pinned = PINNED_RECOMMENDED_MODEL_IDS.mapNotNull { byId[it] }
-    if (pinned.isEmpty()) return models
     val pinnedIds = pinned.mapTo(HashSet(pinned.size)) { it.id }
-    return pinned + models.filterNot { it.id in pinnedIds }
+    // OpenRouter router models report a negative price (decided per request): last, not first.
+    val (priced, unpriced) = models.filterNot { it.id in pinnedIds }.partition { it.pricingPrompt >= 0.0 }
+    return pinned + priced + unpriced
+}
+
+/** Price per million prompt tokens as the picker shows it; a negative price means «varies». */
+internal fun modelPriceLabel(pricingPrompt: Double): String = when {
+    pricingPrompt < 0.0 -> "—"
+    pricingPrompt == 0.0 -> "FREE"
+    else -> "${"%.2f".format(pricingPrompt)}$/M"
 }
 
 @Composable
@@ -646,8 +654,7 @@ internal fun ModelPickerDialog(
                                         }
                                     }
                                     Text(
-                                        if (model.pricingPrompt == 0.0) "FREE"
-                                        else "${"%.2f".format(model.pricingPrompt)}$/M",
+                                        modelPriceLabel(model.pricingPrompt),
                                         color = if (model.pricingPrompt == 0.0) AccentGreen else TextSecondary,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium
