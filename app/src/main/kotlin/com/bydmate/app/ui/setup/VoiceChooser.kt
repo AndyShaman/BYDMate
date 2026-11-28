@@ -70,6 +70,8 @@ fun VoiceChooser(
     modifier: Modifier = Modifier,
     // Settings pass this so a downloaded local voice can be removed; the wizard leaves it null.
     onDeleteOffline: ((String) -> Unit)? = null,
+    // Wizard in OFFLINE mode hides the online column so the user stays on local voices.
+    showOnline: Boolean = true,
 ) {
     val isFemale = agentGender == "f"
     val currentGender = if (isFemale) TtsGender.FEMALE else TtsGender.MALE
@@ -169,57 +171,59 @@ fun VoiceChooser(
                 }
             }
 
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                SetupSectionCaption(stringResource(R.string.setup_voice_online_heading))
-                SetupOptionCard(
-                    title = "Gemini",
-                    description = stringResource(R.string.setup_voice_gemini_meta),
-                    selected = selectedSource == "gemini",
-                    centerVertically = true,
-                    onClick = {
-                        Trace.event(TraceArea.USER, "setup_voice_select", "id" to "gemini")
-                        onSelectOnline("gemini")
-                    },
-                    trailing = {
-                        VoicePlayButton(
-                            enabled = true,
-                            onClick = {
-                                Trace.event(TraceArea.USER, "setup_voice_listen", "id" to "gemini")
-                                onListenOnline("gemini")
-                            },
-                        )
-                    },
-                )
-                SetupOptionCard(
-                    title = "MiniMax",
-                    description = stringResource(R.string.setup_voice_minimax_meta),
-                    selected = selectedSource == "minimax",
-                    enabled = minimaxKeySet,
-                    centerVertically = true,
-                    onClick = {
-                        Trace.event(TraceArea.USER, "setup_voice_select", "id" to "minimax")
-                        onSelectOnline("minimax")
-                    },
-                    trailing = {
-                        VoicePlayButton(
-                            enabled = minimaxKeySet,
-                            onClick = {
-                                Trace.event(TraceArea.USER, "setup_voice_listen", "id" to "minimax")
-                                onListenOnline("minimax")
-                            },
-                        )
-                    },
-                )
-                Text(
-                    text = stringResource(R.string.setup_voice_offline_fallback),
-                    color = TextSecondary,
-                    fontSize = 14.sp,
-                    lineHeight = 19.sp,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
+            if (showOnline) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SetupSectionCaption(stringResource(R.string.setup_voice_online_heading))
+                    SetupOptionCard(
+                        title = "Gemini",
+                        description = stringResource(R.string.setup_voice_gemini_meta),
+                        selected = selectedSource == "gemini",
+                        centerVertically = true,
+                        onClick = {
+                            Trace.event(TraceArea.USER, "setup_voice_select", "id" to "gemini")
+                            onSelectOnline("gemini")
+                        },
+                        trailing = {
+                            VoicePlayButton(
+                                enabled = true,
+                                onClick = {
+                                    Trace.event(TraceArea.USER, "setup_voice_listen", "id" to "gemini")
+                                    onListenOnline("gemini")
+                                },
+                            )
+                        },
+                    )
+                    SetupOptionCard(
+                        title = "MiniMax",
+                        description = stringResource(R.string.setup_voice_minimax_meta),
+                        selected = selectedSource == "minimax",
+                        enabled = minimaxKeySet,
+                        centerVertically = true,
+                        onClick = {
+                            Trace.event(TraceArea.USER, "setup_voice_select", "id" to "minimax")
+                            onSelectOnline("minimax")
+                        },
+                        trailing = {
+                            VoicePlayButton(
+                                enabled = minimaxKeySet,
+                                onClick = {
+                                    Trace.event(TraceArea.USER, "setup_voice_listen", "id" to "minimax")
+                                    onListenOnline("minimax")
+                                },
+                            )
+                        },
+                    )
+                    Text(
+                        text = stringResource(R.string.setup_voice_offline_fallback),
+                        color = TextSecondary,
+                        fontSize = 14.sp,
+                        lineHeight = 19.sp,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
             }
         }
     }

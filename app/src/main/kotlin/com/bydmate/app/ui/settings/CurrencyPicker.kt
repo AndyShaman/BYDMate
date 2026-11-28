@@ -150,6 +150,7 @@ fun CurrencyPicker(
                             .background(if (isSelected) AccentGreen.copy(alpha = 0.12f) else Color.Transparent),
                     )
                 }
+                val isCustomSelected = currencyCode == SettingsRepository.CUSTOM_CURRENCY_CODE
                 HorizontalDivider(color = CardBorder)
                 DropdownMenuItem(
                     text = {
@@ -165,7 +166,7 @@ fun CurrencyPicker(
                                 text = stringResource(R.string.settings_currency_custom_item),
                                 color = AccentGreen,
                                 fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = if (isCustomSelected) FontWeight.SemiBold else FontWeight.Medium,
                             )
                         }
                     },
@@ -173,7 +174,9 @@ fun CurrencyPicker(
                         expanded = false
                         showCustomDialog = true
                     },
-                    modifier = Modifier.heightIn(min = 48.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .background(if (isCustomSelected) AccentGreen.copy(alpha = 0.12f) else Color.Transparent),
                 )
             }
         }

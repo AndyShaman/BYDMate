@@ -49,17 +49,22 @@ class LlmConnectionCheck internal constructor(
         return client.chatRaw(conn.baseUrl, conn.apiKey, conn.model, messages, null).map { Unit }
     }
 
+    /** Records [ok] against the exact [conn] that was probed. */
+    suspend fun markChecked(conn: LlmConnection, ok: Boolean) {
+        record(conn, ok = ok, atMs = nowMs())
+    }
+
     /** Records [ok] against the currently stored credentials for [connId]; no-op when unconfigured. */
     suspend fun markChecked(connId: String, ok: Boolean) {
         val conn = resolver.get(connId) ?: return
-        record(conn, ok = ok, atMs = nowMs())
+        markChecked(conn, ok)
     }
 
     /** Sends the probe prompt to [id] and records the result. Fails with [NotConfiguredException] when unset. */
     suspend fun check(id: String): Result<Unit> {
         val conn = resolver.get(id) ?: return Result.failure(NotConfiguredException())
         val result = probe(conn)
-        markChecked(id, result.isSuccess)
+        markChecked(conn, result.isSuccess)
         return result
     }
 

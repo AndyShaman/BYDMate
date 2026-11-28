@@ -132,6 +132,9 @@
     <string name="settings_webhook_invalid_url">URL 无效</string>
     <string name="settings_openrouter_model_selected">模型：%1$s</string>
     <string name="settings_openrouter_model_pick">选择模型</string>
+    <string name="settings_openrouter_model_title">OpenRouter 模型</string>
+    <string name="settings_model_caption_fast">快速，默认</string>
+    <string name="settings_model_caption_smart">更聪明</string>
     <string name="settings_exa_section_header">Exa</string>
     <string name="settings_exa_search_hint">供语音智能体进行网络搜索。没有密钥时，搜索通过 OpenRouter 进行</string>
 
@@ -535,7 +538,6 @@
     <string name="welcome_autostart_open_settings_error">无法打开 DiLink 自启动设置。已打开应用设置。</string>
     <string name="welcome_loading_default">加载中...</string>
     <string name="welcome_back_button">返回</string>
-    <string name="welcome_done_button">启动 BYDMate</string>
     <string name="welcome_saving_settings_status">保存设置...</string>
     <string name="welcome_updating_data_status">更新数据...</string>
     <string name="welcome_importing_trips_status">导入行程...</string>
@@ -2389,12 +2391,20 @@
     <string name="keypage_error_too_long">密钥太长。</string>
     <string name="keypage_error_not_ascii">密钥只能包含英文字母、数字和符号。</string>
     <string name="keypage_error_url_not_https">服务器地址必须以 https:// 开头。</string>
+    <string name="keypage_error_url_invalid">服务器地址格式有误。</string>
     <string name="keypage_error_model_empty">请输入模型名称。</string>
     <string name="keypage_error_timeout">车机未响应，请重试。</string>
     <string name="keypage_result_working">密钥有效，已保存到车机。</string>
     <string name="keypage_result_saved">密钥已保存到车机。</string>
-    <string name="keypage_result_saved_unchecked">密钥已保存，但无法连接服务器验证。</string>
-    <string name="keypage_result_rejected">密钥无效，请检查后重试。</string>
+    <string name="keypage_result_saved_unchecked_reason">密钥已保存。无法验证：%1$s。请稍后在车机上点击“检查”进行验证。</string>
+    <string name="keypage_result_rejected_reason">密钥无效：%1$s。请检查后重试。</string>
+    <string name="keypage_reason_key_invalid">密钥无效或已停用</string>
+    <string name="keypage_reason_no_credit">账户余额不足</string>
+    <string name="keypage_reason_model_or_address">服务器未找到该模型或地址</string>
+    <string name="keypage_reason_model_unavailable">该模型不可用，请选择其他模型</string>
+    <string name="keypage_reason_http">服务器返回错误 %1$d</string>
+    <string name="keypage_reason_no_connection">无法连接服务器</string>
+    <string name="keypage_reason_server_busy">服务器繁忙</string>
 
     <!-- Assistant setup wizard -->
     <string name="setup_title">助手向导</string>
@@ -2429,7 +2439,7 @@
     <string name="setup_test_hint">按下方向盘按键并说出这句话。</string>
     <string name="setup_mode_offline_title">仅车辆控制命令</string>
     <string name="setup_mode_offline_badge">无需联网</string>
-    <string name="setup_mode_offline_desc">车窗、空调、加热、音乐、通话。免费，离线可用。</string>
+    <string name="setup_mode_offline_desc">车窗、空调、加热、音乐。免费，离线可用。</string>
     <string name="setup_mode_smart_title">智能助手</string>
     <string name="setup_mode_smart_badge">推荐</string>
     <string name="setup_mode_smart_desc">听懂自然表达、回答问题、找充电站并规划路线。需要密钥和网络。</string>
@@ -2442,6 +2452,7 @@
     <string name="setup_conn_no_key_prompt">还没有密钥？点击显示二维码，用手机打开获取页面。</string>
     <string name="setup_conn_no_key_qr_hint">用手机相机扫码即可打开获取密钥的页面</string>
     <string name="setup_key_wifi_caption">手机和车机需在同一 Wi-Fi 网络</string>
+    <string name="setup_key_qr_troubleshoot_hint">打不开？请关闭手机上的 VPN。如果手机连接了车机热点，请暂时关闭手机移动数据一分钟。</string>
     <string name="setup_key_no_wifi">请将车机连接 Wi-Fi 或开启热点，以便从手机发送密钥。</string>
     <string name="setup_key_from_phone_heading">通过手机</string>
     <string name="setup_key_from_phone_desc">扫码打开页面，粘贴密钥后点击“发送到车机”。</string>
@@ -2450,6 +2461,7 @@
     <string name="setup_key_url_placeholder">https://…</string>
     <string name="setup_key_paste">粘贴</string>
     <string name="setup_key_check">验证</string>
+    <string name="setup_key_save">保存</string>
     <string name="setup_key_waiting">正在等待手机发送密钥…</string>
     <string name="setup_key_checking">正在验证密钥…</string>
     <string name="setup_key_working">密钥有效</string>

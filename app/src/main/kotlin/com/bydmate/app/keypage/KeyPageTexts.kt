@@ -12,8 +12,10 @@ data class KeyPageTexts(
     val errorTooLong: String = "The key is too long.",
     val errorNotAscii: String = "The key must contain only ASCII characters.",
     val errorUrlNotHttps: String = "The server URL must start with https://.",
+    val errorUrlInvalid: String = "The server URL is invalid.",
     val errorModelEmpty: String = "Enter a model name.",
     val errorTimeout: String = "No answer from the car. Try again.",
+    val lang: String = "en",
 ) {
     /** Maps a [KeyFormError] to the text shown above the form. */
     fun messageFor(error: KeyFormError): String = when (error) {
@@ -22,6 +24,7 @@ data class KeyPageTexts(
         KeyFormError.TOO_LONG -> errorTooLong
         KeyFormError.NOT_ASCII -> errorNotAscii
         KeyFormError.URL_NOT_HTTPS -> errorUrlNotHttps
+        KeyFormError.URL_INVALID -> errorUrlInvalid
         KeyFormError.MODEL_EMPTY -> errorModelEmpty
     }
 }

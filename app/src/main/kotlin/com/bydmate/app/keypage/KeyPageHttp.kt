@@ -4,6 +4,7 @@ import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.Socket
+import java.net.SocketTimeoutException
 
 /** Parsed HTTP/1.1 request head (request line + lowercase header map). */
 internal data class HttpRequestHead(
@@ -59,10 +60,22 @@ internal object KeyPageHttp {
         }
     }
 
-    fun readHead(input: BufferedInputStream): HeadReadResult {
+    fun readHead(
+        socket: Socket,
+        input: BufferedInputStream,
+        readTimeoutMs: Int,
+        deadlineNs: Long,
+    ): HeadReadResult {
         val buf = ByteArrayOutputStream()
         var state = 0 // Tracks \r\n\r\n or \n\n boundary.
         while (true) {
+            if (deadlineNs != Long.MAX_VALUE) {
+                if (input.available() == 0) {
+                    applyReadTimeout(socket, readTimeoutMs, deadlineNs)
+                } else if (System.nanoTime() >= deadlineNs) {
+                    throw SocketTimeoutException("Request deadline exceeded")
+                }
+            }
             val b = input.read()
             if (b == -1) return if (buf.size() == 0) HeadReadResult.Empty else HeadReadResult.BadRequest
             if (buf.size() >= MAX_HEADER_BYTES) return HeadReadResult.HeadersTooLarge
@@ -73,10 +86,23 @@ internal object KeyPageHttp {
         return parseHeadText(buf.toString(Charsets.ISO_8859_1.name()))
     }
 
-    fun readExactBody(input: BufferedInputStream, length: Int): String? {
+    fun readExactBody(
+        socket: Socket,
+        input: BufferedInputStream,
+        length: Int,
+        readTimeoutMs: Int,
+        deadlineNs: Long,
+    ): String? {
         val bytes = ByteArray(length)
         var offset = 0
         while (offset < length) {
+            if (deadlineNs != Long.MAX_VALUE) {
+                if (input.available() == 0) {
+                    applyReadTimeout(socket, readTimeoutMs, deadlineNs)
+                } else if (System.nanoTime() >= deadlineNs) {
+                    throw SocketTimeoutException("Request deadline exceeded")
+                }
+            }
             val read = input.read(bytes, offset, length - offset)
             if (read == -1) return null
             offset += read
@@ -166,4 +192,14 @@ internal object KeyPageHttp {
     }
 
     private const val BOUNDARY_DONE = 4
+}
+
+private const val NS_PER_MS = 1_000_000L
+
+private fun applyReadTimeout(socket: Socket, readTimeoutMs: Int, deadlineNs: Long) {
+    val remainingNs = deadlineNs - System.nanoTime()
+    if (remainingNs <= 0L) throw SocketTimeoutException("Request deadline exceeded")
+    val remainingMs = ((remainingNs + NS_PER_MS - 1L) / NS_PER_MS).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    val effective = if (readTimeoutMs > 0) minOf(readTimeoutMs, remainingMs) else remainingMs
+    socket.soTimeout = effective.coerceAtLeast(1)
 }

@@ -234,6 +234,9 @@
     <string name="settings_webhook_invalid_url">Nieprawidłowy URL</string>
     <string name="settings_openrouter_model_selected">Model: %1$s</string>
     <string name="settings_openrouter_model_pick">Wybierz model</string>
+    <string name="settings_openrouter_model_title">Model OpenRouter</string>
+    <string name="settings_model_caption_fast">szybki, domyślny</string>
+    <string name="settings_model_caption_smart">mądrzejszy</string>
     <string name="settings_exa_section_header">Exa</string>
     <string name="settings_exa_search_hint">Do wyszukiwania w internecie przez asystenta głosowego. Bez klucza wyszukiwanie idzie przez OpenRouter</string>
 
@@ -678,7 +681,6 @@
     <string name="welcome_autostart_open_settings_error">Nie udało się otworzyć ustawień autostartu DiLink. Otwarto ustawienia aplikacji.</string>
     <string name="welcome_loading_default">Wczytywanie...</string>
     <string name="welcome_back_button">Wstecz</string>
-    <string name="welcome_done_button">Uruchom BYDMate</string>
     <string name="welcome_saving_settings_status">Zapisywanie ustawień...</string>
     <string name="welcome_updating_data_status">Aktualizacja danych...</string>
     <string name="welcome_importing_trips_status">Import przejazdów...</string>
@@ -2440,12 +2442,20 @@
     <string name="keypage_error_too_long">Klucz jest za długi.</string>
     <string name="keypage_error_not_ascii">Klucz może zawierać tylko litery łacińskie, cyfry i znaki.</string>
     <string name="keypage_error_url_not_https">Adres serwera musi zaczynać się od https://.</string>
+    <string name="keypage_error_url_invalid">Adres serwera jest nieprawidłowy.</string>
     <string name="keypage_error_model_empty">Wpisz model.</string>
     <string name="keypage_error_timeout">Auto nie odpowiedziało. Spróbuj ponownie.</string>
     <string name="keypage_result_working">Klucz działa i został zapisany w aucie.</string>
     <string name="keypage_result_saved">Klucz zapisany w aucie.</string>
-    <string name="keypage_result_saved_unchecked">Klucz zapisany, ale nie udało się połączyć z serwerem, by go sprawdzić.</string>
-    <string name="keypage_result_rejected">Klucz nie zadziałał. Sprawdź go i spróbuj ponownie.</string>
+    <string name="keypage_result_saved_unchecked_reason">Klucz zapisany. Nie udało się go sprawdzić: %1$s. Sprawdź później przyciskiem „Sprawdź” w aucie.</string>
+    <string name="keypage_result_rejected_reason">Klucz nie zadziałał: %1$s. Sprawdź go i spróbuj ponownie.</string>
+    <string name="keypage_reason_key_invalid">klucz jest nieprawidłowy lub wyłączony</string>
+    <string name="keypage_reason_no_credit">brak środków na koncie</string>
+    <string name="keypage_reason_model_or_address">serwer nie znalazł modelu ani adresu</string>
+    <string name="keypage_reason_model_unavailable">model niedostępny, wybierz inny</string>
+    <string name="keypage_reason_http">serwer zwrócił błąd %1$d</string>
+    <string name="keypage_reason_no_connection">brak połączenia z serwerem</string>
+    <string name="keypage_reason_server_busy">serwer jest zajęty</string>
 
     <!-- Assistant setup wizard -->
     <string name="setup_title">Konfiguracja asystenta</string>
@@ -2480,7 +2490,7 @@
     <string name="setup_test_hint">Naciśnij przycisk na kierownicy i wypowiedz frazę.</string>
     <string name="setup_mode_offline_title">Tylko komendy auta</string>
     <string name="setup_mode_offline_badge">bez internetu</string>
-    <string name="setup_mode_offline_desc">Szyby, klimat, podgrzewanie, muzyka, połączenia. Bezpłatnie, działa bez internetu.</string>
+    <string name="setup_mode_offline_desc">Szyby, klimat, podgrzewanie, muzyka. Bezpłatnie, działa bez internetu.</string>
     <string name="setup_mode_smart_title">Inteligentny asystent</string>
     <string name="setup_mode_smart_badge">zalecane</string>
     <string name="setup_mode_smart_desc">Rozumie dowolne zdania, odpowiada na pytania, szuka ładowarek i wyznacza trasy. Wymaga klucza i internetu.</string>
@@ -2493,6 +2503,7 @@
     <string name="setup_conn_no_key_prompt">Nie masz klucza? Dotknij, pojawi się kod: telefon otworzy stronę, na której go uzyskasz.</string>
     <string name="setup_conn_no_key_qr_hint">Skieruj aparat telefonu: otworzy się strona do uzyskania klucza</string>
     <string name="setup_key_wifi_caption">Telefon i auto w tej samej sieci Wi-Fi</string>
+    <string name="setup_key_qr_troubleshoot_hint">Nie otwiera się? Wyłącz VPN w telefonie. Jeśli telefon jest połączony z hotspotem auta, na minutę wyłącz w nim dane komórkowe.</string>
     <string name="setup_key_no_wifi">Połącz auto z Wi-Fi lub włącz hotspot, aby wysłać klucz z telefonu.</string>
     <string name="setup_key_from_phone_heading">Z telefonu</string>
     <string name="setup_key_from_phone_desc">Skieruj aparat na kod, wklej klucz na otwartej stronie i dotknij \"Wyślij do auta\".</string>
@@ -2501,6 +2512,7 @@
     <string name="setup_key_url_placeholder">https://…</string>
     <string name="setup_key_paste">Wklej</string>
     <string name="setup_key_check">Sprawdź</string>
+    <string name="setup_key_save">Zapisz</string>
     <string name="setup_key_waiting">Czekam na klucz z telefonu…</string>
     <string name="setup_key_checking">Sprawdzanie klucza…</string>
     <string name="setup_key_working">Klucz działa</string>

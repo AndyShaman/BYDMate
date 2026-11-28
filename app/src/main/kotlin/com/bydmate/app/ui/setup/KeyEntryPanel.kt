@@ -141,17 +141,19 @@ fun KeyEntryPanel(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            SetupSectionCaption(stringResource(R.string.setup_key_from_phone_heading))
-            Text(
-                text = stringResource(R.string.setup_key_from_phone_desc),
-                color = TextPrimary,
-                fontSize = 16.sp,
-                lineHeight = 23.sp,
-            )
+            if (!keyState.noWifi) {
+                SetupSectionCaption(stringResource(R.string.setup_key_from_phone_heading))
+                Text(
+                    text = stringResource(R.string.setup_key_from_phone_desc),
+                    color = TextPrimary,
+                    fontSize = 16.sp,
+                    lineHeight = 23.sp,
+                )
+            }
 
             SetupSectionCaption(
                 text = stringResource(R.string.setup_key_in_car_heading),
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier.padding(top = if (keyState.noWifi) 0.dp else 4.dp),
             )
 
             if (slot == KeySlot.CUSTOM) {
@@ -229,8 +231,11 @@ fun KeyEntryPanel(
                     },
                 )
 
+                val isCheckableSlot = slot != KeySlot.EXA && slot != KeySlot.MINIMAX
                 SetupGhostButton(
-                    text = stringResource(R.string.setup_key_check),
+                    text = stringResource(
+                        if (isCheckableSlot) R.string.setup_key_check else R.string.setup_key_save,
+                    ),
                     enabled = !keyState.busy && !connTestRunning,
                     onClick = {
                         Trace.event(TraceArea.USER, "setup_key_check", "slot" to slot.name)
@@ -311,6 +316,13 @@ private fun KeyQrColumn(
                     color = TextSecondary,
                     fontSize = 14.sp,
                     lineHeight = 19.sp,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = stringResource(R.string.setup_key_qr_troubleshoot_hint),
+                    color = TextMuted,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
                     textAlign = TextAlign.Center,
                 )
             }

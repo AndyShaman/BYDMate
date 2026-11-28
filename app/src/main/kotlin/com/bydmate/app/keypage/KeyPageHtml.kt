@@ -22,7 +22,7 @@ internal object KeyPageHtml {
         reflectedUrl: String = "",
         reflectedModel: String = "",
     ): String = buildString {
-        appendHead(texts.title)
+        appendHead(texts.title, texts.lang)
         append("<h1>").append(escapeHtml(texts.title)).append("</h1>")
         if (!error.isNullOrEmpty()) {
             append("<p class=\"err\">").append(escapeHtml(error)).append("</p>")
@@ -48,7 +48,7 @@ internal object KeyPageHtml {
     }
 
     fun renderAccepted(texts: KeyPageTexts, message: String): String = buildString {
-        appendHead(texts.title)
+        appendHead(texts.title, texts.lang)
         append("<h1>").append(escapeHtml(texts.title)).append("</h1>")
         append("<p class=\"ok\">").append(escapeHtml(message)).append("</p>")
         append("</body></html>")
@@ -67,8 +67,9 @@ internal object KeyPageHtml {
         }
     }
 
-    private fun StringBuilder.appendHead(title: String) {
-        append("<!DOCTYPE html><html lang=\"en\"><head>")
+    private fun StringBuilder.appendHead(title: String, lang: String) {
+        val safeLang = lang.trim().ifBlank { "en" }
+        append("<!DOCTYPE html><html lang=\"").append(escapeHtml(safeLang)).append("\"><head>")
         append("<meta charset=\"utf-8\">")
         append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
         append("<title>").append(escapeHtml(title)).append("</title>")

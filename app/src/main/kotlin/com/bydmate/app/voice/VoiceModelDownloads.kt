@@ -56,8 +56,9 @@ class VoiceModelDownloads internal constructor(
     val state: StateFlow<State> = _state.asStateFlow()
 
     private val jobsLock = Any()
-    private val ttsJobs = mutableMapOf<String, Job>()
+    private val ttsJobs = mutableMapOf<String, Job>() // keyed by modelDirId
     private var gigaAmJob: Job? = null
+    private var stateGen = 0L
 
     init {
         refresh()
@@ -66,42 +67,47 @@ class VoiceModelDownloads internal constructor(
     /** Re-reads on-disk readiness from the managers without clearing progress of downloads in flight. */
     fun refresh() {
         scope.launch {
+            val genBefore = synchronized(jobsLock) { stateGen }
             val ttsReady = TtsVoiceCatalog.ALL.filter { tts.isReady(it) }.map { it.id }.toSet()
             val gigaAmReady = gigaAm.isReady()
-            _state.update {
-                it.copy(
-                    ttsReady = ttsReady,
-                    gigaAmReady = gigaAmReady,
-                )
+            synchronized(jobsLock) {
+                if (stateGen != genBefore) return@launch
+                _state.update {
+                    it.copy(
+                        ttsReady = ttsReady,
+                        gigaAmReady = gigaAmReady,
+                    )
+                }
             }
         }
     }
 
     /**
      * Downloads the model for [voiceId]. Voices sharing a modelDirId (e.g. artem/alena, mark/sofia)
-     * become ready together, since they share the same on-disk download.
+     * share a single download job and become ready together.
      */
     fun downloadTts(voiceId: String) {
         val voice = TtsVoiceCatalog.byId(voiceId)
-        val siblingIds = TtsVoiceCatalog.ALL.filter { it.modelDirId == voice.modelDirId }.map { it.id }.toSet()
+        val dirId = voice.modelDirId
+        val siblingIds = TtsVoiceCatalog.ALL.filter { it.modelDirId == dirId }.map { it.id }.toSet()
         synchronized(jobsLock) {
-            if (_state.value.ttsProgress.containsKey(voiceId)) return // already downloading
+            if (ttsJobs.containsKey(dirId)) return // already downloading this archive
             _state.update {
                 it.copy(
-                    ttsProgress = it.ttsProgress + (voiceId to 0),
-                    ttsFailed = it.ttsFailed - voiceId,
+                    ttsProgress = it.ttsProgress + siblingIds.associateWith { 0 },
+                    ttsFailed = it.ttsFailed - siblingIds,
                 )
             }
-            Log.i(TAG, "download start: $voiceId")
-            ttsJobs[voiceId] = scope.launch {
+            Log.i(TAG, "download start: $voiceId (dir=$dirId)")
+            ttsJobs[dirId] = scope.launch {
                 val me = coroutineContext[Job]
                 try {
                     val result = tts.download(voice) { pct ->
-                        // A late delivery after deleteTts() removed this voice's progress
-                        // entry (idle) must not resurrect an in-progress state.
-                        _state.update {
-                            if (!it.ttsProgress.containsKey(voiceId)) it
-                            else it.copy(ttsProgress = it.ttsProgress + (voiceId to pct))
+                        // A late delivery after deleteTts() removed these voices' progress
+                        // entries (idle) must not resurrect an in-progress state.
+                        _state.update { state ->
+                            if (siblingIds.none { it in state.ttsProgress }) state
+                            else state.copy(ttsProgress = state.ttsProgress + siblingIds.associateWith { pct })
                         }
                     }
                     coroutineContext.ensureActive()
@@ -116,19 +122,20 @@ class VoiceModelDownloads internal constructor(
                         Log.w(TAG, "download failed: $voiceId (${err.javaClass.simpleName})")
                     }
                     synchronized(jobsLock) {
-                        if (ttsJobs[voiceId] !== me) return@launch
-                        ttsJobs.remove(voiceId)
+                        if (ttsJobs[dirId] !== me) return@launch
+                        ttsJobs.remove(dirId)
+                        stateGen++
                         _state.update {
                             it.copy(
-                                ttsProgress = it.ttsProgress - voiceId,
+                                ttsProgress = it.ttsProgress - siblingIds,
                                 ttsReady = if (ready) it.ttsReady + siblingIds else it.ttsReady - siblingIds,
-                                ttsFailed = if (result.isFailure) it.ttsFailed + voiceId else it.ttsFailed - voiceId,
+                                ttsFailed = if (result.isFailure) it.ttsFailed + siblingIds else it.ttsFailed - siblingIds,
                             )
                         }
                     }
                 } finally {
                     synchronized(jobsLock) {
-                        if (ttsJobs[voiceId] === me) ttsJobs.remove(voiceId)
+                        if (ttsJobs[dirId] === me) ttsJobs.remove(dirId)
                     }
                 }
             }
@@ -136,26 +143,28 @@ class VoiceModelDownloads internal constructor(
     }
 
     /**
-     * Deletes the on-disk model for [voiceId]. Clears readiness for every voice sharing
-     * its modelDirId, since the delete removes their shared download.
+     * Deletes the on-disk model for [voiceId]. Cancels any shared download and clears readiness
+     * for every voice sharing its modelDirId.
      */
     fun deleteTts(voiceId: String) {
         val voice = TtsVoiceCatalog.byId(voiceId)
-        val siblingIds = TtsVoiceCatalog.ALL.filter { it.modelDirId == voice.modelDirId }.map { it.id }.toSet()
-        Log.i(TAG, "delete: $voiceId")
+        val dirId = voice.modelDirId
+        val siblingIds = TtsVoiceCatalog.ALL.filter { it.modelDirId == dirId }.map { it.id }.toSet()
+        Log.i(TAG, "delete: $voiceId (dir=$dirId)")
         synchronized(jobsLock) {
-            ttsJobs.remove(voiceId)?.cancel()
+            ttsJobs.remove(dirId)?.cancel()
+            stateGen++
             _state.update {
                 it.copy(
                     ttsReady = it.ttsReady - siblingIds,
-                    ttsProgress = it.ttsProgress - voiceId,
-                    ttsFailed = it.ttsFailed - voiceId,
+                    ttsProgress = it.ttsProgress - siblingIds,
+                    ttsFailed = it.ttsFailed - siblingIds,
                 )
             }
         }
         // Suspend delete: serialized against download's commit section inside
         // the manager, so a cancelled download can't recreate the dir after us.
-        scope.launch { tts.delete(voice.modelDirId) }
+        scope.launch { tts.delete(dirId) }
     }
 
     /** Downloads the offline GigaAM speech-recognition model and warms up ASR on success. */
@@ -192,6 +201,7 @@ class VoiceModelDownloads internal constructor(
                     synchronized(jobsLock) {
                         if (gigaAmJob !== me) return@launch
                         gigaAmJob = null
+                        stateGen++
                         _state.update {
                             it.copy(
                                 gigaAmProgress = -1,
@@ -221,6 +231,7 @@ class VoiceModelDownloads internal constructor(
         synchronized(jobsLock) {
             gigaAmJob?.cancel()
             gigaAmJob = null
+            stateGen++
             _state.update {
                 it.copy(
                     gigaAmReady = false,

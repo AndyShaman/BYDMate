@@ -379,7 +379,8 @@ class AgentOrchestrator @Inject constructor(
         internal const val TIME_TAG_PREFIX = "время"
 
         /** Shown when the agent has no address, key or model; also LlmAgentBackend's error. */
-        internal const val NOT_CONFIGURED_TEXT = "Агент не настроен: заполните адрес, API-ключ и модель в Настройки, Интеграции"
+        internal const val NOT_CONFIGURED_TEXT =
+            "Помощник не настроен: введите ключ в Настройки → Помощник → Подключение"
         private const val SESSION_TTL_MS = 300_000L
         private const val FOLLOW_UP_WINDOW_MS = 60_000L
         private const val MAX_ITERATIONS = 8

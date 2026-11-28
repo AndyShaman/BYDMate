@@ -18,6 +18,10 @@ class AppStrings @Inject constructor(@ApplicationContext private val appContext:
     // Keyed by the language tag: a switch in LocalePreferences rebuilds it on the next call.
     @Volatile private var cached: Pair<String, Context>? = null
 
+    /** Active app language tag (e.g. "ru", "en", "zh"). */
+    val languageTag: String
+        get() = appContext.appLanguageTag()
+
     /** The application context configured to the app language. */
     val context: Context
         get() {

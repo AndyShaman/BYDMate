@@ -21,6 +21,10 @@ import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** Label passed into insight templates: custom currencies print their symbol, standard ones their ISO code. */
+internal fun insightCurrencyLabel(currency: SettingsRepository.Currency): String =
+    if (currency.code == SettingsRepository.CUSTOM_CURRENCY_CODE) currency.symbol else currency.code
+
 @Singleton
 class InsightsManager @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -505,7 +509,7 @@ class InsightsManager @Inject constructor(
             bestTripKm = best?.distanceKm,
             worstTripCons = worst?.kwhPer100km,
             recentCost = recentCost,
-            currencyCode = currency.code,
+            currencyCode = insightCurrencyLabel(currency),
             drainKwh = drainKwh,
             drainHours = drainHours,
             voltage12v = liveData?.voltage12v,

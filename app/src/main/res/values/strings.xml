@@ -234,6 +234,9 @@
     <string name="settings_webhook_invalid_url">Неверный URL</string>
     <string name="settings_openrouter_model_selected">Модель: %1$s</string>
     <string name="settings_openrouter_model_pick">Выбрать модель</string>
+    <string name="settings_openrouter_model_title">Модель OpenRouter</string>
+    <string name="settings_model_caption_fast">быстрый, по умолчанию</string>
+    <string name="settings_model_caption_smart">поумнее</string>
     <string name="settings_exa_section_header">Exa</string>
     <string name="settings_exa_search_hint">Для поиска в интернете голосовым агентом. Без ключа поиск идёт через OpenRouter</string>
 
@@ -678,7 +681,6 @@
     <string name="welcome_autostart_open_settings_error">Не удалось открыть настройки автозапуска DiLink. Открыты настройки приложения.</string>
     <string name="welcome_loading_default">Загрузка...</string>
     <string name="welcome_back_button">Назад</string>
-    <string name="welcome_done_button">Запустить BYDMate</string>
     <string name="welcome_saving_settings_status">Сохранение настроек...</string>
     <string name="welcome_updating_data_status">Обновление данных...</string>
     <string name="welcome_importing_trips_status">Импорт поездок...</string>
@@ -2456,12 +2458,20 @@
     <string name="keypage_error_too_long">Ключ слишком длинный.</string>
     <string name="keypage_error_not_ascii">В ключе должны быть только латинские буквы, цифры и знаки.</string>
     <string name="keypage_error_url_not_https">Адрес сервера должен начинаться с https://.</string>
+    <string name="keypage_error_url_invalid">Адрес сервера записан с ошибкой.</string>
     <string name="keypage_error_model_empty">Укажите модель.</string>
     <string name="keypage_error_timeout">Машина не ответила. Попробуйте ещё раз.</string>
     <string name="keypage_result_working">Ключ работает и сохранён в машине.</string>
     <string name="keypage_result_saved">Ключ сохранён в машине.</string>
-    <string name="keypage_result_saved_unchecked">Ключ сохранён, но проверить не удалось: нет связи с сервером.</string>
-    <string name="keypage_result_rejected">Ключ не подошёл. Проверьте его и попробуйте ещё раз.</string>
+    <string name="keypage_result_saved_unchecked_reason">Ключ сохранён. Проверить не удалось: %1$s. Проверьте позже кнопкой «Проверить» в машине.</string>
+    <string name="keypage_result_rejected_reason">Ключ не подошёл: %1$s. Проверьте его и попробуйте ещё раз.</string>
+    <string name="keypage_reason_key_invalid">ключ неверный или отключён</string>
+    <string name="keypage_reason_no_credit">на счёте нет денег</string>
+    <string name="keypage_reason_model_or_address">сервер не нашёл модель или адрес</string>
+    <string name="keypage_reason_model_unavailable">модель недоступна, выберите другую</string>
+    <string name="keypage_reason_http">сервер ответил ошибкой %1$d</string>
+    <string name="keypage_reason_no_connection">нет связи с сервером</string>
+    <string name="keypage_reason_server_busy">сервер занят</string>
 
     <!-- Assistant setup wizard -->
     <string name="setup_title">Настройка помощника</string>
@@ -2496,7 +2506,7 @@
     <string name="setup_test_hint">Нажмите кнопку на руле и скажите фразу.</string>
     <string name="setup_mode_offline_title">Только команды машине</string>
     <string name="setup_mode_offline_badge">без интернета</string>
-    <string name="setup_mode_offline_desc">Окна, климат, подогрев, музыка, звонки. Бесплатно, работает без интернета.</string>
+    <string name="setup_mode_offline_desc">Окна, климат, подогрев, музыка. Бесплатно, работает без интернета.</string>
     <string name="setup_mode_smart_title">Умный помощник</string>
     <string name="setup_mode_smart_badge">рекомендуем</string>
     <string name="setup_mode_smart_desc">Понимает любые фразы, отвечает на вопросы, ищет зарядки и строит маршруты. Нужен ключ и интернет.</string>
@@ -2509,6 +2519,7 @@
     <string name="setup_conn_no_key_prompt">Нет ключа? Нажмите, на экране появится код: телефон откроет страницу, где ключ получить.</string>
     <string name="setup_conn_no_key_qr_hint">Наведите камеру телефона: откроется страница, где получить ключ</string>
     <string name="setup_key_wifi_caption">Телефон и машина в одной сети Wi-Fi</string>
+    <string name="setup_key_qr_troubleshoot_hint">Не открывается? Выключите VPN на телефоне. Если телефон подключён к точке доступа машины, на минуту выключите на нём мобильный интернет.</string>
     <string name="setup_key_no_wifi">Подключите машину к Wi-Fi или включите точку доступа, чтобы передать ключ с телефона.</string>
     <string name="setup_key_from_phone_heading">С телефона</string>
     <string name="setup_key_from_phone_desc">Наведите камеру на код, вставьте ключ на открывшейся странице и нажмите «Отправить в машину».</string>
@@ -2517,6 +2528,7 @@
     <string name="setup_key_url_placeholder">https://…</string>
     <string name="setup_key_paste">Вставить</string>
     <string name="setup_key_check">Проверить</string>
+    <string name="setup_key_save">Сохранить</string>
     <string name="setup_key_waiting">Жду ключ с телефона…</string>
     <string name="setup_key_checking">Проверяю ключ…</string>
     <string name="setup_key_working">Ключ работает</string>

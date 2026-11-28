@@ -234,6 +234,9 @@
     <string name="settings_webhook_invalid_url">Няправільны URL</string>
     <string name="settings_openrouter_model_selected">Мадэль: %1$s</string>
     <string name="settings_openrouter_model_pick">Выбраць мадэль</string>
+    <string name="settings_openrouter_model_title">Мадэль OpenRouter</string>
+    <string name="settings_model_caption_fast">хуткі, па змаўчанні</string>
+    <string name="settings_model_caption_smart">разумнейшы</string>
     <string name="settings_exa_section_header">Exa</string>
     <string name="settings_exa_search_hint">Для пошуку ў інтэрнэце галасавым агентам. Без ключа пошук ідзе праз OpenRouter</string>
 
@@ -678,7 +681,6 @@
     <string name="welcome_autostart_open_settings_error">Не ўдалося адкрыць налады аўтазапуску DiLink. Адкрыты налады праграмы.</string>
     <string name="welcome_loading_default">Загрузка...</string>
     <string name="welcome_back_button">Назад</string>
-    <string name="welcome_done_button">Запусціць BYDMate</string>
     <string name="welcome_saving_settings_status">Захаванне налад...</string>
     <string name="welcome_updating_data_status">Абнаўленне даных...</string>
     <string name="welcome_importing_trips_status">Імпарт паездак...</string>
@@ -2440,12 +2442,20 @@
     <string name="keypage_error_too_long">Ключ занадта доўгі.</string>
     <string name="keypage_error_not_ascii">У ключы павінны быць толькі лацінскія літары, лічбы і знакі.</string>
     <string name="keypage_error_url_not_https">Адрас сервера павінен пачынацца з https://.</string>
+    <string name="keypage_error_url_invalid">Адрас сервера запісаны з памылкай.</string>
     <string name="keypage_error_model_empty">Укажыце мадэль.</string>
     <string name="keypage_error_timeout">Машына не адказала. Паспрабуйце яшчэ раз.</string>
     <string name="keypage_result_working">Ключ працуе і захаваны ў машыне.</string>
     <string name="keypage_result_saved">Ключ захаваны ў машыне.</string>
-    <string name="keypage_result_saved_unchecked">Ключ захаваны, але праверыць не ўдалося: няма сувязі з серверам.</string>
-    <string name="keypage_result_rejected">Ключ не падышоў. Праверце яго і паспрабуйце яшчэ раз.</string>
+    <string name="keypage_result_saved_unchecked_reason">Ключ захаваны. Праверыць не ўдалося: %1$s. Праверце пазней кнопкай «Праверыць» у машыне.</string>
+    <string name="keypage_result_rejected_reason">Ключ не падышоў: %1$s. Праверце яго і паспрабуйце яшчэ раз.</string>
+    <string name="keypage_reason_key_invalid">ключ няправільны або адключаны</string>
+    <string name="keypage_reason_no_credit">на рахунку няма грошай</string>
+    <string name="keypage_reason_model_or_address">сервер не знайшоў мадэль або адрас</string>
+    <string name="keypage_reason_model_unavailable">мадэль недаступная, выберыце іншую</string>
+    <string name="keypage_reason_http">сервер адказаў памылкай %1$d</string>
+    <string name="keypage_reason_no_connection">няма сувязі з серверам</string>
+    <string name="keypage_reason_server_busy">сервер заняты</string>
 
     <!-- Assistant setup wizard -->
     <string name="setup_title">Налада памочніка</string>
@@ -2480,7 +2490,7 @@
     <string name="setup_test_hint">Націсніце кнопку на рулі і скажыце фразу.</string>
     <string name="setup_mode_offline_title">Толькі каманды машыне</string>
     <string name="setup_mode_offline_badge">без інтэрнэту</string>
-    <string name="setup_mode_offline_desc">Вокны, клімат, падагрэў, музыка, званкі. Бясплатна, працуе без інтэрнэту.</string>
+    <string name="setup_mode_offline_desc">Вокны, клімат, падагрэў, музыка. Бясплатна, працуе без інтэрнэту.</string>
     <string name="setup_mode_smart_title">Разумны памочнік</string>
     <string name="setup_mode_smart_badge">рэкамендуем</string>
     <string name="setup_mode_smart_desc">Разумее любыя фразы, адказвае на пытанні, шукае зарадкі і будуе маршруты. Патрэбны ключ і інтэрнэт.</string>
@@ -2493,6 +2503,7 @@
     <string name="setup_conn_no_key_prompt">Няма ключа? Націсніце, на экране з\'явіцца код: тэлефон адкрые старонку, дзе атрымаць ключ.</string>
     <string name="setup_conn_no_key_qr_hint">Навядзіце камеру тэлефона: адкрыецца старонка, дзе атрымаць ключ</string>
     <string name="setup_key_wifi_caption">Тэлефон і машына ў адной сетцы Wi-Fi</string>
+    <string name="setup_key_qr_troubleshoot_hint">Не адкрываецца? Выключыце VPN на тэлефоне. Калі тэлефон падключаны да кропкі доступу машыны, на хвіліну выключыце на ім мабільны інтэрнэт.</string>
     <string name="setup_key_no_wifi">Падключыце машыну да Wi-Fi або ўключыце кропку доступу, каб перадаць ключ з тэлефона.</string>
     <string name="setup_key_from_phone_heading">З тэлефона</string>
     <string name="setup_key_from_phone_desc">Навядзіце камеру на код, устаўце ключ на адкрытай старонцы і націсніце «Адправіць у машыну».</string>
@@ -2501,6 +2512,7 @@
     <string name="setup_key_url_placeholder">https://…</string>
     <string name="setup_key_paste">Уставіць</string>
     <string name="setup_key_check">Праверыць</string>
+    <string name="setup_key_save">Захаваць</string>
     <string name="setup_key_waiting">Чакаю ключ з тэлефона…</string>
     <string name="setup_key_checking">Правяраю ключ…</string>
     <string name="setup_key_working">Ключ працуе</string>

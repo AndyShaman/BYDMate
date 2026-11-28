@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import com.bydmate.app.agent.LlmConnectionResolver
 import com.bydmate.app.ui.settings.SettingsUiState
+import com.bydmate.app.voice.online.TtsRouter
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.StateFlow
 import javax.inject.Inject
@@ -86,5 +87,13 @@ internal fun isConnectionFilled(connection: String, settings: SettingsUiState?):
     }
 }
 
-internal fun canAdvanceFor(step: SetupStep, connection: String, settings: SettingsUiState?): Boolean =
-    step != SetupStep.KEY || isConnectionFilled(connection, settings)
+internal fun canAdvanceFor(
+    step: SetupStep,
+    mode: SetupMode,
+    connection: String,
+    settings: SettingsUiState?,
+): Boolean = when (step) {
+    SetupStep.KEY -> isConnectionFilled(connection, settings)
+    SetupStep.VOICE -> mode != SetupMode.OFFLINE || settings?.ttsSource == TtsRouter.OFFLINE
+    else -> true
+}

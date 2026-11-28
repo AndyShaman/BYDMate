@@ -56,7 +56,6 @@ import com.bydmate.app.ui.theme.SocRed
 import com.bydmate.app.ui.theme.TextPrimary
 import com.bydmate.app.ui.theme.TextSecondary
 import com.bydmate.app.voice.GigaAmModelManager
-import com.bydmate.app.voice.online.TtsRouter
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -98,13 +97,7 @@ internal fun AssistantVoicePage(
         downloadFailed = state.ttsDownloadFailed,
         minimaxKeySet = state.minimaxKeySet,
         onSelectGender = viewModel::setAgentGender,
-        onSelectOffline = { voiceId ->
-            viewModel.setTtsVoice(voiceId)
-            viewModel.setTtsSource(TtsRouter.OFFLINE)
-            if (voiceId !in state.ttsReadyVoices && voiceId !in state.ttsDownloadProgress) {
-                viewModel.downloadTtsVoice(voiceId)
-            }
-        },
+        onSelectOffline = viewModel::chooseOfflineVoice,
         onSelectOnline = viewModel::setTtsSource,
         onListenOffline = viewModel::listenOfflineVoice,
         onListenOnline = viewModel::listenOnlineVoice,
@@ -138,6 +131,7 @@ internal fun AssistantVoicePage(
             Trace.event(TraceArea.USER, "settings_key_panel", "slot" to KeySlot.MINIMAX.name, "open" to minimaxKeyOpen)
         },
         onDeleteKey = {
+            Trace.event(TraceArea.USER, "settings_conn_delete_key", "slot" to KeySlot.MINIMAX.name)
             minimaxKeyOpen = false
             viewModel.setMinimaxKey("")
         },
@@ -288,6 +282,7 @@ internal fun AssistantButtonPage(
 ) {
     val context = LocalContext.current
     var learning by remember { mutableStateOf(false) }
+    var savedInSession by remember(learning) { mutableStateOf(false) }
     val effectiveKeycode = if (state.voiceKeycode == 0) DEFAULT_VOICE_KEYCODE else state.voiceKeycode
 
     AssistantBackRow(onBack = onBack)
@@ -327,13 +322,21 @@ internal fun AssistantButtonPage(
             )
             if (learning) {
                 SetupGhostButton(
-                    text = stringResource(R.string.settings_cancel_button),
-                    onClick = { learning = false },
+                    text = stringResource(
+                        if (savedInSession) R.string.setup_done else R.string.settings_cancel_button,
+                    ),
+                    onClick = {
+                        Trace.event(TraceArea.USER, "settings_btn_learn_close", "saved" to savedInSession)
+                        learning = false
+                    },
                 )
             } else {
                 SetupSecondaryButton(
                     text = stringResource(R.string.settings_btn_assign_other),
-                    onClick = { learning = true },
+                    onClick = {
+                        Trace.event(TraceArea.USER, "settings_btn_learn_open")
+                        learning = true
+                    },
                 )
             }
         }
@@ -343,7 +346,10 @@ internal fun AssistantButtonPage(
         ButtonLearnPanel(
             currentKeycode = state.voiceKeycode,
             occupiedReason = remember(context) { splitKeyOccupiedReason(context) },
-            onSaveKey = { code, companions -> viewModel.saveVoiceKeycode(code, companions) },
+            onSaveKey = { code, companions ->
+                savedInSession = true
+                viewModel.saveVoiceKeycode(code, companions)
+            },
             active = true,
         )
     } else {

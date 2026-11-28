@@ -224,6 +224,9 @@
     <string name="settings_webhook_invalid_url">Invalid URL</string>
     <string name="settings_openrouter_model_selected">Model: %1$s</string>
     <string name="settings_openrouter_model_pick">Choose model</string>
+    <string name="settings_openrouter_model_title">OpenRouter model</string>
+    <string name="settings_model_caption_fast">fast, default</string>
+    <string name="settings_model_caption_smart">smarter</string>
     <string name="settings_exa_section_header">Exa</string>
     <string name="settings_exa_search_hint">For internet search by the voice agent. Without a key, search goes through OpenRouter</string>
     <string name="settings_model_picker_title">Choose model</string>
@@ -601,7 +604,6 @@
     <string name="welcome_autostart_open_settings_error">Could not open DiLink autostart settings. App settings were opened.</string>
     <string name="welcome_loading_default">Loading...</string>
     <string name="welcome_back_button">Back</string>
-    <string name="welcome_done_button">Launch BYDMate</string>
     <string name="welcome_saving_settings_status">Saving settings...</string>
     <string name="welcome_updating_data_status">Updating data...</string>
     <string name="welcome_importing_trips_status">Importing trips...</string>
@@ -2288,12 +2290,20 @@
     <string name="keypage_error_too_long">The key is too long.</string>
     <string name="keypage_error_not_ascii">The key must use only Latin letters, digits, and symbols.</string>
     <string name="keypage_error_url_not_https">The server URL must start with https://.</string>
+    <string name="keypage_error_url_invalid">The server URL is invalid.</string>
     <string name="keypage_error_model_empty">Enter a model.</string>
     <string name="keypage_error_timeout">No answer from the car. Try again.</string>
     <string name="keypage_result_working">Key works and is saved in the car.</string>
     <string name="keypage_result_saved">Key saved in the car.</string>
-    <string name="keypage_result_saved_unchecked">Key saved, but could not reach the server to check it.</string>
-    <string name="keypage_result_rejected">The key did not work. Check it and try again.</string>
+    <string name="keypage_result_saved_unchecked_reason">Key saved. Could not check it: %1$s. Check later with the \"Check\" button in the car.</string>
+    <string name="keypage_result_rejected_reason">The key did not work: %1$s. Check it and try again.</string>
+    <string name="keypage_reason_key_invalid">the key is invalid or disabled</string>
+    <string name="keypage_reason_no_credit">no credit on the account</string>
+    <string name="keypage_reason_model_or_address">the server could not find the model or URL</string>
+    <string name="keypage_reason_model_unavailable">model unavailable, pick another one</string>
+    <string name="keypage_reason_http">server returned error %1$d</string>
+    <string name="keypage_reason_no_connection">no connection to the server</string>
+    <string name="keypage_reason_server_busy">the server is busy</string>
 
     <!-- Assistant setup wizard -->
     <string name="setup_title">Assistant setup</string>
@@ -2328,7 +2338,7 @@
     <string name="setup_test_hint">Press the steering wheel button and say a phrase.</string>
     <string name="setup_mode_offline_title">Car commands only</string>
     <string name="setup_mode_offline_badge">offline</string>
-    <string name="setup_mode_offline_desc">Windows, climate, seat heating, music, calls. Free and works offline.</string>
+    <string name="setup_mode_offline_desc">Windows, climate, seat heating, music. Free and works offline.</string>
     <string name="setup_mode_smart_title">Smart assistant</string>
     <string name="setup_mode_smart_badge">recommended</string>
     <string name="setup_mode_smart_desc">Understands any phrase, answers questions, finds chargers, and builds routes. Needs a key and internet.</string>
@@ -2341,6 +2351,7 @@
     <string name="setup_conn_no_key_prompt">No key yet? Tap to show a code: your phone opens the page where you can get one.</string>
     <string name="setup_conn_no_key_qr_hint">Point your phone camera: the page to get a key will open</string>
     <string name="setup_key_wifi_caption">Phone and car on the same Wi-Fi network</string>
+    <string name="setup_key_qr_troubleshoot_hint">Won\'t open? Turn off VPN on your phone. If the phone is on the car\'s hotspot, turn off mobile data for a minute.</string>
     <string name="setup_key_no_wifi">Connect the car to Wi-Fi or turn on its hotspot to send the key from a phone.</string>
     <string name="setup_key_from_phone_heading">From phone</string>
     <string name="setup_key_from_phone_desc">Point your camera at the code, paste the key on the opened page, and tap \"Send to car\".</string>
@@ -2349,6 +2360,7 @@
     <string name="setup_key_url_placeholder">https://…</string>
     <string name="setup_key_paste">Paste</string>
     <string name="setup_key_check">Check</string>
+    <string name="setup_key_save">Save</string>
     <string name="setup_key_waiting">Waiting for key from phone…</string>
     <string name="setup_key_checking">Checking key…</string>
     <string name="setup_key_working">Key works</string>

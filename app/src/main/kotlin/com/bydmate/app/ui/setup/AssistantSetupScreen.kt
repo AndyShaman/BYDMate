@@ -209,6 +209,7 @@ fun AssistantSetupScreen(
                                 onSelectOnline = settingsVm::setTtsSource,
                                 onListenOffline = settingsVm::listenOfflineVoice,
                                 onListenOnline = settingsVm::listenOnlineVoice,
+                                showOnline = state.mode != SetupMode.OFFLINE,
                             )
                             SetupStep.RECOGNITION -> RecognitionPanel(
                                 ready = settings.gigaAmModelReady,

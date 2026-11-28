@@ -66,15 +66,6 @@ class WelcomeViewModel @Inject constructor(
     fun setDcTariff(value: String) = _uiState.update { it.copy(dcTariff = value) }
 
     fun setCurrency(code: String) {
-        if (code == SettingsRepository.CUSTOM_CURRENCY_CODE) {
-            viewModelScope.launch {
-                val currency = settingsRepository.getCurrency()
-                _uiState.update {
-                    it.copy(currency = currency.code, currencySymbol = currency.symbol, currencyTouched = true)
-                }
-            }
-            return
-        }
         val currency = findCurrency(code)
         _uiState.update {
             it.copy(currency = currency.code, currencySymbol = currency.symbol, currencyTouched = true)

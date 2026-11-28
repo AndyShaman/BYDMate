@@ -344,16 +344,8 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     private val appStrings: AppStrings,
     private val logTelegramSender: com.bydmate.app.diagnostics.LogTelegramSender,
     private val vehicleKindMonitor: com.bydmate.app.data.nativestack.VehicleKindMonitor,
+    private val llmConnectionCheck: LlmConnectionCheck,
 ) : ViewModel(), AssistantSettingsPort {
-
-    private var llmConnectionCheck: LlmConnectionCheck =
-        LlmConnectionCheck(llmConnectionResolver, openRouterClient, settingsRepository)
-
-    /** Called by Hilt after construction; tests reuse the constructor-built default over their fakes. */
-    @Inject
-    internal fun injectLlmConnectionCheck(check: LlmConnectionCheck) {
-        llmConnectionCheck = check
-    }
 
     /** ADB control-channel verdict for the line under the ADB-restore toggle. */
     val adbVerdict: StateFlow<com.bydmate.app.data.autoservice.AdbVerdict?> = adbVerdictMonitor.verdict
@@ -732,7 +724,16 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     override fun reloadConnections() {
         viewModelScope.launch {
             val connections = readConnectionSettings()
-            _uiState.update { it.withConnections(connections) }
+            _uiState.update { it.withConnections(connections).copy(connTestResults = emptyMap()) }
+        }
+    }
+
+    /** Re-reads stored connections and promotes [id] to primary in one ordered operation. */
+    fun reloadConnectionsAndSelectPrimary(id: String) {
+        viewModelScope.launch {
+            settingsRepository.setString(SettingsRepository.KEY_AGENT_PRIMARY_CONN, id)
+            val connections = readConnectionSettings()
+            _uiState.update { it.withConnections(connections).copy(connTestResults = emptyMap()) }
         }
     }
 
@@ -905,14 +906,6 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
 
     /** Save currency preference. */
     fun saveCurrency(code: String) {
-        if (code == SettingsRepository.CUSTOM_CURRENCY_CODE) {
-            viewModelScope.launch {
-                settingsRepository.setString(SettingsRepository.KEY_CURRENCY, code)
-                val currency = settingsRepository.getCurrency()
-                _uiState.update { it.copy(currency = currency.code, currencySymbol = currency.symbol) }
-            }
-            return
-        }
         val currency = SettingsRepository.resolveCurrency(code)
         _uiState.update { it.copy(currency = currency.code, currencySymbol = currency.symbol) }
         viewModelScope.launch {
@@ -988,18 +981,55 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     // Multi-provider LLM connections (OpenRouter / Google / custom)
 
     fun saveCustomName(value: String) = saveConnField(value, SettingsRepository.KEY_CUSTOM_NAME) { s, v -> s.copy(customName = v) }
-    fun saveCustomBaseUrl(value: String) = saveConnField(value, SettingsRepository.KEY_CUSTOM_BASE_URL) { s, v -> s.copy(customBaseUrl = v, customModelList = emptyList(), customModelsError = null) }
-    fun saveCustomApiKey(value: String) = saveConnField(value, SettingsRepository.KEY_CUSTOM_API_KEY) { s, v -> s.copy(customApiKey = v) }
-    fun saveCustomModel(value: String) = saveConnField(value, SettingsRepository.KEY_CUSTOM_MODEL) { s, v -> s.copy(customModel = v) }
+    fun saveCustomBaseUrl(value: String) = saveConnField(value, SettingsRepository.KEY_CUSTOM_BASE_URL, LlmConnectionResolver.ID_CUSTOM) { s, v -> s.copy(customBaseUrl = v, customModelList = emptyList(), customModelsError = null) }
+    fun saveCustomApiKey(value: String) = saveConnField(value, SettingsRepository.KEY_CUSTOM_API_KEY, LlmConnectionResolver.ID_CUSTOM) { s, v -> s.copy(customApiKey = v) }
+    fun saveCustomModel(value: String) = saveConnField(value, SettingsRepository.KEY_CUSTOM_MODEL, LlmConnectionResolver.ID_CUSTOM) { s, v -> s.copy(customModel = v) }
     fun saveCustomExtraJson(value: String) = saveConnField(value, SettingsRepository.KEY_CUSTOM_EXTRA_JSON) { s, v -> s.copy(customExtraJson = v) }
 
     private fun saveConnField(
         value: String,
         key: String,
+        invalidateConnId: String? = null,
         update: (SettingsUiState, String) -> SettingsUiState,
     ) {
-        _uiState.update { update(it, value) }
-        viewModelScope.launch { settingsRepository.setString(key, value.trim()) }
+        _uiState.update { state ->
+            val next = update(state, value)
+            if (invalidateConnId != null) next.copy(connTestResults = next.connTestResults - invalidateConnId)
+            else next
+        }
+        viewModelScope.launch {
+            settingsRepository.setString(key, value.trim())
+            if (invalidateConnId != null) {
+                val status = llmConnectionCheck.status(invalidateConnId)
+                _uiState.update { it.copy(connChecks = it.connChecks + (invalidateConnId to status)) }
+            }
+        }
+    }
+
+    /** Clears the stored API key for OpenRouter or Google while preserving its chosen model. */
+    fun deleteConnKey(id: String) {
+        when (id) {
+            LlmConnectionResolver.ID_OPENROUTER -> {
+                _uiState.update {
+                    it.copy(openRouterApiKey = "", connTestResults = it.connTestResults - id)
+                }
+                viewModelScope.launch {
+                    settingsRepository.setString(SettingsRepository.KEY_OPENROUTER_API_KEY, "")
+                    val status = llmConnectionCheck.status(id)
+                    _uiState.update { it.copy(connChecks = it.connChecks + (id to status)) }
+                }
+            }
+            LlmConnectionResolver.ID_GOOGLE -> {
+                _uiState.update {
+                    it.copy(googleApiKey = "", connTestResults = it.connTestResults - id)
+                }
+                viewModelScope.launch {
+                    settingsRepository.setString(SettingsRepository.KEY_GOOGLE_API_KEY, "")
+                    val status = llmConnectionCheck.status(id)
+                    _uiState.update { it.copy(connChecks = it.connChecks + (id to status)) }
+                }
+            }
+        }
     }
 
     fun applyCustomPreset(name: String, baseUrl: String, model: String) {
@@ -1095,13 +1125,19 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     }
 
     fun selectModel(model: OpenRouterModel) {
-        _uiState.update { it.copy(
-            openRouterModel = model.id,
-            openRouterModelName = model.name,
-            showModelPicker = false
-        ) }
+        val connId = LlmConnectionResolver.ID_OPENROUTER
+        _uiState.update {
+            it.copy(
+                openRouterModel = model.id,
+                openRouterModelName = model.name,
+                showModelPicker = false,
+                connTestResults = it.connTestResults - connId,
+            )
+        }
         viewModelScope.launch {
             settingsRepository.setString(SettingsRepository.KEY_OPENROUTER_MODEL, model.id)
+            val status = llmConnectionCheck.status(connId)
+            _uiState.update { it.copy(connChecks = it.connChecks + (connId to status)) }
         }
     }
 
@@ -1408,6 +1444,19 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         ttsEngine.reload()
     }
 
+    /**
+     * Settings voice picker action: selects [voiceId] and switches to offline TTS if already
+     * downloaded; otherwise starts downloading it while keeping the current active voice.
+     */
+    fun chooseOfflineVoice(voiceId: String) {
+        if (voiceId in _uiState.value.ttsReadyVoices) {
+            setTtsVoice(voiceId)
+            setTtsSource(TtsRouter.OFFLINE)
+        } else {
+            downloadTtsVoice(voiceId)
+        }
+    }
+
     /** Downloads the model for [voiceId]. Voices sharing a modelDirId (artem/alena) become
      *  ready together, since they share the same on-disk download. */
     fun downloadTtsVoice(voiceId: String) = voiceModelDownloads.downloadTts(voiceId)
@@ -1597,9 +1646,8 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     fun testAgentModel() {
         if (_uiState.value.modelTestRunning) return
         _uiState.update { it.copy(modelTestRunning = true) }
-        val state = _uiState.value
-        val modelLabel = state.openRouterModel.ifBlank { "?" }
         viewModelScope.launch {
+            val modelLabel = llmConnectionResolver.primary()?.model?.ifBlank { "?" } ?: "?"
             val start = SystemClock.elapsedRealtime()
             val result = agentOrchestrator.ask(AGENT_TEST_PROMPT)
             val elapsedSec = (SystemClock.elapsedRealtime() - start) / 1000.0

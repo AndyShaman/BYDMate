@@ -38,21 +38,73 @@ class KeyIntake @Inject constructor(
         val probeResult = check.probe(candidate)
         if (probeResult.isSuccess) {
             storeValues(valuesToStore)
-            check.markChecked(candidate.id, true)
+            check.markChecked(candidate, true)
             Log.i(TAG, "submit slot=$slot outcome=Working")
             return KeyOutcome.Working
         }
         val cause = probeResult.exceptionOrNull() ?: IllegalStateException("Probe failed")
         if (cause is CancellationException) throw cause
 
-        val rejectCode = findHttpRejectionCode(cause)
-        if (rejectCode != null) {
-            Log.i(TAG, "submit slot=$slot outcome=Rejected http=$rejectCode")
-            return KeyOutcome.Rejected(cause)
+        val classified = classifyFailure(slot, cause)
+        if (classified.store) {
+            storeValues(valuesToStore)
+            Log.i(TAG, "submit slot=$slot outcome=SavedUnchecked reason=${classified.reason} http=${classified.httpCode}")
+            return KeyOutcome.SavedUnchecked(cause, classified.reason, classified.httpCode)
         }
-        storeValues(valuesToStore)
-        Log.i(TAG, "submit slot=$slot outcome=SavedUnchecked cause=${cause::class.simpleName}")
-        return KeyOutcome.SavedUnchecked(cause)
+        Log.i(TAG, "submit slot=$slot outcome=Rejected reason=${classified.reason} http=${classified.httpCode}")
+        return KeyOutcome.Rejected(cause, classified.reason, classified.httpCode)
+    }
+
+    private data class FailureClassification(
+        val store: Boolean,
+        val reason: KeyFailReason,
+        val httpCode: Int?,
+    )
+
+    private fun classifyFailure(slot: KeySlot, cause: Throwable): FailureClassification {
+        val code = findHttpCode(cause)
+            ?: return FailureClassification(store = true, reason = KeyFailReason.NO_CONNECTION, httpCode = null)
+        return when {
+            code == HTTP_TIMEOUT -> FailureClassification(store = true, reason = KeyFailReason.NO_CONNECTION, httpCode = code)
+            code == HTTP_TOO_MANY_REQUESTS -> FailureClassification(store = true, reason = KeyFailReason.SERVER_BUSY, httpCode = code)
+            code !in HTTP_CLIENT_ERROR_RANGE -> FailureClassification(store = true, reason = KeyFailReason.SERVER_ERROR, httpCode = code)
+            slot == KeySlot.OPENROUTER -> classifyOpenRouter4xx(code)
+            slot == KeySlot.GOOGLE -> classifyGoogle4xx(code)
+            else -> classifyCustom4xx(code)
+        }
+    }
+
+    private fun classifyOpenRouter4xx(code: Int): FailureClassification = when (code) {
+        HTTP_UNAUTHORIZED, HTTP_FORBIDDEN ->
+            FailureClassification(store = false, reason = KeyFailReason.KEY_INVALID, httpCode = code)
+        HTTP_PAYMENT_REQUIRED ->
+            FailureClassification(store = true, reason = KeyFailReason.NO_CREDIT, httpCode = code)
+        HTTP_BAD_REQUEST, HTTP_NOT_FOUND ->
+            FailureClassification(store = true, reason = KeyFailReason.MODEL_OR_ADDRESS, httpCode = code)
+        else ->
+            FailureClassification(store = true, reason = KeyFailReason.HTTP_OTHER, httpCode = code)
+    }
+
+    private fun classifyGoogle4xx(code: Int): FailureClassification = when (code) {
+        HTTP_BAD_REQUEST, HTTP_UNAUTHORIZED, HTTP_FORBIDDEN ->
+            FailureClassification(store = false, reason = KeyFailReason.KEY_INVALID, httpCode = code)
+        HTTP_PAYMENT_REQUIRED ->
+            FailureClassification(store = false, reason = KeyFailReason.NO_CREDIT, httpCode = code)
+        HTTP_NOT_FOUND ->
+            FailureClassification(store = false, reason = KeyFailReason.MODEL_OR_ADDRESS, httpCode = code)
+        else ->
+            FailureClassification(store = false, reason = KeyFailReason.HTTP_OTHER, httpCode = code)
+    }
+
+    private fun classifyCustom4xx(code: Int): FailureClassification = when (code) {
+        HTTP_UNAUTHORIZED, HTTP_FORBIDDEN ->
+            FailureClassification(store = false, reason = KeyFailReason.KEY_INVALID, httpCode = code)
+        HTTP_PAYMENT_REQUIRED ->
+            FailureClassification(store = false, reason = KeyFailReason.NO_CREDIT, httpCode = code)
+        HTTP_NOT_FOUND ->
+            FailureClassification(store = false, reason = KeyFailReason.MODEL_OR_ADDRESS, httpCode = code)
+        else ->
+            FailureClassification(store = false, reason = KeyFailReason.HTTP_OTHER, httpCode = code)
     }
 
     private suspend fun prepareCandidate(
@@ -119,18 +171,11 @@ class KeyIntake @Inject constructor(
         }
     }
 
-    private fun findHttpRejectionCode(error: Throwable): Int? {
+    private fun findHttpCode(error: Throwable): Int? {
         var cur: Throwable? = error
         val seen = HashSet<Throwable>()
         while (cur != null && seen.add(cur)) {
-            if (cur is LlmHttpException) {
-                val code = cur.code
-                return if (code in HTTP_CLIENT_ERROR_RANGE && code != HTTP_TIMEOUT && code != HTTP_TOO_MANY_REQUESTS) {
-                    code
-                } else {
-                    null
-                }
-            }
+            if (cur is LlmHttpException) return cur.code
             cur = cur.cause
         }
         return null
@@ -139,6 +184,11 @@ class KeyIntake @Inject constructor(
     companion object {
         private const val TAG = "KeyIntake"
         private val HTTP_CLIENT_ERROR_RANGE = 400..499
+        private const val HTTP_BAD_REQUEST = 400
+        private const val HTTP_UNAUTHORIZED = 401
+        private const val HTTP_PAYMENT_REQUIRED = 402
+        private const val HTTP_FORBIDDEN = 403
+        private const val HTTP_NOT_FOUND = 404
         private const val HTTP_TIMEOUT = 408
         private const val HTTP_TOO_MANY_REQUESTS = 429
     }

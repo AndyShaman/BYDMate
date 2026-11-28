@@ -83,11 +83,29 @@ internal fun AssistantConnectionPage(
     keyEntryVm: KeyEntryViewModel = hiltViewModel(),
 ) {
     var openPanel by remember { mutableStateOf(ConnectionPanel.NONE) }
+    var promoteOnStore by remember { mutableStateOf<String?>(null) }
 
     fun togglePanel(target: ConnectionPanel) {
         val next = if (openPanel == target) ConnectionPanel.NONE else target
         Trace.event(TraceArea.USER, "settings_conn_panel", "panel" to target.name, "open" to (next != ConnectionPanel.NONE))
         openPanel = next
+        if (next == ConnectionPanel.NONE) promoteOnStore = null
+    }
+
+    fun openPanelForCardTap(connId: String, target: ConnectionPanel) {
+        promoteOnStore = connId
+        if (openPanel != target) {
+            Trace.event(TraceArea.USER, "settings_conn_panel", "panel" to target.name, "open" to true)
+            openPanel = target
+        }
+    }
+
+    LaunchedEffect(state.customConfigured, promoteOnStore) {
+        if (state.customConfigured && promoteOnStore == LlmConnectionResolver.ID_CUSTOM) {
+            Trace.event(TraceArea.USER, "settings_conn_primary", "id" to LlmConnectionResolver.ID_CUSTOM)
+            viewModel.selectPrimaryConn(LlmConnectionResolver.ID_CUSTOM)
+            promoteOnStore = null
+        }
     }
 
     AssistantBackRow(onBack = onBack)
@@ -115,8 +133,25 @@ internal fun AssistantConnectionPage(
             Trace.event(TraceArea.USER, "settings_conn_primary", "id" to id)
             viewModel.selectPrimaryConn(id)
         },
+        onTapUnconfiguredCard = ::openPanelForCardTap,
         onOpenPanel = ::togglePanel,
-        onTest = { viewModel.testConnection(it) },
+        onTest = { id ->
+            Trace.event(TraceArea.USER, "settings_conn_test", "id" to id)
+            viewModel.testConnection(id)
+        },
+        onDeleteKey = { id ->
+            Trace.event(TraceArea.USER, "settings_conn_delete_key", "slot" to id)
+            val panelForSlot = when (id) {
+                LlmConnectionResolver.ID_OPENROUTER -> ConnectionPanel.OPENROUTER_KEY
+                LlmConnectionResolver.ID_GOOGLE -> ConnectionPanel.GOOGLE_KEY
+                else -> null
+            }
+            if (openPanel == panelForSlot) {
+                openPanel = ConnectionPanel.NONE
+                promoteOnStore = null
+            }
+            viewModel.deleteConnKey(id)
+        },
     )
 
     when (openPanel) {
@@ -129,9 +164,22 @@ internal fun AssistantConnectionPage(
             savedModelLabel = state.openRouterModelName.ifBlank { state.openRouterModel },
             connTestRunning = state.connTestRunning == LlmConnectionResolver.ID_OPENROUTER,
             connTestResult = state.connTestResults[LlmConnectionResolver.ID_OPENROUTER],
-            onTestSaved = { viewModel.testConnection(LlmConnectionResolver.ID_OPENROUTER) },
-            onStored = { viewModel.reloadConnections() },
-            onClose = { openPanel = ConnectionPanel.NONE },
+            onTestSaved = {
+                Trace.event(TraceArea.USER, "settings_conn_test", "id" to LlmConnectionResolver.ID_OPENROUTER)
+                viewModel.testConnection(LlmConnectionResolver.ID_OPENROUTER)
+            },
+            onStored = {
+                if (promoteOnStore == LlmConnectionResolver.ID_OPENROUTER || !state.openRouterConfigured) {
+                    promoteOnStore = null
+                    viewModel.reloadConnectionsAndSelectPrimary(LlmConnectionResolver.ID_OPENROUTER)
+                } else {
+                    viewModel.reloadConnections()
+                }
+            },
+            onClose = {
+                openPanel = ConnectionPanel.NONE
+                promoteOnStore = null
+            },
         )
         ConnectionPanel.GOOGLE_KEY -> ExpandableKeyPanelCard(
             title = stringResource(R.string.setup_key_q_google),
@@ -142,14 +190,30 @@ internal fun AssistantConnectionPage(
             savedModelLabel = state.googleModel.ifBlank { LlmConnectionResolver.DEFAULT_GOOGLE_MODEL },
             connTestRunning = state.connTestRunning == LlmConnectionResolver.ID_GOOGLE,
             connTestResult = state.connTestResults[LlmConnectionResolver.ID_GOOGLE],
-            onTestSaved = { viewModel.testConnection(LlmConnectionResolver.ID_GOOGLE) },
-            onStored = { viewModel.reloadConnections() },
-            onClose = { openPanel = ConnectionPanel.NONE },
+            onTestSaved = {
+                Trace.event(TraceArea.USER, "settings_conn_test", "id" to LlmConnectionResolver.ID_GOOGLE)
+                viewModel.testConnection(LlmConnectionResolver.ID_GOOGLE)
+            },
+            onStored = {
+                if (promoteOnStore == LlmConnectionResolver.ID_GOOGLE || !state.googleConfigured) {
+                    promoteOnStore = null
+                    viewModel.reloadConnectionsAndSelectPrimary(LlmConnectionResolver.ID_GOOGLE)
+                } else {
+                    viewModel.reloadConnections()
+                }
+            },
+            onClose = {
+                openPanel = ConnectionPanel.NONE
+                promoteOnStore = null
+            },
         )
         ConnectionPanel.CUSTOM_FORM -> CustomConnectionFormCard(
             state = state,
             viewModel = viewModel,
-            onClose = { openPanel = ConnectionPanel.NONE },
+            onClose = {
+                openPanel = ConnectionPanel.NONE
+                promoteOnStore = null
+            },
         )
         ConnectionPanel.NONE, ConnectionPanel.EXA_KEY -> Unit
     }
@@ -165,6 +229,7 @@ internal fun AssistantConnectionPage(
         keyEntryVm = keyEntryVm,
         onTogglePanel = { togglePanel(ConnectionPanel.EXA_KEY) },
         onDeleteKey = {
+            Trace.event(TraceArea.USER, "settings_conn_delete_key", "slot" to KeySlot.EXA.name)
             if (openPanel == ConnectionPanel.EXA_KEY) openPanel = ConnectionPanel.NONE
             viewModel.saveExaApiKey("")
         },
@@ -200,8 +265,10 @@ internal fun AssistantConnectionPage(
 private fun ConnectionSlotCards(
     state: SettingsUiState,
     onSelectPrimary: (String) -> Unit,
+    onTapUnconfiguredCard: (String, ConnectionPanel) -> Unit,
     onOpenPanel: (ConnectionPanel) -> Unit,
     onTest: (String) -> Unit,
+    onDeleteKey: (String) -> Unit,
 ) {
     val primaryId = state.primaryConn.ifBlank { LlmConnectionResolver.ID_OPENROUTER }
     val wrap = LocalDensity.current.fontScale >= 1.25f
@@ -221,7 +288,13 @@ private fun ConnectionSlotCards(
             warningText = null,
             testResult = state.connTestResults[LlmConnectionResolver.ID_OPENROUTER],
             selected = primaryId == LlmConnectionResolver.ID_OPENROUTER,
-            onSelect = { onSelectPrimary(LlmConnectionResolver.ID_OPENROUTER) },
+            onSelect = {
+                if (state.openRouterConfigured) {
+                    onSelectPrimary(LlmConnectionResolver.ID_OPENROUTER)
+                } else {
+                    onTapUnconfiguredCard(LlmConnectionResolver.ID_OPENROUTER, ConnectionPanel.OPENROUTER_KEY)
+                }
+            },
             primaryButtonLabel = stringResource(
                 if (hasKey) R.string.settings_conn_from_phone else R.string.settings_conn_enter_key,
             ),
@@ -231,6 +304,9 @@ private fun ConnectionSlotCards(
             checking = state.connTestRunning == LlmConnectionResolver.ID_OPENROUTER,
             checkEnabled = state.connTestRunning == null,
             onCheck = { onTest(LlmConnectionResolver.ID_OPENROUTER) },
+            onDeleteKey = if (hasKey) {
+                { onDeleteKey(LlmConnectionResolver.ID_OPENROUTER) }
+            } else null,
             modifier = mod,
         )
     }
@@ -250,7 +326,13 @@ private fun ConnectionSlotCards(
             warningText = stringResource(R.string.setup_conn_google_warn),
             testResult = state.connTestResults[LlmConnectionResolver.ID_GOOGLE],
             selected = primaryId == LlmConnectionResolver.ID_GOOGLE,
-            onSelect = { onSelectPrimary(LlmConnectionResolver.ID_GOOGLE) },
+            onSelect = {
+                if (state.googleConfigured) {
+                    onSelectPrimary(LlmConnectionResolver.ID_GOOGLE)
+                } else {
+                    onTapUnconfiguredCard(LlmConnectionResolver.ID_GOOGLE, ConnectionPanel.GOOGLE_KEY)
+                }
+            },
             primaryButtonLabel = stringResource(
                 if (hasKey) R.string.settings_conn_from_phone else R.string.settings_conn_enter_key,
             ),
@@ -260,6 +342,9 @@ private fun ConnectionSlotCards(
             checking = state.connTestRunning == LlmConnectionResolver.ID_GOOGLE,
             checkEnabled = state.connTestRunning == null,
             onCheck = { onTest(LlmConnectionResolver.ID_GOOGLE) },
+            onDeleteKey = if (hasKey) {
+                { onDeleteKey(LlmConnectionResolver.ID_GOOGLE) }
+            } else null,
             modifier = mod,
         )
     }
@@ -279,7 +364,13 @@ private fun ConnectionSlotCards(
             warningText = null,
             testResult = state.connTestResults[LlmConnectionResolver.ID_CUSTOM],
             selected = primaryId == LlmConnectionResolver.ID_CUSTOM,
-            onSelect = { onSelectPrimary(LlmConnectionResolver.ID_CUSTOM) },
+            onSelect = {
+                if (configured) {
+                    onSelectPrimary(LlmConnectionResolver.ID_CUSTOM)
+                } else {
+                    onTapUnconfiguredCard(LlmConnectionResolver.ID_CUSTOM, ConnectionPanel.CUSTOM_FORM)
+                }
+            },
             primaryButtonLabel = stringResource(R.string.settings_conn_configure),
             primaryButtonIcon = null,
             onPrimaryAction = { onOpenPanel(ConnectionPanel.CUSTOM_FORM) },
@@ -287,6 +378,7 @@ private fun ConnectionSlotCards(
             checking = state.connTestRunning == LlmConnectionResolver.ID_CUSTOM,
             checkEnabled = state.connTestRunning == null,
             onCheck = { onTest(LlmConnectionResolver.ID_CUSTOM) },
+            onDeleteKey = null,
             modifier = mod,
         )
     }
@@ -337,6 +429,7 @@ private fun ConnectionSlotCard(
     checking: Boolean,
     checkEnabled: Boolean,
     onCheck: () -> Unit,
+    onDeleteKey: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val borderColor = if (selected) AccentGreen else CardBorder
@@ -413,6 +506,12 @@ private fun ConnectionSlotCard(
                         ),
                         enabled = checkEnabled,
                         onClick = onCheck,
+                    )
+                }
+                if (onDeleteKey != null) {
+                    SetupGhostButton(
+                        text = stringResource(R.string.settings_conn_delete_key),
+                        onClick = onDeleteKey,
                     )
                 }
             }

@@ -135,7 +135,7 @@ class AssistantSetupViewModel internal constructor(
         _state.update {
             it.copy(
                 step = prev,
-                canAdvance = canAdvanceFor(prev, it.connection, port?.settings?.value),
+                canAdvance = canAdvanceFor(prev, it.mode, it.connection, port?.settings?.value),
             )
         }
     }
@@ -174,12 +174,12 @@ class AssistantSetupViewModel internal constructor(
                     mode = mode,
                     connection = connection,
                     steps = steps,
-                    canAdvance = canAdvanceFor(cur.step, connection, settings),
+                    canAdvance = canAdvanceFor(cur.step, mode, connection, settings),
                 )
             }
         } else {
             _state.update { cur ->
-                cur.copy(canAdvance = canAdvanceFor(cur.step, cur.connection, settings))
+                cur.copy(canAdvance = canAdvanceFor(cur.step, cur.mode, cur.connection, settings))
             }
         }
     }
@@ -218,7 +218,7 @@ class AssistantSetupViewModel internal constructor(
         _state.update { cur ->
             val base = cur.copy(
                 step = target,
-                canAdvance = canAdvanceFor(target, cur.connection, port?.settings?.value),
+                canAdvance = canAdvanceFor(target, cur.mode, cur.connection, port?.settings?.value),
                 micNeeded = micNeeded,
             )
             if (clearTest) {

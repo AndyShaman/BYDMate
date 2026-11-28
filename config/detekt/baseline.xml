@@ -206,7 +206,9 @@
     <ID>LargeClass:AutoserviceChargingDetectorTest.kt$AutoserviceChargingDetectorTest</ID>
     <ID>LargeClass:ClusterProjectionManager.kt$ClusterProjectionManager</ID>
     <ID>LargeClass:DiagnosticDumpWriter.kt$DiagnosticDumpWriter</ID>
+    <ID>LargeClass:KeyPageServerTest.kt$KeyPageServerTest</ID>
     <ID>LargeClass:SettingsViewModel.kt$SettingsViewModel : ViewModelAssistantSettingsPort</ID>
+    <ID>LargeClass:SettingsViewModelConnectionsTest.kt$SettingsViewModelConnectionsTest</ID>
     <ID>LargeClass:SettingsViewModelTest.kt$SettingsViewModelTest</ID>
     <ID>LargeClass:SherpaTtsEngineTest.kt$SherpaTtsEngineTest</ID>
     <ID>LargeClass:Split37EngineTest.kt$Split37EngineTest</ID>
@@ -253,7 +255,7 @@
     <ID>LongMethod:SettingsViewModel.kt$SettingsViewModel$fun dumpFids()</ID>
     <ID>LongMethod:SettingsViewModel.kt$SettingsViewModel$fun exportCsv()</ID>
     <ID>LongMethod:SettingsViewModel.kt$SettingsViewModel$private fun loadSettings()</ID>
-    <ID>LongMethod:SettingsViewModelConnectionsTest.kt$SettingsViewModelConnectionsTest$private fun buildViewModel(useRealResolver: Boolean = false): SettingsViewModel</ID>
+    <ID>LongMethod:SettingsViewModelConnectionsTest.kt$SettingsViewModelConnectionsTest$private fun buildViewModel( useRealResolver: Boolean = false, ttsModelManager: TtsModelManager = mockk(relaxed = true), ): SettingsViewModel</ID>
     <ID>LongMethod:SettingsViewModelTest.kt$SettingsViewModelTest$private fun buildViewModel( updateChecker: UpdateChecker? = null, ttsModelManager: com.bydmate.app.voice.TtsModelManager? = null, ttsEngine: com.bydmate.app.voice.TtsEngine? = null, gigaAmModelManager: com.bydmate.app.voice.GigaAmModelManager? = null, voiceModelDownloads: com.bydmate.app.voice.VoiceModelDownloads? = null, llmConnectionResolver: LlmConnectionResolver? = null, voiceJournal: com.bydmate.app.voice.VoiceJournal = com.bydmate.app.voice.VoiceJournal(), ): SettingsViewModel</ID>
     <ID>LongMethod:SherpaTtsEngine.kt$SherpaTtsEngine$override fun playPcm(samples: FloatArray, sampleRate: Int): Boolean</ID>
     <ID>LongMethod:SherpaTtsEngine.kt$SherpaTtsEngine$override fun speak(text: String): Boolean</ID>
@@ -391,6 +393,7 @@
     <ID>NestedBlockDepth:GigaAmModelManager.kt$GigaAmModelManager$private suspend fun downloadToFile(url: String, dest: File, onProgress: (Int) -&gt; Unit)</ID>
     <ID>NestedBlockDepth:HistoryImporter.kt$HistoryImporter$suspend fun cleanupDuplicates(): Int</ID>
     <ID>NestedBlockDepth:InsightsManager.kt$InsightsManager$private fun parseInsight(json: String): InsightData?</ID>
+    <ID>NestedBlockDepth:KeyPageServerTest.kt$KeyPageServerTest$@Test fun `trickle headers past requestDeadlineMs close socket within 1_5 s even with long readTimeoutMs`()</ID>
     <ID>NestedBlockDepth:LaunchFreeform.kt$internal fun ensureTypedFreeform( taskId: Int, liveActivityType: Int, desiredActivityType: Int, displayId: Int, component: String, shell: (String, List&lt;String&gt;) -&gt; String, sleep: (Long) -&gt; Unit, stateOf: (Int) -&gt; TaskModeState? = { _ -&gt; null }, )</ID>
     <ID>NestedBlockDepth:LogRecorder.kt$LogRecorder$private fun pipeToFile(proc: Process, target: File, current: Session)</ID>
     <ID>NestedBlockDepth:NaviRichNotificationParser.kt$NaviRichNotificationParser$fun buildFromActions(actions: List&lt;RichAction&gt;): RichNaviInfo</ID>

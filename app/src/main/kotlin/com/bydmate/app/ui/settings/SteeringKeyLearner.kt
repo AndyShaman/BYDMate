@@ -6,11 +6,47 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.bydmate.app.cluster.LEARN_COMPANION_WINDOW_MS
 import com.bydmate.app.cluster.SteeringWheelKeyService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
+
+/**
+ * Delays committing a continuous inline steering-key capture until [settleMs] elapses without
+ * another emission from the same press (e.g. a companion code that turns the press occupied).
+ */
+internal class InlineCaptureCommitter(
+    private val scope: CoroutineScope,
+    private val settleMs: Long,
+    private val commit: (Int, Set<Int>) -> Unit,
+) {
+    private var pendingJob: Job? = null
+
+    fun onCapture(keyCode: Int, companions: Set<Int>, occupied: Boolean) {
+        pendingJob?.cancel()
+        pendingJob = null
+        if (occupied) return
+        pendingJob = scope.launch {
+            delay(settleMs)
+            pendingJob = null
+            commit(keyCode, companions)
+        }
+    }
+
+    fun cancel() {
+        pendingJob?.cancel()
+        pendingJob = null
+    }
+}
 
 internal sealed interface LearnUiState {
     data object Waiting : LearnUiState
@@ -33,15 +69,17 @@ internal class SteeringKeyLearnController(
     val restart: () -> Unit,
 )
 
+private const val INLINE_SETTLE_MS = LEARN_COMPANION_WINDOW_MS + 100L
+
 /**
  * Shared steering-wheel key learning controller backed by [SteeringWheelKeyService.learnMode] and
  * [SteeringWheelKeyService.capturedKey].
  *
  * When [continuous] is false (the modal dialog), capture disarms learn mode and waits for explicit
  * confirmation or [SteeringKeyLearnController.restart], timing out after [timeoutMs].
- * When [continuous] is true (inline panels), each valid capture immediately notifies [onCaptured]
- * and re-arms learn mode while keeping [SteeringWheelKeyService.capturedKey] intact so companion
- * codes arriving within the companion window still join the same press.
+ * When [continuous] is true (inline panels), learn mode is armed only while the lifecycle is
+ * RESUMED, and captures settle through [InlineCaptureCommitter] before notifying [onCaptured] so
+ * a companion code arriving within [LEARN_COMPANION_WINDOW_MS] can join or mark the press occupied.
  */
 @Composable
 internal fun rememberSteeringKeyLearner(
@@ -55,11 +93,45 @@ internal fun rememberSteeringKeyLearner(
     var state by remember(active) { mutableStateOf<LearnUiState>(LearnUiState.Waiting) }
     val latestOccupiedReason by rememberUpdatedState(occupiedReason)
     val latestOnCaptured by rememberUpdatedState(onCaptured)
+    val scope = rememberCoroutineScope()
+    val committer = remember(active, continuous, scope) {
+        InlineCaptureCommitter(scope, INLINE_SETTLE_MS) { code, companions ->
+            latestOnCaptured?.invoke(code, companions)
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var lifecycleResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner, continuous, committer) {
+        if (!continuous) {
+            onDispose { }
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> lifecycleResumed = true
+                    Lifecycle.Event.ON_PAUSE -> {
+                        lifecycleResumed = false
+                        committer.cancel()
+                        SteeringWheelKeyService.learnMode = false
+                        SteeringWheelKeyService.capturedKey.value = null
+                    }
+                    else -> Unit
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+    }
+
+    val armed = active && (!continuous || lifecycleResumed)
 
     // Clear learn mode AND the captured value on close, so a later reopen can't latch a stale capture.
-    DisposableEffect(active) {
+    DisposableEffect(armed, committer) {
         onDispose {
-            if (active) {
+            committer.cancel()
+            if (armed) {
                 SteeringWheelKeyService.learnMode = false
                 SteeringWheelKeyService.capturedKey.value = null
             }
@@ -69,8 +141,8 @@ internal fun rememberSteeringKeyLearner(
     // Arm capture, then react ONLY to fresh emissions. The StateFlow replays its current value to a
     // new collector, so we reset it to null first and filterNotNull() drops both that reset and any
     // stale value left from a previous session — reopening therefore always starts at Waiting.
-    LaunchedEffect(active) {
-        if (!active) return@LaunchedEffect
+    LaunchedEffect(armed) {
+        if (!armed) return@LaunchedEffect
         SteeringWheelKeyService.capturedKey.value = null
         SteeringWheelKeyService.learnMode = true
         SteeringWheelKeyService.capturedKey
@@ -83,9 +155,13 @@ internal fun rememberSteeringKeyLearner(
                     null
                 }
                 state = when {
-                    !r.assignable -> LearnUiState.Rejected(r.keyCode)
+                    !r.assignable -> {
+                        if (continuous) committer.cancel()
+                        LearnUiState.Rejected(r.keyCode)
+                    }
                     // The service clears learn mode on capture; re-arm so the next press is caught.
                     occupied != null -> {
+                        if (continuous) committer.onCapture(r.keyCode, companions, occupied = true)
                         SteeringWheelKeyService.learnMode = true
                         LearnUiState.Occupied(r.keyCode, occupied)
                     }
@@ -93,7 +169,7 @@ internal fun rememberSteeringKeyLearner(
                         // Keep capturedKey populated so companions from the same press still attach
                         // and UP edges are swallowed, while a different key press starts a fresh capture.
                         SteeringWheelKeyService.learnMode = true
-                        latestOnCaptured?.invoke(r.keyCode, companions)
+                        committer.onCapture(r.keyCode, companions, occupied = false)
                         LearnUiState.Captured(r.keyCode, companions)
                     }
                     else -> {
@@ -105,8 +181,8 @@ internal fun rememberSteeringKeyLearner(
     }
 
     // Optional timeout while still waiting/rejected/occupied (no assignable capture yet).
-    LaunchedEffect(active, state, timeoutMs) {
-        if (active && timeoutMs != null && state.isWaitingForKey()) {
+    LaunchedEffect(armed, state, timeoutMs) {
+        if (armed && timeoutMs != null && state.isWaitingForKey()) {
             delay(timeoutMs)
             if (state.isWaitingForKey()) {
                 SteeringWheelKeyService.learnMode = false
@@ -116,6 +192,7 @@ internal fun rememberSteeringKeyLearner(
     }
 
     val restart: () -> Unit = {
+        committer.cancel()
         SteeringWheelKeyService.capturedKey.value = null
         SteeringWheelKeyService.learnMode = true
         state = LearnUiState.Waiting

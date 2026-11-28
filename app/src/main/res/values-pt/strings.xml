@@ -225,6 +225,9 @@
     <string name="settings_webhook_invalid_url">URL inválida</string>
     <string name="settings_openrouter_model_selected">Modelo: %1$s</string>
     <string name="settings_openrouter_model_pick">Escolher modelo</string>
+    <string name="settings_openrouter_model_title">Modelo OpenRouter</string>
+    <string name="settings_model_caption_fast">rápido, padrão</string>
+    <string name="settings_model_caption_smart">mais inteligente</string>
     <string name="settings_model_picker_title">Escolher modelo</string>
     <string name="settings_model_picker_search_label">Pesquisar</string>
     <string name="settings_model_picker_loading">Carregando modelos...</string>
@@ -595,7 +598,6 @@
     <string name="welcome_autostart_open_settings_error">Não foi possível abrir as configurações de inicialização automática do DiLink. As configurações do aplicativo foram abertas.</string>
     <string name="welcome_loading_default">Carregando...</string>
     <string name="welcome_back_button">Voltar</string>
-    <string name="welcome_done_button">Abrir o BYDMate</string>
     <string name="welcome_saving_settings_status">Salvando configurações...</string>
     <string name="welcome_updating_data_status">Atualizando dados...</string>
     <string name="welcome_importing_trips_status">Importando viagens...</string>
@@ -2291,12 +2293,20 @@
     <string name="keypage_error_too_long">A chave é muito longa.</string>
     <string name="keypage_error_not_ascii">A chave deve usar apenas letras latinas, números e símbolos.</string>
     <string name="keypage_error_url_not_https">O endereço do servidor deve começar com https://.</string>
+    <string name="keypage_error_url_invalid">O endereço do servidor é inválido.</string>
     <string name="keypage_error_model_empty">Informe um modelo.</string>
     <string name="keypage_error_timeout">O carro não respondeu. Tente novamente.</string>
     <string name="keypage_result_working">A chave funciona e foi salva no carro.</string>
     <string name="keypage_result_saved">Chave salva no carro.</string>
-    <string name="keypage_result_saved_unchecked">Chave salva, mas não foi possível contatar o servidor para verificar.</string>
-    <string name="keypage_result_rejected">A chave não funcionou. Verifique e tente novamente.</string>
+    <string name="keypage_result_saved_unchecked_reason">Chave salva. Não foi possível verificar: %1$s. Verifique depois com o botão \"Verificar\" no carro.</string>
+    <string name="keypage_result_rejected_reason">A chave não funcionou: %1$s. Verifique e tente novamente.</string>
+    <string name="keypage_reason_key_invalid">a chave é inválida ou foi desativada</string>
+    <string name="keypage_reason_no_credit">sem saldo na conta</string>
+    <string name="keypage_reason_model_or_address">o servidor não encontrou o modelo ou o endereço</string>
+    <string name="keypage_reason_model_unavailable">modelo indisponível, escolha outro</string>
+    <string name="keypage_reason_http">o servidor retornou erro %1$d</string>
+    <string name="keypage_reason_no_connection">sem conexão com o servidor</string>
+    <string name="keypage_reason_server_busy">o servidor está ocupado</string>
 
     <!-- Assistant setup wizard -->
     <string name="setup_title">Configuração do assistente</string>
@@ -2331,7 +2341,7 @@
     <string name="setup_test_hint">Pressione o botão no volante e diga uma frase.</string>
     <string name="setup_mode_offline_title">Apenas comandos do carro</string>
     <string name="setup_mode_offline_badge">sem internet</string>
-    <string name="setup_mode_offline_desc">Vidros, clima, aquecimento, música, chamadas. Gratuito, funciona sem internet.</string>
+    <string name="setup_mode_offline_desc">Vidros, clima, aquecimento, música. Gratuito, funciona sem internet.</string>
     <string name="setup_mode_smart_title">Assistente inteligente</string>
     <string name="setup_mode_smart_badge">recomendado</string>
     <string name="setup_mode_smart_desc">Entende qualquer frase, responde perguntas, busca carregadores e traça rotas. Precisa de chave e internet.</string>
@@ -2344,6 +2354,7 @@
     <string name="setup_conn_no_key_prompt">Sem chave? Toque para mostrar um código: o celular abre a página para obter a chave.</string>
     <string name="setup_conn_no_key_qr_hint">Aponte a câmera do celular: abrirá a página para obter a chave</string>
     <string name="setup_key_wifi_caption">Celular e carro na mesma rede Wi-Fi</string>
+    <string name="setup_key_qr_troubleshoot_hint">Não abre? Desative a VPN no celular. Se o celular estiver no ponto de acesso do carro, desative os dados móveis por um minuto.</string>
     <string name="setup_key_no_wifi">Conecte o carro ao Wi-Fi ou ative o ponto de acesso para enviar a chave pelo celular.</string>
     <string name="setup_key_from_phone_heading">Pelo celular</string>
     <string name="setup_key_from_phone_desc">Aponte a câmera para o código, cole a chave na página aberta e toque em \"Enviar ao carro\".</string>
@@ -2352,6 +2363,7 @@
     <string name="setup_key_url_placeholder">https://…</string>
     <string name="setup_key_paste">Colar</string>
     <string name="setup_key_check">Verificar</string>
+    <string name="setup_key_save">Guardar</string>
     <string name="setup_key_waiting">Aguardando chave do celular…</string>
     <string name="setup_key_checking">Verificando chave…</string>
     <string name="setup_key_working">A chave funciona</string>

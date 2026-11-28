@@ -49,6 +49,8 @@ import com.bydmate.app.R
 import com.bydmate.app.agent.LlmConnectionResolver
 import com.bydmate.app.data.local.LocalePreferences
 import com.bydmate.app.data.remote.OpenRouterModel
+import com.bydmate.app.diagnostics.Trace
+import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.ui.tech.TyrePressureUnit
 import com.bydmate.app.ui.theme.*
 import com.bydmate.app.util.APP_LANGUAGES
@@ -381,13 +383,28 @@ internal fun ModelSelectionCard(state: SettingsUiState, viewModel: SettingsViewM
                     )
                 }
             }
+            if (primaryId != LlmConnectionResolver.ID_OPENROUTER && state.openRouterApiKey.isNotBlank()) {
+                SettingDivider()
+                SettingActionRow(
+                    title = stringResource(R.string.settings_openrouter_model_title),
+                    description = state.openRouterModelName.ifBlank { state.openRouterModel }.ifBlank { null },
+                    buttonLabel = if (state.openRouterModelName.isNotBlank())
+                        stringResource(R.string.settings_openrouter_model_selected, state.openRouterModelName)
+                    else stringResource(R.string.settings_openrouter_model_pick),
+                    onClick = { viewModel.showModelPicker() },
+                    enabled = true,
+                )
+            }
             SettingDivider()
             ConnDropdown(
                 label = stringResource(R.string.settings_model_fallback),
                 options = fallbackOptions,
                 selectedId = state.fallbackConn,
                 allowNone = true,
-                onSelect = { viewModel.selectFallbackConn(it) },
+                onSelect = { id ->
+                    Trace.event(TraceArea.USER, "settings_conn_fallback", "id" to id)
+                    viewModel.selectFallbackConn(id)
+                },
             )
             SettingHint(stringResource(R.string.settings_models_hint))
         }
@@ -521,6 +538,19 @@ internal fun CustomModelPickerDialog(
     }
 }
 
+private const val RECOMMENDED_MODEL_FAST = LlmConnectionResolver.DEFAULT_OPENROUTER_MODEL
+private const val RECOMMENDED_MODEL_SMART = "google/gemini-4-hydrogen"
+private val PINNED_RECOMMENDED_MODEL_IDS = listOf(RECOMMENDED_MODEL_FAST, RECOMMENDED_MODEL_SMART)
+
+/** Moves the recommended OpenRouter models to the top in fixed order without duplicates. */
+internal fun pinRecommendedModels(models: List<OpenRouterModel>): List<OpenRouterModel> {
+    val byId = models.associateBy { it.id }
+    val pinned = PINNED_RECOMMENDED_MODEL_IDS.mapNotNull { byId[it] }
+    if (pinned.isEmpty()) return models
+    val pinnedIds = pinned.mapTo(HashSet(pinned.size)) { it.id }
+    return pinned + models.filterNot { it.id in pinnedIds }
+}
+
 @Composable
 internal fun ModelPickerDialog(
     models: List<OpenRouterModel>,
@@ -571,8 +601,9 @@ internal fun ModelPickerDialog(
                     if (loading) {
                         Text(stringResource(R.string.settings_model_picker_loading), color = TextSecondary, fontSize = 14.sp)
                     } else {
-                        val filtered = if (searchQuery.isBlank()) models
-                        else models.filter { it.name.contains(searchQuery, ignoreCase = true) ||
+                        val ordered = remember(models) { pinRecommendedModels(models) }
+                        val filtered = if (searchQuery.isBlank()) ordered
+                        else ordered.filter { it.name.contains(searchQuery, ignoreCase = true) ||
                             it.id.contains(searchQuery, ignoreCase = true) }
 
                         LazyColumn(
@@ -580,6 +611,11 @@ internal fun ModelPickerDialog(
                             modifier = Modifier.weight(1f, fill = false)
                         ) {
                             items(filtered) { model ->
+                                val caption = when (model.id) {
+                                    RECOMMENDED_MODEL_FAST -> stringResource(R.string.settings_model_caption_fast)
+                                    RECOMMENDED_MODEL_SMART -> stringResource(R.string.settings_model_caption_smart)
+                                    else -> null
+                                }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -593,13 +629,22 @@ internal fun ModelPickerDialog(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        model.name,
-                                        color = if (model.id == selectedId) AccentGreen else TextPrimary,
-                                        fontSize = 13.sp,
-                                        modifier = Modifier.weight(1f),
-                                        maxLines = 1
-                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            model.name,
+                                            color = if (model.id == selectedId) AccentGreen else TextPrimary,
+                                            fontSize = 13.sp,
+                                            maxLines = 1
+                                        )
+                                        if (caption != null) {
+                                            Text(
+                                                caption,
+                                                color = TextSecondary,
+                                                fontSize = 11.sp,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
                                     Text(
                                         if (model.pricingPrompt == 0.0) "FREE"
                                         else "${"%.2f".format(model.pricingPrompt)}$/M",

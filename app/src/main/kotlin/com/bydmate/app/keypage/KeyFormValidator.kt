@@ -1,5 +1,6 @@
 package com.bydmate.app.keypage
 
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.ByteArrayOutputStream
 
 /** Parses and validates `application/x-www-form-urlencoded` submissions for [KeySlot]. */
@@ -37,6 +38,10 @@ object KeyFormValidator {
         val url = fields["url"].orEmpty().trim()
         if (!url.startsWith(HTTPS_PREFIX) || url.length <= HTTPS_PREFIX.length) {
             return Result.failure(KeyFormException(KeyFormError.URL_NOT_HTTPS))
+        }
+        val parsed = url.toHttpUrlOrNull()
+        if (parsed == null || parsed.scheme != "https" || parsed.host.isBlank()) {
+            return Result.failure(KeyFormException(KeyFormError.URL_INVALID))
         }
         val model = fields["model"].orEmpty().trim()
         if (model.isEmpty()) {

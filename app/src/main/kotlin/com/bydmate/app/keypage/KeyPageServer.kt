@@ -19,10 +19,13 @@ import java.net.Socket
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -40,6 +43,7 @@ class KeyPageServer(
     private val decisionTimeoutMs: Long = DEFAULT_DECISION_TIMEOUT_MS,
     private val readTimeoutMs: Int = DEFAULT_READ_TIMEOUT_MS,
     private val texts: KeyPageTexts = KeyPageTexts(),
+    private val requestDeadlineMs: Long = DEFAULT_REQUEST_DEADLINE_MS,
 ) {
     val token: String = generateToken()
 
@@ -47,6 +51,7 @@ class KeyPageServer(
     private val ended = AtomicBoolean(false)
     private val wrongTokens = AtomicInteger(0)
     private val submitScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val activeSockets: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
 
     @Volatile
     private var serverSocket: ServerSocket? = null
@@ -67,9 +72,15 @@ class KeyPageServer(
         ss.bind(InetSocketAddress(InetAddress.getByName("0.0.0.0"), 0), BACKLOG)
         serverSocket = ss
 
-        val workers = Executors.newFixedThreadPool(WORKER_THREADS) { runnable ->
-            Thread(runnable, "KeyPageWorker").apply { isDaemon = true }
-        }
+        val workers = ThreadPoolExecutor(
+            WORKER_THREADS,
+            WORKER_THREADS,
+            0L,
+            TimeUnit.MILLISECONDS,
+            ArrayBlockingQueue(WAIT_QUEUE_CAPACITY),
+            { runnable -> Thread(runnable, "KeyPageWorker").apply { isDaemon = true } },
+            ThreadPoolExecutor.AbortPolicy(),
+        )
         pool = workers
 
         if (sessionTimeoutMs > 0L) {
@@ -99,6 +110,9 @@ class KeyPageServer(
         if (!ended.compareAndSet(false, true)) return
         running.set(false)
         KeyPageHttp.closeQuietly(serverSocket)
+        val openSockets = activeSockets.toList()
+        activeSockets.clear()
+        for (s in openSockets) KeyPageHttp.closeQuietly(s)
         timer?.shutdownNow()
         submitScope.cancel()
         Log.i(TAG, "session end reason=$reason")
@@ -116,11 +130,20 @@ class KeyPageServer(
             } catch (_: IOException) {
                 break
             }
-            try {
-                workers.execute { handleConnection(client) }
-            } catch (_: RejectedExecutionException) {
-                KeyPageHttp.closeQuietly(client)
-            }
+            dispatchAccepted(client, workers)
+        }
+    }
+
+    private fun dispatchAccepted(client: Socket, workers: ExecutorService) {
+        activeSockets.add(client)
+        if (!running.get()) {
+            if (activeSockets.remove(client)) KeyPageHttp.closeQuietly(client)
+            return
+        }
+        try {
+            workers.execute { handleConnection(client) }
+        } catch (_: RejectedExecutionException) {
+            if (activeSockets.remove(client)) KeyPageHttp.closeQuietly(client)
         }
     }
 
@@ -129,10 +152,16 @@ class KeyPageServer(
         try {
             socket.soTimeout = readTimeoutMs
             val input = BufferedInputStream(socket.getInputStream())
-            endAfterClose = processRequest(socket, input)
+            val deadlineNs = if (requestDeadlineMs > 0L) {
+                System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(requestDeadlineMs)
+            } else {
+                Long.MAX_VALUE
+            }
+            endAfterClose = processRequest(socket, input, deadlineNs)
         } catch (_: IOException) {
             // Client disconnected or timed out reading request.
         } finally {
+            activeSockets.remove(socket)
             KeyPageHttp.closeQuietly(socket)
         }
         if (endAfterClose != null) {
@@ -140,8 +169,12 @@ class KeyPageServer(
         }
     }
 
-    private fun processRequest(socket: Socket, input: BufferedInputStream): EndReason? {
-        return when (val headResult = KeyPageHttp.readHead(input)) {
+    private fun processRequest(
+        socket: Socket,
+        input: BufferedInputStream,
+        deadlineNs: Long,
+    ): EndReason? {
+        return when (val headResult = KeyPageHttp.readHead(socket, input, readTimeoutMs, deadlineNs)) {
             HeadReadResult.Empty -> null
             HeadReadResult.BadRequest -> {
                 KeyPageHttp.respondEarly(socket, input, HTTP_BAD_REQUEST, "Bad Request", "Bad Request")
@@ -159,7 +192,7 @@ class KeyPageServer(
                 Log.i(TAG, "? other path -> $HTTP_HEADERS_TOO_LARGE")
                 null
             }
-            is HeadReadResult.Parsed -> routeRequest(socket, input, headResult.head)
+            is HeadReadResult.Parsed -> routeRequest(socket, input, headResult.head, deadlineNs)
         }
     }
 
@@ -167,19 +200,21 @@ class KeyPageServer(
         socket: Socket,
         input: BufferedInputStream,
         head: HttpRequestHead,
+        deadlineNs: Long,
     ): EndReason? {
         val method = head.method
+        val logMethod = safeLogMethod(method)
         val path = head.path
         if (!path.startsWith(TOKEN_PATH_PREFIX)) {
             KeyPageHttp.respondPlain(socket, HTTP_NOT_FOUND, "Not Found", "Not Found")
-            Log.i(TAG, "$method other path -> $HTTP_NOT_FOUND")
+            Log.i(TAG, "$logMethod other path -> $HTTP_NOT_FOUND")
             return null
         }
 
         val supplied = path.removePrefix(TOKEN_PATH_PREFIX)
         if (!constantTimeEquals(supplied, token)) {
             KeyPageHttp.respondPlain(socket, HTTP_NOT_FOUND, "Not Found", "Not Found")
-            Log.i(TAG, "$method wrong token -> $HTTP_NOT_FOUND")
+            Log.i(TAG, "$logMethod wrong token -> $HTTP_NOT_FOUND")
             val isCounted = method == "GET" || method == "POST"
             return if (isCounted && wrongTokens.incrementAndGet() >= MAX_WRONG_TOKENS) {
                 EndReason.TOO_MANY_WRONG
@@ -194,10 +229,10 @@ class KeyPageServer(
                 Log.i(TAG, "GET token ok -> $HTTP_OK")
                 null
             }
-            "POST" -> handlePost(socket, input, head)
+            "POST" -> handlePost(socket, input, head, deadlineNs)
             else -> {
                 KeyPageHttp.respondPlain(socket, HTTP_METHOD_NOT_ALLOWED, "Method Not Allowed", "Method Not Allowed")
-                Log.i(TAG, "$method token ok -> $HTTP_METHOD_NOT_ALLOWED")
+                Log.i(TAG, "$logMethod token ok -> $HTTP_METHOD_NOT_ALLOWED")
                 null
             }
         }
@@ -207,6 +242,7 @@ class KeyPageServer(
         socket: Socket,
         input: BufferedInputStream,
         head: HttpRequestHead,
+        deadlineNs: Long,
     ): EndReason? {
         val rawLen = head.headers["content-length"]
         if (rawLen == null) {
@@ -226,7 +262,7 @@ class KeyPageServer(
             return null
         }
 
-        val body = KeyPageHttp.readExactBody(input, contentLength)
+        val body = KeyPageHttp.readExactBody(socket, input, contentLength, readTimeoutMs, deadlineNs)
         if (body == null) {
             KeyPageHttp.respondPlain(socket, HTTP_BAD_REQUEST, "Bad Request", "Bad Request")
             Log.i(TAG, "POST token ok -> $HTTP_BAD_REQUEST")
@@ -268,8 +304,12 @@ class KeyPageServer(
 
         return when (decision) {
             is KeyDecision.Accepted -> {
-                KeyPageHttp.respondHtml(socket, KeyPageHtml.renderAccepted(texts, decision.message))
-                Log.i(TAG, "POST token ok -> $HTTP_OK")
+                try {
+                    KeyPageHttp.respondHtml(socket, KeyPageHtml.renderAccepted(texts, decision.message))
+                    Log.i(TAG, "POST token ok -> $HTTP_OK")
+                } catch (_: IOException) {
+                    Log.i(TAG, "POST token ok -> accepted (client closed)")
+                }
                 EndReason.ACCEPTED
             }
             is KeyDecision.Rejected -> {
@@ -288,11 +328,13 @@ class KeyPageServer(
         private const val TOKEN_BYTES = 16
         private const val TOKEN_PATH_PREFIX = "/k/"
         private const val WORKER_THREADS = 4
+        private const val WAIT_QUEUE_CAPACITY = 4
         private const val BACKLOG = 16
         private const val MAX_WRONG_TOKENS = 20
         private const val DEFAULT_SESSION_TIMEOUT_MS = 600_000L
         private const val DEFAULT_DECISION_TIMEOUT_MS = 20_000L
         private const val DEFAULT_READ_TIMEOUT_MS = 5_000
+        private const val DEFAULT_REQUEST_DEADLINE_MS = 10_000L
 
         private const val HTTP_OK = 200
         private const val HTTP_BAD_REQUEST = 400
@@ -303,6 +345,11 @@ class KeyPageServer(
         private const val HTTP_HEADERS_TOO_LARGE = 431
 
         private val secureRandom = SecureRandom()
+
+        private fun safeLogMethod(method: String): String = when (method) {
+            "GET", "POST" -> method
+            else -> "other"
+        }
 
         private fun generateToken(): String {
             val bytes = ByteArray(TOKEN_BYTES)
