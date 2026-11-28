@@ -23,10 +23,10 @@ import java.util.concurrent.atomic.AtomicLong
 /** Plays pre-recorded voice preview samples packaged in APK assets. */
 interface VoiceSamples {
     /**
-     * Starts playback of the recorded sample for [source] and [voiceId].
+     * Starts playback of the recorded sample for [source], [voiceId], and [language].
      * Returns false when the asset path is unsupported or the asset cannot be opened.
      */
-    fun play(source: String, voiceId: String): Boolean
+    fun play(source: String, voiceId: String, language: VoiceLanguage = VoiceLanguage.RU): Boolean
 
     companion object {
         private val SAMPLE_SOURCES = setOf(
@@ -35,11 +35,26 @@ interface VoiceSamples {
             OnlineVoiceCatalog.SEED,
         )
 
-        /** Asset path for [source]/[voiceId], or null when [source] has no packaged samples. */
-        fun assetPath(source: String, voiceId: String): String? {
+        /**
+         * Asset path for [source]/[voiceId] in [language], or null when no packaged sample exists.
+         * Russian keeps legacy top-level paths; non-Russian samples exist only for offline voices
+         * that speak [language].
+         */
+        fun assetPath(
+            source: String,
+            voiceId: String,
+            language: VoiceLanguage = VoiceLanguage.RU,
+        ): String? {
             val invalidId = voiceId.isBlank() || '/' in voiceId || '\\' in voiceId || ".." in voiceId
-            if (source !in SAMPLE_SOURCES || invalidId) return null
-            return "voice_samples/$source/$voiceId.ogg"
+            if (invalidId) return null
+            if (language == VoiceLanguage.RU) {
+                if (source !in SAMPLE_SOURCES) return null
+                return "voice_samples/$source/$voiceId.ogg"
+            }
+            if (source != TtsRouter.OFFLINE) return null
+            val voice = TtsVoiceCatalog.ALL.firstOrNull { it.id == voiceId } ?: return null
+            if (!voice.speaks(language)) return null
+            return "voice_samples/${language.code}/offline/$voiceId.ogg"
         }
     }
 }
@@ -59,10 +74,10 @@ class AssetVoiceSamples(
 
     private val generation = AtomicLong(0L)
 
-    override fun play(source: String, voiceId: String): Boolean {
-        val path = VoiceSamples.assetPath(source, voiceId)
+    override fun play(source: String, voiceId: String, language: VoiceLanguage): Boolean {
+        val path = VoiceSamples.assetPath(source, voiceId, language)
         if (path == null) {
-            Log.w(TAG, "no sample path: src=$source id=$voiceId")
+            Log.w(TAG, "no sample path: src=$source id=$voiceId lang=${language.code}")
             tracePlay(source, voiceId, ok = false)
             return false
         }

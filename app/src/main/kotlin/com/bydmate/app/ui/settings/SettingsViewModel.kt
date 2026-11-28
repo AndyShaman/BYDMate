@@ -84,6 +84,7 @@ import com.bydmate.app.voice.TtsModelManager
 import com.bydmate.app.voice.TtsVoiceCatalog
 import com.bydmate.app.voice.GigaAmModelManager
 import com.bydmate.app.voice.ContinuousAsr
+import com.bydmate.app.voice.VoiceLanguage
 import com.bydmate.app.voice.VoiceModelDownloads
 import com.bydmate.app.voice.VoiceSamples
 import com.bydmate.app.voice.online.OnlineVoiceCatalog
@@ -267,10 +268,11 @@ data class SettingsUiState(
     val agentEnabled: Boolean = false,
     val modelTestResult: String? = null,
     val modelTestRunning: Boolean = false,
-    // Agent identity: display/wake name + persona (spoken-reply style) + gender ("m"/"f")
+    // Agent identity: display/wake name + persona (spoken-reply style) + gender ("m"/"f") + voice language
     val agentName: String = "",
     val agentPersona: String = AgentPersona.NAVIGATOR.id,
     val agentGender: String = "m",
+    val voiceLanguage: String = VoiceLanguage.RU.code,
     /** #190: which map app the navigate action opens — "yandex" (default) or "dgis". */
     val routeNavigator: String = com.bydmate.app.data.automation.RouteNavigatorUris.YANDEX,
     /** Long-term facts the agent remembered about the driver (DriverMemory). */
@@ -601,6 +603,9 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                 .getString("agent_persona", null) ?: AgentPersona.NAVIGATOR.id
             val agentGender = appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
                 .getString("agent_gender", "m") ?: "m"
+            val voiceLanguage = VoiceLanguage.fromCode(
+                voicePrefsForTts.getString(VoiceLanguage.PREF_KEY, null),
+            ).code
             val routeNavigator = com.bydmate.app.data.automation.RouteNavigatorUris.normalize(
                 appContext.getSharedPreferences(
                     com.bydmate.app.data.automation.RouteNavigatorUris.PREFS_NAME, Context.MODE_PRIVATE
@@ -651,6 +656,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                     agentName = agentName,
                     agentPersona = agentPersona,
                     agentGender = agentGender,
+                    voiceLanguage = voiceLanguage,
                     routeNavigator = routeNavigator,
                     agentMemoryFacts = driverMemory.facts(),
                     loaded = true,
@@ -1498,11 +1504,13 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     }
 
     /** Reloads the engine against the current voice/rate/liveliness and speaks a sample
-     *  line through the LOCAL offline engine, so the preview always demonstrates the piper
+     *  line through the LOCAL offline engine, so the preview always demonstrates the local
      *  voice regardless of which online source is currently selected. */
     fun previewVoice() {
+        val language = VoiceLanguage.fromCode(_uiState.value.voiceLanguage)
+        val text = if (language == VoiceLanguage.RU) PREVIEW_VOICE_TEXT else language.previewPhrase
         ttsEngine.reload()
-        ttsEngine.speakOffline(PREVIEW_VOICE_TEXT)
+        ttsEngine.speakOffline(text)
     }
 
     /**
@@ -1515,7 +1523,8 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             setTtsVoice(voiceId)
             setTtsSource(TtsRouter.OFFLINE)
         }
-        voiceSamples.play(TtsRouter.OFFLINE, voiceId)
+        val language = VoiceLanguage.fromCode(_uiState.value.voiceLanguage)
+        voiceSamples.play(TtsRouter.OFFLINE, voiceId, language)
     }
 
     /**
@@ -1538,10 +1547,36 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
 
     /**
      * Selects an online TTS source (and optional [voiceId]) and plays its preview if accepted:
-     * Gemini and Seed play the recorded sample for the chosen voice (or the voice currently
-     * selected for the active agent gender); MiniMax has no recorded samples and synthesizes live.
+     * for Russian, Gemini and Seed play packaged samples while MiniMax synthesizes live;
+     * for other languages, supported sources synthesize [VoiceLanguage.previewPhrase] live
+     * when an OpenRouter key is configured.
      */
     fun listenOnlineVoice(source: String, voiceId: String? = null) {
+        val state = _uiState.value
+        val language = VoiceLanguage.fromCode(state.voiceLanguage)
+        if (language == VoiceLanguage.RU) {
+            listenOnlineVoiceRu(source, voiceId)
+            return
+        }
+        if (!OnlineVoiceCatalog.supports(source, language)) return
+        if (source in OnlineVoiceCatalog.SELECTABLE_SOURCES && state.openRouterApiKey.isBlank()) return
+        if (voiceId != null) {
+            val voice = OnlineVoiceCatalog.findById(source, voiceId)
+            if (voice == null || !voice.speaks(language)) {
+                Log.w(TAG, "listenOnlineVoice: unsupported voice id=$voiceId for source=$source lang=${language.code}")
+                return
+            }
+            selectOnlineVoice(source, voiceId)
+        } else {
+            val gender = if (state.agentGender == "f") TtsGender.FEMALE else TtsGender.MALE
+            if (OnlineVoiceCatalog.voices(source, gender, language).isEmpty()) return
+            setTtsSource(source)
+        }
+        if (_uiState.value.ttsSource != source) return
+        ttsEngine.speak(language.previewPhrase)
+    }
+
+    private fun listenOnlineVoiceRu(source: String, voiceId: String?) {
         if (source == MINIMAX_SOURCE && !_uiState.value.minimaxKeySet) return
         if (voiceId != null) {
             if (OnlineVoiceCatalog.findById(source, voiceId) == null) {
@@ -1559,7 +1594,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                 val stored = _uiState.value.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(source, gender)]
                 OnlineVoiceCatalog.resolve(source, gender, stored).id
             }
-            voiceSamples.play(source, targetVoiceId)
+            voiceSamples.play(source, targetVoiceId, VoiceLanguage.RU)
         } else {
             ttsEngine.speak(PREVIEW_VOICE_TEXT)
         }
@@ -1658,10 +1693,70 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     }
 
     /**
+     * Switches the voice-assistant language, persists it to SharedPreferences("voice"), and
+     * reconciles the offline voice and TTS source so the active voice can speak the new language.
+     */
+    fun setVoiceLanguage(code: String) {
+        val target = VoiceLanguage.fromCode(code)
+        val previous = VoiceLanguage.fromCode(_uiState.value.voiceLanguage)
+        appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
+            .edit().putString(VoiceLanguage.PREF_KEY, target.code).apply()
+        if (target == previous) return
+        _uiState.update { it.copy(voiceLanguage = target.code) }
+        reconcileVoiceForLanguage(target)
+    }
+
+    private fun reconcileVoiceForLanguage(language: VoiceLanguage) {
+        val state = _uiState.value
+        val gender = if (state.agentGender == "f") TtsGender.FEMALE else TtsGender.MALE
+        val currentVoice = TtsVoiceCatalog.byId(state.ttsVoice)
+        val effectiveVoice = pickOfflineVoiceForLanguage(currentVoice, gender, language, state.ttsReadyVoices)
+        if (effectiveVoice.id != currentVoice.id) {
+            setTtsVoice(effectiveVoice.id)
+        }
+        val nextSource = pickSourceForLanguage(state, gender, language, effectiveVoice)
+        if (nextSource != state.ttsSource) {
+            setTtsSource(nextSource)
+        }
+    }
+
+    private fun pickOfflineVoiceForLanguage(
+        current: com.bydmate.app.voice.TtsVoice,
+        gender: TtsGender,
+        language: VoiceLanguage,
+        readyVoices: Set<String>,
+    ): com.bydmate.app.voice.TtsVoice {
+        if (current.speaks(language)) return current
+        val speaking = TtsVoiceCatalog.byGender(gender, language)
+        return speaking.firstOrNull { it.id in readyVoices } ?: speaking.firstOrNull() ?: current
+    }
+
+    private fun pickSourceForLanguage(
+        state: SettingsUiState,
+        gender: TtsGender,
+        language: VoiceLanguage,
+        effectiveVoice: com.bydmate.app.voice.TtsVoice,
+    ): String = when (state.ttsSource) {
+        MINIMAX_SOURCE -> if (language != VoiceLanguage.RU) OnlineVoiceCatalog.GEMINI else state.ttsSource
+        OnlineVoiceCatalog.SEED ->
+            if (OnlineVoiceCatalog.voices(OnlineVoiceCatalog.SEED, gender, language).isEmpty()) {
+                OnlineVoiceCatalog.GEMINI
+            } else {
+                state.ttsSource
+            }
+        TtsRouter.OFFLINE -> {
+            val offlineUsable = effectiveVoice.speaks(language) && effectiveVoice.id in state.ttsReadyVoices
+            if (!offlineUsable && state.openRouterApiKey.isNotBlank()) OnlineVoiceCatalog.GEMINI
+            else state.ttsSource
+        }
+        else -> state.ttsSource
+    }
+
+    /**
      * Switches the agent's gender ("m"/"f"). Persists into SharedPreferences("voice")
      * under "agent_gender", same access pattern as setAgentPersona. If the currently
      * selected TTS voice doesn't match the new gender, switches it to its counterpart
-     * (all catalog voices are local; online voices are added by a later task).
+     * for the active voice language.
      */
     fun setAgentGender(gender: String) {
         _uiState.update { it.copy(agentGender = gender) }
@@ -1670,7 +1765,8 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         val wantGender = if (gender == "f") TtsGender.FEMALE else TtsGender.MALE
         val currentVoice = TtsVoiceCatalog.byId(_uiState.value.ttsVoice)
         if (currentVoice.gender != wantGender) {
-            setTtsVoice(TtsVoiceCatalog.counterpart(currentVoice).id)
+            val language = VoiceLanguage.fromCode(_uiState.value.voiceLanguage)
+            setTtsVoice(TtsVoiceCatalog.counterpart(currentVoice, language).id)
         }
     }
 

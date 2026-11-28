@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.bydmate.app.platform.LegacyHeadUnit
 import com.bydmate.app.voice.online.TtsRouter
+import com.k2fsa.sherpa.onnx.GenerationConfig
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
@@ -43,6 +44,7 @@ internal class TtsSamplesCallback(
  *  AudioTrack (MODE_STREAM) so speech starts before synthesis finishes.
  *  Each speak() supersedes queued/playing speech via a generation counter;
  *  stop() invalidates all pending jobs. */
+@Suppress("LongParameterList") // injected runtime config lambdas and test seams
 class SherpaTtsEngine(
     private val modelManager: TtsModelManager,
     private val selectedVoice: () -> TtsVoice = { TtsVoiceCatalog.byId(TtsModelManager.DEFAULT_VOICE_ID) },
@@ -50,6 +52,7 @@ class SherpaTtsEngine(
     private val liveliness: () -> Int = { 33 },
     private val marker: RuStressMarker = RuStressMarker { null },
     private val loadGuard: AsrLoadGuard? = null,
+    private val voiceLanguage: () -> VoiceLanguage = { VoiceLanguage.RU },
 ) : TtsEngine {
 
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "tts-worker") }
@@ -106,7 +109,10 @@ class SherpaTtsEngine(
     private val _speaking = MutableStateFlow(false)
     override val speaking: StateFlow<Boolean> = _speaking.asStateFlow()
 
-    override fun isReady(): Boolean = modelManager.isReady(selectedVoice()) && loadGuard?.isTripped() != true
+    override fun isReady(): Boolean {
+        val voice = selectedVoice()
+        return modelManager.isReady(voice) && voice.speaks(voiceLanguage()) && loadGuard?.isTripped() != true
+    }
 
     /** Drops the cached engine/track so the next speak() re-initializes createTts()
      *  against the currently selected voice. Runs on the worker thread since tts/track
@@ -165,20 +171,20 @@ class SherpaTtsEngine(
                         return@execute
                     }
                     val voice = selectedVoice()
+                    val language = voiceLanguage()
                     val out = ensureTrackForRate(engine.sampleRate(), tailOwnerGen = myGen)
-                    val synthesisText = textForSynthesis(voice.engine, text, marker::mark)
+                    val synthesisText = textForSynthesis(voice.engine, text, marker::mark, language)
                     val speed = TtsTuning.speed(rate())
                     val cacheKey = if (pcmCacheable(text)) {
-                        pcmCacheKey(voice.id, voice.speakerId, speed, liveliness(), engine.sampleRate(), synthesisText)
+                        pcmCacheKey(
+                            voice.id, voice.speakerId, speed, liveliness(), engine.sampleRate(),
+                            synthesisText, language,
+                        )
                     } else null
                     val cached = cacheKey?.let { pcmCache[it] }
                     if (cached != null) Log.i(TAG, "pcm cache hit: len=${text.length}")
                     val samples = cached ?: accumulateSentence(
-                        generate = { onChunk ->
-                            engine.generateWithCallback(
-                                synthesisText, sid = voice.speakerId, speed = speed, TtsSamplesCallback(onChunk),
-                            )
-                        },
+                        generate = generateSentence(engine, synthesisText, voice, speed, language),
                         stillCurrent = { generation.get() == myGen },
                     ).also { Log.i(TAG, "synth done: samples=${it?.size} generation ok=${generation.get() == myGen}") }
                     if (samples != null && samples.isNotEmpty() && generation.get() == myGen) {
@@ -593,19 +599,17 @@ class SherpaTtsEngine(
                     }
                     Log.i(TAG, "enqueue: len=${text.length} engineRate=${engine.sampleRate()}")
                     val voice = selectedVoice()
+                    val language = voiceLanguage()
                     val out = ensureTrackForRate(engine.sampleRate(), tailOwnerGen = myGen)
                     // Set-then-recheck: a stop() landing during the slow createTts/createTrack
                     // above bumps generation before we get here, so undo our own speaking=true
                     // write instead of leaving it stuck (stop() cannot see this write to undo it).
                     _speaking.value = true
                     if (generation.get() != myGen) { _speaking.value = false; return@execute }
-                    val synthesisText = textForSynthesis(voice.engine, text, marker::mark)
+                    val synthesisText = textForSynthesis(voice.engine, text, marker::mark, language)
+                    val speed = TtsTuning.speed(rate())
                     val samples = accumulateSentence(
-                        generate = { onChunk ->
-                            engine.generateWithCallback(
-                                synthesisText, sid = voice.speakerId, speed = TtsTuning.speed(rate()), TtsSamplesCallback(onChunk),
-                            )
-                        },
+                        generate = generateSentence(engine, synthesisText, voice, speed, language),
                         stillCurrent = { generation.get() == myGen },
                     )
                     Log.i(TAG, "synth done (queued): samples=${samples?.size} generation ok=${generation.get() == myGen}")
@@ -670,6 +674,28 @@ class SherpaTtsEngine(
                     }
                     played.complete(Unit)
                 }
+            }
+        }
+    }
+
+    private fun generateSentence(
+        engine: OfflineTts,
+        synthesisText: String,
+        voice: TtsVoice,
+        speed: Float,
+        language: VoiceLanguage,
+    ): (onChunk: (FloatArray) -> Int) -> Unit {
+        val extra = generationExtra(voice.engine, language)
+        return { onChunk ->
+            val callback = TtsSamplesCallback(onChunk)
+            if (extra != null) {
+                engine.generateWithConfigAndCallback(
+                    synthesisText,
+                    GenerationConfig(sid = voice.speakerId, speed = speed, extra = extra),
+                    callback,
+                )
+            } else {
+                engine.generateWithCallback(synthesisText, sid = voice.speakerId, speed = speed, callback)
             }
         }
     }
@@ -887,6 +913,7 @@ class SherpaTtsEngine(
          *  the raw one -- [RuStressMarker] returns text unchanged until its dictionary finishes
          *  loading, so a phrase synthesized in that window must not be replayed for the marked
          *  pronunciation later. Pure so it is unit-testable without JNI. */
+        @Suppress("LongParameterList") // pure synthesis-input tuple, unit-tested without JNI
         internal fun pcmCacheKey(
             voiceId: String,
             speakerId: Int,
@@ -894,26 +921,36 @@ class SherpaTtsEngine(
             liveliness: Int,
             sampleRate: Int,
             synthesisText: String,
-        ): String = "$voiceId|$speakerId|$speed|$liveliness|$sampleRate|$synthesisText"
+            language: VoiceLanguage = VoiceLanguage.RU,
+        ): String = "$voiceId|$speakerId|$speed|$liveliness|$sampleRate|${language.code}|$synthesisText"
 
         /** PIPER archives need espeak-ng-data/ for phonemization; the VITS_MULTI archive ships
          *  no espeak data and errors if pointed at a non-existent dir, so pass "" for it. */
         internal fun dataDirFor(engine: TtsVoiceEngine, modelDir: String): String =
             if (engine == TtsVoiceEngine.PIPER) "$modelDir/espeak-ng-data" else ""
 
-        /** Dictionary stress marking is engine-specific: VITS_MULTI needs '+', Supertonic needs
-         *  uppercase stressed vowels because its char model speaks '+' / combining accents
-         *  literally, and PIPER must stay untouched because espeak-ng predicts stress itself.
-         *  Pure so the routing seam is unit-testable without JNI (same pattern as
-         *  accumulateSentence/writeSentence). */
+        /** Dictionary stress marking is Russian-only and engine-specific: VITS_MULTI needs '+',
+         *  Supertonic needs uppercase stressed vowels because its char model speaks '+' /
+         *  combining accents literally, and PIPER must stay untouched because espeak-ng predicts
+         *  stress itself. Pure so the routing seam is unit-testable without JNI. */
         internal fun textForSynthesis(
             engine: TtsVoiceEngine,
             text: String,
             mark: (String, RuStressMarker.Style) -> String,
-        ): String = when (engine) {
-            TtsVoiceEngine.VITS_MULTI -> mark(text, RuStressMarker.Style.PLUS)
-            TtsVoiceEngine.SUPERTONIC -> mark(text, RuStressMarker.Style.UPPERCASE)
-            TtsVoiceEngine.PIPER -> text
+            language: VoiceLanguage = VoiceLanguage.RU,
+        ): String = when {
+            language != VoiceLanguage.RU -> text
+            engine == TtsVoiceEngine.VITS_MULTI -> mark(text, RuStressMarker.Style.PLUS)
+            engine == TtsVoiceEngine.SUPERTONIC -> mark(text, RuStressMarker.Style.UPPERCASE)
+            else -> text
+        }
+
+        /** Extra GenerationConfig params passed to Supertonic for non-Russian synthesis; null
+         *  means keep the legacy generateWithCallback path unchanged. */
+        internal fun generationExtra(engine: TtsVoiceEngine, language: VoiceLanguage): Map<String, String>? {
+            if (engine != TtsVoiceEngine.SUPERTONIC || language == VoiceLanguage.RU) return null
+            val lang = language.supertonicLang ?: return null
+            return mapOf("lang" to lang)
         }
 
         /** Runs synthesis via [generate] (stands in for OfflineTts.generateWithCallback in

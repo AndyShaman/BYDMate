@@ -146,6 +146,10 @@ enum class VoiceLanguage(
         else -> null
     }
 
+    /** Phrases to precache for online TTS: persona pools for Russian, or this language's outcomes. */
+    fun outcomePhrases(persona: AgentPersona, gender: TtsGender = TtsGender.MALE): List<String> =
+        if (this == RU) persona.phrases(gender) else listOf(done, failed, notUnderstood)
+
     companion object {
         const val PREF_KEY = "voice_language"
 

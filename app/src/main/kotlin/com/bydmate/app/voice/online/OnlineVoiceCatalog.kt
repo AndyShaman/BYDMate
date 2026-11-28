@@ -3,6 +3,7 @@ package com.bydmate.app.voice.online
 import android.util.Log
 import com.bydmate.app.R
 import com.bydmate.app.voice.TtsGender
+import com.bydmate.app.voice.VoiceLanguage
 
 /**
  * One selectable voice of an online TTS backend ([OnlineVoiceCatalog.GEMINI] or [OnlineVoiceCatalog.SEED]).
@@ -12,7 +13,10 @@ data class OnlineVoice(
     val id: String,
     val gender: TtsGender,
     val labelRes: Int?,
-)
+    val languages: Set<String> = setOf("ru"),
+) {
+    fun speaks(language: VoiceLanguage): Boolean = language.code in languages
+}
 
 /**
  * Catalog of user-selectable online TTS voices for Gemini and ByteDance Seed-TTS 3.0.
@@ -20,10 +24,15 @@ data class OnlineVoice(
  */
 object OnlineVoiceCatalog {
     private const val TAG = "OnlineVoiceCatalog"
+    private const val MINIMAX = "minimax"
 
     const val GEMINI = "gemini"
     const val SEED = "seed"
     const val SEED_MODEL = "bytedance-seed/seed-tts-3-0"
+
+    private val ALL_LANGUAGES: Set<String> = VoiceLanguage.entries.map { it.code }.toSet()
+    private val RU_ONLY: Set<String> = setOf("ru")
+    private val SEED_MULTILINGUAL: Set<String> = setOf("ru", "en", "pl", "ro", "uk", "ar", "de", "tr")
 
     /** Online sources that expose a per-gender voice list in Settings. */
     val SELECTABLE_SOURCES: List<String> = listOf(GEMINI, SEED)
@@ -45,7 +54,7 @@ object OnlineVoiceCatalog {
         "Schedar",
         "Umbriel",
         "Zubenelgenubi",
-    ).map { OnlineVoice(id = it, gender = TtsGender.MALE, labelRes = null) }
+    ).map { OnlineVoice(id = it, gender = TtsGender.MALE, labelRes = null, languages = ALL_LANGUAGES) }
 
     private val GEMINI_FEMALE: List<OnlineVoice> = listOf(
         "Kore",
@@ -62,10 +71,10 @@ object OnlineVoiceCatalog {
         "Sulafat",
         "Vindemiatrix",
         "Zephyr",
-    ).map { OnlineVoice(id = it, gender = TtsGender.FEMALE, labelRes = null) }
+    ).map { OnlineVoice(id = it, gender = TtsGender.FEMALE, labelRes = null, languages = ALL_LANGUAGES) }
 
     private val SEED_MALE: List<OnlineVoice> = listOf(
-        seedVoice("pavel", TtsGender.MALE, R.string.tts_seed_voice_pavel),
+        seedVoice("pavel", TtsGender.MALE, R.string.tts_seed_voice_pavel, SEED_MULTILINGUAL),
         seedVoice("vlad", TtsGender.MALE, R.string.tts_seed_voice_vlad),
         seedVoice("m11", TtsGender.MALE, R.string.tts_seed_voice_m11),
         seedVoice("vadim", TtsGender.MALE, R.string.tts_seed_voice_vadim),
@@ -77,7 +86,7 @@ object OnlineVoiceCatalog {
     )
 
     private val SEED_FEMALE: List<OnlineVoice> = listOf(
-        seedVoice("audiobookolen", TtsGender.FEMALE, R.string.tts_seed_voice_audiobookolen),
+        seedVoice("audiobookolen", TtsGender.FEMALE, R.string.tts_seed_voice_audiobookolen, SEED_MULTILINGUAL),
         seedVoice("irinae", TtsGender.FEMALE, R.string.tts_seed_voice_irinae),
         seedVoice("csirina", TtsGender.FEMALE, R.string.tts_seed_voice_csirina),
         seedVoice("liveolena", TtsGender.FEMALE, R.string.tts_seed_voice_liveolena),
@@ -90,12 +99,18 @@ object OnlineVoiceCatalog {
     private val GEMINI_ALL: List<OnlineVoice> = GEMINI_MALE + GEMINI_FEMALE
     private val SEED_ALL: List<OnlineVoice> = SEED_MALE + SEED_FEMALE
 
-    private fun seedVoice(shortId: String, gender: TtsGender, labelRes: Int): OnlineVoice {
+    private fun seedVoice(
+        shortId: String,
+        gender: TtsGender,
+        labelRes: Int,
+        languages: Set<String> = RU_ONLY,
+    ): OnlineVoice {
         val genderTag = if (gender == TtsGender.FEMALE) "female" else "male"
         return OnlineVoice(
             id = "multi_${genderTag}_${shortId}_v3_uranus_bigtts",
             gender = gender,
             labelRes = labelRes,
+            languages = languages,
         )
     }
 
@@ -111,6 +126,18 @@ object OnlineVoiceCatalog {
         GEMINI -> if (gender == TtsGender.FEMALE) GEMINI_FEMALE else GEMINI_MALE
         SEED -> if (gender == TtsGender.FEMALE) SEED_FEMALE else SEED_MALE
         else -> emptyList()
+    }
+
+    /** Voices of [source] for [gender] that speak [language], in catalog order. */
+    fun voices(source: String, gender: TtsGender, language: VoiceLanguage): List<OnlineVoice> =
+        voices(source, gender).filter { it.speaks(language) }
+
+    /** True when the online TTS [source] has at least one voice able to speak [language]. */
+    fun supports(source: String, language: VoiceLanguage): Boolean = when (source) {
+        GEMINI -> true
+        SEED -> SEED_ALL.any { it.speaks(language) }
+        MINIMAX -> language == VoiceLanguage.RU
+        else -> false
     }
 
     /** Default voice for [source] and [gender]. */
@@ -132,6 +159,23 @@ object OnlineVoiceCatalog {
         val match = voices(source, gender).firstOrNull { it.id == storedId }
         if (match != null) return match
         Log.d(TAG, "Stored voice '$storedId' not in $source/$gender catalog; using default '${fallback.id}'")
+        return fallback
+    }
+
+    /**
+     * Resolves [storedId] among voices of [source]/[gender] speaking [language]; falls back to the
+     * first voice speaking [language], or null when [source] has no voice for [language].
+     */
+    fun resolve(source: String, gender: TtsGender, storedId: String?, language: VoiceLanguage): OnlineVoice? {
+        val candidates = voices(source, gender, language)
+        val fallback = candidates.firstOrNull() ?: return null
+        if (storedId.isNullOrBlank()) return fallback
+        val match = candidates.firstOrNull { it.id == storedId }
+        if (match != null) return match
+        Log.d(
+            TAG,
+            "Stored voice '$storedId' not in $source/$gender/${language.code} catalog; using default '${fallback.id}'",
+        )
         return fallback
     }
 

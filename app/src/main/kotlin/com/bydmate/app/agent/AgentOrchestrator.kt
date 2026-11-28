@@ -305,10 +305,13 @@ class AgentOrchestrator @Inject constructor(
             // the returned answer.
             val slowCall = reply.toolCalls.firstOrNull { it.name in SLOW_TOOLS }
             if (onFiller != null && !spoken && slowCall != null) {
-                val phrase = identity().persona.fillerPhrase()
-                tracer.filler(phrase, slowCall.name)
-                spoken = true
-                onFiller(phrase)
+                val id = identity()
+                if (id.language == VoiceLanguage.RU) {
+                    val phrase = id.persona.fillerPhrase()
+                    tracer.filler(phrase, slowCall.name)
+                    spoken = true
+                    onFiller(phrase)
+                }
             }
             var allCleanOk = true
             var hitLoopGuard = false

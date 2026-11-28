@@ -101,6 +101,7 @@ object VoiceModule {
             liveliness = { prefs().getInt("tts_liveliness", 33) },
             marker = marker,
             loadGuard = ttsGuard,
+            voiceLanguage = { VoiceLanguage.fromCode(prefs().getString(VoiceLanguage.PREF_KEY, null)) },
         )
         // Tells the driver why the online voice went quiet, once per voice and reason.
         val failureNotifier = OnlineTtsFailureNotifier { kind, spokenOffline ->
@@ -130,9 +131,11 @@ object VoiceModule {
             },
             selectedGender = { if (prefs().getString("agent_gender", "m") == "f") TtsGender.FEMALE else TtsGender.MALE },
             precachePhrases = {
-                AgentPersona.fromId(prefs().getString("agent_persona", null)).phrases(
-                    if (prefs().getString("agent_gender", "m") == "f") TtsGender.FEMALE else TtsGender.MALE,
-                )
+                val p = prefs()
+                val lang = VoiceLanguage.fromCode(p.getString(VoiceLanguage.PREF_KEY, null))
+                val persona = AgentPersona.fromId(p.getString("agent_persona", null))
+                val gender = if (p.getString("agent_gender", "m") == "f") TtsGender.FEMALE else TtsGender.MALE
+                lang.outcomePhrases(persona, gender)
             },
             phraseDir = File(ctx.filesDir, "tts_phrases"),
             onOnlineFailure = failureNotifier::onFailure,
@@ -147,8 +150,11 @@ object VoiceModule {
     ): List<com.bydmate.app.voice.online.OnlineTtsBackend> {
         val onlineVoiceFor: (String) -> (TtsGender) -> String = { source ->
             { gender ->
-                val stored = prefs().getString(OnlineVoiceCatalog.prefKey(source, gender), null)
-                OnlineVoiceCatalog.resolve(source, gender, stored).id
+                val p = prefs()
+                val stored = p.getString(OnlineVoiceCatalog.prefKey(source, gender), null)
+                val lang = VoiceLanguage.fromCode(p.getString(VoiceLanguage.PREF_KEY, null))
+                (OnlineVoiceCatalog.resolve(source, gender, stored, lang)
+                    ?: OnlineVoiceCatalog.defaultVoice(source, gender)).id
             }
         }
         return listOf(
