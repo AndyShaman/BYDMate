@@ -1,6 +1,7 @@
 package com.bydmate.app.keypage
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
@@ -18,7 +19,9 @@ import java.io.IOException
 import java.io.InputStreamReader
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -529,6 +532,184 @@ class KeyPageServerTest {
         } finally {
             server1.stop()
             server2.stop()
+        }
+    }
+
+    @Test
+    fun `stop closes all queued and mid-read idle sockets within 1 s`() {
+        val server = KeyPageServer(
+            slot = KeySlot.OPENROUTER,
+            onSubmit = { KeyDecision.Accepted("ok") },
+            onEnded = {},
+            readTimeoutMs = 5_000,
+        )
+        val sockets = mutableListOf<Socket>()
+        val pool = Executors.newFixedThreadPool(6)
+        try {
+            val port = server.start()
+            repeat(6) {
+                val s = Socket()
+                s.connect(InetSocketAddress("127.0.0.1", port), 500)
+                s.soTimeout = 1_000
+                sockets += s
+            }
+            Thread.sleep(50)
+            server.stop()
+
+            val futures = sockets.map { s ->
+                pool.submit<Throwable?> {
+                    try {
+                        val b = s.getInputStream().read()
+                        if (b != -1) AssertionError("Expected EOF (-1) on closed socket, got $b") else null
+                    } catch (e: SocketTimeoutException) {
+                        AssertionError("Socket stayed open past 1s after stop()", e)
+                    } catch (_: IOException) {
+                        null
+                    }
+                }
+            }
+            futures.forEach { f ->
+                val err = f.get(1_200, TimeUnit.MILLISECONDS)
+                if (err != null) throw err
+            }
+        } finally {
+            pool.shutdownNow()
+            sockets.forEach { runCatching { it.close() } }
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `9th connection beyond 4 workers and 4 queued is closed within 1 s while server stays running`() {
+        val server = KeyPageServer(
+            slot = KeySlot.OPENROUTER,
+            onSubmit = { KeyDecision.Accepted("ok") },
+            onEnded = {},
+            readTimeoutMs = 5_000,
+        )
+        val held = mutableListOf<Socket>()
+        var ninth: Socket? = null
+        try {
+            val port = server.start()
+            repeat(8) {
+                val s = Socket()
+                s.connect(InetSocketAddress("127.0.0.1", port), 500)
+                held += s
+            }
+            Thread.sleep(80)
+
+            ninth = Socket().apply {
+                connect(InetSocketAddress("127.0.0.1", port), 500)
+                soTimeout = 1_000
+            }
+            try {
+                val b = ninth.getInputStream().read()
+                assertEquals("Expected EOF (-1) on rejected 9th socket", -1, b)
+            } catch (e: SocketTimeoutException) {
+                fail("9th socket stayed open past 1s: ${e.message}")
+            } catch (_: IOException) {
+                // Peer closed / reset is acceptable.
+            }
+            assertTrue(server.isRunning)
+        } finally {
+            runCatching { ninth?.close() }
+            held.forEach { runCatching { it.close() } }
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `trickle headers past requestDeadlineMs close socket within 1_5 s even with long readTimeoutMs`() {
+        val server = KeyPageServer(
+            slot = KeySlot.OPENROUTER,
+            onSubmit = { KeyDecision.Accepted("ok") },
+            onEnded = {},
+            readTimeoutMs = 5_000,
+            requestDeadlineMs = 500L,
+        )
+        var socket: Socket? = null
+        try {
+            val port = server.start()
+            socket = Socket()
+            val startNs = System.nanoTime()
+            socket.connect(InetSocketAddress("127.0.0.1", port), 500)
+            socket.soTimeout = 50
+            val out = socket.getOutputStream()
+            out.write(
+                "GET /k/${server.token} HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nX-Slow: "
+                    .toByteArray(Charsets.US_ASCII),
+            )
+            out.flush()
+
+            var closed = false
+            val loopDeadlineNs = startNs + TimeUnit.MILLISECONDS.toNanos(1_350L)
+            while (System.nanoTime() < loopDeadlineNs) {
+                Thread.sleep(100)
+                try {
+                    out.write('a'.code)
+                    out.flush()
+                } catch (_: IOException) {
+                    closed = true
+                    break
+                }
+            }
+            if (!closed) {
+                try {
+                    if (socket.getInputStream().read() == -1) closed = true
+                } catch (_: IOException) {
+                    closed = true
+                }
+            }
+            val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs)
+            assertTrue("Expected server to close trickle socket within 1500ms, took ${elapsedMs}ms", closed)
+            assertTrue("Expected close within 1500ms, took ${elapsedMs}ms", elapsedMs <= 1_500L)
+        } finally {
+            runCatching { socket?.close() }
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `Accepted after client closed socket still fires onEnded ACCEPTED and closes listener`() {
+        val entered = CompletableDeferred<Unit>()
+        val clientClosed = CompletableDeferred<Unit>()
+        val ended = CopyOnWriteArrayList<EndReason>()
+        val server = KeyPageServer(
+            slot = KeySlot.OPENROUTER,
+            onSubmit = {
+                entered.complete(Unit)
+                clientClosed.await()
+                KeyDecision.Accepted("ok")
+            },
+            onEnded = { ended += it },
+        )
+        try {
+            val port = server.start()
+            val body = "key=sk-ok"
+            val req = "POST /k/${server.token} HTTP/1.1\r\n" +
+                "Host: 127.0.0.1:$port\r\n" +
+                "Content-Type: application/x-www-form-urlencoded\r\n" +
+                "Content-Length: ${body.length}\r\n" +
+                "Connection: close\r\n\r\n$body"
+            val socket = Socket()
+            socket.connect(InetSocketAddress("127.0.0.1", port), 500)
+            socket.getOutputStream().apply {
+                write(req.toByteArray(Charsets.US_ASCII))
+                flush()
+            }
+            pollUntil { entered.isCompleted }
+            socket.setSoLinger(true, 0)
+            socket.close()
+            Thread.sleep(30)
+            clientClosed.complete(Unit)
+
+            pollUntil { !server.isRunning && ended.isNotEmpty() }
+            assertFalse(server.isRunning)
+            assertEquals(listOf(EndReason.ACCEPTED), ended)
+            assertConnectionRefused(port)
+        } finally {
+            clientClosed.complete(Unit)
+            server.stop()
         }
     }
 }

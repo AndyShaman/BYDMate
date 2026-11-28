@@ -6,6 +6,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -20,6 +21,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicBoolean
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class VoiceModelDownloadsTest {
@@ -447,5 +449,71 @@ class VoiceModelDownloadsTest {
 
         assertNull(holder.state.value.gigaAmPhase)
         assertEquals(-1, holder.state.value.gigaAmProgress)
+    }
+
+    @Test
+    fun `F1 downloadTts for sibling voices sharing modelDirId calls manager once and tracks both`() = runTest {
+        val tts = mockk<TtsModelManager>(relaxed = true)
+        val mark = TtsVoiceCatalog.byId("mark")
+        val sofia = TtsVoiceCatalog.byId("sofia")
+        val gate = CompletableDeferred<Unit>()
+        every { tts.isReady(any()) } returns false
+        coEvery { tts.download(any(), any()) } coAnswers {
+            gate.await()
+            Result.success(Unit)
+        }
+
+        val holder = buildHolder(tts = tts)
+        advanceUntilIdle()
+
+        holder.downloadTts("mark")
+        holder.downloadTts("sofia")
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { tts.download(any(), any()) }
+        assertTrue("mark" in holder.state.value.ttsProgress)
+        assertTrue("sofia" in holder.state.value.ttsProgress)
+
+        every { tts.isReady(mark) } returns true
+        every { tts.isReady(sofia) } returns true
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue("mark" in holder.state.value.ttsReady)
+        assertTrue("sofia" in holder.state.value.ttsReady)
+        assertFalse("mark" in holder.state.value.ttsProgress)
+        assertFalse("sofia" in holder.state.value.ttsProgress)
+    }
+
+    @Test
+    fun `F2 deleteTts on sibling voice cancels shared download and leaves both not ready and idle`() = runTest {
+        val tts = mockk<TtsModelManager>(relaxed = true)
+        val gate = CompletableDeferred<Unit>()
+        val cancelled = AtomicBoolean(false)
+        every { tts.isReady(any()) } returns false
+        coEvery { tts.download(any(), any()) } coAnswers {
+            try {
+                gate.await()
+                Result.success(Unit)
+            } catch (e: CancellationException) {
+                cancelled.set(true)
+                throw e
+            }
+        }
+
+        val holder = buildHolder(tts = tts)
+        advanceUntilIdle()
+
+        holder.downloadTts("mark")
+        advanceUntilIdle()
+
+        holder.deleteTts("sofia")
+        advanceUntilIdle()
+
+        assertTrue("Shared download should be cancelled when deleting sibling", cancelled.get())
+        assertFalse("mark" in holder.state.value.ttsProgress)
+        assertFalse("sofia" in holder.state.value.ttsProgress)
+        assertFalse("mark" in holder.state.value.ttsReady)
+        assertFalse("sofia" in holder.state.value.ttsReady)
     }
 }

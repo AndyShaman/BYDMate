@@ -91,4 +91,25 @@ class KeyFormValidatorTest {
             assertEquals("Slot $slot should ignore url/model", Result.success(KeySubmission(key = "sk-test")), result)
         }
     }
+
+    @Test
+    fun `custom rejects invalid https url with URL_INVALID while accepting valid url`() {
+        assertFormError(
+            KeyFormError.URL_INVALID,
+            KeySlot.CUSTOM,
+            mapOf("key" to "k", "url" to "https://bad host/v1", "model" to "m"),
+        )
+        assertFormError(
+            KeyFormError.URL_NOT_HTTPS,
+            KeySlot.CUSTOM,
+            mapOf("key" to "k", "url" to "http://x.com", "model" to "m"),
+        )
+        assertEquals(
+            Result.success(KeySubmission(key = "k", baseUrl = "https://api.example.com/v1", model = "m")),
+            KeyFormValidator.validate(
+                KeySlot.CUSTOM,
+                mapOf("key" to "k", "url" to "https://api.example.com/v1", "model" to "m"),
+            ),
+        )
+    }
 }

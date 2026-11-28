@@ -7,6 +7,10 @@ import com.bydmate.app.data.repository.SettingsRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -161,5 +165,27 @@ class LlmConnectionCheckTest {
         now = 6000L
         checker.markChecked(LlmConnectionResolver.ID_OPENROUTER, false)
         assertEquals(CheckStatus.Failed(6000L), checker.status(LlmConnectionResolver.ID_OPENROUTER))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `check does not mark new key Ok when key changed while probe was in flight`() = runTest {
+        dao.map[SettingsRepository.KEY_OPENROUTER_API_KEY] = "sk-or-old"
+        dao.map[SettingsRepository.KEY_OPENROUTER_MODEL] = "openai/gpt-4o-mini"
+        val gate = CompletableDeferred<Unit>()
+        coEvery { client.chatRaw(any(), any(), any(), any(), any(), any()) } coAnswers {
+            gate.await()
+            Result.success(JSONObject("""{"content":"ok"}"""))
+        }
+
+        val pending = async { checker.check(LlmConnectionResolver.ID_OPENROUTER) }
+        runCurrent()
+
+        settings.setString(SettingsRepository.KEY_OPENROUTER_API_KEY, "sk-or-new")
+        now = 7000L
+        gate.complete(Unit)
+        pending.await()
+
+        assertEquals(CheckStatus.Unchecked, checker.status(LlmConnectionResolver.ID_OPENROUTER))
     }
 }

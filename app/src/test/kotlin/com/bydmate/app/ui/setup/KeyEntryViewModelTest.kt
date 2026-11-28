@@ -5,13 +5,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
+import com.bydmate.app.R
 import com.bydmate.app.data.remote.LlmHttpException
 import com.bydmate.app.keypage.CarLanAddressSource
 import com.bydmate.app.keypage.EndReason
 import com.bydmate.app.keypage.KeyDecision
 import com.bydmate.app.keypage.KeyEntryResult
+import com.bydmate.app.keypage.KeyFailReason
 import com.bydmate.app.keypage.KeyIntake
 import com.bydmate.app.keypage.KeyOutcome
+import com.bydmate.app.keypage.KeyPageSession
 import com.bydmate.app.keypage.KeyPageSessions
 import com.bydmate.app.keypage.KeyPageTexts
 import com.bydmate.app.keypage.KeySlot
@@ -19,10 +22,12 @@ import com.bydmate.app.keypage.KeySubmission
 import com.bydmate.app.util.AppStrings
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -412,5 +417,211 @@ class KeyEntryViewModelTest {
             }
             assertFalse(sessionB.isRunning)
             assertEquals(listOf(EndReason.CLOSED), endedB)
+        }
+
+    private class FakeSessions {
+        val sessions = mockk<KeyPageSessions>()
+        var startCount = 0
+        val stopped = mutableListOf<KeyPageSession>()
+        var lastOnSubmit: (suspend (KeySubmission) -> KeyDecision)? = null
+        var lastOnEnded: ((EndReason) -> Unit)? = null
+        private var running = false
+
+        init {
+            every { sessions.start(any(), any(), any(), any()) } answers {
+                startCount++
+                val onSubmit = arg<suspend (KeySubmission) -> KeyDecision>(2)
+                val onEnded = arg<(EndReason) -> Unit>(3)
+                lastOnSubmit = onSubmit
+                lastOnEnded = onEnded
+                running = true
+                val handle = mockk<KeyPageSession>(relaxed = true)
+                every { handle.port } returns 8080 + startCount
+                every { handle.token } returns "tok-$startCount"
+                every { handle.isRunning } answers { running }
+                handle
+            }
+            every { sessions.stop(any()) } answers {
+                val handle = arg<KeyPageSession>(0)
+                stopped += handle
+                if (running) {
+                    running = false
+                    lastOnEnded?.invoke(EndReason.CLOSED)
+                }
+            }
+        }
+
+        fun endFromServer(reason: EndReason) {
+            running = false
+            lastOnEnded?.invoke(reason)
+        }
+    }
+
+    @Test
+    fun `B1 open cancels pending manual submit so late Working does not overwrite slot or call onStored`() =
+        runTest(testDispatcher) {
+            val gate = CompletableDeferred<KeyOutcome>()
+            val intake = mockk<KeyIntake>()
+            coEvery { intake.submit(KeySlot.OPENROUTER, KeySubmission("sk-1")) } coAnswers { gate.await() }
+            val vm = buildVm(intake = intake, address = { null })
+            var storedCount = 0
+            vm.onStored = { storedCount++ }
+
+            vm.open(KeySlot.OPENROUTER)
+            runCurrent()
+            vm.submitManual(mapOf("key" to "sk-1"))
+            runCurrent()
+            assertTrue(vm.state.value.busy)
+
+            vm.open(KeySlot.GOOGLE)
+            runCurrent()
+            gate.complete(KeyOutcome.Working)
+            advanceUntilIdle()
+
+            assertEquals(KeySlot.GOOGLE, vm.state.value.slot)
+            assertNull(vm.state.value.result)
+            assertFalse(vm.state.value.busy)
+            assertEquals(0, storedCount)
+        }
+
+    @Test
+    fun `B2 manual Working stops running phone session and sets qrUrl null and ended ACCEPTED`() =
+        runTest(testDispatcher) {
+            val fake = FakeSessions()
+            val intake = mockk<KeyIntake>()
+            coEvery { intake.submit(KeySlot.OPENROUTER, KeySubmission("sk-1")) } returns KeyOutcome.Working
+            val vm = buildVm(intake = intake, sessions = fake.sessions, address = { "192.168.1.5" })
+
+            vm.open(KeySlot.OPENROUTER)
+            runCurrent()
+            assertNotNull(vm.state.value.qrUrl)
+
+            vm.submitManual(mapOf("key" to "sk-1"))
+            advanceUntilIdle()
+
+            assertEquals(1, fake.stopped.size)
+            assertNull(vm.state.value.qrUrl)
+            assertEquals(EndReason.ACCEPTED, vm.state.value.ended)
+        }
+
+    @Test
+    fun `B3 refreshAddress does not restart ended session while open starts a new one`() =
+        runTest(testDispatcher) {
+            val fake = FakeSessions()
+            val vm = buildVm(sessions = fake.sessions, address = { "192.168.1.5" })
+
+            vm.open(KeySlot.OPENROUTER)
+            runCurrent()
+            assertEquals(1, fake.startCount)
+
+            fake.endFromServer(EndReason.TIMEOUT)
+            advanceUntilIdle()
+
+            vm.refreshAddress()
+            advanceUntilIdle()
+            assertEquals(1, fake.startCount)
+            assertEquals(EndReason.TIMEOUT, vm.state.value.ended)
+
+            vm.open(KeySlot.OPENROUTER)
+            advanceUntilIdle()
+            assertEquals(2, fake.startCount)
+        }
+
+    @Test
+    fun `B4 phone submission toggles busy true while intake suspends and false after return`() =
+        runTest(testDispatcher) {
+            val fake = FakeSessions()
+            val gate = CompletableDeferred<KeyOutcome>()
+            val intake = mockk<KeyIntake>()
+            coEvery { intake.submit(KeySlot.OPENROUTER, KeySubmission("sk-phone")) } coAnswers { gate.await() }
+            val vm = buildVm(intake = intake, sessions = fake.sessions, address = { "192.168.1.5" })
+
+            vm.open(KeySlot.OPENROUTER)
+            runCurrent()
+            assertFalse(vm.state.value.busy)
+
+            val job = launch { fake.lastOnSubmit!!.invoke(KeySubmission("sk-phone")) }
+            runCurrent()
+            assertTrue(vm.state.value.busy)
+
+            gate.complete(KeyOutcome.Working)
+            advanceUntilIdle()
+            job.join()
+            assertFalse(vm.state.value.busy)
+        }
+
+    @Test
+    fun `B5 open without wifi polls until address appears and stops polling on close`() =
+        runTest(testDispatcher) {
+            val fake = FakeSessions()
+            var addr: String? = null
+            val vm = buildVm(sessions = fake.sessions, address = { addr })
+
+            vm.open(KeySlot.OPENROUTER)
+            runCurrent()
+            assertTrue(vm.state.value.noWifi)
+            assertEquals(0, fake.startCount)
+
+            addr = "192.168.1.5"
+            testScheduler.advanceTimeBy(3_000L)
+            runCurrent()
+            assertEquals(1, fake.startCount)
+            assertTrue(vm.state.value.qrUrl?.startsWith("http://192.168.1.5:") == true)
+
+            vm.close()
+            addr = "192.168.1.9"
+            testScheduler.advanceTimeBy(10_000L)
+            runCurrent()
+            assertEquals(1, fake.startCount)
+
+            val fakeClosed = FakeSessions()
+            var addr2: String? = null
+            val vmClosed = buildVm(sessions = fakeClosed.sessions, address = { addr2 })
+            vmClosed.open(KeySlot.OPENROUTER)
+            runCurrent()
+            vmClosed.close()
+            addr2 = "192.168.1.9"
+            testScheduler.advanceTimeBy(10_000L)
+            runCurrent()
+            assertEquals(0, fakeClosed.startCount)
+        }
+
+    @Test
+    fun `C4 manual submit maps Rejected KEY_INVALID and SavedUnchecked SERVER_ERROR 503 into reason text`() =
+        runTest(testDispatcher) {
+            val intake = mockk<KeyIntake>()
+            val vm = buildVm(intake = intake, address = { null })
+            vm.open(KeySlot.OPENROUTER)
+            runCurrent()
+
+            coEvery { intake.submit(KeySlot.OPENROUTER, KeySubmission("sk-bad")) } returns
+                KeyOutcome.Rejected(
+                    cause = LlmHttpException(401),
+                    reason = KeyFailReason.KEY_INVALID,
+                    httpCode = 401,
+                )
+            vm.submitManual(mapOf("key" to "sk-bad"))
+            advanceUntilIdle()
+
+            val expectedRejected = appStrings.get(
+                R.string.keypage_result_rejected_reason,
+                appStrings.get(R.string.keypage_reason_key_invalid),
+            )
+            assertEquals(KeyEntryResult.Rejected(expectedRejected), vm.state.value.result)
+
+            coEvery { intake.submit(KeySlot.OPENROUTER, KeySubmission("sk-503")) } returns
+                KeyOutcome.SavedUnchecked(
+                    cause = LlmHttpException(503),
+                    reason = KeyFailReason.SERVER_ERROR,
+                    httpCode = 503,
+                )
+            vm.submitManual(mapOf("key" to "sk-503"))
+            advanceUntilIdle()
+
+            val expectedSaved = appStrings.get(
+                R.string.keypage_result_saved_unchecked_reason,
+                appStrings.get(R.string.keypage_reason_http, 503),
+            )
+            assertEquals(KeyEntryResult.SavedUnchecked(expectedSaved), vm.state.value.result)
         }
 }

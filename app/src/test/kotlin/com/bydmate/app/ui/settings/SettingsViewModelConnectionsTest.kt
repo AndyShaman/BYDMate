@@ -3,6 +3,7 @@ package com.bydmate.app.ui.settings
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.agent.AgentOrchestrator
+import com.bydmate.app.agent.AgentResult
 import com.bydmate.app.agent.CheckStatus
 import com.bydmate.app.agent.LlmConnection
 import com.bydmate.app.agent.LlmConnectionCheck
@@ -36,8 +37,12 @@ import com.bydmate.app.data.vehicle.HelperClient
 import com.bydmate.app.data.vehicle.SeatChannelStore
 import com.bydmate.app.service.UpdateChecker
 import com.bydmate.app.ui.setup.AssistantSettingsPort
+import com.bydmate.app.voice.TtsModelManager
+import com.bydmate.app.voice.TtsVoiceCatalog
+import com.bydmate.app.voice.online.TtsRouter
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -173,7 +178,10 @@ class SettingsViewModelConnectionsTest {
     private lateinit var settingsDao: FakeSettingsDao
     private lateinit var settingsRepo: SettingsRepository
 
-    private fun buildViewModel(useRealResolver: Boolean = false): SettingsViewModel {
+    private fun buildViewModel(
+        useRealResolver: Boolean = false,
+        ttsModelManager: TtsModelManager = mockk(relaxed = true),
+    ): SettingsViewModel {
         val ctx: Context = ApplicationProvider.getApplicationContext()
 
         settingsDao = FakeSettingsDao()
@@ -202,7 +210,6 @@ class SettingsViewModelConnectionsTest {
         val insightsManager = InsightsManager(ctx, insightsClient, tripDao, idleDrainDao, chargeDao, settingsRepo)
 
         val backupManager = mockk<BackupManager>(relaxed = true)
-        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
         val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
         val gigaAmModelManager = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
         val continuousAsr = mockk<com.bydmate.app.voice.ContinuousAsr>(relaxed = true)
@@ -302,6 +309,7 @@ class SettingsViewModelConnectionsTest {
                 logRecorder, settingsRepo, mockk(relaxed = true), com.bydmate.app.util.AppStrings(ctx),
             ),
             vehicleKindMonitor = vehicleKindMonitor,
+            llmConnectionCheck = LlmConnectionCheck(activeResolver, openRouterClient, settingsRepo),
         )
     }
 
@@ -742,5 +750,255 @@ class SettingsViewModelConnectionsTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(CheckStatus.Ok(newAt), vm.uiState.value.connChecks[LlmConnectionResolver.ID_OPENROUTER])
+    }
+
+    // --- C5: invalidate connChecks & clear connTestResults on edits / reload ---
+
+    private fun seedCheckedCustom(vm: SettingsViewModel) {
+        vm.saveCustomBaseUrl("https://api.example.com/v1")
+        vm.saveCustomApiKey("ck-1")
+        vm.saveCustomModel("m-1")
+        testDispatcher.scheduler.advanceUntilIdle()
+        val message = JSONObject().put("role", "assistant").put("content", "готов")
+        coEvery {
+            openRouterClient.chatRaw("https://api.example.com/v1", "ck-1", "m-1", any<JSONArray>(), null)
+        } returns Result.success(message)
+        vm.testConnection(LlmConnectionResolver.ID_CUSTOM)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.connChecks[LlmConnectionResolver.ID_CUSTOM] is CheckStatus.Ok)
+        assertTrue(vm.uiState.value.connTestResults.containsKey(LlmConnectionResolver.ID_CUSTOM))
+    }
+
+    @Test fun `selectModel invalidates openrouter connChecks and clears openrouter connTestResults`() = runTest {
+        val vm = buildViewModel(useRealResolver = true)
+        settingsDao.map[SettingsRepository.KEY_OPENROUTER_API_KEY] = "sk-or-test"
+        settingsDao.map[SettingsRepository.KEY_OPENROUTER_MODEL] = "openai/gpt-4o-mini"
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val message = JSONObject().put("role", "assistant").put("content", "готов")
+        coEvery {
+            openRouterClient.chatRaw(
+                LlmConnectionResolver.OPENROUTER_BASE_URL,
+                "sk-or-test",
+                "openai/gpt-4o-mini",
+                any<JSONArray>(),
+                null,
+            )
+        } returns Result.success(message)
+        vm.testConnection(LlmConnectionResolver.ID_OPENROUTER)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.connChecks[LlmConnectionResolver.ID_OPENROUTER] is CheckStatus.Ok)
+        assertTrue(vm.uiState.value.connTestResults.containsKey(LlmConnectionResolver.ID_OPENROUTER))
+
+        vm.selectModel(OpenRouterModel(id = "anthropic/claude-sonnet", name = "Claude Sonnet", pricingPrompt = 0.0))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(CheckStatus.Unchecked, vm.uiState.value.connChecks[LlmConnectionResolver.ID_OPENROUTER])
+        assertFalse(vm.uiState.value.connTestResults.containsKey(LlmConnectionResolver.ID_OPENROUTER))
+    }
+
+    @Test fun `saveCustomApiKey invalidates custom connChecks and clears custom connTestResults`() = runTest {
+        val vm = buildViewModel(useRealResolver = true)
+        testDispatcher.scheduler.advanceUntilIdle()
+        seedCheckedCustom(vm)
+
+        vm.saveCustomApiKey("k2")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(CheckStatus.Unchecked, vm.uiState.value.connChecks[LlmConnectionResolver.ID_CUSTOM])
+        assertFalse(vm.uiState.value.connTestResults.containsKey(LlmConnectionResolver.ID_CUSTOM))
+    }
+
+    @Test fun `saveCustomBaseUrl invalidates custom connChecks and clears custom connTestResults`() = runTest {
+        val vm = buildViewModel(useRealResolver = true)
+        testDispatcher.scheduler.advanceUntilIdle()
+        seedCheckedCustom(vm)
+
+        vm.saveCustomBaseUrl("https://other/v1")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(CheckStatus.Unchecked, vm.uiState.value.connChecks[LlmConnectionResolver.ID_CUSTOM])
+        assertFalse(vm.uiState.value.connTestResults.containsKey(LlmConnectionResolver.ID_CUSTOM))
+    }
+
+    @Test fun `saveCustomModel invalidates custom connChecks and clears custom connTestResults`() = runTest {
+        val vm = buildViewModel(useRealResolver = true)
+        testDispatcher.scheduler.advanceUntilIdle()
+        seedCheckedCustom(vm)
+
+        vm.saveCustomModel("m2")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(CheckStatus.Unchecked, vm.uiState.value.connChecks[LlmConnectionResolver.ID_CUSTOM])
+        assertFalse(vm.uiState.value.connTestResults.containsKey(LlmConnectionResolver.ID_CUSTOM))
+    }
+
+    @Test fun `applyCustomPreset invalidates custom connChecks and clears custom connTestResults`() = runTest {
+        val vm = buildViewModel(useRealResolver = true)
+        testDispatcher.scheduler.advanceUntilIdle()
+        seedCheckedCustom(vm)
+
+        vm.applyCustomPreset("Other", "https://other/v1", "m2")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(CheckStatus.Unchecked, vm.uiState.value.connChecks[LlmConnectionResolver.ID_CUSTOM])
+        assertFalse(vm.uiState.value.connTestResults.containsKey(LlmConnectionResolver.ID_CUSTOM))
+    }
+
+    @Test fun `reloadConnections clears connTestResults`() = runTest {
+        val vm = buildViewModel(useRealResolver = true)
+        testDispatcher.scheduler.advanceUntilIdle()
+        seedCheckedCustom(vm)
+
+        vm.reloadConnections()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.connTestResults.isEmpty())
+    }
+
+    // --- D1: deleteConnKey ---
+
+    @Test fun `deleteConnKey clears openrouter key, keeps model, sets Unchecked, and removes test line`() = runTest {
+        val vm = buildViewModel(useRealResolver = true)
+        settingsDao.map[SettingsRepository.KEY_OPENROUTER_API_KEY] = "sk-1"
+        settingsDao.map[SettingsRepository.KEY_OPENROUTER_MODEL] = "m1"
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val message = JSONObject().put("role", "assistant").put("content", "готов")
+        coEvery {
+            openRouterClient.chatRaw(LlmConnectionResolver.OPENROUTER_BASE_URL, "sk-1", "m1", any<JSONArray>(), null)
+        } returns Result.success(message)
+        vm.testConnection(LlmConnectionResolver.ID_OPENROUTER)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.connChecks[LlmConnectionResolver.ID_OPENROUTER] is CheckStatus.Ok)
+        assertTrue(vm.uiState.value.connTestResults.containsKey(LlmConnectionResolver.ID_OPENROUTER))
+
+        vm.deleteConnKey(LlmConnectionResolver.ID_OPENROUTER)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("", settingsDao.map[SettingsRepository.KEY_OPENROUTER_API_KEY])
+        assertEquals("m1", settingsDao.map[SettingsRepository.KEY_OPENROUTER_MODEL])
+        assertEquals("", vm.uiState.value.openRouterApiKey)
+        assertEquals(CheckStatus.Unchecked, vm.uiState.value.connChecks[LlmConnectionResolver.ID_OPENROUTER])
+        assertFalse(vm.uiState.value.connTestResults.containsKey(LlmConnectionResolver.ID_OPENROUTER))
+    }
+
+    @Test fun `deleteConnKey clears google key, keeps model, sets Unchecked, and removes test line`() = runTest {
+        val vm = buildViewModel(useRealResolver = true)
+        settingsDao.map[SettingsRepository.KEY_GOOGLE_API_KEY] = "g-1"
+        settingsDao.map[SettingsRepository.KEY_GOOGLE_MODEL] = "gemini-x"
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val message = JSONObject().put("role", "assistant").put("content", "готов")
+        coEvery {
+            openRouterClient.chatRaw(LlmConnectionResolver.GOOGLE_BASE_URL, "g-1", "gemini-x", any<JSONArray>(), null)
+        } returns Result.success(message)
+        vm.testConnection(LlmConnectionResolver.ID_GOOGLE)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.connChecks[LlmConnectionResolver.ID_GOOGLE] is CheckStatus.Ok)
+        assertTrue(vm.uiState.value.connTestResults.containsKey(LlmConnectionResolver.ID_GOOGLE))
+
+        vm.deleteConnKey(LlmConnectionResolver.ID_GOOGLE)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("", settingsDao.map[SettingsRepository.KEY_GOOGLE_API_KEY])
+        assertEquals("gemini-x", settingsDao.map[SettingsRepository.KEY_GOOGLE_MODEL])
+        assertEquals("", vm.uiState.value.googleApiKey)
+        assertEquals(CheckStatus.Unchecked, vm.uiState.value.connChecks[LlmConnectionResolver.ID_GOOGLE])
+        assertFalse(vm.uiState.value.connTestResults.containsKey(LlmConnectionResolver.ID_GOOGLE))
+    }
+
+    // --- D2: testAgentModel names active primary model ---
+
+    @Test fun `testAgentModel with Google primary names google model and not openRouterModel`() = runTest {
+        val vm = buildViewModel(useRealResolver = true)
+        settingsDao.map[SettingsRepository.KEY_AGENT_PRIMARY_CONN] = LlmConnectionResolver.ID_GOOGLE
+        settingsDao.map[SettingsRepository.KEY_GOOGLE_API_KEY] = "g-1"
+        settingsDao.map[SettingsRepository.KEY_GOOGLE_MODEL] = "gemini-x"
+        settingsDao.map[SettingsRepository.KEY_OPENROUTER_MODEL] = "or-model"
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coEvery { agentOrchestrator.ask(any()) } returns AgentResult.Answer("Заряд 80%")
+        vm.testAgentModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val result = vm.uiState.value.modelTestResult ?: ""
+        assertTrue("Expected modelTestResult to contain gemini-x, got: $result", result.contains("gemini-x"))
+        assertFalse("Expected modelTestResult not to contain or-model, got: $result", result.contains("or-model"))
+    }
+
+    // --- F3: chooseOfflineVoice ---
+
+    @Test fun `chooseOfflineVoice keeps current voice and starts download when chosen voice is not ready`() = runTest {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val voicePrefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        voicePrefs.edit().putString("tts_voice", "irina").putString("tts_source", TtsRouter.OFFLINE).apply()
+
+        val tts = mockk<TtsModelManager>(relaxed = true)
+        val ruslan = TtsVoiceCatalog.byId("ruslan")
+        val gate = CompletableDeferred<Unit>()
+        every { tts.isReady(any()) } returns false
+        every { tts.isReady(TtsVoiceCatalog.byId("irina")) } returns true
+        coEvery { tts.download(ruslan, any()) } coAnswers {
+            gate.await()
+            Result.success(Unit)
+        }
+
+        val vm = buildViewModel(ttsModelManager = tts)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.chooseOfflineVoice("ruslan")
+        testDispatcher.scheduler.runCurrent()
+
+        assertEquals("irina", vm.uiState.value.ttsVoice)
+        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
+        assertEquals("irina", voicePrefs.getString("tts_voice", null))
+        assertEquals(TtsRouter.OFFLINE, voicePrefs.getString("tts_source", null))
+        coVerify(exactly = 1) { tts.download(ruslan, any()) }
+
+        gate.complete(Unit)
+        testDispatcher.scheduler.advanceUntilIdle()
+    }
+
+    @Test fun `chooseOfflineVoice selects ready voice immediately without starting download`() = runTest {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val voicePrefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        voicePrefs.edit().putString("tts_voice", "irina").putString("tts_source", TtsRouter.OFFLINE).apply()
+
+        val tts = mockk<TtsModelManager>(relaxed = true)
+        every { tts.isReady(any()) } returns true
+
+        val vm = buildViewModel(ttsModelManager = tts)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.chooseOfflineVoice("ruslan")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("ruslan", vm.uiState.value.ttsVoice)
+        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
+        assertEquals("ruslan", voicePrefs.getString("tts_voice", null))
+        assertEquals(TtsRouter.OFFLINE, voicePrefs.getString("tts_source", null))
+        coVerify(exactly = 0) { tts.download(any(), any()) }
+    }
+
+    @Test fun `chooseOfflineVoice switches source from gemini to OFFLINE when chosen voice is ready`() = runTest {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val voicePrefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        voicePrefs.edit().putString("tts_voice", "irina").putString("tts_source", "gemini").apply()
+
+        val tts = mockk<TtsModelManager>(relaxed = true)
+        every { tts.isReady(any()) } returns true
+
+        val vm = buildViewModel(ttsModelManager = tts)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.chooseOfflineVoice("ruslan")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("ruslan", vm.uiState.value.ttsVoice)
+        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
+        assertEquals("ruslan", voicePrefs.getString("tts_voice", null))
+        assertEquals(TtsRouter.OFFLINE, voicePrefs.getString("tts_source", null))
+        coVerify(exactly = 0) { tts.download(any(), any()) }
     }
 }

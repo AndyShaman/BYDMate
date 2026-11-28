@@ -5,13 +5,16 @@ import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.data.local.dao.ChargeDao
 import com.bydmate.app.data.local.dao.IdleDrainDao
 import com.bydmate.app.data.local.dao.TripDao
+import com.bydmate.app.data.local.entity.TripEntity
 import com.bydmate.app.data.repository.SettingsRepository
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -100,5 +103,57 @@ class InsightsManagerTest {
             Int::class.javaPrimitiveType,
         )
         return method.invoke(null, date, lang, periodDays) as String
+    }
+
+    @Test
+    fun `G1 insightCurrencyLabel returns custom symbol for CUSTOM and code for standard currency`() {
+        assertEquals(
+            "сомони",
+            insightCurrencyLabel(SettingsRepository.Currency(SettingsRepository.CUSTOM_CURRENCY_CODE, "сомони")),
+        )
+        assertEquals(
+            "BYN",
+            insightCurrencyLabel(SettingsRepository.Currency("BYN", "Br")),
+        )
+    }
+
+    @Test
+    fun `G1 refresh formats custom currency symbol instead of CUSTOM code in generated insight text`() = runTest {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        com.bydmate.app.data.local.LocalePreferences(ctx).setLanguage("ru")
+        ctx.getSharedPreferences("insights_cache", Context.MODE_PRIVATE).edit().clear().apply()
+
+        val now = System.currentTimeMillis()
+        val trips = (1..5).map { idx ->
+            TripEntity(
+                startTs = now - idx * 3_600_000L,
+                distanceKm = 10.0,
+                kwhConsumed = 1.7,
+                kwhPer100km = 17.0,
+                cost = 5.0,
+            )
+        }
+        val tripDao = mockk<TripDao>()
+        coEvery { tripDao.getAllSnapshot() } returns trips
+        val idleDrainDao = mockk<IdleDrainDao>(relaxed = true)
+        val chargeDao = mockk<ChargeDao>(relaxed = true)
+        val settingsRepository = mockk<SettingsRepository>()
+        coEvery { settingsRepository.getCurrency() } returns
+            SettingsRepository.Currency(SettingsRepository.CUSTOM_CURRENCY_CODE, "сомони")
+
+        val manager = InsightsManager(
+            context = ctx,
+            openRouterClient = OpenRouterClient(OkHttpClient()),
+            tripDao = tripDao,
+            idleDrainDao = idleDrainDao,
+            chargeDao = chargeDao,
+            settingsRepository = settingsRepository,
+        )
+
+        val insight = manager.refresh(7)
+        assertNotNull(insight)
+        val text = insight!!.insights.joinToString("\n")
+        assertTrue("Expected insight text to contain custom symbol 'сомони', got: $text", text.contains("сомони"))
+        assertFalse("Expected insight text not to contain 'CUSTOM', got: $text", text.contains("CUSTOM"))
     }
 }

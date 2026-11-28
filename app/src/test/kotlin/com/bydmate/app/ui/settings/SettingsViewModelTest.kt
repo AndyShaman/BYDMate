@@ -69,6 +69,7 @@ import io.mockk.slot
 import io.mockk.verify
 import com.bydmate.app.agent.AgentOrchestrator
 import com.bydmate.app.agent.AgentResult
+import com.bydmate.app.agent.LlmConnectionCheck
 import com.bydmate.app.agent.LlmConnectionResolver
 import com.bydmate.app.data.vehicle.HelperBootstrap
 import com.bydmate.app.data.vehicle.HelperClient
@@ -400,6 +401,7 @@ class SettingsViewModelTest {
             appStrings = com.bydmate.app.util.AppStrings(ctx),
             logTelegramSender = logTelegramSender,
             vehicleKindMonitor = vehicleKindMonitor,
+            llmConnectionCheck = LlmConnectionCheck(resolvedLlmConnectionResolver, openRouterClient, settingsRepo),
         )
     }
 

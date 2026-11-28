@@ -10,6 +10,7 @@ import com.bydmate.app.voice.TtsVoiceCatalog
 import com.bydmate.app.voice.VoiceJournal
 import com.bydmate.app.voice.VoiceJournalEntry
 import com.bydmate.app.voice.VoiceModelDownloads
+import com.bydmate.app.voice.online.TtsRouter
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -663,4 +664,41 @@ class AssistantSetupViewModelTest {
         assertEquals(SetupStep.BUTTON, vm.state.value.step)
         assertTrue(port.agentEnabledCalls.isEmpty())
     }
+
+    @Test
+    fun `F4 VOICE step blocks advancing in OFFLINE when ttsSource is gemini and allows when OFFLINE or SMART`() =
+        runTest(testDispatcher) {
+            val offlinePort = FakeSettingsPort(
+                SettingsUiState(loaded = true, ttsSource = "gemini", ttsVoice = "irina"),
+            )
+            val vmOffline = buildViewModel()
+            vmOffline.attach(offlinePort)
+            advanceUntilIdle()
+            vmOffline.chooseMode(SetupMode.OFFLINE)
+            vmOffline.next() // MODE -> VOICE
+            advanceUntilIdle()
+
+            assertEquals(SetupStep.VOICE, vmOffline.state.value.step)
+            assertFalse(vmOffline.state.value.canAdvance)
+
+            offlinePort.settings.value = offlinePort.settings.value.copy(ttsSource = TtsRouter.OFFLINE)
+            advanceUntilIdle()
+            assertTrue(vmOffline.state.value.canAdvance)
+
+            val smartPort = FakeSettingsPort(
+                SettingsUiState(
+                    loaded = true,
+                    openRouterApiKey = "sk",
+                    openRouterModel = "m",
+                    ttsSource = "gemini",
+                ),
+            )
+            val vmSmart = buildViewModel()
+            vmSmart.attach(smartPort)
+            advanceUntilIdle()
+            advanceSteps(vmSmart, 3) // MODE -> CONNECTION -> KEY -> VOICE
+
+            assertEquals(SetupStep.VOICE, vmSmart.state.value.step)
+            assertTrue(vmSmart.state.value.canAdvance)
+        }
 }
