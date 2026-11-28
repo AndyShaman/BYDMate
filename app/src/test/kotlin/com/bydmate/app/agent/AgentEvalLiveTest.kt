@@ -40,8 +40,10 @@ import java.util.concurrent.TimeUnit
 class AgentEvalLiveTest {
 
     private val apiKey: String? = System.getenv("OPENROUTER_API_KEY")?.takeIf { it.isNotBlank() }
-    private val model: String = System.getenv("AGENT_EVAL_MODEL")?.takeIf { it.isNotBlank() }
-        ?: SettingsViewModel.DEFAULT_OPENROUTER_MODEL
+    /** One model, or several separated by commas: each runs the whole set, timings side by side. */
+    private val models: List<String> = System.getenv("AGENT_EVAL_MODEL")
+        ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }
+        ?: listOf(SettingsViewModel.DEFAULT_OPENROUTER_MODEL)
 
     private val client = OpenRouterClient(
         OkHttpClient.Builder()
@@ -74,28 +76,55 @@ class AgentEvalLiveTest {
         assumeFalse("not started by scripts/agent-eval.sh — live eval skipped", System.getenv("AGENT_EVAL") != "1")
         assumeFalse("OPENROUTER_API_KEY is not set — live eval skipped", apiKey == null)
         val schemas = tools().schemas()
-        val failures = mutableListOf<String>()
-        println("agent eval: model=$model cases=${AgentEvalCases.ALL.size}")
-        for (case in AgentEvalCases.ALL) {
-            val verdict = judge(case, ask(case.utterance, schemas))
-            println(if (verdict == null) "  ok   ${case.utterance}" else "  FAIL ${case.utterance}: $verdict")
-            if (verdict != null) failures += "${case.utterance} — $verdict"
+        val belowBar = mutableListOf<String>()
+        for (model in models) {
+            val failures = mutableListOf<String>()
+            val toolMs = mutableListOf<Long>()
+            val firstWordMs = mutableListOf<Long>()
+            println("agent eval: model=$model cases=${AgentEvalCases.ALL.size}")
+            for (case in AgentEvalCases.ALL) {
+                val reply = ask(model, case.utterance, schemas)
+                val verdict = judge(case, reply.message)
+                val hasCall = (reply.message.optJSONArray("tool_calls")?.length() ?: 0) > 0
+                if (hasCall) toolMs += reply.totalMs else reply.firstDeltaMs?.let { firstWordMs += it }
+                val time = if (hasCall) "call ${reply.totalMs} ms" else "first word ${reply.firstDeltaMs ?: "-"} ms"
+                println(if (verdict == null) "  ok   $time  ${case.utterance}" else "  FAIL $time  ${case.utterance}: $verdict")
+                if (verdict != null) failures += "${case.utterance} — $verdict"
+            }
+            val passed = AgentEvalCases.ALL.size - failures.size
+            println("agent eval: $passed/${AgentEvalCases.ALL.size} passed on $model")
+            println("agent eval: speed $model: tool call median ${median(toolMs)} ms, p90 ${p90(toolMs)} ms (${toolMs.size}); " +
+                "first word of a spoken reply median ${median(firstWordMs)} ms, p90 ${p90(firstWordMs)} ms (${firstWordMs.size})")
+            if (passed < AgentEvalCases.ALL.size * MIN_PASS_RATE) {
+                belowBar += "$model:\n" + failures.joinToString("\n")
+            }
         }
-        val passed = AgentEvalCases.ALL.size - failures.size
-        println("agent eval: $passed/${AgentEvalCases.ALL.size} passed on $model")
-        assertTrue(
-            "below the pass bar:\n" + failures.joinToString("\n"),
-            passed >= AgentEvalCases.ALL.size * MIN_PASS_RATE,
-        )
+        assertTrue("below the pass bar:\n" + belowBar.joinToString("\n\n"), belowBar.isEmpty())
     }
 
-    private suspend fun ask(utterance: String, schemas: JSONArray): JSONObject {
+    private class Reply(val message: JSONObject, val totalMs: Long, val firstDeltaMs: Long?)
+
+    /** One round exactly as the app sends it to OpenRouter: streaming, with the app's latency
+     *  extras (reasoning minimal, fastest provider), so the timings are the driver's wait. */
+    private suspend fun ask(model: String, utterance: String, schemas: JSONArray): Reply {
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", AgentOrchestrator.SYSTEM_PROMPT))
             .put(JSONObject().put("role", "user").put("content", utterance))
-        return client.chatRaw(OPENROUTER_BASE, apiKey!!, model, messages, schemas)
-            .getOrElse { return JSONObject().put("content", "ошибка запроса: ${it.message}") }
+        val conn = LlmConnection(LlmConnectionResolver.ID_OPENROUTER, "OpenRouter", OPENROUTER_BASE, apiKey!!, model)
+        val start = System.nanoTime()
+        var firstDelta: Long? = null
+        val message = client.chatStream(
+            OPENROUTER_BASE, conn.apiKey, model, messages, schemas,
+            LlmAgentBackend.providerExtras(conn, streaming = true),
+        ) { if (firstDelta == null && it.isNotBlank()) firstDelta = (System.nanoTime() - start) / NANOS_PER_MS }
+            .getOrElse { JSONObject().put("content", "ошибка запроса: ${it.message}") }
+        return Reply(message, (System.nanoTime() - start) / NANOS_PER_MS, firstDelta)
     }
+
+    private fun median(ms: List<Long>): String = if (ms.isEmpty()) "-" else ms.sorted()[ms.size / 2].toString()
+
+    private fun p90(ms: List<Long>): String =
+        if (ms.isEmpty()) "-" else ms.sorted()[((ms.size - 1) * 9) / 10].toString()
 
     /** Null when the reply matches the expectation, else a one-line reason for the printout. */
     private fun judge(case: EvalCase, message: JSONObject): String? {
@@ -114,6 +143,7 @@ class AgentEvalLiveTest {
     private companion object {
         const val OPENROUTER_BASE = "https://openrouter.ai/api/v1"
         const val CALL_TIMEOUT_S = 60L
+        const val NANOS_PER_MS = 1_000_000L
         /** A weak model is expected to miss a few; a broken prompt misses many. */
         const val MIN_PASS_RATE = 0.8
     }
