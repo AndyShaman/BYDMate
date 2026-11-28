@@ -46,12 +46,13 @@ import com.bydmate.app.ui.theme.TextMuted
 import com.bydmate.app.ui.theme.TextSecondary
 import com.bydmate.app.voice.TtsGender
 import com.bydmate.app.voice.TtsVoiceCatalog
+import com.bydmate.app.voice.online.OnlineVoiceCatalog
 import com.bydmate.app.voice.online.TtsRouter
 
 /**
  * Reusable voice picker shared between the setup wizard's VOICE step and the manual Voice settings
  * page. Filters local voices by the top «Мужской / Женский» segmented switch and lists online
- * voices (Gemini, MiniMax) in the right column.
+ * voices (Gemini, Seed, MiniMax) in the right column.
  */
 @Composable
 fun VoiceChooser(
@@ -72,6 +73,11 @@ fun VoiceChooser(
     onDeleteOffline: ((String) -> Unit)? = null,
     // Wizard in OFFLINE mode hides the online column so the user stays on local voices.
     showOnline: Boolean = true,
+    // Settings pass true so Gemini / Seed open their per-gender voice list below the selected tile.
+    showOnlineVoicePicker: Boolean = false,
+    onlineVoiceSelection: Map<String, String> = emptyMap(),
+    onSelectOnlineVoice: (source: String, voiceId: String) -> Unit = { _, _ -> },
+    onListenOnlineVoice: (source: String, voiceId: String) -> Unit = { _, _ -> },
 ) {
     val isFemale = agentGender == "f"
     val currentGender = if (isFemale) TtsGender.FEMALE else TtsGender.MALE
@@ -180,22 +186,59 @@ fun VoiceChooser(
                     SetupOptionCard(
                         title = "Gemini",
                         description = stringResource(R.string.setup_voice_gemini_meta),
-                        selected = selectedSource == "gemini",
+                        selected = selectedSource == OnlineVoiceCatalog.GEMINI,
                         centerVertically = true,
                         onClick = {
-                            Trace.event(TraceArea.USER, "setup_voice_select", "id" to "gemini")
-                            onSelectOnline("gemini")
+                            Trace.event(TraceArea.USER, "setup_voice_select", "id" to OnlineVoiceCatalog.GEMINI)
+                            onSelectOnline(OnlineVoiceCatalog.GEMINI)
                         },
                         trailing = {
                             VoicePlayButton(
                                 enabled = true,
                                 onClick = {
-                                    Trace.event(TraceArea.USER, "setup_voice_listen", "id" to "gemini")
-                                    onListenOnline("gemini")
+                                    Trace.event(TraceArea.USER, "setup_voice_listen", "id" to OnlineVoiceCatalog.GEMINI)
+                                    onListenOnline(OnlineVoiceCatalog.GEMINI)
                                 },
                             )
                         },
                     )
+                    if (showOnlineVoicePicker && selectedSource == OnlineVoiceCatalog.GEMINI) {
+                        OnlineVoiceList(
+                            source = OnlineVoiceCatalog.GEMINI,
+                            gender = currentGender,
+                            onlineVoiceSelection = onlineVoiceSelection,
+                            onSelect = onSelectOnlineVoice,
+                            onListen = onListenOnlineVoice,
+                        )
+                    }
+                    SetupOptionCard(
+                        title = "Seed",
+                        description = stringResource(R.string.setup_voice_gemini_meta),
+                        selected = selectedSource == OnlineVoiceCatalog.SEED,
+                        centerVertically = true,
+                        onClick = {
+                            Trace.event(TraceArea.USER, "setup_voice_select", "id" to OnlineVoiceCatalog.SEED)
+                            onSelectOnline(OnlineVoiceCatalog.SEED)
+                        },
+                        trailing = {
+                            VoicePlayButton(
+                                enabled = true,
+                                onClick = {
+                                    Trace.event(TraceArea.USER, "setup_voice_listen", "id" to OnlineVoiceCatalog.SEED)
+                                    onListenOnline(OnlineVoiceCatalog.SEED)
+                                },
+                            )
+                        },
+                    )
+                    if (showOnlineVoicePicker && selectedSource == OnlineVoiceCatalog.SEED) {
+                        OnlineVoiceList(
+                            source = OnlineVoiceCatalog.SEED,
+                            gender = currentGender,
+                            onlineVoiceSelection = onlineVoiceSelection,
+                            onSelect = onSelectOnlineVoice,
+                            onListen = onListenOnlineVoice,
+                        )
+                    }
                     SetupOptionCard(
                         title = "MiniMax",
                         description = stringResource(R.string.setup_voice_minimax_meta),
@@ -225,6 +268,50 @@ fun VoiceChooser(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun OnlineVoiceList(
+    source: String,
+    gender: TtsGender,
+    onlineVoiceSelection: Map<String, String>,
+    onSelect: (source: String, voiceId: String) -> Unit,
+    onListen: (source: String, voiceId: String) -> Unit,
+) {
+    val voices = OnlineVoiceCatalog.voices(source, gender)
+    val selectedId = OnlineVoiceCatalog.resolve(
+        source,
+        gender,
+        onlineVoiceSelection[OnlineVoiceCatalog.prefKey(source, gender)],
+    ).id
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        voices.forEach { voice ->
+            val label = voice.labelRes?.let { stringResource(it) } ?: voice.id
+            SetupOptionCard(
+                title = label,
+                selected = voice.id == selectedId,
+                centerVertically = true,
+                onClick = {
+                    Trace.event(TraceArea.USER, "settings_online_voice_select", "src" to source, "id" to voice.id)
+                    onSelect(source, voice.id)
+                },
+                trailing = {
+                    VoicePlayButton(
+                        enabled = true,
+                        onClick = {
+                            Trace.event(TraceArea.USER, "settings_online_voice_listen", "src" to source, "id" to voice.id)
+                            onListen(source, voice.id)
+                        },
+                    )
+                },
+            )
         }
     }
 }

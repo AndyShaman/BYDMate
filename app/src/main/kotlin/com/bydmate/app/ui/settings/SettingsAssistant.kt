@@ -78,7 +78,9 @@ import com.bydmate.app.ui.theme.TextMuted
 import com.bydmate.app.ui.theme.TextPrimary
 import com.bydmate.app.ui.theme.TextSecondary
 import com.bydmate.app.voice.AgentPersona
+import com.bydmate.app.voice.TtsGender
 import com.bydmate.app.voice.TtsVoiceCatalog
+import com.bydmate.app.voice.online.OnlineVoiceCatalog
 
 private enum class AssistantPage { MAIN, CONNECTION, VOICE, BUTTON, MORE }
 
@@ -400,11 +402,29 @@ private fun AssistantSummaryTiles(
         null
     }
 
+    val currentGender = if (state.agentGender == "f") TtsGender.FEMALE else TtsGender.MALE
     val (voiceValue, voiceSecondLine) = if (!state.ttsEnabled) {
         stringResource(R.string.settings_assistant_voice_off) to null
     } else {
         when (state.ttsSource) {
-            "gemini" -> "Gemini" to stringResource(R.string.settings_assistant_voice_online_sub)
+            OnlineVoiceCatalog.GEMINI -> {
+                val voice = OnlineVoiceCatalog.resolve(
+                    OnlineVoiceCatalog.GEMINI,
+                    currentGender,
+                    state.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, currentGender)],
+                )
+                val voiceName = voice.labelRes?.let { stringResource(it) } ?: voice.id
+                "Gemini · $voiceName" to stringResource(R.string.settings_assistant_voice_online_sub)
+            }
+            OnlineVoiceCatalog.SEED -> {
+                val voice = OnlineVoiceCatalog.resolve(
+                    OnlineVoiceCatalog.SEED,
+                    currentGender,
+                    state.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.SEED, currentGender)],
+                )
+                val voiceName = voice.labelRes?.let { stringResource(it) } ?: voice.id
+                "Seed · $voiceName" to stringResource(R.string.settings_assistant_voice_online_sub)
+            }
             "minimax" -> "MiniMax" to stringResource(R.string.settings_assistant_voice_online_sub)
             else -> stringResource(TtsVoiceCatalog.byId(state.ttsVoice).labelRes) to
                 stringResource(R.string.settings_assistant_voice_offline_sub)

@@ -85,6 +85,7 @@ import com.bydmate.app.voice.TtsVoiceCatalog
 import com.bydmate.app.voice.GigaAmModelManager
 import com.bydmate.app.voice.ContinuousAsr
 import com.bydmate.app.voice.VoiceModelDownloads
+import com.bydmate.app.voice.online.OnlineVoiceCatalog
 import com.bydmate.app.voice.online.TtsRouter
 import java.io.File
 import java.security.SecureRandom
@@ -240,8 +241,10 @@ data class SettingsUiState(
     val ttsDownloadFailed: Set<String> = emptySet(),
     val ttsRate: Float = 1.0f,
     val ttsLiveliness: Int = 33,
-    // Wave N: online TTS source ("offline" or a backend id: "gemini"/"minimax")
+    // Wave N: online TTS source ("offline" or a backend id: "gemini"/"seed"/"minimax")
     val ttsSource: String = TtsRouter.OFFLINE,
+    /** Selected voice id keyed by [OnlineVoiceCatalog.prefKey] for Gemini and Seed x male/female. */
+    val onlineVoiceSelection: Map<String, String> = emptyMap(),
     val minimaxProvider: String = "official",
     /** Never expose the raw MiniMax key in state -- only whether one is saved. */
     val minimaxKeySet: Boolean = false,
@@ -578,6 +581,15 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                 voicePrefsForTts.edit().putString("tts_source", TtsRouter.OFFLINE).apply()
                 TtsRouter.OFFLINE
             } else rawTtsSource
+            val onlineVoiceSelection = buildMap {
+                for (source in OnlineVoiceCatalog.SELECTABLE_SOURCES) {
+                    for (gender in TtsGender.entries) {
+                        val key = OnlineVoiceCatalog.prefKey(source, gender)
+                        val stored = voicePrefsForTts.getString(key, null)
+                        put(key, OnlineVoiceCatalog.resolve(source, gender, stored).id)
+                    }
+                }
+            }
             val minimaxProvider = settingsRepository.getString(SettingsRepository.KEY_MINIMAX_TTS_PROVIDER, "official")
 
             val agentEnabled = settingsRepository.isAgentEnabled()
@@ -631,6 +643,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                     ttsRate = ttsRate,
                     ttsLiveliness = ttsLiveliness,
                     ttsSource = ttsSource,
+                    onlineVoiceSelection = onlineVoiceSelection,
                     minimaxProvider = minimaxProvider,
                     agentEnabled = agentEnabled,
                     agentName = agentName,
@@ -1497,20 +1510,46 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         ttsEngine.speakOffline(PREVIEW_VOICE_TEXT)
     }
 
-    /** Selects an online TTS source and plays the sample line if the source was accepted. */
-    fun listenOnlineVoice(source: String) {
-        if (source == MINIMAX_SOURCE && !_uiState.value.minimaxKeySet) return
+    /**
+     * Selects a specific online voice ([voiceId]) for [source] (Gemini or Seed), persists it under
+     * the voice's own gender key in SharedPreferences("voice"), and activates [source] as tts_source.
+     */
+    fun selectOnlineVoice(source: String, voiceId: String) {
+        val voice = OnlineVoiceCatalog.findById(source, voiceId)
+        if (voice == null) {
+            Log.w("SettingsViewModel", "selectOnlineVoice: unknown voice id=$voiceId for source=$source")
+            return
+        }
+        val key = OnlineVoiceCatalog.prefKey(source, voice.gender)
+        appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
+            .edit().putString(key, voice.id).apply()
+        _uiState.update { it.copy(onlineVoiceSelection = it.onlineVoiceSelection + (key to voice.id)) }
         setTtsSource(source)
+        Log.d("SettingsViewModel", "selectOnlineVoice: source=$source gender=${voice.gender} id=${voice.id}")
+    }
+
+    /** Selects an online TTS source (and optional voice) and plays the sample line if accepted. */
+    fun listenOnlineVoice(source: String, voiceId: String? = null) {
+        if (source == MINIMAX_SOURCE && !_uiState.value.minimaxKeySet) return
+        if (voiceId != null) {
+            if (OnlineVoiceCatalog.findById(source, voiceId) == null) {
+                Log.w("SettingsViewModel", "listenOnlineVoice: unknown voice id=$voiceId for source=$source")
+                return
+            }
+            selectOnlineVoice(source, voiceId)
+        } else {
+            setTtsSource(source)
+        }
         if (_uiState.value.ttsSource == source) {
             ttsEngine.speak(PREVIEW_VOICE_TEXT)
         }
     }
 
-    // --- Wave N: online TTS source (Gemini via OpenRouter, MiniMax) ---
+    // --- Wave N: online TTS source (Gemini and Seed via OpenRouter, MiniMax) ---
 
     /**
      * Switches which voice renders agent replies: "offline" (the local voice list) or an
-     * online backend id ("gemini"/"minimax"). Persists into SharedPreferences("voice")
+     * online backend id ("gemini"/"seed"/"minimax"). Persists into SharedPreferences("voice")
      * under "tts_source", the same access pattern as setTtsVoice/setTtsRate -- TtsRouter
      * (VoiceModule.provideTtsEngine) reads it directly with no Room round-trip and no reload,
      * since it re-checks the source on every speak() call. Selecting "minimax" while its key

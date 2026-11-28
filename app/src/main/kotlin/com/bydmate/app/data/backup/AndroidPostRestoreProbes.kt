@@ -12,6 +12,7 @@ import com.bydmate.app.ui.widget.WidgetPreferences
 import com.bydmate.app.voice.GigaAmModelManager
 import com.bydmate.app.voice.TtsModelManager
 import com.bydmate.app.voice.TtsVoiceCatalog
+import com.bydmate.app.voice.online.OnlineVoiceCatalog
 import com.bydmate.app.voice.online.TtsRouter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -60,6 +61,6 @@ class AndroidPostRestoreProbes(
     private companion object {
         // Ids of the online backends wired into TtsRouter in VoiceModule; any other source value
         // (including a legacy one) speaks through the downloaded offline voice.
-        val ONLINE_TTS_SOURCES = setOf("gemini", "minimax")
+        val ONLINE_TTS_SOURCES = setOf(OnlineVoiceCatalog.GEMINI, OnlineVoiceCatalog.SEED, "minimax")
     }
 }

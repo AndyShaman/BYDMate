@@ -1,5 +1,6 @@
 package com.bydmate.app.voice.online
 
+import android.util.Log
 import com.bydmate.app.agent.LlmConnectionResolver
 import com.bydmate.app.data.remote.HttpPrewarm
 import com.bydmate.app.voice.TtsGender
@@ -20,8 +21,7 @@ import java.util.concurrent.TimeUnit
 class OpenRouterTtsBackend(
     override val id: String,
     private val model: String,
-    private val maleVoice: String,
-    private val femaleVoice: String,
+    private val voiceFor: (TtsGender) -> String,
     private val http: OkHttpClient,
     private val connections: LlmConnectionResolver,
 ) : OnlineTtsBackend {
@@ -41,13 +41,14 @@ class OpenRouterTtsBackend(
     }
 
     override suspend fun voiceIdentity(gender: TtsGender): String =
-        "$model|${if (gender == TtsGender.MALE) maleVoice else femaleVoice}|pcm"
+        "$model|${voiceFor(gender)}|pcm"
 
     override suspend fun synthesize(text: String, gender: TtsGender): TtsPcm =
         withContext(Dispatchers.IO) {
             val connection = connections.get(LlmConnectionResolver.ID_OPENROUTER)
                 ?: throw IOException("OpenRouter TTS: connection not configured")
-            val voice = if (gender == TtsGender.MALE) maleVoice else femaleVoice
+            val voice = voiceFor(gender)
+            Log.d(TAG, "synthesize id=$id model=$model voice=$voice gender=$gender chars=${text.length}")
             val payload = JSONObject().apply {
                 put("model", model)
                 put("input", text)
@@ -81,6 +82,7 @@ class OpenRouterTtsBackend(
         }
 
     companion object {
+        private const val TAG = "OpenRouterTtsBackend"
         private val JSON_MEDIA = "application/json".toMediaType()
         private val RATE_REGEX = Regex("""\brate\s*=\s*(\d+)""", RegexOption.IGNORE_CASE)
         private const val MIN_AUDIO_BYTES = 256

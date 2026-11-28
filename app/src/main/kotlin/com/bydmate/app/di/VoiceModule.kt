@@ -17,6 +17,7 @@ import com.bydmate.app.util.appLocalizedContext
 import com.bydmate.app.voice.online.MiniMaxTtsBackend
 import com.bydmate.app.voice.online.OnlineTtsFailureKind
 import com.bydmate.app.voice.online.OnlineTtsFailureNotifier
+import com.bydmate.app.voice.online.OnlineVoiceCatalog
 import com.bydmate.app.voice.online.OpenRouterTtsBackend
 import com.bydmate.app.voice.online.TtsRouter
 import dagger.Module
@@ -119,17 +120,7 @@ object VoiceModule {
         }
         return TtsRouter(
             delegate = offline,
-            backends = listOf(
-                OpenRouterTtsBackend(
-                    id = "gemini",
-                    model = OpenRouterTtsBackend.GEMINI_MODEL,
-                    maleVoice = "Charon",
-                    femaleVoice = "Kore",
-                    http = http,
-                    connections = connections,
-                ),
-                MiniMaxTtsBackend(http = http, settingsRepository = settings),
-            ),
+            backends = buildOnlineBackends(prefs, http, connections, settings),
             selectedSource = {
                 val stored = prefs().getString("tts_source", TtsRouter.OFFLINE) ?: TtsRouter.OFFLINE
                 migrateLegacyTtsSource(stored) { newVal ->
@@ -145,6 +136,37 @@ object VoiceModule {
             },
             phraseDir = File(ctx.filesDir, "tts_phrases"),
             onOnlineFailure = failureNotifier::onFailure,
+        )
+    }
+
+    private fun buildOnlineBackends(
+        prefs: () -> android.content.SharedPreferences,
+        http: OkHttpClient,
+        connections: LlmConnectionResolver,
+        settings: SettingsRepository,
+    ): List<com.bydmate.app.voice.online.OnlineTtsBackend> {
+        val onlineVoiceFor: (String) -> (TtsGender) -> String = { source ->
+            { gender ->
+                val stored = prefs().getString(OnlineVoiceCatalog.prefKey(source, gender), null)
+                OnlineVoiceCatalog.resolve(source, gender, stored).id
+            }
+        }
+        return listOf(
+            OpenRouterTtsBackend(
+                id = OnlineVoiceCatalog.GEMINI,
+                model = OpenRouterTtsBackend.GEMINI_MODEL,
+                voiceFor = onlineVoiceFor(OnlineVoiceCatalog.GEMINI),
+                http = http,
+                connections = connections,
+            ),
+            OpenRouterTtsBackend(
+                id = OnlineVoiceCatalog.SEED,
+                model = OnlineVoiceCatalog.SEED_MODEL,
+                voiceFor = onlineVoiceFor(OnlineVoiceCatalog.SEED),
+                http = http,
+                connections = connections,
+            ),
+            MiniMaxTtsBackend(http = http, settingsRepository = settings),
         )
     }
 

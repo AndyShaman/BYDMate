@@ -102,6 +102,10 @@ internal fun AssistantVoicePage(
         onListenOffline = viewModel::listenOfflineVoice,
         onListenOnline = viewModel::listenOnlineVoice,
         onDeleteOffline = viewModel::deleteTtsVoice,
+        showOnlineVoicePicker = true,
+        onlineVoiceSelection = state.onlineVoiceSelection,
+        onSelectOnlineVoice = viewModel::selectOnlineVoice,
+        onListenOnlineVoice = viewModel::listenOnlineVoice,
     )
 
     if (state.openRouterApiKey.isBlank()) {
