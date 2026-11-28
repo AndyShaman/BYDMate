@@ -267,6 +267,7 @@ class SettingsViewModelTest {
         updateChecker: UpdateChecker? = null,
         ttsModelManager: com.bydmate.app.voice.TtsModelManager? = null,
         ttsEngine: com.bydmate.app.voice.TtsEngine? = null,
+        voiceSamples: com.bydmate.app.voice.VoiceSamples? = null,
         gigaAmModelManager: com.bydmate.app.voice.GigaAmModelManager? = null,
         voiceModelDownloads: com.bydmate.app.voice.VoiceModelDownloads? = null,
         llmConnectionResolver: LlmConnectionResolver? = null,
@@ -306,6 +307,7 @@ class SettingsViewModelTest {
 
         // Voice deps are not exercised by most settings tests; relaxed mocks keep them inert.
         val resolvedTtsEngine = ttsEngine ?: mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+        val resolvedVoiceSamples = voiceSamples ?: mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
         val continuousAsr = mockk<com.bydmate.app.voice.ContinuousAsr>(relaxed = true)
         val resolvedVoiceModelDownloads = voiceModelDownloads ?: buildVoiceModelDownloads(
             tts = ttsModelManager ?: mockk(relaxed = true),
@@ -378,6 +380,7 @@ class SettingsViewModelTest {
             voiceModelDownloads = resolvedVoiceModelDownloads,
             continuousAsr = continuousAsr,
             ttsEngine = resolvedTtsEngine,
+            voiceSamples = resolvedVoiceSamples,
             seatChannelStore = seatChannelStore,
             helperClient = helperClient,
             helperBootstrap = helperBootstrap,
@@ -734,37 +737,24 @@ class SettingsViewModelTest {
         }
     }
 
-    // Stage-1 «Прослушать» on a voice row: the row's voice becomes the selected one and says the
-    // sample, a local voice through the local engine, an online source through the router.
-    @Test fun `listening to a voice row selects it and speaks the sample through the right path`() = runTest {
+    // «Прослушать» on MiniMax without its own key: MiniMax cannot be selected, so the source stays
+    // and nothing plays (no live line, no recorded sample). The other rows: the listen tests below.
+    @Test fun `listening to minimax without its key neither selects it nor plays anything`() = runTest {
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
-        prefs.edit().clear().commit()
+        prefs.edit().clear().putString("tts_source", OnlineVoiceCatalog.GEMINI).commit()
         val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
-        val vm = buildViewModel(ttsEngine = ttsEngine)
+        val voiceSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+        val vm = buildViewModel(ttsEngine = ttsEngine, voiceSamples = voiceSamples)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.listenOfflineVoice("ruslan")
-        testDispatcher.scheduler.advanceUntilIdle()
-        assertEquals("ruslan", vm.uiState.value.ttsVoice)
-        assertEquals(com.bydmate.app.voice.online.TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
-        assertEquals("ruslan", prefs.getString("tts_voice", null))
-        assertEquals(com.bydmate.app.voice.online.TtsRouter.OFFLINE, prefs.getString("tts_source", null))
-        verify(exactly = 1) { ttsEngine.speakOffline(any()) }
-        verify(exactly = 0) { ttsEngine.speak(any()) }
-
-        vm.listenOnlineVoice("gemini")
-        testDispatcher.scheduler.advanceUntilIdle()
-        assertEquals("gemini", vm.uiState.value.ttsSource)
-        assertEquals("gemini", prefs.getString("tts_source", null))
-        verify(exactly = 1) { ttsEngine.speak(any()) }
-        verify(exactly = 1) { ttsEngine.speakOffline(any()) }
-
-        // MiniMax without its own key cannot be selected, so nothing is said either.
         vm.listenOnlineVoice("minimax")
         testDispatcher.scheduler.advanceUntilIdle()
-        assertEquals("gemini", vm.uiState.value.ttsSource)
-        verify(exactly = 1) { ttsEngine.speak(any()) }
+
+        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+        verify(exactly = 0) { ttsEngine.speak(any()) }
+        verify(exactly = 0) { voiceSamples.play(any(), any()) }
     }
 
     /**
@@ -2456,15 +2446,16 @@ class SettingsViewModelTest {
         assertNull(prefs.getString("tts_online_voice_seed_f", null))
     }
 
-    // Tapping preview on an online voice row must save that voice and source before speaking the sample line.
+    // Tapping preview on an online voice row must save that voice and source and play the recorded sample without live TTS.
     @Test
-    fun `listenOnlineVoice with voiceId selects the voice and source and speaks sample once`() = runTest {
+    fun `listenOnlineVoice with voiceId selects the voice and source and plays the recorded sample`() = runTest {
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
         val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+        val voiceSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
 
-        val vm = buildViewModel(ttsEngine = ttsEngine)
+        val vm = buildViewModel(ttsEngine = ttsEngine, voiceSamples = voiceSamples)
         testDispatcher.scheduler.advanceUntilIdle()
 
         vm.listenOnlineVoice(OnlineVoiceCatalog.GEMINI, "Puck")
@@ -2477,6 +2468,122 @@ class SettingsViewModelTest {
             "Puck",
             vm.uiState.value.onlineVoiceSelection[OnlineVoiceCatalog.prefKey(OnlineVoiceCatalog.GEMINI, TtsGender.MALE)],
         )
+        verify(exactly = 1) { voiceSamples.play(OnlineVoiceCatalog.GEMINI, "Puck") }
+        verify(exactly = 0) { ttsEngine.speak(any()) }
+    }
+
+    // Tapping «Прослушать» on a downloaded offline voice must select it and play the recorded sample instead of live TTS.
+    @Test
+    fun `listenOfflineVoice on a downloaded voice selects it and plays the recorded sample`() = runTest {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
+        every { ttsModelManager.isReady(com.bydmate.app.voice.TtsVoiceCatalog.byId("ruslan")) } returns true
+        val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+        val voiceSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+
+        val vm = buildViewModel(
+            ttsModelManager = ttsModelManager,
+            ttsEngine = ttsEngine,
+            voiceSamples = voiceSamples,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.listenOfflineVoice("ruslan")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("ruslan", prefs.getString("tts_voice", null))
+        assertEquals(TtsRouter.OFFLINE, prefs.getString("tts_source", null))
+        assertEquals("ruslan", vm.uiState.value.ttsVoice)
+        assertEquals(TtsRouter.OFFLINE, vm.uiState.value.ttsSource)
+        verify(exactly = 1) { voiceSamples.play(TtsRouter.OFFLINE, "ruslan") }
+        verify(exactly = 0) { ttsEngine.speakOffline(any()) }
+    }
+
+    // Tapping «Прослушать» on an undownloaded offline voice must play its sample without switching the active voice or starting a download.
+    @Test
+    fun `listenOfflineVoice on an undownloaded voice plays sample only without changing prefs or downloading`() = runTest {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        prefs.edit().clear()
+            .putString("tts_voice", "dmitri")
+            .putString("tts_source", OnlineVoiceCatalog.GEMINI)
+            .commit()
+        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
+        val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+        val voiceSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+
+        val vm = buildViewModel(
+            ttsModelManager = ttsModelManager,
+            ttsEngine = ttsEngine,
+            voiceSamples = voiceSamples,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.listenOfflineVoice("sofia")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        verify(exactly = 1) { voiceSamples.play(TtsRouter.OFFLINE, "sofia") }
+        assertEquals("dmitri", prefs.getString("tts_voice", null))
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+        assertEquals("dmitri", vm.uiState.value.ttsVoice)
+        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
+        coVerify(exactly = 0) { ttsModelManager.download(any(), any()) }
+        verify(exactly = 0) { ttsEngine.speakOffline(any()) }
+    }
+
+    // Tapping «Прослушать» on an online source without a specific voiceId must play the selected voice for the active agent gender.
+    @Test
+    fun `listenOnlineVoice without voiceId selects source and plays default voice for agent gender`() = runTest {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val maleVoiceSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+
+        val maleVm = buildViewModel(voiceSamples = maleVoiceSamples)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        maleVm.listenOnlineVoice(OnlineVoiceCatalog.SEED)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(OnlineVoiceCatalog.SEED, prefs.getString("tts_source", null))
+        assertEquals(OnlineVoiceCatalog.SEED, maleVm.uiState.value.ttsSource)
+        verify(exactly = 1) { maleVoiceSamples.play(OnlineVoiceCatalog.SEED, "multi_male_pavel_v3_uranus_bigtts") }
+
+        prefs.edit().clear().putString("agent_gender", "f").commit()
+        val femaleVoiceSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+
+        val femaleVm = buildViewModel(voiceSamples = femaleVoiceSamples)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        femaleVm.listenOnlineVoice(OnlineVoiceCatalog.SEED)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(OnlineVoiceCatalog.SEED, prefs.getString("tts_source", null))
+        assertEquals(OnlineVoiceCatalog.SEED, femaleVm.uiState.value.ttsSource)
+        verify(exactly = 1) { femaleVoiceSamples.play(OnlineVoiceCatalog.SEED, "multi_female_audiobookolen_v3_uranus_bigtts") }
+    }
+
+    // MiniMax has no recorded samples, so tapping «Прослушать» on MiniMax with a saved key must still synthesize live via ttsEngine.
+    @Test
+    fun `listenOnlineVoice minimax with saved key speaks live and never plays a sample`() = runTest {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val prefs = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
+        val voiceSamples = mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
+
+        val vm = buildViewModel(ttsEngine = ttsEngine, voiceSamples = voiceSamples)
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.setMinimaxKey("mm-key")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.listenOnlineVoice("minimax")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("minimax", vm.uiState.value.ttsSource)
         verify(exactly = 1) { ttsEngine.speak(any()) }
+        verify(exactly = 0) { voiceSamples.play(any(), any()) }
     }
 }
