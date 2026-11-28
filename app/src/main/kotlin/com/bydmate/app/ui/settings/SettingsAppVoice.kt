@@ -6,7 +6,12 @@ import com.bydmate.app.data.local.LocalePreferences
 import kotlin.math.roundToInt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Icon
+import com.bydmate.app.diagnostics.Trace
+import com.bydmate.app.diagnostics.TraceArea
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -224,8 +229,30 @@ internal fun VoiceSettingsContent(
     viewModel: SettingsViewModel,
     onNavigateToVoiceJournal: () -> Unit,
     onNavigateToAgentChat: () -> Unit,
+    onOpenAssistantSetup: () -> Unit = {},
 ) {
     val context = LocalContext.current
+
+    Button(
+        onClick = {
+            Trace.event(TraceArea.USER, "settings_open_assistant_setup")
+            onOpenAssistantSetup()
+        },
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = AccentGreen, contentColor = NavyDark),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Mic,
+            contentDescription = null,
+            modifier = Modifier.padding(end = 8.dp).size(24.dp),
+        )
+        Text(
+            text = stringResource(R.string.settings_open_assistant_setup),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
 
     // Tracks which action requested the RECORD_AUDIO permission so the onResult
     // callback dispatches the right operation (ENABLE toggle).

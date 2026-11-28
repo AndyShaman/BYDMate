@@ -35,6 +35,8 @@ data class WelcomeUiState(
     val isLoading: Boolean = false,
     val importStatus: String? = null,
     val isComplete: Boolean = false,
+    /** True when the user chose to open the assistant setup wizard right after Welcome. */
+    val openAssistantSetup: Boolean = false,
     val adbCheck: AdbCheck = AdbCheck.NotChecked,
 )
 
@@ -110,7 +112,8 @@ class WelcomeViewModel @Inject constructor(
     fun nextStep() = _uiState.update { it.copy(step = (it.step + 1).coerceAtMost(TOTAL_STEPS)) }
     fun prevStep() = _uiState.update { it.copy(step = (it.step - 1).coerceAtLeast(1)) }
 
-    fun startBydMate() {
+    fun startBydMate(openAssistantSetup: Boolean = false) {
+        if (_uiState.value.isLoading) return
         viewModelScope.launch {
             // @ApplicationContext is not localized — resolve status strings via the app-selected language.
             val ctx = appContext.appLocalizedContext()
@@ -145,7 +148,13 @@ class WelcomeViewModel @Inject constructor(
             // Start tracking service
             TrackingService.start(appContext, com.bydmate.app.service.AutostartTrace.TRIGGER_WELCOME)
 
-            _uiState.update { it.copy(isLoading = false, isComplete = true) }
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    isComplete = true,
+                    openAssistantSetup = openAssistantSetup,
+                )
+            }
         }
     }
 

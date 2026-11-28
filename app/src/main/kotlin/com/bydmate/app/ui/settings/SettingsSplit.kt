@@ -20,7 +20,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,17 +35,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.res.stringResource
-import com.bydmate.app.cluster.SteeringWheelKeyService
 import com.bydmate.app.cluster.isFirmwareMediaTrackKey
 import com.bydmate.app.cluster.readSteeringKeyOwners
 import com.bydmate.app.cluster.splitKeyChooserOwner
 import com.bydmate.app.cluster.steeringKeyOwner
 import com.bydmate.app.data.local.entity.RuleEntity
 import com.bydmate.app.ui.automation.steeringKeyOwnerText
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.filterNotNull
 import com.bydmate.app.R
 import com.bydmate.app.ui.components.AppLaunchPickerDialog
 import com.bydmate.app.ui.theme.*
@@ -470,19 +465,6 @@ private fun SplitLaunchBlock(viewModel: SettingsViewModel) {
     }
 }
 
-internal sealed interface LearnUiState {
-    data object Waiting : LearnUiState
-    data class Rejected(val keyCode: Int) : LearnUiState
-    /** Assignable key, but already taken by another feature; [reason] explains which one. */
-    data class Occupied(val keyCode: Int, val reason: String) : LearnUiState
-    data class Captured(val keyCode: Int, val companions: Set<Int> = emptySet()) : LearnUiState
-    data object TimedOut : LearnUiState
-}
-
-/** A capture is occupied when its primary code or any companion the same press sent is taken. */
-internal fun captureOccupiedReason(keyCode: Int, companions: Set<Int>, occupiedReason: (Int) -> String?): String? =
-    occupiedReason(keyCode) ?: companions.firstNotNullOfOrNull(occupiedReason)
-
 /**
  * Learn-the-button dialog. Puts SteeringWheelKeyService into learn mode while open and collects the
  * captured key from its StateFlow (same process). States: Waiting → (Rejected/Occupied loop) →
@@ -501,59 +483,15 @@ internal fun LearnButtonDialog(
     occupiedReason: (Int) -> String? = { null },
     onSaveWithCompanions: ((Int, Set<Int>) -> Unit)? = null,
 ) {
-    var state by remember { mutableStateOf<LearnUiState>(LearnUiState.Waiting) }
-
-    // Clear learn mode AND the captured value on close, so a later reopen can't latch a stale capture.
-    DisposableEffect(Unit) {
-        onDispose {
-            SteeringWheelKeyService.learnMode = false
-            SteeringWheelKeyService.capturedKey.value = null
-        }
-    }
-
-    // Arm capture, then react ONLY to fresh emissions. The StateFlow replays its current value to a
-    // new collector, so we reset it to null first and filterNotNull() drops both that reset and any
-    // stale value left from a previous session — reopening therefore always starts at Waiting.
-    LaunchedEffect(Unit) {
-        SteeringWheelKeyService.capturedKey.value = null
-        SteeringWheelKeyService.learnMode = true
-        SteeringWheelKeyService.capturedKey
-            .filterNotNull()
-            .collect { r ->
-                val occupied = if (r.assignable) captureOccupiedReason(r.keyCode, r.companions, occupiedReason) else null
-                state = when {
-                    !r.assignable -> LearnUiState.Rejected(r.keyCode)
-                    // The service clears learn mode on capture; re-arm so the next press is caught.
-                    occupied != null -> {
-                        SteeringWheelKeyService.learnMode = true
-                        LearnUiState.Occupied(r.keyCode, occupied)
-                    }
-                    else -> {
-                        SteeringWheelKeyService.learnMode = false
-                        LearnUiState.Captured(
-                            r.keyCode, if (onSaveWithCompanions != null) r.companions else emptySet())
-                    }
-                }
-            }
-    }
-
-    // Timeout while still waiting/rejected (no assignable capture yet).
-    LaunchedEffect(state) {
-        if (state.isWaitingForKey()) {
-            delay(10_000)
-            if (state.isWaitingForKey()) {
-                SteeringWheelKeyService.learnMode = false
-                state = LearnUiState.TimedOut
-            }
-        }
-    }
-
-    // "Again": re-arm. The collector above keeps running (keyed on Unit), so just reset + Waiting.
-    val restart = {
-        SteeringWheelKeyService.capturedKey.value = null
-        SteeringWheelKeyService.learnMode = true
-        state = LearnUiState.Waiting
-    }
+    val learner = rememberSteeringKeyLearner(
+        active = true,
+        continuous = false,
+        captureCompanions = onSaveWithCompanions != null,
+        timeoutMs = 10_000L,
+        occupiedReason = occupiedReason,
+    )
+    val state = learner.state
+    val restart = learner.restart
 
     AppAlertDialog(
         onDismissRequest = onDismiss,
@@ -621,7 +559,3 @@ internal fun LearnButtonDialog(
         },
     )
 }
-
-/** True while the dialog is still expecting a key press (nothing accepted yet). */
-private fun LearnUiState.isWaitingForKey(): Boolean =
-    this is LearnUiState.Waiting || this is LearnUiState.Rejected || this is LearnUiState.Occupied

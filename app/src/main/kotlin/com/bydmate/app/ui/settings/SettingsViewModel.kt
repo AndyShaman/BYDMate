@@ -1413,6 +1413,22 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         ttsEngine.speakOffline(PREVIEW_VOICE_TEXT)
     }
 
+    /** Selects the offline voice, switches TTS to offline, and plays the sample line locally. */
+    fun listenOfflineVoice(voiceId: String) {
+        setTtsVoice(voiceId)
+        setTtsSource(TtsRouter.OFFLINE)
+        ttsEngine.speakOffline(PREVIEW_VOICE_TEXT)
+    }
+
+    /** Selects an online TTS source and plays the sample line if the source was accepted. */
+    fun listenOnlineVoice(source: String) {
+        if (source == MINIMAX_SOURCE && !_uiState.value.minimaxKeySet) return
+        setTtsSource(source)
+        if (_uiState.value.ttsSource == source) {
+            ttsEngine.speak(PREVIEW_VOICE_TEXT)
+        }
+    }
+
     // --- Wave N: online TTS source (Gemini via OpenRouter, MiniMax) ---
 
     /**

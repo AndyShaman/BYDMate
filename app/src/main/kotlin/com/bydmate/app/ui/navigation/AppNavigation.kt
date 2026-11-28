@@ -55,7 +55,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.bydmate.app.R
 import androidx.navigation.NavDestination.Companion.hierarchy
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -75,6 +74,7 @@ import com.bydmate.app.ui.settings.DonationReminder
 import com.bydmate.app.ui.settings.SettingsScreen
 import com.bydmate.app.ui.settings.UpdateDialog
 import com.bydmate.app.ui.settings.UpdateState
+import com.bydmate.app.ui.setup.AssistantSetupScreen
 import com.bydmate.app.ui.theme.*
 import com.bydmate.app.ui.trips.TripsScreen
 import com.bydmate.app.ui.welcome.WelcomeScreen
@@ -85,6 +85,7 @@ private val NavBarHeight = 64.dp
 
 // Indicator (24 dp icon + 2 x 4 dp), 4 dp to the label, 2 x 4 dp minimum item padding.
 private val NavBarItemChrome = 40.dp
+private const val ROUTE_ASSISTANT_SETUP = "assistant_setup"
 
 enum class Screen(val route: String, val labelRes: Int, val icon: ImageVector) {
     Dashboard("dashboard", R.string.nav_tab_dashboard, Icons.Outlined.Home),
@@ -208,7 +209,19 @@ fun AppNavigation(
         )
     }
 
-    val isWelcome = currentDestination?.route == "welcome"
+    val hideBottomBar = currentDestination?.route == "welcome" ||
+        currentDestination?.route == ROUTE_ASSISTANT_SETUP
+    // Pop up to Dashboard rather than findStartDestination(): on first launch the graph starts on
+    // "welcome" which is popped on finish, so findStartDestination() misses and piles up duplicates.
+    val switchTab: (String) -> Unit = { route ->
+        navController.navigate(route) {
+            popUpTo(Screen.Dashboard.route) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
     // Grows past NavBarHeight only once a large text size makes the label too tall for it.
     // The bar pads itself by its bottom window inset inside this height, so the inset is added on top.
     val density = LocalDensity.current
@@ -220,7 +233,7 @@ fun AppNavigation(
     Scaffold(
         containerColor = NavyDark,
         bottomBar = {
-            if (!isWelcome) {
+            if (!hideBottomBar) {
                 NavigationBar(
                     modifier = Modifier.height(navBarHeight),
                     containerColor = NavBarBackground
@@ -243,13 +256,7 @@ fun AppNavigation(
                             selected = currentDestination?.hierarchy?.any { it.route == screen.route } == true,
                             onClick = {
                                 Trace.event(TraceArea.USER, "tab", "to" to screen.route)
-                                navController.navigate(screen.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
+                                switchTab(screen.route)
                             },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = AccentGreen,
@@ -271,34 +278,20 @@ fun AppNavigation(
         ) {
             composable("welcome") {
                 WelcomeScreen(
-                    onComplete = {
-                        navController.navigate("dashboard") {
+                    onComplete = { openAssistantSetup ->
+                        navController.navigate(Screen.Dashboard.route) {
                             popUpTo("welcome") { inclusive = true }
+                        }
+                        if (openAssistantSetup) {
+                            switchTab(Screen.Settings.route)
+                            navController.navigate(ROUTE_ASSISTANT_SETUP) { launchSingleTop = true }
                         }
                     }
                 )
             }
             composable(Screen.Dashboard.route) {
-                // Same tab switch as the bottom bar's Settings item.
-                val openSettingsTab = {
-                    navController.navigate(Screen.Settings.route) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
-                        }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                }
-                // The battery card opens the Tech tab, the same switch as its bottom bar item.
-                val openTechTab = {
-                    navController.navigate(Screen.Tech.route) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
-                        }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                }
+                val openSettingsTab = { switchTab(Screen.Settings.route) }
+                val openTechTab = { switchTab(Screen.Tech.route) }
                 DashboardScreen(
                     onOpenTechPanel = openTechTab,
                     onOpenSettings = openSettingsTab,
@@ -323,6 +316,16 @@ fun AppNavigation(
                     onNavigateToAgentChat = { navController.navigate("agent_chat") },
                     onNavigateToVoiceJournal = { navController.navigate("voice_journal") },
                     onNavigateToTariffPeriods = { navController.navigate("tariff_periods") },
+                    onOpenAssistantSetup = {
+                        navController.navigate(ROUTE_ASSISTANT_SETUP) { launchSingleTop = true }
+                    },
+                )
+            }
+            composable(ROUTE_ASSISTANT_SETUP) { entry ->
+                val settingsEntry = remember(entry) { navController.getBackStackEntry(Screen.Settings.route) }
+                AssistantSetupScreen(
+                    settingsVm = hiltViewModel(settingsEntry),
+                    onClose = { navController.popBackStack() },
                 )
             }
             composable("trip_temperature") {

@@ -90,6 +90,7 @@ fun SettingsScreen(
     onNavigateToAgentChat: () -> Unit = {},
     onNavigateToVoiceJournal: () -> Unit = {},
     onNavigateToTariffPeriods: () -> Unit = {},
+    onOpenAssistantSetup: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -187,7 +188,7 @@ fun SettingsScreen(
                         SettingsSection.BATTERY -> BatterySection(state, viewModel, onNavigateToTariffPeriods)
                         SettingsSection.INTEGRATIONS -> IntegrationsSection(state, viewModel)
                         SettingsSection.VOICE -> VoiceSettingsContent(
-                            state, viewModel, onNavigateToVoiceJournal, onNavigateToAgentChat,
+                            state, viewModel, onNavigateToVoiceJournal, onNavigateToAgentChat, onOpenAssistantSetup,
                         )
                         SettingsSection.WIDGET -> WidgetSection()
                         SettingsSection.DISPLAY -> DisplaySection()

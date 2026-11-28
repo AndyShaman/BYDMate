@@ -256,6 +256,9 @@ dependencies {
     implementation(files("libs/sherpa-onnx-static-link-onnxruntime-1.13.3.aar"))
     // tar.bz2 unpack for downloaded piper voice archives
     implementation("org.apache.commons:commons-compress:1.27.1")
+
+    // Pure-Java QR code encoder for phone key-entry and setup links
+    implementation("io.nayuki:qrcodegen:1.8.0")
 }
 
 // Coverage report only — no verification rule, nothing fails on a low number.
