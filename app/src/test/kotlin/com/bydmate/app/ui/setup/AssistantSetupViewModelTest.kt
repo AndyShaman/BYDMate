@@ -380,6 +380,8 @@ class AssistantSetupViewModelTest {
         val port = FakeSettingsPort(
             SettingsUiState(
                 loaded = true,
+                openRouterApiKey = "sk",
+                openRouterModel = "m",
                 ttsSource = "gemini",
                 ttsVoice = "dmitri",
             ),
@@ -387,10 +389,9 @@ class AssistantSetupViewModelTest {
         val vm = buildViewModel(downloads = downloads)
         vm.attach(port)
         advanceUntilIdle() // let attach read the loaded settings before the driver chooses
-        vm.chooseMode(SetupMode.OFFLINE)
-        advanceUntilIdle()
-        vm.next() // -> VOICE
-        advanceUntilIdle()
+        // Online voices exist only in SMART mode: MODE -> CONNECTION -> KEY -> VOICE
+        advanceSteps(vm, 3)
+        assertEquals(SetupStep.VOICE, vm.state.value.step)
 
         vm.next() // -> RECOGNITION
         advanceUntilIdle()
@@ -411,7 +412,7 @@ class AssistantSetupViewModelTest {
         }
         val downloads = buildDownloads(gigaAm = gigaAm)
         val vm = buildViewModel(downloads = downloads)
-        vm.attach(FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "gemini")))
+        vm.attach(FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "offline", ttsVoice = "irina")))
         advanceUntilIdle() // let attach read the loaded settings before the driver chooses
         vm.chooseMode(SetupMode.OFFLINE)
         advanceUntilIdle()
@@ -428,7 +429,7 @@ class AssistantSetupViewModelTest {
         val readyGigaAm = mockk<GigaAmModelManager>(relaxed = true)
         every { readyGigaAm.isReady() } returns true
         val vmReady = buildViewModel(downloads = buildDownloads(gigaAm = readyGigaAm))
-        vmReady.attach(FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "gemini")))
+        vmReady.attach(FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "offline", ttsVoice = "irina")))
         advanceUntilIdle() // let attach read the loaded settings before the driver chooses
         vmReady.chooseMode(SetupMode.OFFLINE)
         advanceUntilIdle()
@@ -442,7 +443,7 @@ class AssistantSetupViewModelTest {
     @Test
     fun `BUTTON enables voice immediately when mic allowed and waits for permission otherwise`() = runTest(testDispatcher) {
         // Allowed on entry
-        val allowedPort = FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "gemini"))
+        val allowedPort = FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "offline", ttsVoice = "irina"))
         val vmAllowed = buildViewModel(micGranted = { true })
         vmAllowed.attach(allowedPort)
         advanceUntilIdle() // let attach read the loaded settings before the driver chooses
@@ -462,7 +463,7 @@ class AssistantSetupViewModelTest {
 
         // Denied on entry, then granted via onMicPermission
         var allowed = false
-        val deniedPort = FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "gemini"))
+        val deniedPort = FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "offline", ttsVoice = "irina"))
         val vmDenied = buildViewModel(micGranted = { allowed })
         vmDenied.attach(deniedPort)
         advanceUntilIdle() // let attach read the loaded settings before the driver chooses
@@ -496,7 +497,8 @@ class AssistantSetupViewModelTest {
                 loaded = true,
                 openRouterApiKey = "sk",
                 openRouterModel = "m",
-                ttsSource = "gemini",
+                ttsSource = "offline",
+                ttsVoice = "irina",
             ),
         )
         val vm = buildViewModel()
@@ -540,7 +542,7 @@ class AssistantSetupViewModelTest {
         )
 
         val vm = buildViewModel(journal = journal)
-        vm.attach(FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "gemini")))
+        vm.attach(FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "offline", ttsVoice = "irina")))
         advanceUntilIdle() // let attach read the loaded settings before the driver chooses
         vm.chooseMode(SetupMode.OFFLINE)
         advanceUntilIdle()
@@ -591,7 +593,7 @@ class AssistantSetupViewModelTest {
     fun `TEST never shows the journal detail of a command without a spoken answer`() = runTest(testDispatcher) {
         val journal = VoiceJournal(file = null)
         val vm = buildViewModel(journal = journal)
-        vm.attach(FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "gemini")))
+        vm.attach(FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "offline", ttsVoice = "irina")))
         advanceUntilIdle()
         vm.chooseMode(SetupMode.OFFLINE)
         nowMs = 2_000L
