@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -67,6 +68,8 @@ fun VoiceChooser(
     onListenOffline: (String) -> Unit,
     onListenOnline: (String) -> Unit,
     modifier: Modifier = Modifier,
+    // Settings pass this so a downloaded local voice can be removed; the wizard leaves it null.
+    onDeleteOffline: ((String) -> Unit)? = null,
 ) {
     val isFemale = agentGender == "f"
     val currentGender = if (isFemale) TtsGender.FEMALE else TtsGender.MALE
@@ -140,13 +143,26 @@ fun VoiceChooser(
                         } else null,
                         trailing = if (ready) {
                             {
-                                VoicePlayButton(
-                                    enabled = true,
-                                    onClick = {
-                                        Trace.event(TraceArea.USER, "setup_voice_listen", "id" to voice.id)
-                                        onListenOffline(voice.id)
-                                    },
-                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    VoicePlayButton(
+                                        enabled = true,
+                                        onClick = {
+                                            Trace.event(TraceArea.USER, "setup_voice_listen", "id" to voice.id)
+                                            onListenOffline(voice.id)
+                                        },
+                                    )
+                                    if (onDeleteOffline != null) {
+                                        VoiceDeleteButton(
+                                            onClick = {
+                                                Trace.event(TraceArea.USER, "settings_voice_delete", "id" to voice.id)
+                                                onDeleteOffline(voice.id)
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         } else null,
                     )
@@ -259,6 +275,23 @@ private fun GenderSegment(
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun VoiceDeleteButton(onClick: () -> Unit) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier
+            .size(48.dp)
+            .border(1.dp, CardBorder, CircleShape),
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Delete,
+            contentDescription = stringResource(R.string.setup_voice_delete_cd),
+            tint = SocRed,
+            modifier = Modifier.size(24.dp),
         )
     }
 }

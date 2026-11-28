@@ -156,7 +156,7 @@ On a hybrid the list has an “l” column. In the “/100” column a trip with
 
 <img src="docs/screenshots/settings.jpg" alt="Settings" width="800">
 
-*Sections: Voice agent, Widget, Display, Split screen, Car and battery, Integrations, Service & Data, App*
+*Sections: Assistant, Widget, Display, Split screen, Car and battery, Integrations, Service & Data, App*
 
 **Split Screen**
 
@@ -381,13 +381,17 @@ The stock BYD voice assistant already works natively in English and Chinese. Bui
 
 ### How to Enable It
 
-1. **Settings → Voice agent**: turn on the **"Voice AI agent"** toggle. *What should happen:* the "Agent name", "Personality" and "Agent gender" fields appear below.
-2. Set a language model key: **Settings → Integrations → AI connections**. We recommend OpenRouter (sign up at openrouter.ai, paid, fractions of a cent per question) with a fast model such as Gemini Flash. There is a free option, z.ai with the glm-4.7-flash model, but it answers noticeably slower. A third option: your own OpenAI-compatible server. *What should happen:* the connection gets a mark that the key is set. You can set up two connections: if the main one fails, the agent switches to the second one by itself.
-3. Go back to **Voice agent** and in the "Testing & debugging" line tap **"Test model"**. *What should happen:* the model name, response time, and a short phrase from the agent appear under the button. If the button is gray, the key was not saved: check it in Integrations. The **"Agent chat (debug)"** button next to it lets you check text replies even before using the microphone.
-4. In the **"Speech recognition"** section tap **"Download (226 MB)"**, preferably over Wi-Fi. *What should happen:* a download percentage appears, and at the end the line changes to **"Model ready"**.
-5. In the **"Button and microphone"** section turn on the **"Voice commands"** toggle and grant the microphone. *What should happen:* the current steering-wheel button shows up below. On Leopard 3 it is already assigned, on other cars tap **"Assign button"** and press a button on the wheel once.
-6. Press the wheel button and say "Сколько заряда?" (How much charge is left?). *What should happen:* a "Listening" pill appears, a short beep follows the phrase, and an answer comes a second or two later.
-7. TTS is optional: in the **"Agent replies"** section, turn on the "Speak agent replies aloud" toggle and download a voice (a regular one is 18-21 MB, or the improved Mark or Sofia share a 145 MB download). *What should happen:* the agent starts answering out loud; without TTS the answer stays as text on the screen.
+The easiest way is the setup wizard: it walks you step by step to a working assistant.
+
+1. Open **Settings → Assistant** and tap **"Set up again"**. On first launch the last welcome step offers the same: the **"Set up assistant"** button. *What should happen:* the wizard opens, the list of steps on the left, the current step on the right.
+2. **Mode.** "Car commands only" works offline and for free. "Smart assistant" understands any phrase and answers questions, it needs a key and internet.
+3. **Connection and key.** We recommend OpenRouter (sign up at openrouter.ai, paid, fractions of a cent per question). There is also Google direct with a free daily limit, but it does not work in every country: where Google closed access, the key will not connect. A third option: your own connection to an OpenAI-compatible server (address, key and model). You can paste or type the key right in the car, or send it from your phone: scan the QR code on the screen, the phone must be on the same Wi-Fi network. *What should happen:* after "Check" you see "Key works".
+4. **Voice.** A "Male / Female" switch, offline voices on the left (downloaded once), online voices on the right. The button next to a voice plays a sample.
+5. **Speech recognition.** The 226 MB model is downloaded once, Wi-Fi is better. You can move on, the download continues by itself.
+6. **Button.** Allow the microphone and press the wheel button you will use to call the assistant. On Leopard 3 the voice button is already assigned.
+7. **Test.** Press the wheel button and say "Какой заряд батареи?" ("What is the battery charge?"). *What should happen:* the screen shows what the assistant heard and its answer.
+
+Any wizard setting can also be changed without it: in **Settings → Assistant** the "Connection", "Voice" and "Button" tiles open their own pages. On the "Connection" page you can also pick a fallback model: if the main one fails, the agent switches to it by itself. Rare settings live under **"More"**: model test and a text chat with the agent to check it without the microphone, the voice journal, disabling BYD's built-in assistant.
 
 <img src="docs/screenshots/settings-voice.jpg" alt="Settings → Voice agent: agent, name, personality, voice" width="800">
 
@@ -417,7 +421,7 @@ The agent has over 30 tools. Example phrases:
 **Navigation and places**
 - "Поехали домой" (Let's go home), "Поехали на работу" (Let's go to work), "Поехали на дачу" (Let's go to the dacha) (saved places). On "поехали" (let's go) the assistant taps "Go" in Yandex Navigator by itself, on "построй маршрут домой" (build a route home) it only builds the route
 - With split screen on, the assistant first collapses it, builds the route, and puts the panes back: otherwise the firmware recreates the Navigator and the route is lost. Requires the BYDMate accessibility service to be on
-- Say "в картах" (in Maps): "поехали домой в картах" (let's go home in Maps), "найди заправку в яндекс картах" (find a gas station in Yandex Maps); the route, search, or point display go to Yandex Maps, without these words the route goes to the navigator chosen in the "Navigator for routes" setting (Settings → Voice agent → Agent), Yandex Navigator by default; 2GIS, Yandex Maps and Waze are the other choices
+- Say "в картах" (in Maps): "поехали домой в картах" (let's go home in Maps), "найди заправку в яндекс картах" (find a gas station in Yandex Maps); the route, search, or point display go to Yandex Maps, without these words the route goes to the navigator chosen in the "Navigator for routes" setting (Settings → Assistant), Yandex Navigator by default; 2GIS, Yandex Maps and Waze are the other choices
 - "Найди зарядки рядом" (Find charging stations nearby)
 - "Хватит ли заряда до Казани?" (Is there enough charge to reach Kazan?), "Сколько ехать до аэропорта?" (How long to the airport?)
 - "Запомни это место как дача" (Remember this place as dacha), "Какие места сохранены?" (What places are saved?)
@@ -438,7 +442,6 @@ The agent has over 30 tools. Example phrases:
 - "Поищи в интернете, когда выйдет обновление DiLink" (Search the web for when the DiLink update comes out)
 
 **Calls, sentry and system**
-- "Позвони Ивану" (Call Ivan) (calls a contact from the phone book by name, needs contacts access: Settings → Voice agent → "Contacts access"). Before the call the agent shows a confirmation window
 - "Где я?" (Where am I?) (the nearest towns and the distance to them)
 - "Поставь на охрану" (Arm the car), "Сними с охраны" (Disarm the car) (BYD sentry mode). Before disarming the agent shows a confirmation window
 - "Включи точку доступа" (Turn on the hotspot), "Выключи раздачу" (Turn off internet sharing) (sharing the internet from the car)
@@ -509,9 +512,9 @@ The English offline commands were removed, the list is Russian only. The app's i
 | Key | Required | Why |
 |------|------------|-------|
 | OpenRouter | Any one LLM key is enough; OpenRouter is recommended for speed | The agent's brain. Fast models (Gemini Flash, for example) answer almost instantly, price: fractions of a cent per request |
-| z.ai | Free alternative | The agent's brain, glm-4.7-flash model, free but noticeably slower |
+| Google | Alternative | The agent's brain directly through Google, with a free daily limit. Does not work in every country: where Google closed access, the key will not connect |
 | Your own server | Alternative | Any OpenAI-compatible endpoint: URL, key, model |
-| Exa | No | Better web search. Without it, "search the web" runs through the LLM provider's built-in search |
+| Exa | No | Better web search. Without it, "search the web" runs through OpenRouter's built-in search; Google direct and your own connection have no built-in search, they need Exa |
 | MiniMax | No | Only for the MiniMax online voice, does not affect the agent |
 
 All keys are entered in the app and stored locally, there are none in the code or in the secrets repository.
@@ -540,16 +543,14 @@ About volume: agent replies go through BYD's own voice channel (the same one nat
 The agent works in three steps, and delay builds up at each one.
 
 1. **Speech to text.** Entirely on the device, no network. Speed depends on the head unit's processor.
-2. **Understanding the phrase.** Phrases from the built-in list run almost instantly. Everything else goes to the language model: however long it thinks, plus the ping to the provider. This is the main source of delay. Gemini Flash through OpenRouter answers in a fraction of a second, the free glm-4.7-flash is noticeably slower.
+2. **Understanding the phrase.** Phrases from the built-in list run almost instantly. Everything else goes to the language model: however long it thinks, plus the ping to the provider. This is the main source of delay. Gemini Flash through OpenRouter answers in a fraction of a second.
 3. **Speaking the answer.** Offline voices are light and fast, but still take some time. Online voices are slower: they depend on ping too.
 
 If you need maximum speed, turn off the "Speak agent replies aloud" toggle. There will be no TTS, the reply stays as text on the screen, and only the first two steps run. Quick commands run without internet either way.
 
 ### More Settings
 
-- **"Close the agent after a completed command"** ("Button and microphone" section): after a completed command or answer the agent closes by itself. If the agent asked a question, it waits for the answer.
-- **"Own phrases for commands"**: your own words for the built-in offline commands. Your phrase works only when said in full, and then it wins over the built-in command.
-- **"Contacts access"**: needed to call a contact by name.
+- **"Close the agent after a completed command"** (Settings → Assistant → More): after a completed command or answer the agent closes by itself. If the agent asked a question, it waits for the answer.
 
 ### Agent Personality
 
@@ -559,12 +560,12 @@ In Settings you pick one of three response personalities (Navigator by default) 
 
 - Microphone audio never leaves the car: speech recognition is entirely offline.
 - Only text goes to the cloud (to the LLM provider): your phrase and the data the agent fetched with its tools to answer it.
-- The voice journal (the last 50 recognitions with their outcomes, for self-diagnosis) is stored only on the head unit and survives restarts. It ends up in the log recording file: what the head unit heard, what command it became, and why it was declined. Journal screen: Settings → Voice agent → "Voice journal", it shows how a phrase was recognized, where it went, and how it ended.
+- The voice journal (the last 50 recognitions with their outcomes, for self-diagnosis) is stored only on the head unit and survives restarts. It ends up in the log recording file: what the head unit heard, what command it became, and why it was declined. Journal screen: Settings → Assistant → More → "Voice journal", it shows how a phrase was recognized, where it went, and how it ended.
 - To check the agent without a microphone there is a text chat (a debug screen in Settings).
 
 ### Turning Off BYD's Built-In Assistant
 
-At the bottom of the "Voice agent" section there is the "Disable built-in voice assistant" toggle: it disables BYD's built-in voice assistant, so it does not wake up alongside the agent. The Shortcuts app (quick commands) disappears together with the assistant, it is part of it. Fully reversible: turn the toggle off and reboot the head unit, both come back. Applies after a reboot (both turning it on and off). Off by default.
+At the bottom of Settings → Assistant → More there is the "Disable built-in voice assistant" toggle: it disables BYD's built-in voice assistant, so it does not wake up alongside the agent. The Shortcuts app (quick commands) disappears together with the assistant, it is part of it. Fully reversible: turn the toggle off and reboot the head unit, both come back. Applies after a reboot (both turning it on and off). Off by default.
 
 The stock assistant is disabled in the car's system, so turn this toggle off before uninstalling BYDMate, otherwise the stock assistant stays disabled. How to bring the stock assistant back if BYDMate is already uninstalled: install BYDMate again, turn the toggle off, and restart the head unit.
 
@@ -577,7 +578,7 @@ The stock assistant is disabled in the car's system, so turn this toggle off bef
 
 ### Memory About the Driver
 
-Tell the agent your name or what you usually prefer, and it remembers this between conversations. Saying "Забудь ..." ("Forget ...") removes one fact. The list of facts and the "Forget everything" button: Settings → Voice agent → Agent. Facts are stored only on the head unit and only go out in the request to the language model you chose.
+Tell the agent your name or what you usually prefer, and it remembers this between conversations. Saying "Забудь ..." ("Forget ...") removes one fact. The list of facts and the "Forget everything" button: Settings → Assistant, the "Driver memory" block. Facts are stored only on the head unit and only go out in the request to the language model you chose.
 
 ---
 
@@ -812,7 +813,7 @@ Everything is in **Settings → Service & Data → Data → "Configuration"**.
 3. In the "What to restore" window, check the parts you need. Parts that are not in the archive cannot be picked. Unchecked parts stay as they are.
 4. Tap **"Restore"**. The chosen data is replaced with the archive's contents, and the app restarts.
 
-**On a clean install** it works the same way: install BYDMate, put the archive in Download, and restore it. The app restores the permission to draw over other apps by itself, if ADB works. What is left to do by hand is shown in one "After restore" window: microphone, contacts, the speech recognition model, the TTS voice, a head-unit reboot. There are "Allow" and "Download" buttons next to the items.
+**On a clean install** it works the same way: install BYDMate, put the archive in Download, and restore it. The app restores the permission to draw over other apps by itself, if ADB works. What is left to do by hand is shown in one "After restore" window: microphone, the speech recognition model, the TTS voice, a head-unit reboot. There are "Allow" and "Download" buttons next to the items.
 
 ### Auto-Save
 
@@ -1087,8 +1088,8 @@ autoservice (command writes) ←  AutomationEngine   ←  Rules (Room DB)
 
 | Feature | Destination | What is sent | When active |
 |---|---|---|---|
-| Voice agent (LLM) | OpenRouter / z.ai / your own server | command text, vehicle state (SOC, climate, etc.), GPS coordinates for navigation requests | only after setting up a provider |
-| Agent web search | Exa / z.ai / OpenRouter | search query text | a key is entered and the agent called the tool |
+| Voice agent (LLM) | OpenRouter / Google / your own server | command text, vehicle state (SOC, climate, etc.), GPS coordinates for navigation requests | only after setting up a provider |
+| Agent web search | Exa / OpenRouter | search query text | a key is entered and the agent called the tool |
 | Weather (agent) | Open-Meteo | GPS coordinates or a place name (geocoding) | the agent called the tool |
 | Charging stations (agent) | Overpass (overpass-api.de, overpass.openstreetmap.fr); for Belarus also beta.by and Malanka | GPS coordinates go to Overpass; from beta.by and Malanka the common station list is downloaded, coordinates do not go there | the agent called the tool |
 | "Where am I" (agent) | Overpass; if it does not answer, Nominatim (nominatim.openstreetmap.org) | GPS coordinates | the agent called the tool |
@@ -1150,7 +1151,7 @@ If you used earlier versions and installed D+, you can remove it from DiLink onc
 ### 4. First Launch
 
 1. Open BYDMate, a first-run wizard with four steps appears: app language, battery and tariffs, ADB check, autostart.
-2. Grant **location** and **storage** permissions. As you turn features on, the app asks for more: microphone for the voice agent, camera for blind-spot cameras, contacts for calling by name, drawing over other apps for the widget and notifications, and usage access to detect the active app. The app grants itself notification access over ADB: with it, the app learns which music is playing (track on the cluster) and reads turn hints from the Yandex Navigator and Yandex Maps notification (HUD). BYDMate does not read or store notifications from other apps. BYDMate's persistent notification in the shade cannot be removed (Android requires it to run in the background), but it can be made silent: Settings → Service & Data → "Quiet tracking notification".
+2. Grant **location** and **storage** permissions. As you turn features on, the app asks for more: microphone for the voice agent, camera for blind-spot cameras, drawing over other apps for the widget and notifications, and usage access to detect the active app. The app grants itself notification access over ADB: with it, the app learns which music is playing (track on the cluster) and reads turn hints from the Yandex Navigator and Yandex Maps notification (HUD). BYDMate does not read or store notifications from other apps. BYDMate's persistent notification in the shade cannot be removed (Android requires it to run in the background), but it can be made silent: Settings → Service & Data → "Quiet tracking notification".
 3. Set your **electricity tariffs** (for figuring trip cost). You can change them retroactively later, see [Tariffs and Cost](#tariffs-and-cost)
 
 ### 5. Background Work
@@ -1386,9 +1387,9 @@ Common cases:
 - **Split screen or projection to cluster does not work**: reboot the head unit (step 1).
 - **A command runs but the car does not react** (windows, sunroof, climate): your model most likely has a different command catalog, send logs and the fid catalog (steps 2-4).
 - **Something broke after an update**: reboot the head unit; if that does not help, send logs.
-- **The "Test model" button is gray, or the reply is an error**: the language model key was not saved, or the server does not answer, check it in Settings → Integrations → AI connections.
-- **The wheel button does not react**: assign it again (Settings → Voice agent → "Assign button") and check that BYDMate's accessibility service has permission.
-- **The agent replies with text, not voice**: turn on the "Speak agent replies" toggle and download a voice (the "Agent replies" section).
+- **The "Test model" button is gray, or the reply is an error**: the language model key was not saved, or the server does not answer, check it in Settings → Assistant → Connection. The button itself is under "More".
+- **The wheel button does not react**: assign it again (Settings → Assistant → Button) and check that BYDMate's accessibility service has permission.
+- **The agent replies with text, not voice**: turn on the "Speak agent replies" toggle and download a voice (Settings → Assistant → Voice).
 - **The agent's voice is barely audible**: it goes through the system Voice channel, its volume is set separately from the music, use the volume buttons during the reply or the car's sound settings.
 - **"Test model" passes, but the agent declines mid-conversation**: send logs in an Issue and note which connection and which model are selected.
 

@@ -506,7 +506,7 @@
     <string name="automation_trigger_steering_key_single">адно націсканне</string>
     <string name="automation_trigger_steering_key_double">падвойнае націсканне</string>
     <string name="automation_steering_key_occupied_projection">Гэтая клавіша ўключае навігацыю на прыборнай панэлі. Вызваліце яе ў Наладах, раздзел Дысплей, або выберыце іншую.</string>
-    <string name="automation_steering_key_occupied_voice">Гэтая клавіша выклікае галасавога памочніка BYDMate. Змяніце клавішу ў Наладах, раздзел Голас-агент, або выберыце іншую.</string>
+    <string name="automation_steering_key_occupied_voice">Гэтая клавіша выклікае галасавога памочніка BYDMate. Змяніце клавішу ў Наладах, раздзел Памочнік, або выберыце іншую.</string>
     <string name="automation_steering_key_occupied_knob">Націсканне кола занята функцыяй play/pause. Выключыце яе ў Наладах, раздзел Дысплей, або выберыце іншую клавішу.</string>
     <string name="automation_steering_key_occupied_split">Гэтая клавіша пераключае падзел экрана. Вызваліце яе ў Наладах, раздзел Падзел экрана, або выберыце іншую.</string>
     <string name="automation_trigger_type_voice">Голас</string>
@@ -1369,17 +1369,14 @@
     <string name="drive_mode_failed">Не ўдалося змяніць рэжым руху</string>
 
     <!-- Voice control (Phase 0) -->
-    <string name="settings_section_voice_agent">Голас-агент</string>
-    <string name="settings_voice_button_mic_header">Кнопка і мікрафон</string>
-    <string name="settings_voice_enable_label">Галасавыя каманды</string>
-    <string name="settings_voice_enable_description">Каманды кнопкай руля без інтэрнэту</string>
+    <string name="settings_section_voice_agent">Памочнік</string>
     <string name="settings_voice_close_after_command_label">Закрываць агента пасля выкананай каманды</string>
     <string name="settings_voice_close_after_command_description">Пасля выкананай каманды або адказу агент закрыецца сам. Калі агент задаў пытанне, ён дачакаецца адказу.</string>
     <string name="settings_voice_model_downloading">Загрузка… %1$d%%</string>
     <string name="settings_voice_model_unpacking">Распакоўка… %1$d%%</string>
     <string name="voice_listening">Слухаю</string>
     <string name="voice_thinking">Думаю</string>
-    <string name="voice_error_model_missing">Галасавая мадэль не загружана. Спампуйце яе ў Наладах, раздзел Голас-агент.</string>
+    <string name="voice_error_model_missing">Галасавая мадэль не загружана. Спампуйце яе ў Наладах, раздзел Памочнік.</string>
     <string name="voice_block_park_required">Патрэбны паркінг</string>
 
     <!-- GigaAM v3: free-form Russian speech recognition (offline) -->
@@ -1390,8 +1387,6 @@
     <string name="settings_asr_gigaam_download_failed">Не ўдалося спампаваць мадэль</string>
     <string name="settings_asr_gigaam_no_space">Недастаткова месца: патрэбна %1$d МБ, вольна %2$d МБ</string>
 
-    <string name="settings_voice_button_label">Прызначыць кнопку</string>
-    <string name="settings_voice_button_current">Бягучая: %1$s</string>
     <string name="settings_voice_a11y_hint">Запуск кнопкай руля патрабуе службы спецыяльных магчымасцей (уключаецца аўтаматычна ў раздзеле Дысплей).</string>
 
     <!-- Voice journal: debug screen with the last voice sessions -->
@@ -1404,10 +1399,8 @@
     <string name="voice_journal_timing">Распазнана за %1$d мс, выканана за %2$d мс</string>
 
     <!-- TTS: offline synthesis of agent replies (Phase 2) -->
-    <string name="settings_tts_header">Адказы агента</string>
     <string name="settings_tts_toggle">Агучваць адказы агента</string>
     <string name="settings_tts_subtitle">Агент адказвае ўголас, працуе без інтэрнэту.</string>
-    <string name="settings_tts_model_delete">Выдаліць</string>
     <string name="settings_tts_download_failed">Не ўдалося спампаваць голас</string>
     <string name="settings_voice_volume_hint">Гучнасць адказаў рэгулюецца сістэмным каналам Voice: кнопкі гучнасці на рулі ці Налады гуку машыны</string>
     <string name="settings_tts_voice_irina">Irina</string>
@@ -1416,37 +1409,22 @@
     <string name="settings_tts_voice_alena">Алена</string>
     <string name="settings_tts_voice_mark">Марк</string>
     <string name="settings_tts_voice_sofia">Соф\'я</string>
-    <string name="settings_tts_voice_local_badge">Лакальна</string>
-    <string name="settings_tts_voice_ready">Спампаваны</string>
-    <string name="settings_tts_voice_download_label">Спампаваць · %1$d МБ</string>
-    <string name="settings_tts_voice_locked_hint">Спачатку спампуйце голас</string>
-    <string name="settings_tts_voice_desc_piper">Класічны сінтэз, эканомны</string>
-    <string name="settings_tts_voice_desc_vits">Больш натуральнае гучанне</string>
-    <string name="settings_tts_voice_desc_supertonic">Новы рухавік, самае натуральнае гучанне</string>
 
     <!-- TTS: online voices (Wave N) -->
-    <string name="settings_tts_voice_online_gemini_desc">Жывы рускі · пачатак адказу крыху пазней за лакальны</string>
-    <string name="settings_tts_voice_online_gemini_badge">ключ OpenRouter</string>
-    <string name="settings_tts_voice_online_minimax_desc">Жывы рускі · пачатак адказу крыху пазней за лакальны</string>
-    <string name="settings_tts_voice_online_minimax_badge">патрэбны ключ MiniMax</string>
-    <string name="settings_tts_online_fallback_hint">Анлайн-галасы: патрэбна сетка; калі сэрвіс не адказаў, адказ прагучыць лакальным голасам</string>
     <string name="tts_online_failed_policy">Анлайн-голас недаступны: запыт адхілены наладамі прыватнасці ў акаўнце OpenRouter (openrouter.ai/settings/privacy).</string>
     <string name="tts_online_failed_other">Анлайн-голас не адказаў.</string>
     <string name="tts_online_failed_spoken_local">Адказваю лакальным голасам.</string>
     <string name="tts_online_failed_silent">Лакальны голас недаступны, адказ толькі на экране.</string>
 
     <!-- TTS: keys for online voices (Wave N) -->
-    <string name="settings_tts_keys_header">Ключы для анлайн-галасоў</string>
-    <string name="settings_tts_keys_openrouter_hint">Ключ і мадэль бяруцца з раздзела «Інтэграцыі» → «AI падключэнні».</string>
+    <string name="settings_tts_keys_openrouter_hint">Для анлайн-голасу Gemini патрэбны ключ OpenRouter. Задайце яго на старонцы «Падключэнне».</string>
     <string name="settings_minimax_provider_label">Правайдар</string>
     <string name="settings_minimax_provider_official">Афіцыйны</string>
     <string name="settings_minimax_provider_fal">fal.ai</string>
     <string name="settings_minimax_provider_replicate">Replicate</string>
     <string name="settings_minimax_price_hint">$0.06 за 1000 знакаў · афіцыйны - самы хуткі старт</string>
-    <string name="settings_minimax_key_saved_placeholder">Ключ захаваны</string>
 
     <!-- Voice tuning: speed/liveliness sliders + preview (local voices only) -->
-    <string name="settings_tts_tuning_header">Налады лакальнага голасу</string>
     <string name="settings_tts_rate_label">Хуткасць маўлення</string>
     <string name="settings_tts_rate_hint">Улева - павольней і разборлівей, управа - хутчэй</string>
     <string name="settings_tts_liveliness_label">Жывасць інтанацыі</string>
@@ -1454,17 +1432,14 @@
     <string name="settings_tts_preview_button">Праслухаць прыклад</string>
 
     <!-- Agent identity: name + persona + gender -->
-    <string name="settings_agent_section_header">Агент</string>
     <string name="settings_agent_name_label">Імя агента</string>
     <string name="settings_agent_name_hint">Напрыклад: Лео. Лепш 2-3 склады, выразнае слова</string>
     <string name="settings_agent_persona_label">Характар</string>
     <string name="settings_persona_snarky">Едкі напарнік</string>
     <string name="settings_persona_navigator">Штурман</string>
     <string name="settings_persona_engineer">Бартінжынер</string>
-    <string name="settings_agent_gender_label">Пол агента</string>
     <string name="settings_agent_gender_male">Мужчынскі</string>
     <string name="settings_agent_gender_female">Жаночы</string>
-    <string name="settings_agent_gender_hint">Дзейнічае на ўсе галасы: у кожнай крыніцы ёсць мужчынскі і жаночы варыянт</string>
     <string name="settings_route_navigator_label">Навігатар для маршрутаў</string>
     <string name="settings_route_navigator_yandex">Яндэкс Навігатар</string>
     <string name="settings_route_navigator_dgis">2ГІС</string>
@@ -1478,14 +1453,13 @@
     <string name="settings_agent_memory_forget_one">Забыць</string>
 
     <!-- Voice agent (Phase 1) -->
-    <string name="agent_enable_title">Галасавы AI-агент</string>
-    <string name="agent_enable_desc">Адказвае сваімі словамі на складаныя пытанні і каманды. Патрэбны ключ: задайце яго ў раздзеле «Інтэграцыі».</string>
-    <string name="agent_model_shared_caption">Ключ OpenRouter і мадэль для агента наладжваюцца ў раздзеле Інтэграцыі</string>
+    <string name="agent_enable_desc">З інтэрнэтам адказвае на любыя пытанні сваімі словамі. Без яго працуюць толькі каманды машыне.</string>
+    <string name="agent_model_shared_caption">Ключ і мадэль наладжваюцца на старонцы «Падключэнне» раздзела «Памочнік».</string>
     <string name="agent_chat_open">Чат з агентам (адладка)</string>
     <string name="agent_test_model_button">Тэст мадэлі</string>
     <string name="agent_test_model_running">Праверка мадэлі...</string>
     <string name="agent_test_model_result">%1$s: адказ за %2$.1f с - \"%3$s\"</string>
-    <string name="agent_test_model_disabled">Спачатку ўключыце агента і задайце ключ у раздзеле «Інтэграцыі».</string>
+    <string name="agent_test_model_disabled">Спачатку ўключыце разумнага памочніка і задайце ключ на старонцы «Падключэнне».</string>
     <string name="agent_exa_api_key_label">Exa API Key (вэб-пошук)</string>
 
     <!-- Voice agent (Wave J): multi-provider LLM connections -->
@@ -1493,9 +1467,7 @@
     <string name="settings_conn_check_ok">Мадэль адказала за %1$.1f с</string>
 
     <!-- Wave J: AI connections -->
-    <string name="settings_ai_connections_header">AI падключэнні</string>
     <string name="settings_conn_custom_title">Сваё падключэнне</string>
-    <string name="settings_conn_configured">Наладжана</string>
     <string name="settings_conn_api_key_label">API ключ</string>
     <string name="settings_conn_name_label">Назва</string>
     <string name="settings_conn_base_url_label">Base URL</string>
@@ -1516,7 +1488,6 @@
     <string name="settings_preset_hint_nanogpt">Падпіска 8$ у месяц, аплата крыптой.</string>
     <string name="settings_preset_hint_deepseek" formatted="false">Аплата па факце, зніжка 50% ноччу па Маскве.</string>
     <string name="settings_preset_hint_mistral">Бясплатна з верыфікацыяй тэлефона.</string>
-    <string name="settings_models_header">Выбар мадэляў</string>
     <string name="settings_model_primary">Асноўная мадэль</string>
     <string name="settings_model_fallback">Рэзервовая мадэль</string>
     <string name="settings_model_none">Няма</string>
@@ -2546,9 +2517,10 @@
     <string name="setup_voice_gemini_meta">ключ OpenRouter</string>
     <string name="setup_voice_minimax_meta">свой ключ MiniMax</string>
     <string name="setup_voice_listen_cd">Праслухаць</string>
+    <string name="setup_voice_delete_cd">Выдаліць голас</string>
     <string name="setup_voice_offline_fallback">Няма сеткі: адказ прагучыць голасам без інтэрнэту.</string>
     <string name="setup_voice_download_failed">Не ўдалося спампаваць</string>
-    <string name="setup_asr_desc">Мадэль распазнавання рускай і англійскай мовы, 240 МБ. Спампоўваецца адзін раз.</string>
+    <string name="setup_asr_desc">Мадэль распазнавання рускай мовы, 226 МБ. Спампоўваецца адзін раз.</string>
     <string name="setup_asr_background_hint">Можна ісці далей: спампоўванне працягнецца само.</string>
     <string name="setup_asr_done">Гатова</string>
     <string name="setup_asr_retry">Паўтарыць</string>
@@ -2559,12 +2531,47 @@
     <string name="setup_btn_mic_allow">Дазволіць</string>
     <string name="setup_test_say_heading">Скажыце</string>
     <string name="setup_test_sample_phrase">«Які зарад батарэі?»</string>
-    <string name="setup_test_waiting">Націсніце кнопку на рулі і скажыце фразу.</string>
     <string name="setup_test_heard_heading">Памочнік пачуў</string>
     <string name="setup_test_ok">Працуе!</string>
     <string name="setup_test_answer_quoted">«%1$s»</string>
     <string name="setup_test_failed_generic">Не атрымалася. Націсніце кнопку і скажыце яшчэ раз.</string>
-    <string name="settings_open_assistant_setup">Наладзіць памочніка</string>
     <string name="welcome_finish_done">Гатова</string>
     <string name="welcome_setup_assistant">Наладзіць памочніка</string>
+
+    <!-- Assistant settings pages & custom currency -->
+    <string name="settings_assistant_status_on">Памочнік уключаны</string>
+    <string name="settings_assistant_status_off">Памочнік выключаны</string>
+    <string name="settings_assistant_setup_again">Наладзіць наноў</string>
+    <string name="settings_assistant_key_checked_today">Ключ правераны сёння а %1$s</string>
+    <string name="settings_assistant_key_checked_date">Ключ правераны %1$s</string>
+    <string name="settings_assistant_key_failed">Ключ не прайшоў праверку</string>
+    <string name="settings_assistant_key_unchecked">Ключ не правераны</string>
+    <string name="settings_assistant_works_offline">Працуе без інтэрнэту</string>
+    <string name="settings_assistant_tile_change">Змяніць ›</string>
+    <string name="settings_assistant_tile_offline">Без інтэрнэту</string>
+    <string name="settings_assistant_voice_offline_sub">без інтэрнэту</string>
+    <string name="settings_assistant_voice_online_sub">з інтэрнэтам</string>
+    <string name="settings_assistant_voice_off">Выключаны</string>
+    <string name="settings_assistant_persona_header">Характар і імя</string>
+    <string name="settings_assistant_more_title">Дадаткова</string>
+    <string name="settings_assistant_more_hint">распазнаванне, журнал, чат, штатны памочнік BYD</string>
+    <string name="settings_conn_key_not_set">Ключ не зададзены</string>
+    <string name="settings_conn_custom_empty">Не наладжана. Адрас сервера, ключ і мадэль.</string>
+    <string name="settings_conn_status_ok_today">працуе, правераны сёння а %1$s</string>
+    <string name="settings_conn_status_ok_date">працуе, правераны %1$s</string>
+    <string name="settings_conn_status_failed">не прайшоў праверку</string>
+    <string name="settings_conn_status_unchecked">не правераны</string>
+    <string name="settings_conn_from_phone">З тэлефона</string>
+    <string name="settings_conn_enter_key">Увесці ключ</string>
+    <string name="settings_conn_configure">Наладзіць</string>
+    <string name="settings_conn_delete_key">Выдаліць ключ</string>
+    <string name="settings_conn_open_connection">Падключэнне</string>
+    <string name="settings_conn_model_section">Мадэль</string>
+    <string name="settings_btn_assign_other">Прызначыць іншую</string>
+    <string name="settings_btn_assign_hint">Пасля «Прызначыць іншую» націсніце патрэбную кнопку на рулі.</string>
+    <string name="settings_currency_custom_item">Свая валюта…</string>
+    <string name="settings_currency_custom_title">Свая валюта</string>
+    <string name="settings_currency_custom_hint">Як паказваць у цане</string>
+    <string name="settings_currency_custom_example">Прыклад: 0,45 %1$s за кВт·г</string>
+    <string name="settings_currency_custom_save">Захаваць</string>
 </resources>

@@ -63,8 +63,8 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bydmate.app.data.autoservice.AdbRestoreManager
-import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.ui.components.AdbEnableSteps
+import com.bydmate.app.ui.settings.CurrencyPicker
 import com.bydmate.app.ui.theme.*
 import com.bydmate.app.util.APP_LANGUAGES
 
@@ -168,18 +168,13 @@ private fun TariffStep(state: WelcomeUiState, viewModel: WelcomeViewModel) {
             }
 
             SectionCard(stringResource(R.string.settings_app_currency_label)) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.horizontalScroll(rememberScrollState())
-                ) {
-                    SettingsRepository.CURRENCIES.forEach { currency ->
-                        WelcomeChip(
-                            label = currency.code,
-                            selected = state.currency == currency.code,
-                            onClick = { viewModel.setCurrency(currency.code) }
-                        )
-                    }
-                }
+                CurrencyPicker(
+                    currencyCode = state.currency,
+                    currencySymbol = state.currencySymbol,
+                    onSelectCurrency = { viewModel.setCurrency(it) },
+                    onSaveCustomCurrency = { viewModel.setCustomCurrency(it) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
 

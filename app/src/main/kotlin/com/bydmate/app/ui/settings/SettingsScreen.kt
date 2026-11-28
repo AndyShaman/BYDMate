@@ -178,10 +178,11 @@ fun SettingsScreen(
                 colors = CardDefaults.cardColors(containerColor = CardSurface),
                 modifier = Modifier.weight(1f).fillMaxSize(),
             ) {
+                val paneScrollState = rememberScrollState()
                 Column(
                     modifier = Modifier
                         .padding(20.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScroll(paneScrollState),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     when (safeSelected) {
@@ -189,6 +190,7 @@ fun SettingsScreen(
                         SettingsSection.INTEGRATIONS -> IntegrationsSection(state, viewModel)
                         SettingsSection.VOICE -> VoiceSettingsContent(
                             state, viewModel, onNavigateToVoiceJournal, onNavigateToAgentChat, onOpenAssistantSetup,
+                            paneScrollState = paneScrollState,
                         )
                         SettingsSection.WIDGET -> WidgetSection()
                         SettingsSection.DISPLAY -> DisplaySection()

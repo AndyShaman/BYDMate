@@ -402,7 +402,7 @@
     <string name="automation_trigger_steering_key_single">单击</string>
     <string name="automation_trigger_steering_key_double">双击</string>
     <string name="automation_steering_key_occupied_projection">该按键用于开启仪表盘导航。请在设置的显示部分释放该按键，或选择其他按键。</string>
-    <string name="automation_steering_key_occupied_voice">该按键用于呼出 BYDMate 语音助手。请在设置的语音智能体部分更改按键，或选择其他按键。</string>
+    <string name="automation_steering_key_occupied_voice">该按键用于呼出 BYDMate 语音助手。请在设置的助手部分更改按键，或选择其他按键。</string>
     <string name="automation_steering_key_occupied_knob">旋钮按下已被播放/暂停功能占用。请在设置的显示部分关闭该功能，或选择其他按键。</string>
     <string name="automation_steering_key_occupied_split">该按键用于切换分屏。请在设置的分屏部分释放该按键，或选择其他按键。</string>
     <string name="automation_trigger_type_voice">语音</string>
@@ -1334,17 +1334,14 @@
     <string name="drive_mode_failed">无法切换驾驶模式</string>
 
     <!-- Voice control (Phase 0) -->
-    <string name="settings_section_voice_agent">语音智能体</string>
-    <string name="settings_voice_button_mic_header">按键与麦克风</string>
-    <string name="settings_voice_enable_label">语音指令</string>
-    <string name="settings_voice_enable_description">方向盘按键离线语音控制</string>
+    <string name="settings_section_voice_agent">助手</string>
     <string name="settings_voice_close_after_command_label">命令执行后关闭助手</string>
     <string name="settings_voice_close_after_command_description">命令执行完或回答后，助手会自动关闭。如果助手提出了问题，会等待你的回答。</string>
     <string name="settings_voice_model_downloading">下载中… %1$d%%</string>
     <string name="settings_voice_model_unpacking">解压中… %1$d%%</string>
     <string name="voice_listening">聆听中</string>
     <string name="voice_thinking">思考中</string>
-    <string name="voice_error_model_missing">语音模型尚未下载。请在设置的语音助手部分下载。</string>
+    <string name="voice_error_model_missing">语音模型尚未下载。请在设置的助手部分下载。</string>
     <string name="voice_block_park_required">需要挂入 P 挡</string>
 
     <!-- GigaAM v3: free-form Russian speech recognition (offline) -->
@@ -1355,8 +1352,6 @@
     <string name="settings_asr_gigaam_download_failed">模型下载失败</string>
     <string name="settings_asr_gigaam_no_space">空间不足：需要 %1$d MB，可用 %2$d MB</string>
 
-    <string name="settings_voice_button_label">分配按键</string>
-    <string name="settings_voice_button_current">当前：%1$s</string>
     <string name="settings_voice_a11y_hint">方向盘触发需要无障碍服务（在"显示"中自动启用）。</string>
 
     <!-- Voice journal: debug screen with the last voice sessions -->
@@ -1369,10 +1364,8 @@
     <string name="voice_journal_timing">识别 %1$d 毫秒，执行 %2$d 毫秒</string>
 
     <!-- TTS: offline synthesis of agent replies (Phase 2) -->
-    <string name="settings_tts_header">智能体回复</string>
     <string name="settings_tts_toggle">朗读智能体回复</string>
     <string name="settings_tts_subtitle">智能体出声回答，无需联网。</string>
-    <string name="settings_tts_model_delete">删除</string>
     <string name="settings_tts_download_failed">语音包下载失败</string>
     <string name="settings_voice_volume_hint">回复音量由系统 Voice 声道控制：方向盘音量按键或车辆的声音设置</string>
     <string name="settings_tts_voice_irina">Irina</string>
@@ -1381,37 +1374,22 @@
     <string name="settings_tts_voice_dmitri">德米特里</string>
     <string name="settings_tts_voice_mark">马克</string>
     <string name="settings_tts_voice_sofia">索菲娅</string>
-    <string name="settings_tts_voice_local_badge">本地</string>
-    <string name="settings_tts_voice_ready">已下载</string>
-    <string name="settings_tts_voice_download_label">下载 · %1$d MB</string>
-    <string name="settings_tts_voice_locked_hint">请先下载该语音包</string>
-    <string name="settings_tts_voice_desc_piper">经典合成，体积小</string>
-    <string name="settings_tts_voice_desc_vits">音色更自然</string>
-    <string name="settings_tts_voice_desc_supertonic">新引擎，最自然的声音</string>
 
     <!-- TTS: online voices (Wave N) -->
-    <string name="settings_tts_voice_online_gemini_desc">自然俄语音色 · 回复开始时间比本地语音稍晚</string>
-    <string name="settings_tts_voice_online_gemini_badge">OpenRouter 密钥</string>
-    <string name="settings_tts_voice_online_minimax_desc">自然俄语音色 · 回复开始时间比本地语音稍晚</string>
-    <string name="settings_tts_voice_online_minimax_badge">需要 MiniMax 密钥</string>
-    <string name="settings_tts_online_fallback_hint">在线语音需要网络；若服务未响应，该回复将以本地语音播放</string>
     <string name="tts_online_failed_policy">在线语音不可用：请求被 OpenRouter 账户的隐私设置拒绝（openrouter.ai/settings/privacy）。</string>
     <string name="tts_online_failed_other">在线语音未响应。</string>
     <string name="tts_online_failed_spoken_local">改用本地语音回答。</string>
     <string name="tts_online_failed_silent">本地语音不可用，回答仅显示在屏幕上。</string>
 
     <!-- TTS: keys for online voices (Wave N) -->
-    <string name="settings_tts_keys_header">在线语音密钥</string>
-    <string name="settings_tts_keys_openrouter_hint">密钥和模型取自「集成」→「AI 连接」。</string>
+    <string name="settings_tts_keys_openrouter_hint">在线 Gemini 语音需要 OpenRouter 密钥，请在「连接」页面设置。</string>
     <string name="settings_minimax_provider_label">提供方</string>
     <string name="settings_minimax_provider_official">官方</string>
     <string name="settings_minimax_provider_fal">fal.ai</string>
     <string name="settings_minimax_provider_replicate">Replicate</string>
     <string name="settings_minimax_price_hint">每1000字符 $0.06 · 官方启动最快</string>
-    <string name="settings_minimax_key_saved_placeholder">密钥已保存</string>
 
     <!-- Voice tuning: speed/liveliness sliders + preview (local voices only) -->
-    <string name="settings_tts_tuning_header">本地语音设置</string>
     <string name="settings_tts_rate_label">语速</string>
     <string name="settings_tts_rate_hint">左侧更慢更清晰，右侧更快</string>
     <string name="settings_tts_liveliness_label">语调活泼度</string>
@@ -1419,17 +1397,14 @@
     <string name="settings_tts_preview_button">试听示例</string>
 
     <!-- Agent identity: name + persona + gender -->
-    <string name="settings_agent_section_header">智能体</string>
     <string name="settings_agent_name_label">助手名字</string>
     <string name="settings_agent_name_hint">例如:Leo。建议2-3个音节、发音清晰的词</string>
     <string name="settings_agent_persona_label">性格</string>
     <string name="settings_persona_snarky">毒舌搭档</string>
     <string name="settings_persona_navigator">领航员</string>
     <string name="settings_persona_engineer">随车工程师</string>
-    <string name="settings_agent_gender_label">智能体性别</string>
     <string name="settings_agent_gender_male">男声</string>
     <string name="settings_agent_gender_female">女声</string>
-    <string name="settings_agent_gender_hint">对所有语音生效：每种音色都有男声和女声版本</string>
     <string name="settings_route_navigator_label">路线导航应用</string>
     <string name="settings_route_navigator_yandex">Yandex 导航</string>
     <string name="settings_route_navigator_dgis">2GIS</string>
@@ -1443,14 +1418,13 @@
     <string name="settings_agent_memory_forget_one">忘记</string>
 
     <!-- Voice agent (Phase 1) -->
-    <string name="agent_enable_title">语音AI助手</string>
-    <string name="agent_enable_desc">用自己的话回答复杂问题和指令。需要密钥：请在「集成」中设置。</string>
-    <string name="agent_model_shared_caption">智能体的 OpenRouter 密钥和模型在"集成"页中配置</string>
+    <string name="agent_enable_desc">联网后可用自然语言回答任意问题；关闭时仅支持离线控车指令。</string>
+    <string name="agent_model_shared_caption">密钥和模型在「助手」的「连接」页面中配置。</string>
     <string name="agent_chat_open">智能体聊天（调试）</string>
     <string name="agent_test_model_button">测试模型</string>
     <string name="agent_test_model_running">正在测试模型...</string>
     <string name="agent_test_model_result">%1$s：%2$.1f 秒后回复 - \"%3$s\"</string>
-    <string name="agent_test_model_disabled">请先开启智能体，并在「集成」中设置密钥。</string>
+    <string name="agent_test_model_disabled">请先开启智能助手，并在「连接」页面中设置密钥。</string>
     <string name="agent_exa_api_key_label">Exa API Key（网络搜索）</string>
 
     <!-- Voice agent (Wave J): multi-provider LLM connections -->
@@ -1458,9 +1432,7 @@
     <string name="settings_conn_check_ok">模型在 %1$.1f 秒内回复</string>
 
     <!-- Wave J: AI connections -->
-    <string name="settings_ai_connections_header">AI 连接</string>
     <string name="settings_conn_custom_title">自定义连接</string>
-    <string name="settings_conn_configured">已配置</string>
     <string name="settings_conn_api_key_label">API 密钥</string>
     <string name="settings_conn_name_label">名称</string>
     <string name="settings_conn_base_url_label">Base URL</string>
@@ -1480,7 +1452,6 @@
     <string name="settings_preset_hint_nanogpt">每月 8$ 订阅，加密货币支付。</string>
     <string name="settings_preset_hint_deepseek">按量付费，莫斯科时间夜间五折。</string>
     <string name="settings_preset_hint_mistral">免费，需手机验证。</string>
-    <string name="settings_models_header">模型选择</string>
     <string name="settings_model_primary">主模型</string>
     <string name="settings_model_fallback">备用模型</string>
     <string name="settings_model_none">无</string>
@@ -2495,9 +2466,10 @@
     <string name="setup_voice_gemini_meta">OpenRouter 密钥</string>
     <string name="setup_voice_minimax_meta">自有 MiniMax 密钥</string>
     <string name="setup_voice_listen_cd">试听</string>
+    <string name="setup_voice_delete_cd">删除语音</string>
     <string name="setup_voice_offline_fallback">无网络时自动使用离线语音播报。</string>
     <string name="setup_voice_download_failed">下载失败</string>
-    <string name="setup_asr_desc">俄语与英语离线语音识别模型，约 240 MB，只需下载一次。</string>
+    <string name="setup_asr_desc">俄语离线语音识别模型，约 226 MB，只需下载一次。</string>
     <string name="setup_asr_background_hint">可以先继续下一步，下载会在后台完成。</string>
     <string name="setup_asr_done">已完成</string>
     <string name="setup_asr_retry">重试</string>
@@ -2508,12 +2480,47 @@
     <string name="setup_btn_mic_allow">允许</string>
     <string name="setup_test_say_heading">请说</string>
     <string name="setup_test_sample_phrase">“电池电量是多少？”</string>
-    <string name="setup_test_waiting">按下方向盘按键并说出这句话。</string>
     <string name="setup_test_heard_heading">助手听到了</string>
     <string name="setup_test_ok">正常！</string>
     <string name="setup_test_answer_quoted">“%1$s”</string>
     <string name="setup_test_failed_generic">未能识别，请再按一次按键并重试。</string>
-    <string name="settings_open_assistant_setup">配置助手</string>
     <string name="welcome_finish_done">完成</string>
     <string name="welcome_setup_assistant">配置助手</string>
+
+    <!-- Assistant settings pages & custom currency -->
+    <string name="settings_assistant_status_on">助手已开启</string>
+    <string name="settings_assistant_status_off">助手已关闭</string>
+    <string name="settings_assistant_setup_again">重新设置</string>
+    <string name="settings_assistant_key_checked_today">密钥已于今日 %1$s 验证</string>
+    <string name="settings_assistant_key_checked_date">密钥已于 %1$s 验证</string>
+    <string name="settings_assistant_key_failed">密钥验证未通过</string>
+    <string name="settings_assistant_key_unchecked">密钥未验证</string>
+    <string name="settings_assistant_works_offline">离线运行</string>
+    <string name="settings_assistant_tile_change">修改 ›</string>
+    <string name="settings_assistant_tile_offline">离线</string>
+    <string name="settings_assistant_voice_offline_sub">离线</string>
+    <string name="settings_assistant_voice_online_sub">在线</string>
+    <string name="settings_assistant_voice_off">已关闭</string>
+    <string name="settings_assistant_persona_header">名称与性格</string>
+    <string name="settings_assistant_more_title">更多</string>
+    <string name="settings_assistant_more_hint">语音识别、日志、对话、自带比亚迪助手</string>
+    <string name="settings_conn_key_not_set">未设置密钥</string>
+    <string name="settings_conn_custom_empty">未配置。需填写服务器地址、密钥和模型。</string>
+    <string name="settings_conn_status_ok_today">正常，今日 %1$s 已验证</string>
+    <string name="settings_conn_status_ok_date">正常，%1$s 已验证</string>
+    <string name="settings_conn_status_failed">验证未通过</string>
+    <string name="settings_conn_status_unchecked">未验证</string>
+    <string name="settings_conn_from_phone">手机扫码</string>
+    <string name="settings_conn_enter_key">输入密钥</string>
+    <string name="settings_conn_configure">配置</string>
+    <string name="settings_conn_delete_key">删除密钥</string>
+    <string name="settings_conn_open_connection">连接</string>
+    <string name="settings_conn_model_section">模型</string>
+    <string name="settings_btn_assign_other">重新指定</string>
+    <string name="settings_btn_assign_hint">点击「重新指定」后，请按下方向盘上要使用的按键。</string>
+    <string name="settings_currency_custom_item">自定义货币…</string>
+    <string name="settings_currency_custom_title">自定义货币</string>
+    <string name="settings_currency_custom_hint">价格中的显示符号</string>
+    <string name="settings_currency_custom_example">示例：0.45 %1$s / kWh</string>
+    <string name="settings_currency_custom_save">保存</string>
 </resources>

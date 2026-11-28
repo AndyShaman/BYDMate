@@ -13,6 +13,7 @@ import android.util.Log
 import android.os.SystemClock
 import com.bydmate.app.agent.AgentOrchestrator
 import com.bydmate.app.agent.AgentResult
+import com.bydmate.app.agent.CheckStatus
 import com.bydmate.app.agent.LlmConnectionCheck
 import com.bydmate.app.agent.LlmConnectionResolver
 import com.bydmate.app.data.backup.AutoBackupPeriod
@@ -283,6 +284,7 @@ data class SettingsUiState(
     val fallbackConn: String = "",
     val connTestRunning: String? = null,
     val connTestResults: Map<String, String> = emptyMap(),
+    val connChecks: Map<String, CheckStatus> = emptyMap(),
     // Wave O T11: custom connection model list
     val customModelList: List<String> = emptyList(),
     val customModelsError: String? = null,
@@ -665,6 +667,13 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         val customExtraJson: String,
         val primaryConn: String,
         val fallbackConn: String,
+        val connChecks: Map<String, CheckStatus>,
+    )
+
+    private suspend fun readConnectionChecks(): Map<String, CheckStatus> = mapOf(
+        LlmConnectionResolver.ID_OPENROUTER to llmConnectionCheck.status(LlmConnectionResolver.ID_OPENROUTER),
+        LlmConnectionResolver.ID_GOOGLE to llmConnectionCheck.status(LlmConnectionResolver.ID_GOOGLE),
+        LlmConnectionResolver.ID_CUSTOM to llmConnectionCheck.status(LlmConnectionResolver.ID_CUSTOM),
     )
 
     private suspend fun readConnectionSettings(): ConnectionSettingsSnapshot {
@@ -681,6 +690,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         val customExtraJson = settingsRepository.getString(SettingsRepository.KEY_CUSTOM_EXTRA_JSON, "")
         val primaryConn = settingsRepository.getString(SettingsRepository.KEY_AGENT_PRIMARY_CONN, "openrouter")
         val fallbackConn = settingsRepository.getString(SettingsRepository.KEY_AGENT_FALLBACK_CONN, "")
+        val connChecks = readConnectionChecks()
         return ConnectionSettingsSnapshot(
             openRouterApiKey = openRouterApiKey,
             openRouterModel = openRouterModel,
@@ -696,6 +706,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             customExtraJson = customExtraJson,
             primaryConn = primaryConn,
             fallbackConn = fallbackConn,
+            connChecks = connChecks,
         )
     }
 
@@ -714,6 +725,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         customExtraJson = c.customExtraJson,
         primaryConn = c.primaryConn,
         fallbackConn = c.fallbackConn,
+        connChecks = c.connChecks,
     )
 
     /** Re-reads connection keys and models written outside this ViewModel (e.g. by [com.bydmate.app.keypage.KeyIntake]). */
@@ -908,6 +920,17 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         }
     }
 
+    /** Save a user-defined currency symbol (trimmed and capped by [SettingsRepository.setCustomCurrency]). */
+    fun saveCustomCurrency(text: String) {
+        if (text.isBlank()) return
+        viewModelScope.launch {
+            if (settingsRepository.setCustomCurrency(text)) {
+                val currency = settingsRepository.getCurrency()
+                _uiState.update { it.copy(currency = currency.code, currencySymbol = currency.symbol) }
+            }
+        }
+    }
+
     /** Save the car's charging connector, the voice agent's station filter. */
     fun saveChargeConnector(connector: ChargeConnector) {
         _uiState.update { it.copy(chargeConnector = connector) }
@@ -1006,6 +1029,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         viewModelScope.launch {
             val start = SystemClock.elapsedRealtime()
             val result = llmConnectionCheck.check(connId)
+            val status = llmConnectionCheck.status(connId)
             val elapsedSec = (SystemClock.elapsedRealtime() - start) / 1000.0
             val text = result.fold(
                 onSuccess = { appStrings.get(R.string.settings_conn_check_ok, elapsedSec) },
@@ -1018,7 +1042,11 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                 },
             )
             _uiState.update {
-                it.copy(connTestRunning = null, connTestResults = it.connTestResults + (connId to text))
+                it.copy(
+                    connTestRunning = null,
+                    connTestResults = it.connTestResults + (connId to text),
+                    connChecks = it.connChecks + (connId to status),
+                )
             }
         }
     }

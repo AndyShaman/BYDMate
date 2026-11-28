@@ -81,6 +81,19 @@ class WelcomeViewModel @Inject constructor(
         }
     }
 
+    /** Sets a user-typed custom currency symbol (trimmed and capped to [SettingsRepository.CUSTOM_CURRENCY_MAX_CHARS]). */
+    fun setCustomCurrency(text: String) {
+        val symbol = text.trim().take(SettingsRepository.CUSTOM_CURRENCY_MAX_CHARS)
+        if (symbol.isEmpty()) return
+        _uiState.update {
+            it.copy(
+                currency = SettingsRepository.CUSTOM_CURRENCY_CODE,
+                currencySymbol = symbol,
+                currencyTouched = true,
+            )
+        }
+    }
+
     /** Applies the language right away so the following wizard steps render in it. */
     fun setLanguage(lang: String) {
         applyAppLanguage(appContext, localePreferences, lang)
@@ -122,7 +135,11 @@ class WelcomeViewModel @Inject constructor(
             // Save all settings
             val state = _uiState.value
             settingsRepository.setString(SettingsRepository.KEY_BATTERY_CAPACITY, state.batteryCapacity)
-            settingsRepository.setString(SettingsRepository.KEY_CURRENCY, state.currency)
+            if (state.currency == SettingsRepository.CUSTOM_CURRENCY_CODE) {
+                settingsRepository.setCustomCurrency(state.currencySymbol)
+            } else {
+                settingsRepository.setString(SettingsRepository.KEY_CURRENCY, state.currency)
+            }
             settingsRepository.setString(SettingsRepository.KEY_HOME_TARIFF, state.homeTariff)
             settingsRepository.setString(SettingsRepository.KEY_DC_TARIFF, state.dcTariff)
 

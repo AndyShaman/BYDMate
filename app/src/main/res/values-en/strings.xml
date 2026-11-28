@@ -457,7 +457,7 @@
     <string name="automation_trigger_steering_key_single">single press</string>
     <string name="automation_trigger_steering_key_double">double press</string>
     <string name="automation_steering_key_occupied_projection">This key turns navigation on the instrument cluster on. Free it up in Settings, Display section, or pick another one.</string>
-    <string name="automation_steering_key_occupied_voice">This key calls the BYDMate voice assistant. Change the key in Settings, Voice agent section, or pick another one.</string>
+    <string name="automation_steering_key_occupied_voice">This key calls the BYDMate voice assistant. Change the key in Settings, Assistant section, or pick another one.</string>
     <string name="automation_steering_key_occupied_knob">The knob press is taken by play/pause. Turn it off in Settings, Display section, or pick another key.</string>
     <string name="automation_steering_key_occupied_split">This key toggles split screen. Free it up in Settings, Split screen section, or pick another one.</string>
     <string name="automation_trigger_type_voice">Voice</string>
@@ -1227,17 +1227,14 @@
     <string name="drive_mode_failed">Could not change the drive mode</string>
 
     <!-- Voice control (Phase 0) -->
-    <string name="settings_section_voice_agent">Voice agent</string>
-    <string name="settings_voice_button_mic_header">Button and microphone</string>
-    <string name="settings_voice_enable_label">Voice commands</string>
-    <string name="settings_voice_enable_description">Steering-wheel commands, fully offline</string>
+    <string name="settings_section_voice_agent">Assistant</string>
     <string name="settings_voice_close_after_command_label">Close the agent after a completed command</string>
     <string name="settings_voice_close_after_command_description">After a completed command or an answer, the agent closes by itself. If the agent asked a question, it waits for your answer.</string>
     <string name="settings_voice_model_downloading">Downloading… %1$d%%</string>
     <string name="settings_voice_model_unpacking">Unpacking… %1$d%%</string>
     <string name="voice_listening">Listening</string>
     <string name="voice_thinking">Thinking</string>
-    <string name="voice_error_model_missing">Voice model is not downloaded. Get it in Settings, Voice agent section.</string>
+    <string name="voice_error_model_missing">Voice model is not downloaded. Get it in Settings, Assistant section.</string>
     <string name="voice_block_park_required">Park required</string>
 
     <!-- GigaAM v3: free-form Russian speech recognition (offline) -->
@@ -1248,8 +1245,6 @@
     <string name="settings_asr_gigaam_download_failed">Failed to download the model</string>
     <string name="settings_asr_gigaam_no_space">Not enough space: %1$d MB needed, %2$d MB free</string>
 
-    <string name="settings_voice_button_label">Assign button</string>
-    <string name="settings_voice_button_current">Current: %1$s</string>
     <string name="settings_voice_a11y_hint">Steering-wheel trigger requires the accessibility service (auto-enabled in the Display section).</string>
 
     <!-- Voice journal: debug screen with the last voice sessions -->
@@ -1262,10 +1257,8 @@
     <string name="voice_journal_timing">Recognized in %1$d ms, done in %2$d ms</string>
 
     <!-- TTS: offline synthesis of agent replies (Phase 2) -->
-    <string name="settings_tts_header">Agent replies</string>
     <string name="settings_tts_toggle">Speak agent replies aloud</string>
     <string name="settings_tts_subtitle">The agent answers aloud, works without the internet.</string>
-    <string name="settings_tts_model_delete">Delete</string>
     <string name="settings_tts_download_failed">Failed to download voice</string>
     <string name="settings_voice_volume_hint">Reply volume is controlled by the system Voice channel: steering-wheel volume buttons or the car\'s Sound settings</string>
     <string name="settings_tts_voice_irina">Irina</string>
@@ -1274,37 +1267,22 @@
     <string name="settings_tts_voice_dmitri">Dmitri</string>
     <string name="settings_tts_voice_mark">Mark</string>
     <string name="settings_tts_voice_sofia">Sofia</string>
-    <string name="settings_tts_voice_local_badge">Local</string>
-    <string name="settings_tts_voice_ready">Downloaded</string>
-    <string name="settings_tts_voice_download_label">Download · %1$d MB</string>
-    <string name="settings_tts_voice_locked_hint">Download the voice first</string>
-    <string name="settings_tts_voice_desc_piper">Classic synthesis, lightweight</string>
-    <string name="settings_tts_voice_desc_vits">More natural-sounding</string>
-    <string name="settings_tts_voice_desc_supertonic">New engine, the most natural sound</string>
 
     <!-- TTS: online voices (Wave N) -->
-    <string name="settings_tts_voice_online_gemini_desc">Natural Russian voice · reply starts slightly later than the local voice</string>
-    <string name="settings_tts_voice_online_gemini_badge">OpenRouter key</string>
-    <string name="settings_tts_voice_online_minimax_desc">Natural Russian voice · reply starts slightly later than the local voice</string>
-    <string name="settings_tts_voice_online_minimax_badge">MiniMax key needed</string>
-    <string name="settings_tts_online_fallback_hint">Online voices need a network connection; if the service does not answer, the reply is spoken by the local voice</string>
     <string name="tts_online_failed_policy">The online voice is unavailable: the request was refused by the privacy settings of your OpenRouter account (openrouter.ai/settings/privacy).</string>
     <string name="tts_online_failed_other">The online voice did not answer.</string>
     <string name="tts_online_failed_spoken_local">Answering with the local voice.</string>
     <string name="tts_online_failed_silent">The local voice is unavailable, the answer is on screen only.</string>
 
     <!-- TTS: keys for online voices (Wave N) -->
-    <string name="settings_tts_keys_header">Keys for online voices</string>
-    <string name="settings_tts_keys_openrouter_hint">The key and model are taken from Integrations → AI connections.</string>
+    <string name="settings_tts_keys_openrouter_hint">Online Gemini voice needs an OpenRouter key. Set it on the Connection page.</string>
     <string name="settings_minimax_provider_label">Provider</string>
     <string name="settings_minimax_provider_official">Official</string>
     <string name="settings_minimax_provider_fal">fal.ai</string>
     <string name="settings_minimax_provider_replicate">Replicate</string>
     <string name="settings_minimax_price_hint">$0.06 per 1000 characters · official is the fastest to start</string>
-    <string name="settings_minimax_key_saved_placeholder">Key saved</string>
 
     <!-- Voice tuning: speed/liveliness sliders + preview (local voices only) -->
-    <string name="settings_tts_tuning_header">Local voice settings</string>
     <string name="settings_tts_rate_label">Speech rate</string>
     <string name="settings_tts_rate_hint">Left - slower and clearer, right - faster</string>
     <string name="settings_tts_liveliness_label">Intonation liveliness</string>
@@ -1312,17 +1290,14 @@
     <string name="settings_tts_preview_button">Play a sample</string>
 
     <!-- Agent identity: name + persona + gender -->
-    <string name="settings_agent_section_header">Agent</string>
     <string name="settings_agent_name_label">Agent name</string>
     <string name="settings_agent_name_hint">For example: Leo. 2-3 syllables, a distinct word works best</string>
     <string name="settings_agent_persona_label">Personality</string>
     <string name="settings_persona_snarky">Snarky sidekick</string>
     <string name="settings_persona_navigator">Navigator</string>
     <string name="settings_persona_engineer">Flight engineer</string>
-    <string name="settings_agent_gender_label">Agent gender</string>
     <string name="settings_agent_gender_male">Male</string>
     <string name="settings_agent_gender_female">Female</string>
-    <string name="settings_agent_gender_hint">Applies to all voices: each source has a male and a female option</string>
     <string name="settings_route_navigator_label">Navigator for routes</string>
     <string name="settings_route_navigator_yandex">Yandex Navigator</string>
     <string name="settings_route_navigator_dgis">2GIS</string>
@@ -1336,14 +1311,13 @@
     <string name="settings_agent_memory_forget_one">Forget</string>
 
     <!-- Voice agent (Phase 1) -->
-    <string name="agent_enable_title">Voice AI agent</string>
-    <string name="agent_enable_desc">Answers complex questions and commands in its own words. Needs a key: set it in Integrations.</string>
-    <string name="agent_model_shared_caption">The OpenRouter key and model for the agent are configured in Integrations</string>
+    <string name="agent_enable_desc">With the internet, answers any question in its own words. Off: car commands only, without the internet.</string>
+    <string name="agent_model_shared_caption">The key and model are configured on the Connection page in Assistant.</string>
     <string name="agent_chat_open">Agent chat (debug)</string>
     <string name="agent_test_model_button">Test model</string>
     <string name="agent_test_model_running">Testing model...</string>
     <string name="agent_test_model_result">%1$s: answered in %2$.1f s - \"%3$s\"</string>
-    <string name="agent_test_model_disabled">First turn the agent on and set a key in Integrations.</string>
+    <string name="agent_test_model_disabled">First enable the smart assistant and set a key on the Connection page.</string>
     <string name="agent_exa_api_key_label">Exa API Key (web search)</string>
 
     <!-- Voice agent (Wave J): multi-provider LLM connections -->
@@ -1351,9 +1325,7 @@
     <string name="settings_conn_check_ok">Model answered in %1$.1f s</string>
 
     <!-- Wave J: AI connections -->
-    <string name="settings_ai_connections_header">AI connections</string>
     <string name="settings_conn_custom_title">Custom connection</string>
-    <string name="settings_conn_configured">Configured</string>
     <string name="settings_conn_api_key_label">API key</string>
     <string name="settings_conn_name_label">Name</string>
     <string name="settings_conn_base_url_label">Base URL</string>
@@ -1373,7 +1345,6 @@
     <string name="settings_preset_hint_nanogpt">8$ monthly subscription, paid in crypto.</string>
     <string name="settings_preset_hint_deepseek" formatted="false">Pay as you go, 50% off at night (Moscow time).</string>
     <string name="settings_preset_hint_mistral">Free with phone verification.</string>
-    <string name="settings_models_header">Model selection</string>
     <string name="settings_model_primary">Primary model</string>
     <string name="settings_model_fallback">Fallback model</string>
     <string name="settings_model_none">None</string>
@@ -2394,9 +2365,10 @@
     <string name="setup_voice_gemini_meta">OpenRouter key</string>
     <string name="setup_voice_minimax_meta">own MiniMax key</string>
     <string name="setup_voice_listen_cd">Listen</string>
+    <string name="setup_voice_delete_cd">Delete voice</string>
     <string name="setup_voice_offline_fallback">No network: replies use the offline voice.</string>
     <string name="setup_voice_download_failed">Download failed</string>
-    <string name="setup_asr_desc">Speech recognition model for Russian and English, 240 MB. Downloaded once.</string>
+    <string name="setup_asr_desc">Russian speech recognition model, 226 MB. Downloaded once.</string>
     <string name="setup_asr_background_hint">You can continue: the download finishes in the background.</string>
     <string name="setup_asr_done">Ready</string>
     <string name="setup_asr_retry">Retry</string>
@@ -2407,12 +2379,47 @@
     <string name="setup_btn_mic_allow">Allow</string>
     <string name="setup_test_say_heading">Say</string>
     <string name="setup_test_sample_phrase">\"What is the battery charge?\"</string>
-    <string name="setup_test_waiting">Press the steering wheel button and say the phrase.</string>
     <string name="setup_test_heard_heading">Assistant heard</string>
     <string name="setup_test_ok">It works!</string>
     <string name="setup_test_answer_quoted">\"%1$s\"</string>
     <string name="setup_test_failed_generic">Did not work. Press the button and say it again.</string>
-    <string name="settings_open_assistant_setup">Set up assistant</string>
     <string name="welcome_finish_done">Done</string>
     <string name="welcome_setup_assistant">Set up assistant</string>
+
+    <!-- Assistant settings pages & custom currency -->
+    <string name="settings_assistant_status_on">Assistant is on</string>
+    <string name="settings_assistant_status_off">Assistant is off</string>
+    <string name="settings_assistant_setup_again">Set up again</string>
+    <string name="settings_assistant_key_checked_today">Key checked today at %1$s</string>
+    <string name="settings_assistant_key_checked_date">Key checked %1$s</string>
+    <string name="settings_assistant_key_failed">Key check failed</string>
+    <string name="settings_assistant_key_unchecked">Key not checked</string>
+    <string name="settings_assistant_works_offline">Works offline</string>
+    <string name="settings_assistant_tile_change">Change ›</string>
+    <string name="settings_assistant_tile_offline">Offline</string>
+    <string name="settings_assistant_voice_offline_sub">offline</string>
+    <string name="settings_assistant_voice_online_sub">online</string>
+    <string name="settings_assistant_voice_off">Off</string>
+    <string name="settings_assistant_persona_header">Name and style</string>
+    <string name="settings_assistant_more_title">More</string>
+    <string name="settings_assistant_more_hint">recognition, journal, chat, built-in BYD assistant</string>
+    <string name="settings_conn_key_not_set">Key not set</string>
+    <string name="settings_conn_custom_empty">Not set up. Server URL, key and model.</string>
+    <string name="settings_conn_status_ok_today">working, checked today at %1$s</string>
+    <string name="settings_conn_status_ok_date">working, checked %1$s</string>
+    <string name="settings_conn_status_failed">check failed</string>
+    <string name="settings_conn_status_unchecked">not checked</string>
+    <string name="settings_conn_from_phone">From phone</string>
+    <string name="settings_conn_enter_key">Enter key</string>
+    <string name="settings_conn_configure">Configure</string>
+    <string name="settings_conn_delete_key">Remove key</string>
+    <string name="settings_conn_open_connection">Connection</string>
+    <string name="settings_conn_model_section">Model</string>
+    <string name="settings_btn_assign_other">Assign another</string>
+    <string name="settings_btn_assign_hint">After tapping Assign another, press the steering button you want.</string>
+    <string name="settings_currency_custom_item">Custom currency…</string>
+    <string name="settings_currency_custom_title">Custom currency</string>
+    <string name="settings_currency_custom_hint">How to show it in prices</string>
+    <string name="settings_currency_custom_example">Example: 0.45 %1$s per kWh</string>
+    <string name="settings_currency_custom_save">Save</string>
 </resources>

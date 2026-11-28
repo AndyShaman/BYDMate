@@ -27,7 +27,6 @@ import androidx.compose.ui.unit.sp
 import com.bydmate.app.R
 import com.bydmate.app.ui.theme.AccentGreen
 import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
 
 /**
  * Live voice test panel on the final step of the setup wizard. Displays the suggested phrase,
@@ -76,47 +75,38 @@ fun TestPanel(
                 lineHeight = 29.sp,
             )
 
-            if (ok == null && heard.isNullOrBlank()) {
+            // While waiting, nothing more here: the step subtitle already says to press the key.
+            if (!heard.isNullOrBlank()) {
+                SetupSectionCaption(
+                    text = stringResource(R.string.setup_test_heard_heading),
+                    modifier = Modifier.padding(top = 6.dp),
+                )
                 Text(
-                    text = stringResource(R.string.setup_test_waiting),
-                    color = TextSecondary,
-                    fontSize = 16.sp,
-                    lineHeight = 23.sp,
+                    text = heard,
+                    color = TextPrimary,
+                    fontSize = 17.sp,
+                    lineHeight = 24.sp,
+                )
+            }
+
+            when (ok) {
+                true -> SetupStatusBanner(
+                    icon = Icons.Outlined.CheckCircle,
+                    title = stringResource(R.string.setup_test_ok),
+                    subtitle = answer?.takeIf { it.isNotBlank() }?.let {
+                        stringResource(R.string.setup_test_answer_quoted, it)
+                    },
+                    tone = SetupBannerTone.Positive,
                     modifier = Modifier.padding(top = 4.dp),
                 )
-            } else {
-                if (!heard.isNullOrBlank()) {
-                    SetupSectionCaption(
-                        text = stringResource(R.string.setup_test_heard_heading),
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                    Text(
-                        text = heard,
-                        color = TextPrimary,
-                        fontSize = 17.sp,
-                        lineHeight = 24.sp,
-                    )
-                }
-
-                when (ok) {
-                    true -> SetupStatusBanner(
-                        icon = Icons.Outlined.CheckCircle,
-                        title = stringResource(R.string.setup_test_ok),
-                        subtitle = answer?.takeIf { it.isNotBlank() }?.let {
-                            stringResource(R.string.setup_test_answer_quoted, it)
-                        },
-                        tone = SetupBannerTone.Positive,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                    false -> SetupStatusBanner(
-                        icon = Icons.Outlined.ErrorOutline,
-                        title = reason?.takeIf { it.isNotBlank() }
-                            ?: stringResource(R.string.setup_test_failed_generic),
-                        tone = SetupBannerTone.Error,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                    null -> Unit
-                }
+                false -> SetupStatusBanner(
+                    icon = Icons.Outlined.ErrorOutline,
+                    title = reason?.takeIf { it.isNotBlank() }
+                        ?: stringResource(R.string.setup_test_failed_generic),
+                    tone = SetupBannerTone.Error,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                null -> Unit
             }
         }
     }

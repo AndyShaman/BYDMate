@@ -506,7 +506,7 @@
     <string name="automation_trigger_steering_key_single">jedno naciśnięcie</string>
     <string name="automation_trigger_steering_key_double">podwójne naciśnięcie</string>
     <string name="automation_steering_key_occupied_projection">Ten klawisz włącza nawigację na zestawie wskaźników. Zwolnij go w Ustawieniach, sekcja Ekran, albo wybierz inny.</string>
-    <string name="automation_steering_key_occupied_voice">Ten klawisz wywołuje asystenta głosowego BYDMate. Zmień klawisz w Ustawieniach, sekcja Asystent głosowy, albo wybierz inny.</string>
+    <string name="automation_steering_key_occupied_voice">Ten klawisz wywołuje asystenta głosowego BYDMate. Zmień klawisz w Ustawieniach, sekcja Asystent, albo wybierz inny.</string>
     <string name="automation_steering_key_occupied_knob">Naciśnięcie pokrętła jest zajęte przez funkcję play/pause. Wyłącz ją w Ustawieniach, sekcja Ekran, albo wybierz inny klawisz.</string>
     <string name="automation_steering_key_occupied_split">Ten klawisz przełącza podział ekranu. Zwolnij go w Ustawieniach, sekcja Podział ekranu, albo wybierz inny.</string>
     <string name="automation_trigger_type_voice">Głos</string>
@@ -1369,17 +1369,14 @@
     <string name="drive_mode_failed">Nie udało się zmienić trybu jazdy</string>
 
     <!-- Voice control (Phase 0) -->
-    <string name="settings_section_voice_agent">Asystent głosowy</string>
-    <string name="settings_voice_button_mic_header">Przycisk i mikrofon</string>
-    <string name="settings_voice_enable_label">Komendy głosowe</string>
-    <string name="settings_voice_enable_description">Komendy przyciskiem kierownicy bez internetu</string>
+    <string name="settings_section_voice_agent">Asystent</string>
     <string name="settings_voice_close_after_command_label">Zamykaj agenta po wykonanym poleceniu</string>
     <string name="settings_voice_close_after_command_description">Po wykonanym poleceniu lub odpowiedzi agent sam się zamknie. Jeśli agent zadał pytanie, poczeka na odpowiedź.</string>
     <string name="settings_voice_model_downloading">Pobieranie… %1$d%%</string>
     <string name="settings_voice_model_unpacking">Rozpakowywanie… %1$d%%</string>
     <string name="voice_listening">Słucham</string>
     <string name="voice_thinking">Myślę</string>
-    <string name="voice_error_model_missing">Model głosowy nie jest pobrany. Pobierz go w Ustawieniach, sekcja Asystent głosowy.</string>
+    <string name="voice_error_model_missing">Model głosowy nie jest pobrany. Pobierz go w Ustawieniach, sekcja Asystent.</string>
     <string name="voice_block_park_required">Wymagany parking</string>
 
     <!-- GigaAM v3: free-form Russian speech recognition (offline) -->
@@ -1390,8 +1387,6 @@
     <string name="settings_asr_gigaam_download_failed">Nie udało się pobrać modelu</string>
     <string name="settings_asr_gigaam_no_space">Za mało miejsca: potrzeba %1$d MB, wolne %2$d MB</string>
 
-    <string name="settings_voice_button_label">Przypisz przycisk</string>
-    <string name="settings_voice_button_current">Bieżący: %1$s</string>
     <string name="settings_voice_a11y_hint">Uruchamianie przyciskiem kierownicy wymaga usługi ułatwień dostępu (włącza się automatycznie w sekcji Ekran).</string>
 
     <!-- Voice journal: debug screen with the last voice sessions -->
@@ -1404,10 +1399,8 @@
     <string name="voice_journal_timing">Rozpoznano w %1$d ms, wykonano w %2$d ms</string>
 
     <!-- TTS: offline synthesis of agent replies (Phase 2) -->
-    <string name="settings_tts_header">Odpowiedzi agenta</string>
     <string name="settings_tts_toggle">Czytaj odpowiedzi agenta na głos</string>
     <string name="settings_tts_subtitle">Agent odpowiada na głos, działa bez internetu.</string>
-    <string name="settings_tts_model_delete">Usuń</string>
     <string name="settings_tts_download_failed">Nie udało się pobrać głosu</string>
     <string name="settings_voice_volume_hint">Głośność odpowiedzi reguluje systemowy kanał Voice: przyciski głośności na kierownicy albo Ustawienia dźwięku auta</string>
     <string name="settings_tts_voice_irina">Irina</string>
@@ -1416,37 +1409,22 @@
     <string name="settings_tts_voice_alena">Alona</string>
     <string name="settings_tts_voice_mark">Mark</string>
     <string name="settings_tts_voice_sofia">Sofia</string>
-    <string name="settings_tts_voice_local_badge">Lokalnie</string>
-    <string name="settings_tts_voice_ready">Pobrany</string>
-    <string name="settings_tts_voice_download_label">Pobierz · %1$d MB</string>
-    <string name="settings_tts_voice_locked_hint">Najpierw pobierz głos</string>
-    <string name="settings_tts_voice_desc_piper">Klasyczna synteza, oszczędna</string>
-    <string name="settings_tts_voice_desc_vits">Bardziej naturalne brzmienie</string>
-    <string name="settings_tts_voice_desc_supertonic">Nowy silnik, najbardziej naturalne brzmienie</string>
 
     <!-- TTS: online voices (Wave N) -->
-    <string name="settings_tts_voice_online_gemini_desc">Żywy rosyjski · początek odpowiedzi nieco później niż lokalnie</string>
-    <string name="settings_tts_voice_online_gemini_badge">klucz OpenRouter</string>
-    <string name="settings_tts_voice_online_minimax_desc">Żywy rosyjski · początek odpowiedzi nieco później niż lokalnie</string>
-    <string name="settings_tts_voice_online_minimax_badge">potrzebny klucz MiniMax</string>
-    <string name="settings_tts_online_fallback_hint">Głosy online: potrzebna sieć; jeśli usługa nie odpowie, wypowiedź zabrzmi lokalnym głosem</string>
     <string name="tts_online_failed_policy">Głos online jest niedostępny: żądanie odrzuciły ustawienia prywatności konta OpenRouter (openrouter.ai/settings/privacy).</string>
     <string name="tts_online_failed_other">Głos online nie odpowiedział.</string>
     <string name="tts_online_failed_spoken_local">Odpowiadam lokalnym głosem.</string>
     <string name="tts_online_failed_silent">Głos lokalny jest niedostępny, odpowiedź tylko na ekranie.</string>
 
     <!-- TTS: keys for online voices (Wave N) -->
-    <string name="settings_tts_keys_header">Klucze do głosów online</string>
-    <string name="settings_tts_keys_openrouter_hint">Klucz i model brane są z sekcji „Integracje” → „Połączenia AI”.</string>
+    <string name="settings_tts_keys_openrouter_hint">Głos online Gemini wymaga klucza OpenRouter. Ustaw go na stronie „Połączenie”.</string>
     <string name="settings_minimax_provider_label">Dostawca</string>
     <string name="settings_minimax_provider_official">Oficjalny</string>
     <string name="settings_minimax_provider_fal">fal.ai</string>
     <string name="settings_minimax_provider_replicate">Replicate</string>
     <string name="settings_minimax_price_hint">$0.06 za 1000 znaków · oficjalny - najszybszy start</string>
-    <string name="settings_minimax_key_saved_placeholder">Klucz zapisany</string>
 
     <!-- Voice tuning: speed/liveliness sliders + preview (local voices only) -->
-    <string name="settings_tts_tuning_header">Ustawienia głosu lokalnego</string>
     <string name="settings_tts_rate_label">Tempo mowy</string>
     <string name="settings_tts_rate_hint">W lewo - wolniej i wyraźniej, w prawo - szybciej</string>
     <string name="settings_tts_liveliness_label">Żywość intonacji</string>
@@ -1454,17 +1432,14 @@
     <string name="settings_tts_preview_button">Odsłuchaj próbkę</string>
 
     <!-- Agent identity: name + persona + gender -->
-    <string name="settings_agent_section_header">Agent</string>
     <string name="settings_agent_name_label">Imię agenta</string>
     <string name="settings_agent_name_hint">Na przykład: Leo. Lepiej 2-3 sylaby, wyraźne słowo</string>
     <string name="settings_agent_persona_label">Charakter</string>
     <string name="settings_persona_snarky">Zgryźliwy kompan</string>
     <string name="settings_persona_navigator">Pilot</string>
     <string name="settings_persona_engineer">Inżynier pokładowy</string>
-    <string name="settings_agent_gender_label">Płeć agenta</string>
     <string name="settings_agent_gender_male">Męska</string>
     <string name="settings_agent_gender_female">Żeńska</string>
-    <string name="settings_agent_gender_hint">Działa na wszystkie głosy: każde źródło ma wariant męski i żeński</string>
     <string name="settings_route_navigator_label">Nawigacja dla tras</string>
     <string name="settings_route_navigator_yandex">Yandex Navigator</string>
     <string name="settings_route_navigator_dgis">2GIS</string>
@@ -1478,14 +1453,13 @@
     <string name="settings_agent_memory_forget_one">Zapomnij</string>
 
     <!-- Voice agent (Phase 1) -->
-    <string name="agent_enable_title">Głosowy agent AI</string>
-    <string name="agent_enable_desc">Odpowiada własnymi słowami na trudne pytania i komendy. Potrzebny klucz: ustaw go w sekcji „Integracje”.</string>
-    <string name="agent_model_shared_caption">Klucz OpenRouter i model dla agenta ustawia się w sekcji Integracje</string>
+    <string name="agent_enable_desc">Z internetem odpowiada na dowolne pytania własnymi słowami. Wyłączony: tylko komendy dla auta bez internetu.</string>
+    <string name="agent_model_shared_caption">Klucz i model ustawia się na stronie „Połączenie” w sekcji „Asystent”.</string>
     <string name="agent_chat_open">Czat z agentem (debug)</string>
     <string name="agent_test_model_button">Test modelu</string>
     <string name="agent_test_model_running">Sprawdzanie modelu...</string>
     <string name="agent_test_model_result">%1$s: odpowiedź w %2$.1f s - \"%3$s\"</string>
-    <string name="agent_test_model_disabled">Najpierw włącz agenta i ustaw klucz w sekcji „Integracje”.</string>
+    <string name="agent_test_model_disabled">Najpierw włącz inteligentnego asystenta i ustaw klucz na stronie „Połączenie”.</string>
     <string name="agent_exa_api_key_label">Exa API Key (wyszukiwanie w sieci)</string>
 
     <!-- Voice agent (Wave J): multi-provider LLM connections -->
@@ -1493,9 +1467,7 @@
     <string name="settings_conn_check_ok">Model odpowiedział w %1$.1f s</string>
 
     <!-- Wave J: AI connections -->
-    <string name="settings_ai_connections_header">Połączenia AI</string>
     <string name="settings_conn_custom_title">Własne połączenie</string>
-    <string name="settings_conn_configured">Skonfigurowane</string>
     <string name="settings_conn_api_key_label">Klucz API</string>
     <string name="settings_conn_name_label">Nazwa</string>
     <string name="settings_conn_base_url_label">Base URL</string>
@@ -1516,7 +1488,6 @@
     <string name="settings_preset_hint_nanogpt">Abonament 8$ miesięcznie, płatność kryptowalutą.</string>
     <string name="settings_preset_hint_deepseek" formatted="false">Płatność za faktyczne zużycie, 50% taniej nocą czasu moskiewskiego.</string>
     <string name="settings_preset_hint_mistral">Bezpłatnie po weryfikacji telefonu.</string>
-    <string name="settings_models_header">Wybór modeli</string>
     <string name="settings_model_primary">Model podstawowy</string>
     <string name="settings_model_fallback">Model zapasowy</string>
     <string name="settings_model_none">Brak</string>
@@ -2546,9 +2517,10 @@
     <string name="setup_voice_gemini_meta">klucz OpenRouter</string>
     <string name="setup_voice_minimax_meta">własny klucz MiniMax</string>
     <string name="setup_voice_listen_cd">Odsłuchaj</string>
+    <string name="setup_voice_delete_cd">Usuń głos</string>
     <string name="setup_voice_offline_fallback">Brak sieci: odpowiedź zabrzmi głosem bez internetu.</string>
     <string name="setup_voice_download_failed">Nie udało się pobrać</string>
-    <string name="setup_asr_desc">Model rozpoznawania mowy rosyjskiej i angielskiej, 240 MB. Pobierany raz.</string>
+    <string name="setup_asr_desc">Model rozpoznawania mowy rosyjskiej, 226 MB. Pobierany raz.</string>
     <string name="setup_asr_background_hint">Możesz przejść dalej: pobieranie dokończy się w tle.</string>
     <string name="setup_asr_done">Gotowe</string>
     <string name="setup_asr_retry">Ponów</string>
@@ -2559,12 +2531,47 @@
     <string name="setup_btn_mic_allow">Zezwól</string>
     <string name="setup_test_say_heading">Powiedz</string>
     <string name="setup_test_sample_phrase">\"Jaki jest poziom baterii?\"</string>
-    <string name="setup_test_waiting">Naciśnij przycisk na kierownicy i wypowiedz frazę.</string>
     <string name="setup_test_heard_heading">Asystent usłyszał</string>
     <string name="setup_test_ok">Działa!</string>
     <string name="setup_test_answer_quoted">\"%1$s\"</string>
     <string name="setup_test_failed_generic">Nie udało się. Naciśnij przycisk i powiedz jeszcze raz.</string>
-    <string name="settings_open_assistant_setup">Skonfiguruj asystenta</string>
     <string name="welcome_finish_done">Gotowe</string>
     <string name="welcome_setup_assistant">Skonfiguruj asystenta</string>
+
+    <!-- Assistant settings pages & custom currency -->
+    <string name="settings_assistant_status_on">Asystent włączony</string>
+    <string name="settings_assistant_status_off">Asystent wyłączony</string>
+    <string name="settings_assistant_setup_again">Skonfiguruj ponownie</string>
+    <string name="settings_assistant_key_checked_today">Klucz sprawdzony dziś o %1$s</string>
+    <string name="settings_assistant_key_checked_date">Klucz sprawdzony %1$s</string>
+    <string name="settings_assistant_key_failed">Weryfikacja klucza nie powiodła się</string>
+    <string name="settings_assistant_key_unchecked">Klucz niesprawdzony</string>
+    <string name="settings_assistant_works_offline">Działa bez internetu</string>
+    <string name="settings_assistant_tile_change">Zmień ›</string>
+    <string name="settings_assistant_tile_offline">Bez internetu</string>
+    <string name="settings_assistant_voice_offline_sub">bez internetu</string>
+    <string name="settings_assistant_voice_online_sub">z internetem</string>
+    <string name="settings_assistant_voice_off">Wyłączony</string>
+    <string name="settings_assistant_persona_header">Charakter i imię</string>
+    <string name="settings_assistant_more_title">Więcej</string>
+    <string name="settings_assistant_more_hint">rozpoznawanie, dziennik, czat, fabryczny asystent BYD</string>
+    <string name="settings_conn_key_not_set">Klucz nieustawiony</string>
+    <string name="settings_conn_custom_empty">Nie skonfigurowano. Adres serwera, klucz i model.</string>
+    <string name="settings_conn_status_ok_today">działa, sprawdzony dziś o %1$s</string>
+    <string name="settings_conn_status_ok_date">działa, sprawdzony %1$s</string>
+    <string name="settings_conn_status_failed">sprawdzenie nie powiodło się</string>
+    <string name="settings_conn_status_unchecked">niesprawdzony</string>
+    <string name="settings_conn_from_phone">Z telefonu</string>
+    <string name="settings_conn_enter_key">Wpisz klucz</string>
+    <string name="settings_conn_configure">Konfiguruj</string>
+    <string name="settings_conn_delete_key">Usuń klucz</string>
+    <string name="settings_conn_open_connection">Połączenie</string>
+    <string name="settings_conn_model_section">Model</string>
+    <string name="settings_btn_assign_other">Przypisz inny</string>
+    <string name="settings_btn_assign_hint">Po kliknięciu „Przypisz inny” naciśnij wybrany przycisk na kierownicy.</string>
+    <string name="settings_currency_custom_item">Własna waluta…</string>
+    <string name="settings_currency_custom_title">Własna waluta</string>
+    <string name="settings_currency_custom_hint">Jak wyświetlać w cenie</string>
+    <string name="settings_currency_custom_example">Przykład: 0,45 %1$s za kWh</string>
+    <string name="settings_currency_custom_save">Zapisz</string>
 </resources>

@@ -13,7 +13,7 @@
     <string name="settings_section_integrations_title">Integrações</string>
     <string name="settings_section_widget_title">Widget</string>
     <string name="settings_section_display_title">Tela</string>
-    <string name="settings_section_voice_agent">Agente de voz</string>
+    <string name="settings_section_voice_agent">Assistente</string>
     <!-- Settings: Display section (cluster projection) -->
     <string name="cluster_a11y_description">Intercepta os botões do volante para projetar a navegação no painel de instrumentos. Ativado manualmente, funciona apenas quando o recurso está ligado.</string>
     <string name="settings_display_state_on">Ativado</string>
@@ -455,7 +455,7 @@
     <string name="automation_trigger_steering_key_single">toque simples</string>
     <string name="automation_trigger_steering_key_double">toque duplo</string>
     <string name="automation_steering_key_occupied_projection">Esta tecla liga a navegação no painel de instrumentos. Libere-a em Configurações, seção Tela, ou escolha outra.</string>
-    <string name="automation_steering_key_occupied_voice">Esta tecla chama o assistente de voz do BYDMate. Altere a tecla em Configurações, seção Agente de voz, ou escolha outra.</string>
+    <string name="automation_steering_key_occupied_voice">Esta tecla chama o assistente de voz do BYDMate. Altere a tecla em Configurações, seção Assistente, ou escolha outra.</string>
     <string name="automation_steering_key_occupied_knob">O toque no botão giratório está ocupado pela função play/pause. Desative-a em Configurações, seção Tela, ou escolha outra tecla.</string>
     <string name="automation_steering_key_occupied_split">Esta tecla alterna a tela dividida. Libere-a em Configurações, seção Tela dividida, ou escolha outra.</string>
 
@@ -1225,9 +1225,7 @@
     <string name="settings_conn_check_ok">O modelo respondeu em %1$.1f s</string>
 
     <!-- Wave J: AI connections -->
-    <string name="settings_ai_connections_header">Conexões de IA</string>
     <string name="settings_conn_custom_title">Conexão personalizada</string>
-    <string name="settings_conn_configured">Configurado</string>
     <string name="settings_conn_api_key_label">Chave de API</string>
     <string name="settings_conn_name_label">Nome</string>
     <string name="settings_conn_base_url_label">Base URL</string>
@@ -1247,7 +1245,6 @@
     <string name="settings_preset_hint_nanogpt">Assinatura de 8$ por mês, pagamento em cripto.</string>
     <string name="settings_preset_hint_deepseek" formatted="false">Pagamento por uso, 50% de desconto à noite (horário de Moscou).</string>
     <string name="settings_preset_hint_mistral">Gratuito com verificação de telefone.</string>
-    <string name="settings_models_header">Seleção de modelos</string>
     <string name="settings_model_primary">Modelo principal</string>
     <string name="settings_model_fallback">Modelo de reserva</string>
     <string name="settings_model_none">Nenhum</string>
@@ -1265,37 +1262,22 @@
     <string name="settings_tts_voice_dmitri">Dmitri</string>
     <string name="settings_tts_voice_mark">Mark</string>
     <string name="settings_tts_voice_sofia">Sofia</string>
-    <string name="settings_tts_voice_local_badge">Local</string>
-    <string name="settings_tts_voice_ready">Baixada</string>
-    <string name="settings_tts_voice_download_label">Baixar · %1$d MB</string>
-    <string name="settings_tts_voice_locked_hint">Baixe a voz primeiro</string>
-    <string name="settings_tts_voice_desc_piper">Síntese clássica, leve</string>
-    <string name="settings_tts_voice_desc_vits">Som mais natural</string>
-    <string name="settings_tts_voice_desc_supertonic">Motor novo, som mais natural</string>
 
     <!-- TTS: online voices (Wave N) -->
-    <string name="settings_tts_voice_online_gemini_desc">Voz russa natural · a resposta começa um pouco depois da voz local</string>
-    <string name="settings_tts_voice_online_gemini_badge">chave OpenRouter</string>
-    <string name="settings_tts_voice_online_minimax_desc">Voz russa natural · a resposta começa um pouco depois da voz local</string>
-    <string name="settings_tts_voice_online_minimax_badge">chave MiniMax necessária</string>
-    <string name="settings_tts_online_fallback_hint">Vozes online precisam de rede; se o serviço não responder, a fala sai pela voz local</string>
     <string name="tts_online_failed_policy">A voz online não está disponível: o pedido foi recusado pelas configurações de privacidade da sua conta OpenRouter (openrouter.ai/settings/privacy).</string>
     <string name="tts_online_failed_other">A voz online não respondeu.</string>
     <string name="tts_online_failed_spoken_local">Respondendo com a voz local.</string>
     <string name="tts_online_failed_silent">A voz local não está disponível, a resposta está só na tela.</string>
 
     <!-- TTS: keys for online voices (Wave N) -->
-    <string name="settings_tts_keys_header">Chaves para vozes online</string>
-    <string name="settings_tts_keys_openrouter_hint">A chave e o modelo vêm da seção «Integrações» → «Conexões de IA».</string>
+    <string name="settings_tts_keys_openrouter_hint">A voz online Gemini precisa de uma chave OpenRouter. Defina-a na página «Conexão».</string>
     <string name="settings_minimax_provider_label">Provedor</string>
     <string name="settings_minimax_provider_official">Oficial</string>
     <string name="settings_minimax_provider_fal">fal.ai</string>
     <string name="settings_minimax_provider_replicate">Replicate</string>
     <string name="settings_minimax_price_hint">$0.06 por 1000 caracteres · o oficial inicia mais rápido</string>
-    <string name="settings_minimax_key_saved_placeholder">Chave salva</string>
 
     <!-- Voice tuning: speed/liveliness sliders + preview (local voices only) -->
-    <string name="settings_tts_tuning_header">Configurações de voz local</string>
     <string name="settings_tts_rate_label">Velocidade da fala</string>
     <string name="settings_tts_rate_hint">Esquerda - mais lenta e clara, direita - mais rápida</string>
     <string name="settings_tts_liveliness_label">Vivacidade da entonação</string>
@@ -1303,17 +1285,14 @@
     <string name="settings_tts_preview_button">Ouvir exemplo</string>
 
     <!-- Agent identity: name + persona -->
-    <string name="settings_agent_section_header">Agente</string>
     <string name="settings_agent_name_label">Nome do agente</string>
     <string name="settings_agent_name_hint">Por exemplo: Leo. Melhor 2-3 sílabas, uma palavra distinta</string>
     <string name="settings_agent_persona_label">Personalidade</string>
     <string name="settings_persona_snarky">Parceiro sarcástico</string>
     <string name="settings_persona_navigator">Navegador</string>
     <string name="settings_persona_engineer">Engenheiro de bordo</string>
-    <string name="settings_agent_gender_label">Gênero do agente</string>
     <string name="settings_agent_gender_male">Masculino</string>
     <string name="settings_agent_gender_female">Feminino</string>
-    <string name="settings_agent_gender_hint">Aplica-se a todas as vozes: cada fonte tem uma opção masculina e feminina</string>
     <string name="settings_route_navigator_label">Navegador para rotas</string>
     <string name="settings_route_navigator_yandex">Yandex Navigator</string>
     <string name="settings_route_navigator_dgis">2GIS</string>
@@ -1325,7 +1304,6 @@
     <string name="settings_agent_memory_empty">Nada memorizado ainda</string>
     <string name="settings_agent_memory_forget_all">Esquecer tudo</string>
     <string name="settings_agent_memory_forget_one">Esquecer</string>
-    <string name="settings_voice_button_mic_header">Botão e microfone</string>
     <string name="settings_section_service_title">Serviço e dados</string>
     <string name="settings_battery_capacity_desc">Usado para estimar autonomia e custo</string>
     <string name="settings_tariff_trip_desc">Qual tarifa usar para o custo das viagens</string>
@@ -1380,15 +1358,13 @@
     <string name="automation_voice_phrase_taken">Esta frase já está em uso: %1$s</string>
 
     <!-- Voice agent settings -->
-    <string name="settings_voice_enable_label">Comandos de voz</string>
-    <string name="settings_voice_enable_description">Comandos pelo botão do volante, totalmente offline</string>
     <string name="settings_voice_close_after_command_label">Fechar o agente após um comando concluído</string>
     <string name="settings_voice_close_after_command_description">Depois de um comando concluído ou de uma resposta, o agente fecha sozinho. Se o agente fez uma pergunta, ele espera a resposta.</string>
     <string name="settings_voice_model_downloading">Baixando… %1$d%%</string>
     <string name="settings_voice_model_unpacking">Descompactando… %1$d%%</string>
     <string name="voice_listening">Ouvindo</string>
     <string name="voice_thinking">Pensando</string>
-    <string name="voice_error_model_missing">O modelo de voz não está baixado. Baixe-o em Configurações, seção Agente de voz.</string>
+    <string name="voice_error_model_missing">O modelo de voz não está baixado. Baixe-o em Configurações, seção Assistente.</string>
     <string name="voice_block_park_required">É necessário estar em P</string>
     <string name="settings_asr_gigaam_title">Reconhecimento de fala</string>
     <string name="settings_asr_gigaam_ready">Modelo pronto</string>
@@ -1396,8 +1372,6 @@
     <string name="settings_asr_gigaam_delete">Excluir modelo</string>
     <string name="settings_asr_gigaam_download_failed">Falha ao baixar o modelo</string>
     <string name="settings_asr_gigaam_no_space">Espaço insuficiente: %1$d MB necessários, %2$d MB livres</string>
-    <string name="settings_voice_button_label">Atribuir botão</string>
-    <string name="settings_voice_button_current">Atual: %1$s</string>
     <string name="settings_voice_a11y_hint">O acionamento pelo botão do volante requer o serviço de acessibilidade (ativado automaticamente na seção Tela).</string>
     <string name="settings_voice_journal_entry_title">Registro de voz</string>
     <string name="settings_voice_journal_entry_description">Últimas 50 sessões de voz</string>
@@ -1406,22 +1380,19 @@
     <string name="voice_journal_route_agent">Agente</string>
     <string name="voice_journal_route_refused">Recusa</string>
     <string name="voice_journal_timing">Reconhecido em %1$d ms, executado em %2$d ms</string>
-    <string name="settings_tts_header">Respostas do agente</string>
     <string name="settings_tts_toggle">Falar as respostas do agente em voz alta</string>
     <string name="settings_tts_subtitle">O agente responde em voz alta, funciona sem internet.</string>
-    <string name="settings_tts_model_delete">Excluir</string>
     <string name="settings_tts_download_failed">Falha ao baixar a voz</string>
     <string name="settings_voice_volume_hint">O volume das respostas é controlado pelo canal Voice do sistema: botões de volume no volante ou configurações de som do carro</string>
 
     <!-- Voice AI agent -->
-    <string name="agent_enable_title">Agente de IA por voz</string>
-    <string name="agent_enable_desc">Responde com as próprias palavras a perguntas e comandos complexos. Precisa de uma chave: defina-a na seção «Integrações».</string>
-    <string name="agent_model_shared_caption">A chave OpenRouter e o modelo do agente são configurados na seção Integrações</string>
+    <string name="agent_enable_desc">Com internet, responde a qualquer pergunta com as próprias palavras. Desligado: apenas comandos do carro, sem internet.</string>
+    <string name="agent_model_shared_caption">A chave e o modelo são configurados na página «Conexão» em «Assistente».</string>
     <string name="agent_chat_open">Chat com o agente (depuração)</string>
     <string name="agent_test_model_button">Testar modelo</string>
     <string name="agent_test_model_running">Testando o modelo…</string>
     <string name="agent_test_model_result">%1$s: respondeu em %2$.1f s - \"%3$s\"</string>
-    <string name="agent_test_model_disabled">Primeiro ligue o agente e defina a chave na seção «Integrações».</string>
+    <string name="agent_test_model_disabled">Primeiro ative o assistente inteligente e defina uma chave na página «Conexão».</string>
     <string name="agent_exa_api_key_label">Exa API Key (busca na web)</string>
 
     <!-- HUD navigation -->
@@ -2397,9 +2368,10 @@
     <string name="setup_voice_gemini_meta">chave OpenRouter</string>
     <string name="setup_voice_minimax_meta">chave própria MiniMax</string>
     <string name="setup_voice_listen_cd">Ouvir</string>
+    <string name="setup_voice_delete_cd">Excluir voz</string>
     <string name="setup_voice_offline_fallback">Sem rede: a resposta usa a voz sem internet.</string>
     <string name="setup_voice_download_failed">Falha no download</string>
-    <string name="setup_asr_desc">Modelo de reconhecimento de voz em russo e inglês, 240 MB. Baixado uma vez.</string>
+    <string name="setup_asr_desc">Modelo de reconhecimento de voz em russo, 226 MB. Baixado uma vez.</string>
     <string name="setup_asr_background_hint">Você pode continuar: o download termina em segundo plano.</string>
     <string name="setup_asr_done">Pronto</string>
     <string name="setup_asr_retry">Tentar novamente</string>
@@ -2410,12 +2382,47 @@
     <string name="setup_btn_mic_allow">Permitir</string>
     <string name="setup_test_say_heading">Diga</string>
     <string name="setup_test_sample_phrase">\"Qual é a carga da bateria?\"</string>
-    <string name="setup_test_waiting">Pressione o botão no volante e diga a frase.</string>
     <string name="setup_test_heard_heading">O assistente ouviu</string>
     <string name="setup_test_ok">Funcionou!</string>
     <string name="setup_test_answer_quoted">\"%1$s\"</string>
     <string name="setup_test_failed_generic">Não deu certo. Pressione o botão e diga novamente.</string>
-    <string name="settings_open_assistant_setup">Configurar assistente</string>
     <string name="welcome_finish_done">Concluir</string>
     <string name="welcome_setup_assistant">Configurar assistente</string>
+
+    <!-- Assistant settings pages & custom currency -->
+    <string name="settings_assistant_status_on">Assistente ligado</string>
+    <string name="settings_assistant_status_off">Assistente desligado</string>
+    <string name="settings_assistant_setup_again">Configurar de novo</string>
+    <string name="settings_assistant_key_checked_today">Chave verificada hoje às %1$s</string>
+    <string name="settings_assistant_key_checked_date">Chave verificada em %1$s</string>
+    <string name="settings_assistant_key_failed">A verificação da chave falhou</string>
+    <string name="settings_assistant_key_unchecked">Chave não verificada</string>
+    <string name="settings_assistant_works_offline">Funciona sem internet</string>
+    <string name="settings_assistant_tile_change">Alterar ›</string>
+    <string name="settings_assistant_tile_offline">Sem internet</string>
+    <string name="settings_assistant_voice_offline_sub">sem internet</string>
+    <string name="settings_assistant_voice_online_sub">com internet</string>
+    <string name="settings_assistant_voice_off">Desligado</string>
+    <string name="settings_assistant_persona_header">Nome e estilo</string>
+    <string name="settings_assistant_more_title">Mais</string>
+    <string name="settings_assistant_more_hint">reconhecimento, registo, chat, assistente nativo BYD</string>
+    <string name="settings_conn_key_not_set">Chave não definida</string>
+    <string name="settings_conn_custom_empty">Não configurado. Endereço do servidor, chave e modelo.</string>
+    <string name="settings_conn_status_ok_today">funciona, verificada hoje às %1$s</string>
+    <string name="settings_conn_status_ok_date">funciona, verificada em %1$s</string>
+    <string name="settings_conn_status_failed">verificação falhou</string>
+    <string name="settings_conn_status_unchecked">não verificada</string>
+    <string name="settings_conn_from_phone">Do telemóvel</string>
+    <string name="settings_conn_enter_key">Inserir chave</string>
+    <string name="settings_conn_configure">Configurar</string>
+    <string name="settings_conn_delete_key">Remover chave</string>
+    <string name="settings_conn_open_connection">Conexão</string>
+    <string name="settings_conn_model_section">Modelo</string>
+    <string name="settings_btn_assign_other">Atribuir outro</string>
+    <string name="settings_btn_assign_hint">Depois de tocar em «Atribuir outro», prima o botão desejado no volante.</string>
+    <string name="settings_currency_custom_item">Moeda personalizada…</string>
+    <string name="settings_currency_custom_title">Moeda personalizada</string>
+    <string name="settings_currency_custom_hint">Como mostrar no preço</string>
+    <string name="settings_currency_custom_example">Exemplo: 0,45 %1$s por kWh</string>
+    <string name="settings_currency_custom_save">Guardar</string>
 </resources>
