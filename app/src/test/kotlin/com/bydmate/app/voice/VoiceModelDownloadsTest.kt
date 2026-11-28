@@ -1,0 +1,451 @@
+package com.bydmate.app.voice
+
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.slot
+import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class VoiceModelDownloadsTest {
+
+    private fun TestScope.buildHolder(
+        tts: TtsModelManager = mockk(relaxed = true),
+        gigaAm: GigaAmModelManager = mockk(relaxed = true),
+        ruStressMarker: RuStressMarker = mockk(relaxed = true),
+        continuousAsr: ContinuousAsr = mockk(relaxed = true),
+    ): VoiceModelDownloads = VoiceModelDownloads(
+        tts = tts,
+        gigaAm = gigaAm,
+        ruStressMarker = ruStressMarker,
+        continuousAsr = continuousAsr,
+        scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)),
+    )
+
+    @Test
+    fun `downloadTts success marks voice ready, clears progress and preloads stress dict`() = runTest {
+        val tts = mockk<TtsModelManager>(relaxed = true)
+        val ruStressMarker = mockk<RuStressMarker>(relaxed = true)
+        val alena = TtsVoiceCatalog.byId("alena")
+        coEvery { tts.download(alena, any()) } returns Result.success(Unit)
+        coEvery { tts.ensureStressDict(alena) } returns true
+        every { tts.isReady(alena) } returns true
+
+        val holder = buildHolder(tts = tts, ruStressMarker = ruStressMarker)
+        advanceUntilIdle()
+
+        holder.downloadTts("alena")
+        advanceUntilIdle()
+
+        val state = holder.state.value
+        assertTrue("alena" in state.ttsReady)
+        assertFalse("alena" in state.ttsProgress)
+        assertFalse("alena" in state.ttsFailed)
+        verify(exactly = 1) { ruStressMarker.preload() }
+    }
+
+    @Test
+    fun `downloadTts failure marks voice failed and not ready`() = runTest {
+        val tts = mockk<TtsModelManager>(relaxed = true)
+        coEvery { tts.download(any(), any()) } returns Result.failure(RuntimeException("boom"))
+        every { tts.isReady(any()) } returns false
+
+        val holder = buildHolder(tts = tts)
+        advanceUntilIdle()
+
+        holder.downloadTts("dmitri")
+        advanceUntilIdle()
+
+        val state = holder.state.value
+        assertTrue("dmitri" in state.ttsFailed)
+        assertFalse("dmitri" in state.ttsReady)
+        assertFalse("dmitri" in state.ttsProgress)
+    }
+
+    @Test
+    fun `downloadTts ignores re-entry for the same voice while in flight`() = runTest {
+        val tts = mockk<TtsModelManager>(relaxed = true)
+        val gate = CompletableDeferred<Unit>()
+        coEvery { tts.download(any(), any()) } coAnswers {
+            gate.await()
+            Result.success(Unit)
+        }
+        every { tts.isReady(any()) } returns true
+
+        val holder = buildHolder(tts = tts)
+        advanceUntilIdle()
+
+        holder.downloadTts("ruslan")
+        advanceUntilIdle()
+        holder.downloadTts("ruslan")
+        advanceUntilIdle()
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { tts.download(any(), any()) }
+    }
+
+    @Test
+    fun `downloadTts downloads two voices independently without failure cross-talk`() = runTest {
+        val tts = mockk<TtsModelManager>(relaxed = true)
+        val ruslan = TtsVoiceCatalog.byId("ruslan")
+        val irina = TtsVoiceCatalog.byId("irina")
+        val ruslanGate = CompletableDeferred<Unit>()
+        val irinaGate = CompletableDeferred<Unit>()
+        coEvery { tts.download(ruslan, any()) } coAnswers {
+            ruslanGate.await()
+            Result.success(Unit)
+        }
+        coEvery { tts.download(irina, any()) } coAnswers {
+            irinaGate.await()
+            Result.failure(RuntimeException("boom"))
+        }
+        every { tts.isReady(ruslan) } returns true
+        every { tts.isReady(irina) } returns false
+
+        val holder = buildHolder(tts = tts)
+        advanceUntilIdle()
+
+        holder.downloadTts("ruslan")
+        holder.downloadTts("irina")
+        advanceUntilIdle()
+
+        assertTrue("ruslan" in holder.state.value.ttsProgress)
+        assertTrue("irina" in holder.state.value.ttsProgress)
+
+        irinaGate.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue("irina" in holder.state.value.ttsFailed)
+        assertFalse("irina" in holder.state.value.ttsReady)
+        assertFalse("irina" in holder.state.value.ttsProgress)
+        assertTrue("ruslan" in holder.state.value.ttsProgress)
+        assertFalse("ruslan" in holder.state.value.ttsFailed)
+
+        ruslanGate.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue("ruslan" in holder.state.value.ttsReady)
+        assertFalse("ruslan" in holder.state.value.ttsFailed)
+        assertFalse("ruslan" in holder.state.value.ttsProgress)
+        assertTrue("irina" in holder.state.value.ttsFailed)
+        assertFalse("irina" in holder.state.value.ttsReady)
+    }
+
+    @Test
+    fun `downloadTts marks sibling voice ready when they share a modelDirId`() = runTest {
+        val tts = mockk<TtsModelManager>(relaxed = true)
+        val mark = TtsVoiceCatalog.byId("mark")
+        coEvery { tts.download(mark, any()) } returns Result.success(Unit)
+        every { tts.isReady(mark) } returns true
+
+        val holder = buildHolder(tts = tts)
+        advanceUntilIdle()
+
+        holder.downloadTts("mark")
+        advanceUntilIdle()
+
+        assertTrue("mark" in holder.state.value.ttsReady)
+        assertTrue("sofia" in holder.state.value.ttsReady)
+    }
+
+    @Test
+    fun `deleteTts during download cancels it, leaves idle state and deletes model dir once`() = runTest {
+        val tts = mockk<TtsModelManager>(relaxed = true)
+        val alena = TtsVoiceCatalog.byId("alena")
+        val gate = CompletableDeferred<Unit>()
+        coEvery { tts.download(alena, any()) } coAnswers {
+            gate.await()
+            Result.success(Unit)
+        }
+        every { tts.isReady(any()) } returns true
+
+        val holder = buildHolder(tts = tts)
+        advanceUntilIdle()
+
+        holder.downloadTts("alena")
+        advanceUntilIdle()
+        assertTrue("alena" in holder.state.value.ttsProgress)
+
+        holder.deleteTts("alena")
+        advanceUntilIdle()
+
+        assertFalse("alena" in holder.state.value.ttsProgress)
+        assertFalse("alena" in holder.state.value.ttsReady)
+        assertFalse("alena" in holder.state.value.ttsFailed)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertFalse("alena" in holder.state.value.ttsProgress)
+        assertFalse("alena" in holder.state.value.ttsReady)
+        assertFalse("alena" in holder.state.value.ttsFailed)
+        coVerify(exactly = 1) { tts.delete("vits-ru-multi") }
+    }
+
+    @Test
+    fun `late tts progress callback after deleteTts is ignored`() = runTest {
+        val tts = mockk<TtsModelManager>(relaxed = true)
+        val gate = CompletableDeferred<Unit>()
+        val progressSlot = slot<(Int) -> Unit>()
+        coEvery { tts.download(any(), capture(progressSlot)) } coAnswers {
+            gate.await()
+            Result.success(Unit)
+        }
+        every { tts.isReady(any()) } returns true
+
+        val holder = buildHolder(tts = tts)
+        advanceUntilIdle()
+
+        holder.downloadTts("dmitri")
+        advanceUntilIdle()
+
+        holder.deleteTts("dmitri")
+        advanceUntilIdle()
+
+        progressSlot.captured(55)
+        assertFalse("dmitri" in holder.state.value.ttsProgress)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `refresh reads ttsReady and gigaAmReady from managers`() = runTest {
+        val tts = mockk<TtsModelManager>(relaxed = true)
+        val gigaAm = mockk<GigaAmModelManager>(relaxed = true)
+        every { tts.isReady(any()) } returns false
+        every { gigaAm.isReady() } returns false
+
+        val holder = buildHolder(tts = tts, gigaAm = gigaAm)
+        advanceUntilIdle()
+        assertFalse(holder.state.value.gigaAmReady)
+        assertTrue(holder.state.value.ttsReady.isEmpty())
+
+        every { gigaAm.isReady() } returns true
+        every { tts.isReady(TtsVoiceCatalog.byId("irina")) } returns true
+        every { tts.isReady(TtsVoiceCatalog.byId("dmitri")) } returns true
+
+        holder.refresh()
+        advanceUntilIdle()
+
+        assertTrue(holder.state.value.gigaAmReady)
+        assertEquals(setOf("dmitri", "irina"), holder.state.value.ttsReady)
+    }
+
+    @Test
+    fun `refresh during downloads keeps their progress`() = runTest {
+        val tts = mockk<TtsModelManager>(relaxed = true)
+        val gigaAm = mockk<GigaAmModelManager>(relaxed = true)
+        val gate = CompletableDeferred<Unit>()
+        every { tts.isReady(any()) } returns false
+        every { gigaAm.isReady() } returns false
+        coEvery { tts.download(any(), any()) } coAnswers {
+            gate.await()
+            Result.success(Unit)
+        }
+        coEvery { gigaAm.download(any()) } coAnswers {
+            gate.await()
+            Result.success(Unit)
+        }
+
+        val holder = buildHolder(tts = tts, gigaAm = gigaAm)
+        advanceUntilIdle()
+        holder.downloadTts("ruslan")
+        holder.downloadGigaAm()
+        advanceUntilIdle()
+
+        holder.refresh()
+        advanceUntilIdle()
+
+        assertTrue("ruslan" in holder.state.value.ttsProgress)
+        assertTrue(holder.state.value.gigaAmProgress >= 0)
+        gate.complete(Unit)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `downloadGigaAm success marks ready, resets progress and phase, clears failure and warms up asr`() = runTest {
+        val gigaAm = mockk<GigaAmModelManager>(relaxed = true)
+        val continuousAsr = mockk<ContinuousAsr>(relaxed = true)
+        coEvery { gigaAm.download(any()) } returns Result.success(Unit)
+        every { gigaAm.isReady() } returns true
+
+        val holder = buildHolder(gigaAm = gigaAm, continuousAsr = continuousAsr)
+        advanceUntilIdle()
+
+        holder.downloadGigaAm()
+        advanceUntilIdle()
+
+        val state = holder.state.value
+        assertTrue(state.gigaAmReady)
+        assertEquals(-1, state.gigaAmProgress)
+        assertNull(state.gigaAmPhase)
+        assertNull(state.gigaAmFailure)
+        verify(exactly = 1) { continuousAsr.warmUp() }
+    }
+
+    @Test
+    fun `downloadGigaAm storage failure sets gigaAmFailure and subsequent success clears it`() = runTest {
+        val gigaAm = mockk<GigaAmModelManager>(relaxed = true)
+        val mb = 1024L * 1024L
+        val shortfall = GigaAmModelManager.InsufficientStorageException(
+            requiredBytes = 500 * mb,
+            availableBytes = 120 * mb,
+        )
+        coEvery { gigaAm.download(any()) } returns Result.failure(shortfall)
+        every { gigaAm.isReady() } returns false
+
+        val holder = buildHolder(gigaAm = gigaAm)
+        advanceUntilIdle()
+
+        holder.downloadGigaAm()
+        advanceUntilIdle()
+
+        assertSame(shortfall, holder.state.value.gigaAmFailure)
+        assertFalse(holder.state.value.gigaAmReady)
+        assertEquals(-1, holder.state.value.gigaAmProgress)
+
+        coEvery { gigaAm.download(any()) } returns Result.success(Unit)
+        every { gigaAm.isReady() } returns true
+
+        holder.downloadGigaAm()
+        advanceUntilIdle()
+
+        assertNull(holder.state.value.gigaAmFailure)
+        assertTrue(holder.state.value.gigaAmReady)
+    }
+
+    @Test
+    fun `downloadGigaAm ignores re-entry while in flight`() = runTest {
+        val gigaAm = mockk<GigaAmModelManager>(relaxed = true)
+        val gate = CompletableDeferred<Unit>()
+        coEvery { gigaAm.download(any()) } coAnswers {
+            gate.await()
+            Result.success(Unit)
+        }
+        every { gigaAm.isReady() } returns true
+
+        val holder = buildHolder(gigaAm = gigaAm)
+        advanceUntilIdle()
+
+        holder.downloadGigaAm()
+        advanceUntilIdle()
+        holder.downloadGigaAm()
+        advanceUntilIdle()
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { gigaAm.download(any()) }
+    }
+
+    @Test
+    fun `deleteGigaAm during download cancels it, leaves idle state and deletes once`() = runTest {
+        val gigaAm = mockk<GigaAmModelManager>(relaxed = true)
+        val gate = CompletableDeferred<Unit>()
+        coEvery { gigaAm.download(any()) } coAnswers {
+            gate.await()
+            Result.success(Unit)
+        }
+        every { gigaAm.isReady() } returns true
+
+        val holder = buildHolder(gigaAm = gigaAm)
+        advanceUntilIdle()
+
+        holder.downloadGigaAm()
+        advanceUntilIdle()
+
+        holder.deleteGigaAm()
+        advanceUntilIdle()
+
+        val afterDelete = holder.state.value
+        assertEquals(-1, afterDelete.gigaAmProgress)
+        assertNull(afterDelete.gigaAmPhase)
+        assertFalse(afterDelete.gigaAmReady)
+        assertNull(afterDelete.gigaAmFailure)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        val afterGate = holder.state.value
+        assertEquals(-1, afterGate.gigaAmProgress)
+        assertNull(afterGate.gigaAmPhase)
+        assertFalse(afterGate.gigaAmReady)
+        assertNull(afterGate.gigaAmFailure)
+        coVerify(exactly = 1) { gigaAm.delete() }
+    }
+
+    @Test
+    fun `late gigaAm progress callback after deleteGigaAm is ignored`() = runTest {
+        val gigaAm = mockk<GigaAmModelManager>(relaxed = true)
+        val gate = CompletableDeferred<Unit>()
+        val progressSlot = slot<(GigaAmModelManager.Phase, Int) -> Unit>()
+        coEvery { gigaAm.download(capture(progressSlot)) } coAnswers {
+            gate.await()
+            Result.success(Unit)
+        }
+        every { gigaAm.isReady() } returns true
+
+        val holder = buildHolder(gigaAm = gigaAm)
+        advanceUntilIdle()
+
+        holder.downloadGigaAm()
+        advanceUntilIdle()
+
+        holder.deleteGigaAm()
+        advanceUntilIdle()
+
+        progressSlot.captured(GigaAmModelManager.Phase.UNPACK, 55)
+
+        assertEquals(-1, holder.state.value.gigaAmProgress)
+        assertNull(holder.state.value.gigaAmPhase)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `downloadGigaAm exposes reported phase and percent while in flight`() = runTest {
+        val gigaAm = mockk<GigaAmModelManager>(relaxed = true)
+        val gate = CompletableDeferred<Unit>()
+        val progressSlot = slot<(GigaAmModelManager.Phase, Int) -> Unit>()
+        coEvery { gigaAm.download(capture(progressSlot)) } coAnswers {
+            gate.await()
+            Result.success(Unit)
+        }
+        every { gigaAm.isReady() } returns true
+
+        val holder = buildHolder(gigaAm = gigaAm)
+        advanceUntilIdle()
+
+        holder.downloadGigaAm()
+        advanceUntilIdle()
+
+        progressSlot.captured(GigaAmModelManager.Phase.UNPACK, 94)
+        assertEquals(94, holder.state.value.gigaAmProgress)
+        assertEquals(GigaAmModelManager.Phase.UNPACK, holder.state.value.gigaAmPhase)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertNull(holder.state.value.gigaAmPhase)
+        assertEquals(-1, holder.state.value.gigaAmProgress)
+    }
+}

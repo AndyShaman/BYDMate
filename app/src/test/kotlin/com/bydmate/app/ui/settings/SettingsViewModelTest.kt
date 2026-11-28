@@ -246,11 +246,25 @@ class SettingsViewModelTest {
     // Telegram Bot API stand-in for the auto-backup «Проверить» flow (#237).
     private var telegramBackupSink: com.bydmate.app.data.backup.TelegramBackupSink = mockk(relaxed = true)
 
+    private fun buildVoiceModelDownloads(
+        tts: com.bydmate.app.voice.TtsModelManager = mockk(relaxed = true),
+        gigaAm: com.bydmate.app.voice.GigaAmModelManager = mockk(relaxed = true),
+        ruStressMarker: com.bydmate.app.voice.RuStressMarker = com.bydmate.app.voice.RuStressMarker { null },
+        continuousAsr: com.bydmate.app.voice.ContinuousAsr = mockk(relaxed = true),
+    ): com.bydmate.app.voice.VoiceModelDownloads = com.bydmate.app.voice.VoiceModelDownloads(
+        tts = tts,
+        gigaAm = gigaAm,
+        ruStressMarker = ruStressMarker,
+        continuousAsr = continuousAsr,
+        scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + testDispatcher),
+    )
+
     private fun buildViewModel(
         updateChecker: UpdateChecker? = null,
         ttsModelManager: com.bydmate.app.voice.TtsModelManager? = null,
         ttsEngine: com.bydmate.app.voice.TtsEngine? = null,
         gigaAmModelManager: com.bydmate.app.voice.GigaAmModelManager? = null,
+        voiceModelDownloads: com.bydmate.app.voice.VoiceModelDownloads? = null,
         llmConnectionResolver: LlmConnectionResolver? = null,
         voiceJournal: com.bydmate.app.voice.VoiceJournal = com.bydmate.app.voice.VoiceJournal(),
     ): SettingsViewModel {
@@ -287,10 +301,13 @@ class SettingsViewModelTest {
         val insightsManager = InsightsManager(ctx, openRouterClient, tripDao, idleDrainDao, chargeDao, settingsRepo)
 
         // Voice deps are not exercised by most settings tests; relaxed mocks keep them inert.
-        val resolvedTtsModelManager = ttsModelManager ?: mockk(relaxed = true)
         val resolvedTtsEngine = ttsEngine ?: mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
-        val resolvedGigaAmModelManager = gigaAmModelManager ?: mockk(relaxed = true)
         val continuousAsr = mockk<com.bydmate.app.voice.ContinuousAsr>(relaxed = true)
+        val resolvedVoiceModelDownloads = voiceModelDownloads ?: buildVoiceModelDownloads(
+            tts = ttsModelManager ?: mockk(relaxed = true),
+            gigaAm = gigaAmModelManager ?: mockk(relaxed = true),
+            continuousAsr = continuousAsr,
+        )
 
         // Real recorder with an exec seam that would blow up: these tests never record.
         val logRecorder = logRecorderState?.let { flow ->
@@ -354,9 +371,7 @@ class SettingsViewModelTest {
             insightsManager = insightsManager,
             localePreferences = localePreferences,
             backupManager = backupManager,
-            ttsModelManager = resolvedTtsModelManager,
-            ruStressMarker = com.bydmate.app.voice.RuStressMarker { null },
-            gigaAmModelManager = resolvedGigaAmModelManager,
+            voiceModelDownloads = resolvedVoiceModelDownloads,
             continuousAsr = continuousAsr,
             ttsEngine = resolvedTtsEngine,
             seatChannelStore = seatChannelStore,
@@ -808,183 +823,123 @@ class SettingsViewModelTest {
         assertEquals("engineer", prefs.getString("agent_persona", null))
     }
 
-    @Test fun `downloadTtsVoice success adds voice to ttsReadyVoices`() = runTest {
-        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
-        coEvery { ttsModelManager.download(any(), any()) } returns Result.success(Unit)
-        coEvery { ttsModelManager.isReady(any()) } returns true
+    @Test fun `viewModel mirrors VoiceModelDownloads state for TTS success and GigaAM storage failure`() = runTest {
+        val mb = 1024L * 1024L
+        val tts = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
+        val alena = com.bydmate.app.voice.TtsVoiceCatalog.byId("alena")
+        coEvery { tts.download(alena, any()) } returns Result.success(Unit)
+        every { tts.isReady(alena) } returns true
+        val gigaAm = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
+        coEvery { gigaAm.download(any()) } returns Result.failure(
+            com.bydmate.app.voice.GigaAmModelManager.InsufficientStorageException(
+                requiredBytes = 300 * mb,
+                availableBytes = 100 * mb,
+            )
+        )
+        every { gigaAm.isReady() } returns false
 
-        val vm = buildViewModel(ttsModelManager = ttsModelManager)
+        val vm = buildViewModel(ttsModelManager = tts, gigaAmModelManager = gigaAm)
         testDispatcher.scheduler.advanceUntilIdle()
 
         vm.downloadTtsVoice("alena")
+        vm.downloadGigaAmModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertTrue(!vm.uiState.value.ttsDownloadProgress.containsKey("alena"))
         assertTrue("alena" in vm.uiState.value.ttsReadyVoices)
-        assertTrue("alena" !in vm.uiState.value.ttsDownloadFailed)
+        assertTrue(vm.uiState.value.gigaAmDownloadFailed)
+        assertEquals(SpaceShortfall(requiredMb = 300, availableMb = 100), vm.uiState.value.gigaAmSpaceShortfall)
     }
 
-    @Test fun `downloadTtsVoice failure sets ttsDownloadFailed for that voice`() = runTest {
-        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
-        coEvery { ttsModelManager.download(any(), any()) } returns Result.failure(RuntimeException("boom"))
-        coEvery { ttsModelManager.isReady(any()) } returns false
-
-        val vm = buildViewModel(ttsModelManager = ttsModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.downloadTtsVoice("artem")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertTrue("artem" in vm.uiState.value.ttsDownloadFailed)
-        assertTrue("artem" !in vm.uiState.value.ttsReadyVoices)
-    }
-
-    /**
-     * Fix: downloadTtsModel lacked the in-flight guard that downloadVoiceModel has
-     * (`voiceDownloadProgress >= 0` early-return). A re-entrant call while a download is
-     * already running must be a no-op — the manager's download() must be invoked only once.
-     */
-    @Test fun `downloadTtsVoice ignores re-entry for the same voice while in flight`() = runTest {
-        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        coEvery { ttsModelManager.download(any(), any()) } coAnswers {
+    @Test fun `downloadGigaAmModel survives ViewModel clear`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        var ready = false
+        var returnedNormally = false
+        val gigaAm = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
+        every { gigaAm.isReady() } answers { ready }
+        coEvery { gigaAm.download(any()) } coAnswers {
             gate.await()
+            ready = true
+            returnedNormally = true
             Result.success(Unit)
         }
-        coEvery { ttsModelManager.isReady(any()) } returns true
 
-        val vm = buildViewModel(ttsModelManager = ttsModelManager)
+        val holder = buildVoiceModelDownloads(gigaAm = gigaAm)
+        val store = androidx.lifecycle.ViewModelStore()
+        val vm = buildViewModel(voiceModelDownloads = holder)
+        val factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T = vm as T
+        }
+        androidx.lifecycle.ViewModelProvider(store, factory)[SettingsViewModel::class.java]
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.downloadTtsVoice("artem")
+        vm.downloadGigaAmModel()
         testDispatcher.scheduler.advanceUntilIdle()
-        vm.downloadTtsVoice("artem") // re-entry while the first download is still in flight
+        assertTrue(holder.state.value.gigaAmProgress >= 0)
+
+        // Simulate leaving Settings while the download is still in flight.
+        store.clear()
         testDispatcher.scheduler.advanceUntilIdle()
 
         gate.complete(Unit)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        coVerify(exactly = 1) { ttsModelManager.download(any(), any()) }
+        assertTrue(returnedNormally)
+        assertTrue(holder.state.value.gigaAmReady)
+        assertEquals(-1, holder.state.value.gigaAmProgress)
     }
 
-    /**
-     * Per-voice download state must not clobber another voice's state: downloading "irina"
-     * while "artem" is already ready (or mid-download) must leave artem's state untouched.
-     */
-    @Test fun `downloadTtsVoice for one voice does not affect another voice's state`() = runTest {
-        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
-        coEvery { ttsModelManager.isReady(com.bydmate.app.voice.TtsVoiceCatalog.byId("ruslan")) } returns true
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        coEvery { ttsModelManager.download(com.bydmate.app.voice.TtsVoiceCatalog.byId("irina"), any()) } coAnswers {
+    @Test fun `two ViewModels sharing one VoiceModelDownloads observe and guard the same TTS download`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        var ready = false
+        val tts = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
+        every { tts.isReady(any()) } answers {
+            ready && firstArg<com.bydmate.app.voice.TtsVoice>().id == "ruslan"
+        }
+        coEvery { tts.download(com.bydmate.app.voice.TtsVoiceCatalog.byId("ruslan"), any()) } coAnswers {
             gate.await()
+            ready = true
             Result.success(Unit)
         }
-        coEvery { ttsModelManager.isReady(com.bydmate.app.voice.TtsVoiceCatalog.byId("irina")) } returns true
 
-        val vm = buildViewModel(ttsModelManager = ttsModelManager)
+        val holder = buildVoiceModelDownloads(tts = tts)
+        val vm1 = buildViewModel(voiceModelDownloads = holder)
         testDispatcher.scheduler.advanceUntilIdle()
-        // ruslan is already ready from initial load (isReady stubbed true above)
-        assertTrue("ruslan" in vm.uiState.value.ttsReadyVoices)
 
-        vm.downloadTtsVoice("irina")
-        testDispatcher.scheduler.advanceUntilIdle() // irina's download now in flight
+        vm1.downloadTtsVoice("ruslan")
+        testDispatcher.scheduler.advanceUntilIdle()
 
-        assertTrue("irina" in vm.uiState.value.ttsDownloadProgress)
-        assertTrue("ruslan" !in vm.uiState.value.ttsDownloadProgress)
-        assertTrue("ruslan" in vm.uiState.value.ttsReadyVoices) // untouched by irina's download
+        val vm2 = buildViewModel(voiceModelDownloads = holder)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue("ruslan" in vm2.uiState.value.ttsDownloadProgress)
+
+        vm2.downloadTtsVoice("ruslan")
+        testDispatcher.scheduler.advanceUntilIdle()
 
         gate.complete(Unit)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertTrue("irina" in vm.uiState.value.ttsReadyVoices)
-        assertTrue("ruslan" in vm.uiState.value.ttsReadyVoices)
+        coVerify(exactly = 1) { tts.download(any(), any()) }
+        assertTrue("ruslan" in vm2.uiState.value.ttsReadyVoices)
     }
 
-    /**
-     * mark and sofia share the "supertonic-ru" model dir: downloading one must mark both
-     * ready, since they share the same on-disk model.
-     */
-    @Test fun `downloadTtsVoice marks sibling voice ready when they share a modelDirId`() = runTest {
-        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
-        coEvery { ttsModelManager.download(any(), any()) } returns Result.success(Unit)
-        coEvery { ttsModelManager.isReady(com.bydmate.app.voice.TtsVoiceCatalog.byId("mark")) } returns true
+    @Test fun `opening settings re-reads the disk, so a model removed elsewhere shows as not ready`() = runTest {
+        // AsrGuardRecovery deletes a GigaAM model that keeps failing to load, outside the holder.
+        var onDisk = true
+        val gigaAm = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
+        every { gigaAm.isReady() } answers { onDisk }
 
-        val vm = buildViewModel(ttsModelManager = ttsModelManager)
+        val holder = buildVoiceModelDownloads(gigaAm = gigaAm)
+        holder.refresh()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(holder.state.value.gigaAmReady)
+
+        onDisk = false
+        val vm = buildViewModel(voiceModelDownloads = holder)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.downloadTtsVoice("mark")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertTrue("mark" in vm.uiState.value.ttsReadyVoices)
-        assertTrue("sofia" in vm.uiState.value.ttsReadyVoices)
-    }
-
-    /**
-     * Fix: deleteTtsModel did not cancel an active download job, so a stale download
-     * completion could resurrect ready/progress state after delete. Must cancel the
-     * voice's download job first, then delete, then reset state deterministically.
-     */
-    @Test fun `deleteTtsVoice cancels in-flight download`() = runTest {
-        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        coEvery { ttsModelManager.download(any(), any()) } coAnswers {
-            gate.await()
-            Result.success(Unit)
-        }
-        coEvery { ttsModelManager.isReady(any()) } returns true
-
-        val vm = buildViewModel(ttsModelManager = ttsModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.downloadTtsVoice("artem")
-        testDispatcher.scheduler.advanceUntilIdle() // download now in flight, awaiting gate
-
-        vm.deleteTtsVoice("artem")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertTrue(!vm.uiState.value.ttsDownloadProgress.containsKey("artem"))
-        assertTrue("artem" !in vm.uiState.value.ttsReadyVoices)
-        assertTrue("artem" !in vm.uiState.value.ttsDownloadFailed)
-
-        // Even if the (cancelled) download coroutine's suspended await were to resume, the
-        // cancellation must have already torn it down — no stale write flips state back.
-        gate.complete(Unit)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertTrue(!vm.uiState.value.ttsDownloadProgress.containsKey("artem"))
-        assertTrue("artem" !in vm.uiState.value.ttsReadyVoices)
-
-        coVerify(exactly = 1) { ttsModelManager.delete(any()) }
-    }
-
-    /**
-     * Fix: the onProgress lambda passed to ttsModelManager.download() wrote unconditionally
-     * into _uiState. deleteTtsVoice() removes the voice's progress entry (idle), but a stale
-     * progress delivery arriving afterward (from an already-cancelled download coroutine
-     * still winding down) must not resurrect an in-progress state.
-     */
-    @Test fun `late progress callback after delete is ignored`() = runTest {
-        val ttsModelManager = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val progressSlot = slot<(Int) -> Unit>()
-        coEvery { ttsModelManager.download(any(), capture(progressSlot)) } coAnswers {
-            gate.await()
-            Result.success(Unit)
-        }
-        coEvery { ttsModelManager.isReady(any()) } returns true
-
-        val vm = buildViewModel(ttsModelManager = ttsModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.downloadTtsVoice("artem")
-        testDispatcher.scheduler.advanceUntilIdle() // download now in flight, awaiting gate
-
-        vm.deleteTtsVoice("artem")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        progressSlot.captured(55) // stale progress delivery after delete reset state to idle
-
-        assertTrue(!vm.uiState.value.ttsDownloadProgress.containsKey("artem"))
+        assertFalse(vm.uiState.value.gigaAmModelReady)
     }
 
     @Test fun `setAgentGender switches selected local voice to its counterpart`() = runTest {
@@ -1136,204 +1091,6 @@ class SettingsViewModelTest {
             "gemini",
             ctx.getSharedPreferences("voice", Context.MODE_PRIVATE).getString("tts_source", null)
         )
-    }
-
-    // --- GigaAM v3 ASR (free-form Russian speech recognition, offline) ---
-
-    @Test fun `initial state reflects gigaAmModelManager isReady`() = runTest {
-        val gigaAmModelManager = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
-        coEvery { gigaAmModelManager.isReady() } returns true
-
-        val vm = buildViewModel(gigaAmModelManager = gigaAmModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertTrue(vm.uiState.value.gigaAmModelReady)
-    }
-
-    @Test fun `downloadGigaAmModel success flips gigaAmModelReady`() = runTest {
-        val gigaAmModelManager = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
-        coEvery { gigaAmModelManager.download(any()) } returns Result.success(Unit)
-        coEvery { gigaAmModelManager.isReady() } returns true
-
-        val vm = buildViewModel(gigaAmModelManager = gigaAmModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.downloadGigaAmModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(-1, vm.uiState.value.gigaAmDownloadProgress)
-        assertTrue(vm.uiState.value.gigaAmModelReady)
-        assertTrue(!vm.uiState.value.gigaAmDownloadFailed)
-    }
-
-    @Test fun `downloadGigaAmModel failure sets gigaAmDownloadFailed`() = runTest {
-        val gigaAmModelManager = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
-        coEvery { gigaAmModelManager.download(any()) } returns Result.failure(RuntimeException("boom"))
-        coEvery { gigaAmModelManager.isReady() } returns false
-
-        val vm = buildViewModel(gigaAmModelManager = gigaAmModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.downloadGigaAmModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertTrue(vm.uiState.value.gigaAmDownloadFailed)
-        assertTrue(!vm.uiState.value.gigaAmModelReady)
-    }
-
-    /** A re-entrant call while a download is already running must be a no-op. */
-    @Test fun `downloadGigaAmModel ignores re-entry while in flight`() = runTest {
-        val gigaAmModelManager = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        coEvery { gigaAmModelManager.download(any()) } coAnswers {
-            gate.await()
-            Result.success(Unit)
-        }
-        coEvery { gigaAmModelManager.isReady() } returns true
-
-        val vm = buildViewModel(gigaAmModelManager = gigaAmModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.downloadGigaAmModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-        vm.downloadGigaAmModel() // re-entry while the first download is still in flight
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        gate.complete(Unit)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        coVerify(exactly = 1) { gigaAmModelManager.download(any()) }
-    }
-
-    /** deleteGigaAmModel() must cancel an in-flight download so a stale completion can't
-     *  resurrect ready/progress state after delete (same stale-guard as deleteTtsVoice). */
-    @Test fun `deleteGigaAmModel cancels in-flight download`() = runTest {
-        val gigaAmModelManager = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        coEvery { gigaAmModelManager.download(any()) } coAnswers {
-            gate.await()
-            Result.success(Unit)
-        }
-        coEvery { gigaAmModelManager.isReady() } returns true
-
-        val vm = buildViewModel(gigaAmModelManager = gigaAmModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.downloadGigaAmModel()
-        testDispatcher.scheduler.advanceUntilIdle() // download now in flight, awaiting gate
-
-        vm.deleteGigaAmModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(-1, vm.uiState.value.gigaAmDownloadProgress)
-        assertTrue(!vm.uiState.value.gigaAmModelReady)
-        assertTrue(!vm.uiState.value.gigaAmDownloadFailed)
-
-        gate.complete(Unit)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(-1, vm.uiState.value.gigaAmDownloadProgress)
-        assertTrue(!vm.uiState.value.gigaAmModelReady)
-        assertTrue(!vm.uiState.value.gigaAmDownloadFailed)
-
-        coVerify(exactly = 1) { gigaAmModelManager.delete() }
-    }
-
-    /** A stale progress delivery arriving after deleteGigaAmModel() reset progress to idle
-     *  must not resurrect an in-progress state. */
-    @Test fun `late gigaAm progress callback after delete is ignored`() = runTest {
-        val gigaAmModelManager = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val progressSlot = slot<(com.bydmate.app.voice.GigaAmModelManager.Phase, Int) -> Unit>()
-        coEvery { gigaAmModelManager.download(capture(progressSlot)) } coAnswers {
-            gate.await()
-            Result.success(Unit)
-        }
-        coEvery { gigaAmModelManager.isReady() } returns true
-
-        val vm = buildViewModel(gigaAmModelManager = gigaAmModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.downloadGigaAmModel()
-        testDispatcher.scheduler.advanceUntilIdle() // download now in flight, awaiting gate
-
-        vm.deleteGigaAmModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        progressSlot.captured(com.bydmate.app.voice.GigaAmModelManager.Phase.UNPACK, 55) // stale delivery after delete reset state to idle
-
-        assertEquals(-1, vm.uiState.value.gigaAmDownloadProgress)
-    }
-
-    /** The unpack stage must reach the UI as its own phase: labelling those minutes
-     *  "Downloading" is what made the bar read as frozen on DiLink 3 (#stuck-at-99). */
-    @Test fun `downloadGigaAmModel exposes the reported phase while in flight`() = runTest {
-        val gigaAmModelManager = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val progressSlot = slot<(com.bydmate.app.voice.GigaAmModelManager.Phase, Int) -> Unit>()
-        coEvery { gigaAmModelManager.download(capture(progressSlot)) } coAnswers {
-            gate.await()
-            Result.success(Unit)
-        }
-        coEvery { gigaAmModelManager.isReady() } returns true
-
-        val vm = buildViewModel(gigaAmModelManager = gigaAmModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.downloadGigaAmModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        progressSlot.captured(com.bydmate.app.voice.GigaAmModelManager.Phase.UNPACK, 94)
-        assertEquals(94, vm.uiState.value.gigaAmDownloadProgress)
-        assertEquals(
-            com.bydmate.app.voice.GigaAmModelManager.Phase.UNPACK,
-            vm.uiState.value.gigaAmDownloadPhase,
-        )
-
-        gate.complete(Unit)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        // Idle again: no stale phase left to mislabel the next run.
-        assertEquals(null, vm.uiState.value.gigaAmDownloadPhase)
-    }
-
-    @Test fun `storage failure surfaces the shortfall numbers in MB`() = runTest {
-        val gigaAmModelManager = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
-        val mb = 1024L * 1024L
-        coEvery { gigaAmModelManager.download(any()) } returns Result.failure(
-            com.bydmate.app.voice.GigaAmModelManager.InsufficientStorageException(
-                requiredBytes = 500 * mb,
-                availableBytes = 120 * mb,
-            )
-        )
-        coEvery { gigaAmModelManager.isReady() } returns false
-
-        val vm = buildViewModel(gigaAmModelManager = gigaAmModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.downloadGigaAmModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertTrue(vm.uiState.value.gigaAmDownloadFailed)
-        assertEquals(
-            com.bydmate.app.ui.settings.SpaceShortfall(requiredMb = 500, availableMb = 120),
-            vm.uiState.value.gigaAmSpaceShortfall,
-        )
-    }
-
-    @Test fun `non-storage failure leaves the shortfall unset`() = runTest {
-        val gigaAmModelManager = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
-        coEvery { gigaAmModelManager.download(any()) } returns Result.failure(RuntimeException("boom"))
-        coEvery { gigaAmModelManager.isReady() } returns false
-
-        val vm = buildViewModel(gigaAmModelManager = gigaAmModelManager)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.downloadGigaAmModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertTrue(vm.uiState.value.gigaAmDownloadFailed)
-        assertEquals(null, vm.uiState.value.gigaAmSpaceShortfall)
     }
 
     /** #190: default is Yandex, the setter mirrors into the same voice prefs the dispatcher reads. */

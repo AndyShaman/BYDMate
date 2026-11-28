@@ -200,6 +200,13 @@ class SettingsViewModelConnectionsTest {
         val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
         val gigaAmModelManager = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
         val continuousAsr = mockk<com.bydmate.app.voice.ContinuousAsr>(relaxed = true)
+        val voiceModelDownloads = com.bydmate.app.voice.VoiceModelDownloads(
+            tts = ttsModelManager,
+            gigaAm = gigaAmModelManager,
+            ruStressMarker = com.bydmate.app.voice.RuStressMarker { null },
+            continuousAsr = continuousAsr,
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + testDispatcher),
+        )
 
         // Real recorder with an exec seam that would blow up: these tests never record.
         val logRecorder = com.bydmate.app.diagnostics.LogRecorder(ctx) {
@@ -259,9 +266,7 @@ class SettingsViewModelConnectionsTest {
             insightsManager = insightsManager,
             localePreferences = localePreferences,
             backupManager = backupManager,
-            ttsModelManager = ttsModelManager,
-            ruStressMarker = com.bydmate.app.voice.RuStressMarker { null },
-            gigaAmModelManager = gigaAmModelManager,
+            voiceModelDownloads = voiceModelDownloads,
             continuousAsr = continuousAsr,
             ttsEngine = ttsEngine,
             seatChannelStore = seatChannelStore,
