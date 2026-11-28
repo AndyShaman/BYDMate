@@ -2305,4 +2305,22 @@
     <string name="auto_ui_phrase_bt_connected">Bluetooth: «%1$s» connected</string>
     <string name="auto_ui_phrase_bt_disconnected">Bluetooth: «%1$s» disconnected</string>
     <string name="auto_ui_miss_bt_device">Choose a Bluetooth device in condition %1$d</string>
+
+    <!-- Phone QR key entry page and result messages -->
+    <string name="keypage_title">Assistant key</string>
+    <string name="keypage_key_label">Key</string>
+    <string name="keypage_url_label">Server URL</string>
+    <string name="keypage_model_label">Model</string>
+    <string name="keypage_submit">Send to car</string>
+    <string name="keypage_error_empty">Enter a key.</string>
+    <string name="keypage_error_has_spaces">The key must not contain spaces.</string>
+    <string name="keypage_error_too_long">The key is too long.</string>
+    <string name="keypage_error_not_ascii">The key must use only Latin letters, digits, and symbols.</string>
+    <string name="keypage_error_url_not_https">The server URL must start with https://.</string>
+    <string name="keypage_error_model_empty">Enter a model.</string>
+    <string name="keypage_error_timeout">No answer from the car. Try again.</string>
+    <string name="keypage_result_working">Key works and is saved in the car.</string>
+    <string name="keypage_result_saved">Key saved in the car.</string>
+    <string name="keypage_result_saved_unchecked">Key saved, but could not reach the server to check it.</string>
+    <string name="keypage_result_rejected">The key did not work. Check it and try again.</string>
 </resources>

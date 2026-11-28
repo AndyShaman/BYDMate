@@ -2308,4 +2308,22 @@
     <string name="auto_ui_phrase_bt_connected">Bluetooth: «%1$s» conectado</string>
     <string name="auto_ui_phrase_bt_disconnected">Bluetooth: «%1$s» desconectado</string>
     <string name="auto_ui_miss_bt_device">Escolha um dispositivo Bluetooth na condição %1$d</string>
+
+    <!-- Phone QR key entry page and result messages -->
+    <string name="keypage_title">Chave do assistente</string>
+    <string name="keypage_key_label">Chave</string>
+    <string name="keypage_url_label">Endereço do servidor</string>
+    <string name="keypage_model_label">Modelo</string>
+    <string name="keypage_submit">Enviar para o carro</string>
+    <string name="keypage_error_empty">Insira uma chave.</string>
+    <string name="keypage_error_has_spaces">A chave não pode conter espaços.</string>
+    <string name="keypage_error_too_long">A chave é muito longa.</string>
+    <string name="keypage_error_not_ascii">A chave deve usar apenas letras latinas, números e símbolos.</string>
+    <string name="keypage_error_url_not_https">O endereço do servidor deve começar com https://.</string>
+    <string name="keypage_error_model_empty">Informe um modelo.</string>
+    <string name="keypage_error_timeout">O carro não respondeu. Tente novamente.</string>
+    <string name="keypage_result_working">A chave funciona e foi salva no carro.</string>
+    <string name="keypage_result_saved">Chave salva no carro.</string>
+    <string name="keypage_result_saved_unchecked">Chave salva, mas não foi possível contatar o servidor para verificar.</string>
+    <string name="keypage_result_rejected">A chave não funcionou. Verifique e tente novamente.</string>
 </resources>

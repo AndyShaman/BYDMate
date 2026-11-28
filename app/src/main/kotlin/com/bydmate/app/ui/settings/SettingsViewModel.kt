@@ -44,6 +44,7 @@ import com.bydmate.app.domain.cost.CostCalculator
 import com.bydmate.app.domain.cost.MeasuredLosses
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.service.UpdateChecker
+import com.bydmate.app.ui.setup.AssistantSettingsPort
 import com.bydmate.app.util.applyAppLanguage
 import com.bydmate.app.util.AppStrings
 import com.bydmate.app.util.appLocalizedContext
@@ -287,6 +288,8 @@ data class SettingsUiState(
     val customModelsError: String? = null,
     val showCustomModelPicker: Boolean = false,
     val customModelsLoading: Boolean = false,
+    /** True once [SettingsViewModel.loadSettings] has applied the initial snapshot from storage. */
+    val loaded: Boolean = false,
 
 ) {
     val openRouterConfigured: Boolean get() = openRouterApiKey.isNotBlank() && openRouterModel.isNotBlank()
@@ -339,7 +342,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     private val appStrings: AppStrings,
     private val logTelegramSender: com.bydmate.app.diagnostics.LogTelegramSender,
     private val vehicleKindMonitor: com.bydmate.app.data.nativestack.VehicleKindMonitor,
-) : ViewModel() {
+) : ViewModel(), AssistantSettingsPort {
 
     private var llmConnectionCheck: LlmConnectionCheck =
         LlmConnectionCheck(llmConnectionResolver, openRouterClient, settingsRepository)
@@ -408,6 +411,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         autoCheckUpdates = UpdateChecker.isAutoCheckEnabled(appContext)
     ))
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
+    override val settings: StateFlow<SettingsUiState> = uiState
 
     // Tracks the in-flight update download so "Close" can cancel it (issue #23).
     private var downloadJob: Job? = null
@@ -525,11 +529,6 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             // Read boot log from SharedPreferences
             val bootInfo = readBootInfo()
 
-            // AI settings
-            val apiKey = settingsRepository.getString(SettingsRepository.KEY_OPENROUTER_API_KEY, "")
-            val modelId = settingsRepository.getString(SettingsRepository.KEY_OPENROUTER_MODEL, "")
-            val exaApiKey = settingsRepository.getString(SettingsRepository.KEY_EXA_API_KEY, "")
-
             // Smart Home settings
             val aliceEndpoint = settingsRepository.getString(SettingsRepository.KEY_ALICE_ENDPOINT, "")
             val aliceApiKey = settingsRepository.getString(SettingsRepository.KEY_ALICE_API_KEY, "")
@@ -586,7 +585,6 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                 TtsRouter.OFFLINE
             } else rawTtsSource
             val minimaxProvider = settingsRepository.getString(SettingsRepository.KEY_MINIMAX_TTS_PROVIDER, "official")
-            val minimaxKeySet = settingsRepository.getString(SettingsRepository.KEY_MINIMAX_TTS_KEY, "").isNotBlank()
 
             val agentEnabled = settingsRepository.isAgentEnabled()
             val agentName = appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
@@ -600,16 +598,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                     com.bydmate.app.data.automation.RouteNavigatorUris.PREFS_NAME, Context.MODE_PRIVATE
                 ).getString(com.bydmate.app.data.automation.RouteNavigatorUris.KEY_ROUTE_NAVIGATOR, null))
 
-            // Multi-provider LLM connections
-            val googleApiKey = settingsRepository.getString(SettingsRepository.KEY_GOOGLE_API_KEY, "")
-            val googleModel = settingsRepository.getString(SettingsRepository.KEY_GOOGLE_MODEL, "")
-            val customName = settingsRepository.getString(SettingsRepository.KEY_CUSTOM_NAME, "")
-            val customBaseUrl = settingsRepository.getString(SettingsRepository.KEY_CUSTOM_BASE_URL, "")
-            val customApiKey = settingsRepository.getString(SettingsRepository.KEY_CUSTOM_API_KEY, "")
-            val customModel = settingsRepository.getString(SettingsRepository.KEY_CUSTOM_MODEL, "")
-            val customExtraJson = settingsRepository.getString(SettingsRepository.KEY_CUSTOM_EXTRA_JSON, "")
-            val primaryConn = settingsRepository.getString(SettingsRepository.KEY_AGENT_PRIMARY_CONN, "openrouter")
-            val fallbackConn = settingsRepository.getString(SettingsRepository.KEY_AGENT_FALLBACK_CONN, "")
+            val connections = readConnectionSettings()
 
             _uiState.update {
                 it.copy(
@@ -626,10 +615,6 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                     rangeCalcMethod = rangeCalcMethod,
                     manualRangeTable = manualRangeTable,
                     lastBootInfo = bootInfo,
-                    openRouterApiKey = apiKey,
-                    openRouterModel = modelId,
-                    exaApiKey = exaApiKey,
-                    openRouterModelName = modelId.substringAfterLast("/").substringBefore(":"),
                     aliceEndpoint = aliceEndpoint,
                     aliceApiKey = aliceApiKey,
                     aliceEnabled = aliceEnabled,
@@ -653,24 +638,89 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                     ttsLiveliness = ttsLiveliness,
                     ttsSource = ttsSource,
                     minimaxProvider = minimaxProvider,
-                    minimaxKeySet = minimaxKeySet,
                     agentEnabled = agentEnabled,
                     agentName = agentName,
                     agentPersona = agentPersona,
                     agentGender = agentGender,
                     routeNavigator = routeNavigator,
                     agentMemoryFacts = driverMemory.facts(),
-                    googleApiKey = googleApiKey,
-                    googleModel = googleModel,
-                    customName = customName,
-                    customBaseUrl = customBaseUrl,
-                    customApiKey = customApiKey,
-                    customModel = customModel,
-                    customExtraJson = customExtraJson,
-                    primaryConn = primaryConn,
-                    fallbackConn = fallbackConn,
-                )
+                    loaded = true,
+                ).withConnections(connections)
             }
+        }
+    }
+
+    private data class ConnectionSettingsSnapshot(
+        val openRouterApiKey: String,
+        val openRouterModel: String,
+        val openRouterModelName: String,
+        val exaApiKey: String,
+        val minimaxKeySet: Boolean,
+        val googleApiKey: String,
+        val googleModel: String,
+        val customName: String,
+        val customBaseUrl: String,
+        val customApiKey: String,
+        val customModel: String,
+        val customExtraJson: String,
+        val primaryConn: String,
+        val fallbackConn: String,
+    )
+
+    private suspend fun readConnectionSettings(): ConnectionSettingsSnapshot {
+        val openRouterApiKey = settingsRepository.getString(SettingsRepository.KEY_OPENROUTER_API_KEY, "")
+        val openRouterModel = settingsRepository.getString(SettingsRepository.KEY_OPENROUTER_MODEL, "")
+        val exaApiKey = settingsRepository.getString(SettingsRepository.KEY_EXA_API_KEY, "")
+        val minimaxKeySet = settingsRepository.getString(SettingsRepository.KEY_MINIMAX_TTS_KEY, "").isNotBlank()
+        val googleApiKey = settingsRepository.getString(SettingsRepository.KEY_GOOGLE_API_KEY, "")
+        val googleModel = settingsRepository.getString(SettingsRepository.KEY_GOOGLE_MODEL, "")
+        val customName = settingsRepository.getString(SettingsRepository.KEY_CUSTOM_NAME, "")
+        val customBaseUrl = settingsRepository.getString(SettingsRepository.KEY_CUSTOM_BASE_URL, "")
+        val customApiKey = settingsRepository.getString(SettingsRepository.KEY_CUSTOM_API_KEY, "")
+        val customModel = settingsRepository.getString(SettingsRepository.KEY_CUSTOM_MODEL, "")
+        val customExtraJson = settingsRepository.getString(SettingsRepository.KEY_CUSTOM_EXTRA_JSON, "")
+        val primaryConn = settingsRepository.getString(SettingsRepository.KEY_AGENT_PRIMARY_CONN, "openrouter")
+        val fallbackConn = settingsRepository.getString(SettingsRepository.KEY_AGENT_FALLBACK_CONN, "")
+        return ConnectionSettingsSnapshot(
+            openRouterApiKey = openRouterApiKey,
+            openRouterModel = openRouterModel,
+            openRouterModelName = openRouterModel.substringAfterLast("/").substringBefore(":"),
+            exaApiKey = exaApiKey,
+            minimaxKeySet = minimaxKeySet,
+            googleApiKey = googleApiKey,
+            googleModel = googleModel,
+            customName = customName,
+            customBaseUrl = customBaseUrl,
+            customApiKey = customApiKey,
+            customModel = customModel,
+            customExtraJson = customExtraJson,
+            primaryConn = primaryConn,
+            fallbackConn = fallbackConn,
+        )
+    }
+
+    private fun SettingsUiState.withConnections(c: ConnectionSettingsSnapshot): SettingsUiState = copy(
+        openRouterApiKey = c.openRouterApiKey,
+        openRouterModel = c.openRouterModel,
+        openRouterModelName = c.openRouterModelName,
+        exaApiKey = c.exaApiKey,
+        minimaxKeySet = c.minimaxKeySet,
+        googleApiKey = c.googleApiKey,
+        googleModel = c.googleModel,
+        customName = c.customName,
+        customBaseUrl = c.customBaseUrl,
+        customApiKey = c.customApiKey,
+        customModel = c.customModel,
+        customExtraJson = c.customExtraJson,
+        primaryConn = c.primaryConn,
+        fallbackConn = c.fallbackConn,
+    )
+
+    /** Re-reads connection keys and models written outside this ViewModel (e.g. by [com.bydmate.app.keypage.KeyIntake]). */
+    override fun reloadConnections() {
+        viewModelScope.launch {
+            val connections = readConnectionSettings()
+            _uiState.update { it.withConnections(connections) }
         }
     }
 
@@ -935,7 +985,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         saveCustomModel(model)
     }
 
-    fun selectPrimaryConn(id: String) {
+    override fun selectPrimaryConn(id: String) {
         _uiState.update { it.copy(primaryConn = id) }
         viewModelScope.launch { settingsRepository.setString(SettingsRepository.KEY_AGENT_PRIMARY_CONN, id) }
     }
@@ -1226,7 +1276,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
      * Room (SettingsRepository) is the primary store; the prefs file is a mirror
      * required because AccessibilityServices cannot query Room on a background thread.
      */
-    fun setVoiceEnabled(enabled: Boolean) {
+    override fun setVoiceEnabled(enabled: Boolean) {
         _uiState.update { it.copy(voiceEnabled = enabled) }
         viewModelScope.launch {
             settingsRepository.setVoiceEnabled(enabled)
@@ -1307,7 +1357,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
      * and mirrors into SharedPreferences("voice") under the same key, same pattern
      * as setVoiceEnabled, so VoiceGate.ttsEnabled() can read it without querying Room.
      */
-    fun setTtsEnabled(enabled: Boolean) {
+    override fun setTtsEnabled(enabled: Boolean) {
         _uiState.update { it.copy(ttsEnabled = enabled) }
         viewModelScope.launch {
             settingsRepository.setTtsEnabled(enabled)
@@ -1413,7 +1463,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
 
     // --- Voice agent (hidden) ---
 
-    fun setAgentEnabled(enabled: Boolean) {
+    override fun setAgentEnabled(enabled: Boolean) {
         _uiState.update { it.copy(agentEnabled = enabled) }
         viewModelScope.launch { settingsRepository.setAgentEnabled(enabled) }
     }

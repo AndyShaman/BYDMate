@@ -1,0 +1,234 @@
+package com.bydmate.app.ui.setup
+
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.bydmate.app.R
+import com.bydmate.app.keypage.CarLanAddressSource
+import com.bydmate.app.keypage.EndReason
+import com.bydmate.app.keypage.KeyDecision
+import com.bydmate.app.keypage.KeyEntryResult
+import com.bydmate.app.keypage.KeyFormException
+import com.bydmate.app.keypage.KeyFormValidator
+import com.bydmate.app.keypage.KeyIntake
+import com.bydmate.app.keypage.KeyOutcome
+import com.bydmate.app.keypage.KeyPageSession
+import com.bydmate.app.keypage.KeyPageSessions
+import com.bydmate.app.keypage.KeyPageTexts
+import com.bydmate.app.keypage.KeySlot
+import com.bydmate.app.keypage.KeySubmission
+import com.bydmate.app.util.AppStrings
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicLong
+import javax.inject.Inject
+
+data class KeyEntryState(
+    val slot: KeySlot? = null,
+    val qrUrl: String? = null,
+    val noWifi: Boolean = false,
+    val busy: Boolean = false,
+    val result: KeyEntryResult? = null,
+    val ended: EndReason? = null,
+)
+
+/**
+ * Shared key-entry ViewModel used by both the setup wizard's KEY step and the manual settings
+ * pages. Hosts at most one phone QR session for its open slot and shares [KeyIntake] with
+ * direct manual entry on the car screen.
+ */
+@HiltViewModel
+class KeyEntryViewModel @Inject constructor(
+    private val intake: KeyIntake,
+    private val sessions: KeyPageSessions,
+    private val address: CarLanAddressSource,
+    private val appStrings: AppStrings,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(KeyEntryState())
+    val state: StateFlow<KeyEntryState> = _state.asStateFlow()
+
+    /** Invoked on the main thread after a key is persisted (Working, Saved, or SavedUnchecked). */
+    var onStored: (() -> Unit)? = null
+
+    private val sessionLock = Any()
+    private var activeSession: KeyPageSession? = null
+    private val sessionGen = AtomicLong(0L)
+
+    fun open(slot: KeySlot) {
+        stopOwnedSession(invalidateGen = true)
+        val ip = address.current()?.trim()?.takeIf { it.isNotEmpty() }
+        if (ip == null) {
+            Log.i(TAG, "open slot=$slot noWifi=true")
+            _state.value = KeyEntryState(slot = slot, noWifi = true)
+            return
+        }
+        val url = startSession(slot, ip)
+        _state.value = KeyEntryState(slot = slot, qrUrl = url, noWifi = false)
+    }
+
+    fun refreshAddress() {
+        val slot = _state.value.slot ?: return
+        val running = synchronized(sessionLock) { activeSession?.isRunning == true }
+        if (running) return
+
+        val ip = address.current()?.trim()?.takeIf { it.isNotEmpty() }
+        if (ip == null) {
+            _state.update { it.copy(noWifi = true, qrUrl = null) }
+            return
+        }
+        val url = startSession(slot, ip)
+        _state.update { it.copy(noWifi = false, qrUrl = url, ended = null) }
+    }
+
+    fun submitManual(fields: Map<String, String>) {
+        val slot = _state.value.slot ?: return
+        val texts = buildTexts()
+        val validated = KeyFormValidator.validate(slot, fields)
+        val submission = validated.getOrElse { err ->
+            val reason = (err as? KeyFormException)?.let { texts.messageFor(it.error) } ?: texts.errorEmpty
+            Log.i(TAG, "manual submit slot=$slot outcome=FormError(${(err as? KeyFormException)?.error})")
+            _state.update { it.copy(result = KeyEntryResult.Rejected(reason)) }
+            return
+        }
+        if (_state.value.busy) return
+
+        _state.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            try {
+                val outcome = intake.submit(slot, submission)
+                val mapped = mapOutcome(outcome)
+                Log.i(TAG, "manual submit slot=$slot outcome=${outcome::class.simpleName}")
+                _state.update { it.copy(busy = false, result = mapped.result) }
+                if (mapped.stored) onStored?.invoke()
+            } catch (e: CancellationException) {
+                _state.update { it.copy(busy = false) }
+                throw e
+            }
+        }
+    }
+
+    fun close() {
+        stopOwnedSession(invalidateGen = false)
+    }
+
+    override fun onCleared() {
+        close()
+    }
+
+    private fun startSession(slot: KeySlot, ip: String): String {
+        val gen = sessionGen.incrementAndGet()
+        val texts = buildTexts()
+        val session = sessions.start(
+            slot = slot,
+            texts = texts,
+            onSubmit = { submission ->
+                withContext(Dispatchers.Main) {
+                    handlePhoneSubmit(slot, gen, submission)
+                }
+            },
+            onEnded = { reason ->
+                if (sessionGen.get() == gen) {
+                    synchronized(sessionLock) {
+                        if (sessionGen.get() == gen) activeSession = null
+                    }
+                    Log.i(TAG, "session end slot=$slot reason=$reason")
+                    _state.update { it.copy(ended = reason, qrUrl = null) }
+                }
+            },
+        )
+        synchronized(sessionLock) {
+            if (sessionGen.get() == gen && session.isRunning) {
+                activeSession = session
+            }
+        }
+        Log.i(TAG, "session start slot=$slot port=${session.port}")
+        return "http://$ip:${session.port}/k/${session.token}"
+    }
+
+    private suspend fun handlePhoneSubmit(
+        slot: KeySlot,
+        gen: Long,
+        submission: KeySubmission,
+    ): KeyDecision {
+        val outcome = intake.submit(slot, submission)
+        if (sessionGen.get() != gen) throw CancellationException("Session superseded")
+        val mapped = mapOutcome(outcome)
+        Log.i(TAG, "phone submit slot=$slot outcome=${outcome::class.simpleName}")
+        _state.update { it.copy(result = mapped.result) }
+        if (mapped.stored) onStored?.invoke()
+        return mapped.decision
+    }
+
+    private fun stopOwnedSession(invalidateGen: Boolean) {
+        if (invalidateGen) sessionGen.incrementAndGet()
+        val toStop = synchronized(sessionLock) {
+            activeSession.also { activeSession = null }
+        }
+        if (toStop != null) {
+            Log.i(TAG, "session stop slot=${_state.value.slot}")
+            sessions.stop(toStop)
+        }
+    }
+
+    private data class MappedOutcome(
+        val result: KeyEntryResult,
+        val decision: KeyDecision,
+        val stored: Boolean,
+    )
+
+    private fun mapOutcome(outcome: KeyOutcome): MappedOutcome = when (outcome) {
+        KeyOutcome.Working -> MappedOutcome(
+            result = KeyEntryResult.Working,
+            decision = KeyDecision.Accepted(appStrings.get(R.string.keypage_result_working)),
+            stored = true,
+        )
+        KeyOutcome.Saved -> MappedOutcome(
+            result = KeyEntryResult.Saved,
+            decision = KeyDecision.Accepted(appStrings.get(R.string.keypage_result_saved)),
+            stored = true,
+        )
+        is KeyOutcome.SavedUnchecked -> {
+            val reason = appStrings.get(R.string.keypage_result_saved_unchecked)
+            MappedOutcome(
+                result = KeyEntryResult.SavedUnchecked(reason),
+                decision = KeyDecision.Accepted(reason),
+                stored = true,
+            )
+        }
+        is KeyOutcome.Rejected -> {
+            val reason = appStrings.get(R.string.keypage_result_rejected)
+            MappedOutcome(
+                result = KeyEntryResult.Rejected(reason),
+                decision = KeyDecision.Rejected(reason),
+                stored = false,
+            )
+        }
+    }
+
+    private fun buildTexts(): KeyPageTexts = KeyPageTexts(
+        title = appStrings.get(R.string.keypage_title),
+        keyLabel = appStrings.get(R.string.keypage_key_label),
+        urlLabel = appStrings.get(R.string.keypage_url_label),
+        modelLabel = appStrings.get(R.string.keypage_model_label),
+        submitButton = appStrings.get(R.string.keypage_submit),
+        errorEmpty = appStrings.get(R.string.keypage_error_empty),
+        errorHasSpaces = appStrings.get(R.string.keypage_error_has_spaces),
+        errorTooLong = appStrings.get(R.string.keypage_error_too_long),
+        errorNotAscii = appStrings.get(R.string.keypage_error_not_ascii),
+        errorUrlNotHttps = appStrings.get(R.string.keypage_error_url_not_https),
+        errorModelEmpty = appStrings.get(R.string.keypage_error_model_empty),
+        errorTimeout = appStrings.get(R.string.keypage_error_timeout),
+    )
+
+    companion object {
+        private const val TAG = "KeyEntryVM"
+    }
+}

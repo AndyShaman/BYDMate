@@ -2457,4 +2457,22 @@
     <string name="auto_ui_phrase_bt_connected">Bluetooth: падключылася «%1$s»</string>
     <string name="auto_ui_phrase_bt_disconnected">Bluetooth: адключылася «%1$s»</string>
     <string name="auto_ui_miss_bt_device">Выберыце прыладу Bluetooth ва ўмове %1$d</string>
+
+    <!-- Phone QR key entry page and result messages -->
+    <string name="keypage_title">Ключ для памочніка</string>
+    <string name="keypage_key_label">Ключ</string>
+    <string name="keypage_url_label">Адрас сервера</string>
+    <string name="keypage_model_label">Мадэль</string>
+    <string name="keypage_submit">Адправіць у машыну</string>
+    <string name="keypage_error_empty">Увядзіце ключ.</string>
+    <string name="keypage_error_has_spaces">У ключы не павінна быць прабелаў.</string>
+    <string name="keypage_error_too_long">Ключ занадта доўгі.</string>
+    <string name="keypage_error_not_ascii">У ключы павінны быць толькі лацінскія літары, лічбы і знакі.</string>
+    <string name="keypage_error_url_not_https">Адрас сервера павінен пачынацца з https://.</string>
+    <string name="keypage_error_model_empty">Укажыце мадэль.</string>
+    <string name="keypage_error_timeout">Машына не адказала. Паспрабуйце яшчэ раз.</string>
+    <string name="keypage_result_working">Ключ працуе і захаваны ў машыне.</string>
+    <string name="keypage_result_saved">Ключ захаваны ў машыне.</string>
+    <string name="keypage_result_saved_unchecked">Ключ захаваны, але праверыць не ўдалося: няма сувязі з серверам.</string>
+    <string name="keypage_result_rejected">Ключ не падышоў. Праверце яго і паспрабуйце яшчэ раз.</string>
 </resources>

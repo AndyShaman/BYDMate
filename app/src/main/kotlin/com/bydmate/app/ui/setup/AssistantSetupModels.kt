@@ -1,0 +1,90 @@
+package com.bydmate.app.ui.setup
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import com.bydmate.app.agent.LlmConnectionResolver
+import com.bydmate.app.ui.settings.SettingsUiState
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.StateFlow
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** Narrow settings contract used by [AssistantSetupViewModel] so it stays decoupled from [SettingsViewModel]. */
+interface AssistantSettingsPort {
+    val settings: StateFlow<SettingsUiState>
+    fun setAgentEnabled(enabled: Boolean)
+    fun setVoiceEnabled(enabled: Boolean)
+    fun setTtsEnabled(enabled: Boolean)
+    fun selectPrimaryConn(id: String)
+    fun reloadConnections()
+}
+
+/** Checks whether the app currently holds the microphone permission required for voice commands. */
+fun interface MicPermission {
+    fun granted(): Boolean
+}
+
+@Singleton
+class AndroidMicPermission @Inject constructor(
+    @ApplicationContext private val context: Context,
+) : MicPermission {
+    override fun granted(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+}
+
+/** Operating mode picked on the first wizard step. */
+enum class SetupMode { OFFLINE, SMART }
+
+/** Ordered steps of the full-screen assistant setup wizard. */
+enum class SetupStep { MODE, CONNECTION, KEY, VOICE, RECOGNITION, BUTTON, TEST }
+
+data class SetupUiState(
+    val mode: SetupMode = SetupMode.SMART,
+    val connection: String = LlmConnectionResolver.ID_OPENROUTER,
+    val steps: List<SetupStep> = stepsFor(SetupMode.SMART),
+    val step: SetupStep = SetupStep.MODE,
+    val canAdvance: Boolean = true,
+    val finished: Boolean = false,
+    val micNeeded: Boolean = false,
+    val testHeard: String? = null,
+    val testAnswer: String? = null,
+    val testOk: Boolean? = null,
+    val testReason: String? = null,
+)
+
+internal fun stepsFor(mode: SetupMode): List<SetupStep> = when (mode) {
+    SetupMode.SMART -> listOf(
+        SetupStep.MODE,
+        SetupStep.CONNECTION,
+        SetupStep.KEY,
+        SetupStep.VOICE,
+        SetupStep.RECOGNITION,
+        SetupStep.BUTTON,
+        SetupStep.TEST,
+    )
+    SetupMode.OFFLINE -> listOf(
+        SetupStep.MODE,
+        SetupStep.VOICE,
+        SetupStep.RECOGNITION,
+        SetupStep.BUTTON,
+        SetupStep.TEST,
+    )
+}
+
+internal fun isConnectionFilled(connection: String, settings: SettingsUiState?): Boolean {
+    if (settings == null) return false
+    return when (connection) {
+        LlmConnectionResolver.ID_GOOGLE -> settings.googleApiKey.isNotBlank()
+        LlmConnectionResolver.ID_CUSTOM ->
+            settings.customBaseUrl.isNotBlank() &&
+                settings.customApiKey.isNotBlank() &&
+                settings.customModel.isNotBlank()
+        else -> settings.openRouterApiKey.isNotBlank() && settings.openRouterModel.isNotBlank()
+    }
+}
+
+internal fun canAdvanceFor(step: SetupStep, connection: String, settings: SettingsUiState?): Boolean =
+    step != SetupStep.KEY || isConnectionFilled(connection, settings)

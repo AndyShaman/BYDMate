@@ -2457,4 +2457,22 @@
     <string name="auto_ui_phrase_bt_connected">Bluetooth: połączono „%1$s”</string>
     <string name="auto_ui_phrase_bt_disconnected">Bluetooth: rozłączono „%1$s”</string>
     <string name="auto_ui_miss_bt_device">Wybierz urządzenie Bluetooth w warunku %1$d</string>
+
+    <!-- Phone QR key entry page and result messages -->
+    <string name="keypage_title">Klucz asystenta</string>
+    <string name="keypage_key_label">Klucz</string>
+    <string name="keypage_url_label">Adres serwera</string>
+    <string name="keypage_model_label">Model</string>
+    <string name="keypage_submit">Wyślij do auta</string>
+    <string name="keypage_error_empty">Wpisz klucz.</string>
+    <string name="keypage_error_has_spaces">Klucz nie może zawierać spacji.</string>
+    <string name="keypage_error_too_long">Klucz jest za długi.</string>
+    <string name="keypage_error_not_ascii">Klucz może zawierać tylko litery łacińskie, cyfry i znaki.</string>
+    <string name="keypage_error_url_not_https">Adres serwera musi zaczynać się od https://.</string>
+    <string name="keypage_error_model_empty">Wpisz model.</string>
+    <string name="keypage_error_timeout">Auto nie odpowiedziało. Spróbuj ponownie.</string>
+    <string name="keypage_result_working">Klucz działa i został zapisany w aucie.</string>
+    <string name="keypage_result_saved">Klucz zapisany w aucie.</string>
+    <string name="keypage_result_saved_unchecked">Klucz zapisany, ale nie udało się połączyć z serwerem, by go sprawdzić.</string>
+    <string name="keypage_result_rejected">Klucz nie zadziałał. Sprawdź go i spróbuj ponownie.</string>
 </resources>
