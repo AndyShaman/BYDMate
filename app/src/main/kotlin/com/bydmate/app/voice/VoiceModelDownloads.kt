@@ -129,7 +129,9 @@ class VoiceModelDownloads internal constructor(
                             it.copy(
                                 ttsProgress = it.ttsProgress - siblingIds,
                                 ttsReady = if (ready) it.ttsReady + siblingIds else it.ttsReady - siblingIds,
-                                ttsFailed = if (result.isFailure) it.ttsFailed + siblingIds else it.ttsFailed - siblingIds,
+                                // A voice still ready after a failure kept its old archive (a
+                                // background update, see updateOutdatedTts): it speaks, so no error.
+                                ttsFailed = if (result.isFailure && !ready) it.ttsFailed + siblingIds else it.ttsFailed - siblingIds,
                             )
                         }
                     }
@@ -138,6 +140,20 @@ class VoiceModelDownloads internal constructor(
                         if (ttsJobs[dirId] === me) ttsJobs.remove(dirId)
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * Fetches the new archive of every downloaded voice whose archive moved on
+     * ([TtsModelManager.isOutdated]). The old voice keeps speaking until the new one is
+     * published; a failed attempt is retried on the next call.
+     */
+    fun updateOutdatedTts() {
+        scope.launch {
+            TtsVoiceCatalog.ALL.distinctBy { it.modelDirId }.filter { tts.isOutdated(it) }.forEach { voice ->
+                Log.i(TAG, "outdated archive: ${voice.modelDirId}, fetching revision ${voice.archiveRevision}")
+                downloadTts(voice.id)
             }
         }
     }

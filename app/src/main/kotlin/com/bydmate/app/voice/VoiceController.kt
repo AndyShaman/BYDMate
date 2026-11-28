@@ -73,6 +73,14 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         agentTools = tools
     }
 
+    // Method injection too; null in tests that do not care, so the session start just skips it.
+    @Volatile private var voiceModelDownloads: VoiceModelDownloads? = null
+
+    @Inject
+    internal fun injectVoiceModelDownloads(downloads: VoiceModelDownloads) {
+        voiceModelDownloads = downloads
+    }
+
     // Process-lifetime scope (@Singleton): intentionally never cancelled.
     private val scope = CoroutineScope(SupervisorJob())
     private val _state = MutableStateFlow<VoiceUiState>(VoiceUiState.Idle)
@@ -334,6 +342,9 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         sessionTraceId = traceId
         stopReason = null
         ensureSupertonicStressDict()
+        // A voice archive that moved on (TtsVoice.archiveRevision) is fetched out-of-band, like
+        // the stress dictionary above: the old voice keeps speaking until the new one lands.
+        voiceModelDownloads?.updateOutdatedTts()
         // Barge-in: kill any ongoing TTS so it neither talks over the user nor bleeds into capture.
         runCatching { ttsEngine.stop() }
         lastSpeakingSeenMs = 0L

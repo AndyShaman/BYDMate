@@ -55,6 +55,16 @@ class TtsModelManager(
 
     fun isReady(voice: TtsVoice): Boolean = isComplete(baseDir(voice.modelDirId), voice.engine)
 
+    /** Revision of the archive unpacked in [dir]; installs from before revisions carry no
+     *  mark and hold revision 1. */
+    private fun installedRevision(dir: File): Int =
+        File(dir, REVISION_FILE).takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull() ?: 1
+
+    /** True when [voice] is on disk and still speaks, but from an older archive than
+     *  [TtsVoice.archiveRevision]: its new archive should be fetched over it. */
+    fun isOutdated(voice: TtsVoice): Boolean =
+        isReady(voice) && installedRevision(baseDir(voice.modelDirId)) < voice.archiveRevision
+
     /** Serializes all disk mutations of the model dir: a delete can never
      *  interleave with download's commit (unpack) section, so a cancelled
      *  download cannot recreate a dir the user just deleted. */
@@ -101,6 +111,7 @@ class TtsModelManager(
                         try {
                             untarFlatten(tmp, staging)
                             check(isComplete(staging, voice.engine)) { "unpack produced incomplete model dir" }
+                            File(staging, REVISION_FILE).writeText(voice.archiveRevision.toString())
                             // Atomic publish: the final dir only ever appears as a
                             // fully verified unpack, so a process kill mid-unpack can
                             // never leave a dir that isReady() accepts.
@@ -208,6 +219,8 @@ class TtsModelManager(
         const val DEFAULT_VOICE_ID = "dmitri"
         internal const val STRESS_DICT_URL = "https://github.com/AndyShaman/BYDMate/releases/download/tts-voices-v1/stress-ru.tar.bz2"
         internal const val STRESS_DICT_FILE = "stress.tsv"
+        /** Holds [TtsVoice.archiveRevision] of the unpacked archive (see isOutdated). */
+        private const val REVISION_FILE = "archive-revision"
         /** Sanity floor for a freshly downloaded dictionary: the real ru asset is ~11.9 MB /
          *  529k lines (tts-voices-v1), so anything far smaller is a truncated or wrong asset
          *  and must not be renamed into place (see ensureStressDict). */

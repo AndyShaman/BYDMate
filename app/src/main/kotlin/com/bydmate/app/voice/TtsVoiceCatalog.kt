@@ -15,7 +15,10 @@ enum class TtsVoiceEngine { PIPER, VITS_MULTI, SUPERTONIC }
 /** One downloadable offline TTS voice. [id] is the pref value + UI key.
  *  [modelDirId] is the on-disk dir under filesDir/tts/<modelDirId> and the
  *  archive filename -- several voices can share one [modelDirId] (a
- *  multispeaker archive), selected apart by [speakerId] at synthesis time. */
+ *  multispeaker archive), selected apart by [speakerId] at synthesis time.
+ *  [archiveRevision] goes up when [url] starts serving a different archive: an
+ *  install holding an older revision fetches the new one (TtsModelManager.isOutdated).
+ *  Voices sharing a [modelDirId] share one revision. */
 data class TtsVoice(
     val id: String,
     val labelRes: Int,
@@ -25,6 +28,7 @@ data class TtsVoice(
     val modelDirId: String,
     val speakerId: Int,
     val sizeMb: Int,
+    val archiveRevision: Int = 1,
 )
 
 /** The 6 Russian voices offered in Settings: 3 single-speaker piper archives
@@ -33,14 +37,18 @@ data class TtsVoice(
 object TtsVoiceCatalog {
     private const val VITS_MULTI_URL =
         "https://github.com/AndyShaman/BYDMate/releases/download/tts-voices-v1/vits-ru-multi.tar.bz2"
+    /** Piper 1.5 Dmitri (rhasspy 2026-11-12), repacked for sherpa-onnx 1.13.3: its five
+     *  multi-char vowel-cluster tokens are dropped, since 1.13.3 fails to read them. */
+    private const val DMITRI_URL =
+        "https://github.com/AndyShaman/BYDMate/releases/download/tts-voices-v2/vits-piper-ru_RU-dmitri-medium-int8.tar.bz2"
     private const val SUPERTONIC_URL =
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2"
 
     val ALL: List<TtsVoice> = listOf(
         TtsVoice(
-            id = "dmitri", labelRes = R.string.settings_tts_voice_dmitri, url = urlFor("dmitri"),
+            id = "dmitri", labelRes = R.string.settings_tts_voice_dmitri, url = DMITRI_URL,
             gender = TtsGender.MALE, engine = TtsVoiceEngine.PIPER,
-            modelDirId = "dmitri", speakerId = 0, sizeMb = 21,
+            modelDirId = "dmitri", speakerId = 0, sizeMb = 21, archiveRevision = 2,
         ),
         TtsVoice(
             id = "alena", labelRes = R.string.settings_tts_voice_alena, url = VITS_MULTI_URL,
