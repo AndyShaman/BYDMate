@@ -11,6 +11,7 @@ import com.bydmate.app.diagnostics.TraceArea
  * Timings are taken from the same clock the orchestrator uses, so a test clock produces
  * deterministic lines.
  */
+@Suppress("TooManyFunctions") // one small method per traced step of the turn
 internal class AgentTrace(
     private val clock: () -> Long,
     private val knownTools: Set<String>,
@@ -68,6 +69,11 @@ internal class AgentTrace(
     /** The filler spoken while a slow tool call (web search, weather, ...) is in flight. */
     fun filler(phrase: String, toolName: String) {
         sink("filler: \"$phrase\" tool=$toolName")
+    }
+
+    /** Round 2 was skipped after a clean car-control tool round; [answer] is the canned confirmation. */
+    fun shortCircuit(answer: String, toolCalls: Int) {
+        sink("short-circuit round2 skipped tool_calls=$toolCalls answer=\"${clip(answer)}\"")
     }
 
     /** One line per tool call: name, arguments and verdict, so a "said done, did nothing"

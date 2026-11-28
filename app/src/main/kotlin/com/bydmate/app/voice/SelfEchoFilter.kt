@@ -132,14 +132,8 @@ class SelfEchoFilter(private val now: () -> Long = System::currentTimeMillis) {
     }
 
     /**
-     * Normalizes text: lowercase, replace ё→е, remove punctuation, collapse spaces, split into words.
+     * Normalizes text with script-safe folding and splits into non-empty words.
      */
-    private fun normalize(text: String): List<String> {
-        return text
-            .lowercase()
-            .replace("ё", "е")
-            .replace(Regex("[^а-яa-z0-9\\s]"), " ")  // remove punctuation
-            .split(Regex("\\s+"))                     // split on whitespace
-            .filter { it.isNotEmpty() }               // remove empty tokens
-    }
+    private fun normalize(text: String): List<String> =
+        VoiceText.fold(text).split(' ').filter { it.isNotEmpty() }
 }

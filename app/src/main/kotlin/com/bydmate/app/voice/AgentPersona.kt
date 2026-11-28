@@ -70,12 +70,13 @@ enum class AgentPersona(val id: String) {
     }
 }
 
-/** User-configured agent identity: display/wake name + persona + gender. Read from
+/** User-configured agent identity: display/wake name + persona + gender + voice language. Read from
  *  SharedPreferences("voice") via a DI-provided lambda (see VoiceModule). */
 data class AgentIdentity(
     val name: String,
     val persona: AgentPersona,
     val gender: TtsGender = TtsGender.MALE,
+    val language: VoiceLanguage = VoiceLanguage.RU,
 )
 
 /** Runtime system-prompt addition. Appended AFTER the const SYSTEM_PROMPT, never edits it. */

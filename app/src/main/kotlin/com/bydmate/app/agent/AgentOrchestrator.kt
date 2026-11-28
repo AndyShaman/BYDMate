@@ -8,6 +8,8 @@ import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.voice.AgentIdentity
 import com.bydmate.app.voice.AgentPersona
 import com.bydmate.app.voice.AgentPersonaPrompt
+import com.bydmate.app.voice.VoiceLanguage
+import com.bydmate.app.voice.VoiceText
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -131,7 +133,7 @@ class AgentOrchestrator @Inject constructor(
     suspend fun expectsFollowUp(): Boolean = mutex.withLock {
         if (nowMs() - lastAnswerAt > FOLLOW_UP_WINDOW_MS) return false
         val last = history.lastOrNull() as? AgentMessage.Assistant ?: return false
-        if (last.content?.trimEnd()?.endsWith("?") != true) return false
+        if (last.content?.let(VoiceText::isQuestion) != true) return false
         for (i in history.indices.reversed()) {
             when (val msg = history[i]) {
                 is AgentMessage.User -> return@withLock true
@@ -185,10 +187,15 @@ class AgentOrchestrator @Inject constructor(
      * neither the driver facts nor today's exchanges.
      */
     private fun systemMessages(includeMemory: Boolean = true): List<AgentMessage> {
+        val id = identity()
+        val langBlock = if (id.language == VoiceLanguage.RU) "" else
+            "\nЯЗЫК: водитель говорит на языке ${id.language.promptName}. " +
+                "Отвечай только на этом языке, это важнее указания отвечать по-русски."
         val dynamic = "Сегодня " + SimpleDateFormat("d MMMM yyyy 'года,' EEEE", Locale("ru"))
             .format(Date(nowMs())) + "." +
-            AgentPersonaPrompt.block(identity()) +
-            (if (includeMemory) memoryBlock() + dayMemory.promptBlock(nowMs()) else "")
+            AgentPersonaPrompt.block(id) +
+            (if (includeMemory) memoryBlock() + dayMemory.promptBlock(nowMs()) else "") +
+            langBlock
         val static = if (vehicleKindMonitor?.kind?.value == VehicleKind.HYBRID) HYBRID_SYSTEM_PROMPT else SYSTEM_PROMPT
         return listOf(AgentMessage.System(static), AgentMessage.System(dynamic))
     }
@@ -303,12 +310,15 @@ class AgentOrchestrator @Inject constructor(
                 spoken = true
                 onFiller(phrase)
             }
+            var allCleanOk = true
+            var hitLoopGuard = false
             for ((i, call) in reply.toolCalls.withIndex()) {
                 val key = call.name + "|" + call.arguments
                 val seen = callCounts.getOrDefault(key, 0)
                 if (seen >= MAX_IDENTICAL_CALLS) {
                     // Loop guard: the model re-requests an identical call; feed it a synthetic
                     // error instead of executing, and give up after MAX_LOOP_STRIKES rounds.
+                    hitLoopGuard = true
                     loopStrikes++
                     tracer.tool(call, "loop-guard", 0L, "")
                     outcomes += AgentToolOutcome(call.name, false)
@@ -333,14 +343,45 @@ class AgentOrchestrator @Inject constructor(
                 // ok = the tool JSON has no "error" key; unparseable output counts as ok
                 // (free-form success payloads like web_search results are not errors).
                 val ok = runCatching { !JSONObject(res).has("error") }.getOrDefault(true)
+                if (!isCleanOk(res)) allCleanOk = false
                 tracer.tool(call, if (ok) "ok" else "error", nowMs() - toolStart, res)
                 outcomes += AgentToolOutcome(call.name, ok)
                 messages += AgentMessage.Tool(call.id, res)
+            }
+            if (canSkipSecondRound(rounds[0], spoken, reply, hitLoopGuard, allCleanOk)) {
+                val id = identity()
+                val done = if (id.language == VoiceLanguage.RU) {
+                    id.persona.spokenPhrase("Готово", gender = id.gender)
+                } else {
+                    id.language.done
+                }
+                messages += AgentMessage.Assistant(done)
+                onTerminal()
+                tracer.shortCircuit(done, reply.toolCalls.size)
+                return AgentResult.Answer(done, outcomes.toList())
             }
         }
         onTerminal()
         return AgentResult.Error("Слишком длинная цепочка инструментов")
     }
+
+    private fun canSkipSecondRound(
+        round: Int,
+        spoken: Boolean,
+        reply: AgentReply,
+        hitLoopGuard: Boolean,
+        allCleanOk: Boolean,
+    ): Boolean = round == 1 &&
+        !spoken &&
+        reply.content.isNullOrBlank() &&
+        !hitLoopGuard &&
+        allCleanOk &&
+        reply.toolCalls.all { it.name in SHORT_CIRCUIT_TOOLS }
+
+    private fun isCleanOk(res: String): Boolean = runCatching {
+        val obj = JSONObject(res)
+        obj.length() == 1 && obj.opt("ok") == true
+    }.getOrDefault(false)
 
     /** Shared by [ask] and [noteAction] (both run under [mutex]) so they can't drift: a history
      *  older than [SESSION_TTL_MS] is stale and must be dropped before either appends to it —
@@ -387,6 +428,9 @@ class AgentOrchestrator @Inject constructor(
         private const val MAX_HISTORY = 20
         private const val MAX_IDENTICAL_CALLS = 2
         private const val MAX_LOOP_STRIKES = 2
+
+        /** Fast car-control tools whose clean `{"ok":true}` result needs no second LLM round. */
+        private val SHORT_CIRCUIT_TOOLS = setOf("vehicle_control", "media_volume")
 
         /** Tool calls slow enough (network round-trip) that a filler phrase ahead of the result
          *  is worth speaking; fast, local calls (vehicle_control etc.) never get one. */

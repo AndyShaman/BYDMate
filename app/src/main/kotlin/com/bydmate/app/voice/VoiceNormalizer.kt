@@ -33,15 +33,13 @@ object VoiceNormalizer {
 
     private val HALF_NOUNS = listOf("окн", "окош", "стекл", "форточ", "люк")
 
-    /** Lowercase, ё -> е, "%" -> "процентов", hyphens and punctuation split tokens,
+    /** "%" -> "процентов", script-safe folding, hyphens and punctuation split tokens,
      *  "полокна" -> "пол окна". */
-    fun tokens(text: String): List<String> = text.lowercase()
-        .replace('ё', 'е')
-        .replace("%", " процентов ")
-        .replace(Regex("[^\\p{L}\\p{Nd} ]"), " ")
-        .split(Regex("\\s+"))
-        .filter { it.isNotBlank() }
-        .flatMap { splitHalfNoun(it) }
+    fun tokens(text: String): List<String> =
+        VoiceText.fold(text.replace("%", " процентов "))
+            .split(' ')
+            .filter { it.isNotEmpty() }
+            .flatMap { splitHalfNoun(it) }
 
     private fun splitHalfNoun(token: String): List<String> {
         val rest = token.removePrefix("пол")

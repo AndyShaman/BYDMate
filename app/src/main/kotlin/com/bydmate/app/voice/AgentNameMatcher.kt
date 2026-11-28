@@ -22,7 +22,7 @@ object AgentNameMatcher {
     }
 
     private fun normalize(s: String): String =
-        s.lowercase().replace('ё', 'е').filter { it.isLetterOrDigit() }
+        VoiceText.fold(s).filter { it.isLetterOrDigit() }
 
     private fun tokens(s: String): List<String> =
         s.split(Regex("\\s+")).map(::normalize).filter { it.isNotEmpty() }

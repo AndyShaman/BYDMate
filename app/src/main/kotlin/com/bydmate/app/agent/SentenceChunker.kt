@@ -49,6 +49,6 @@ class SentenceChunker {
     }
 
     private companion object {
-        private val TERMINATORS = setOf('.', '!', '?', '…')
+        private val TERMINATORS = setOf('.', '!', '?', '؟', '…')
     }
 }

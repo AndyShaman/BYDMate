@@ -181,6 +181,7 @@ object VoiceModule {
             name = prefs.getString("agent_name", "").orEmpty().trim(),
             persona = AgentPersona.fromId(prefs.getString("agent_persona", null)),
             gender = if (prefs.getString("agent_gender", "m") == "f") TtsGender.FEMALE else TtsGender.MALE,
+            language = VoiceLanguage.fromCode(prefs.getString(VoiceLanguage.PREF_KEY, null)),
         )
     }
 

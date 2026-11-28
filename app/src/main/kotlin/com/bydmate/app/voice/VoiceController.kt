@@ -211,7 +211,11 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             // never get stamped at all, since speaking never reads true on any frame. Only
             // stamp when speak() actually enqueued playback -- see lastSpeakingSeenMs above.
             val identity = agentIdentity()
-            val phrase = identity.persona.spokenPhrase(spoken, gender = identity.gender)
+            val phrase = if (identity.language == VoiceLanguage.RU) {
+                identity.persona.spokenPhrase(spoken, gender = identity.gender)
+            } else {
+                identity.language.outcome(spoken) ?: spoken
+            }
             if (runCatching { ttsEngine.speak(phrase) }.getOrDefault(false)) {
                 noteOwnSpeech(phrase)
                 didSpeak = true
@@ -1148,7 +1152,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                     result.tools.any { it.name == "end_conversation" && it.ok } ->
                         scheduleSessionClose("user-stop", waitForSpeech = didSpeak,
                             dwellMs = readingDwellMs(result.text, spoken = false), reply = reply)
-                    !result.text.trimEnd().endsWith('?') && result.tools.all { it.ok } ->
+                    !VoiceText.isQuestion(result.text) && result.tools.all { it.ok } ->
                         closeAfterCommand(result.text, didSpeak, reply)
                 }
             }
