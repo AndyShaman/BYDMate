@@ -516,4 +516,82 @@ class VoiceModelDownloadsTest {
         assertFalse("mark" in holder.state.value.ttsReady)
         assertFalse("sofia" in holder.state.value.ttsReady)
     }
+
+    /** Dmitri is on disk in an old archive revision; nothing else is downloaded. */
+    private fun outdatedDmitriManager(): TtsModelManager = mockk<TtsModelManager>(relaxed = true).also { tts ->
+        val dmitri = TtsVoiceCatalog.byId("dmitri")
+        every { tts.isReady(any()) } returns false
+        every { tts.isOutdated(any()) } returns false
+        every { tts.isReady(dmitri) } returns true
+        every { tts.isOutdated(dmitri) } returns true
+    }
+
+    // The old voice keeps speaking while its new archive downloads: it stays ready the whole time.
+    @Test
+    fun `updateOutdatedTts downloads an outdated archive once and keeps the voice ready meanwhile`() = runTest {
+        val tts = outdatedDmitriManager()
+        val dmitri = TtsVoiceCatalog.byId("dmitri")
+        val gate = CompletableDeferred<Result<Unit>>()
+        coEvery { tts.download(dmitri, any()) } coAnswers { gate.await() }
+
+        val holder = buildHolder(tts = tts)
+        advanceUntilIdle()
+
+        holder.updateOutdatedTts()
+        holder.updateOutdatedTts()   // a second session start while the first update still runs
+        advanceUntilIdle()
+
+        assertTrue("dmitri" in holder.state.value.ttsReady)
+        assertTrue("dmitri" in holder.state.value.ttsProgress)
+
+        gate.complete(Result.success(Unit))
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { tts.download(dmitri, any()) }
+        coVerify(exactly = 1) { tts.download(any(), any()) }
+        val state = holder.state.value
+        assertTrue("dmitri" in state.ttsReady)
+        assertFalse("dmitri" in state.ttsProgress)
+        assertFalse("dmitri" in state.ttsFailed)
+    }
+
+    // No network at session start must not paint a working voice red: it still speaks, and the
+    // next session start tries again.
+    @Test
+    fun `failed update leaves the voice ready and not failed`() = runTest {
+        val tts = outdatedDmitriManager()
+        val dmitri = TtsVoiceCatalog.byId("dmitri")
+        coEvery { tts.download(dmitri, any()) } returns Result.failure(RuntimeException("offline"))
+
+        val holder = buildHolder(tts = tts)
+        advanceUntilIdle()
+
+        holder.updateOutdatedTts()
+        advanceUntilIdle()
+
+        val state = holder.state.value
+        assertTrue("dmitri" in state.ttsReady)
+        assertFalse("dmitri" in state.ttsFailed)
+        assertFalse("dmitri" in state.ttsProgress)
+
+        holder.updateOutdatedTts()
+        advanceUntilIdle()
+        coVerify(exactly = 2) { tts.download(dmitri, any()) }
+    }
+
+    @Test
+    fun `updateOutdatedTts leaves current and missing voices alone`() = runTest {
+        val tts = mockk<TtsModelManager>(relaxed = true)
+        every { tts.isOutdated(any()) } returns false
+        every { tts.isReady(any()) } returns false
+        every { tts.isReady(TtsVoiceCatalog.byId("ruslan")) } returns true
+
+        val holder = buildHolder(tts = tts)
+        advanceUntilIdle()
+
+        holder.updateOutdatedTts()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { tts.download(any(), any()) }
+    }
 }

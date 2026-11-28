@@ -446,4 +446,88 @@ class TtsModelManagerTest {
         assertTrue(job.isCancelled)
         assertFalse(File(filesDir, "tts/ruslan").exists())   // unpack never ran
     }
+
+    /** A manager whose HTTP client serves [archive] for every request. */
+    private fun servingManager(filesDir: File, archive: File): TtsModelManager {
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                okhttp3.Response.Builder()
+                    .request(chain.request())
+                    .protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(200).message("OK")
+                    .body(archive.readBytes().toResponseBody("application/octet-stream".toMediaType()))
+                    .build()
+            }
+            .build()
+        val ctx = mockk<Context>()
+        every { ctx.filesDir } returns filesDir
+        every { ctx.cacheDir } returns filesDir
+        return TtsModelManager(ctx, client)
+    }
+
+    /** A complete piper voice dir as installed before archive revisions existed (no mark). */
+    private fun seedLegacyPiperDir(filesDir: File, dirId: String): File =
+        File(filesDir, "tts/$dirId").apply {
+            mkdirs()
+            File(this, "model.onnx").writeText("old-onnx")
+            File(this, "tokens.txt").writeText("old-tokens")
+            File(this, "espeak-ng-data").mkdirs()
+        }
+
+    // Installs from before archive revisions carry no mark: they hold revision 1. Dmitri moved
+    // to revision 2, so his old dir must read as outdated while it still speaks (isReady).
+    @Test
+    fun `a dir without a revision mark is outdated only for a voice whose archive moved on`() {
+        val filesDir = tmp.newFolder("rev1")
+        val m = manager(filesDir)
+        seedLegacyPiperDir(filesDir, "dmitri")
+        seedLegacyPiperDir(filesDir, "ruslan")
+        assertTrue(m.isReady(TtsVoiceCatalog.byId("dmitri")))
+        assertTrue(m.isOutdated(TtsVoiceCatalog.byId("dmitri")))
+        assertTrue(m.isReady(TtsVoiceCatalog.byId("ruslan")))
+        assertFalse(m.isOutdated(TtsVoiceCatalog.byId("ruslan")))
+    }
+
+    @Test
+    fun `a voice that is not downloaded is never outdated`() {
+        val m = manager(tmp.newFolder("rev2"))
+        assertFalse(m.isOutdated(TtsVoiceCatalog.byId("dmitri")))
+    }
+
+    @Test
+    fun `download over an old dir installs the new archive and marks it current`() = runBlocking {
+        val filesDir = tmp.newFolder("rev3")
+        seedLegacyPiperDir(filesDir, "dmitri")
+        val archive = makeArchive(mapOf(
+            "vits-piper-ru_RU-dmitri-medium-int8/ru_RU-dmitri-medium.onnx" to "new-onnx",
+            "vits-piper-ru_RU-dmitri-medium-int8/tokens.txt" to "new-tokens",
+            "vits-piper-ru_RU-dmitri-medium-int8/espeak-ng-data/phontab" to "ph",
+        ))
+        val m = servingManager(filesDir, archive)
+        val dmitri = TtsVoiceCatalog.byId("dmitri")
+
+        val result = m.download(dmitri) { }
+
+        assertTrue(result.isSuccess)
+        assertTrue(m.isReady(dmitri))
+        assertFalse(m.isOutdated(dmitri))
+        assertEquals("new-onnx", m.onnxFile("dmitri")?.readText())
+        assertFalse(File(filesDir, "tts/dmitri/model.onnx").exists())   // old model replaced, not mixed in
+    }
+
+    @Test
+    fun `failed update keeps the old voice speaking and still outdated`() = runBlocking {
+        val filesDir = tmp.newFolder("rev4")
+        seedLegacyPiperDir(filesDir, "dmitri")
+        val archive = makeArchive(mapOf("top/tokens.txt" to "new-tokens"))   // incomplete
+        val m = servingManager(filesDir, archive)
+        val dmitri = TtsVoiceCatalog.byId("dmitri")
+
+        val result = m.download(dmitri) { }
+
+        assertTrue(result.isFailure)
+        assertTrue(m.isReady(dmitri))
+        assertTrue(m.isOutdated(dmitri))
+        assertEquals("old-onnx", File(filesDir, "tts/dmitri/model.onnx").readText())
+    }
 }

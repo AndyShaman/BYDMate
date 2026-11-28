@@ -198,6 +198,20 @@ class VoiceControllerSessionTest {
             appStrings = appStringsOver(context))
     }
 
+    // A voice whose archive moved on (Dmitri, tts-voices-v2) is fetched again when the driver
+    // starts a session: the network is most likely up by then, and the old voice keeps speaking.
+    @Test fun `ptt session start asks for outdated voice archives to update`() {
+        val fakeAsr = FakeContinuousAsr(ready = true)
+        val controller = makeController(fakeAsr, mockk(relaxed = true))
+        val downloads = mockk<VoiceModelDownloads>(relaxed = true)
+        controller.injectVoiceModelDownloads(downloads)
+
+        controller.onPttPressed()
+        awaitTrue { controller.listening.value }
+
+        awaitVerify { verify(exactly = 1) { downloads.updateOutdatedTts() } }
+    }
+
     // (a) PTT with isReady=true routes each Utterance into the NLU dispatch path, and the
     // session keeps listening for a second Utterance without a second PTT press.
     @Test fun `ptt press starts continuous session and routes each utterance to NLU dispatch`() {
