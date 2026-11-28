@@ -1420,7 +1420,7 @@
     <string name="tts_online_failed_silent">Лакальны голас недаступны, адказ толькі на экране.</string>
 
     <!-- TTS: keys for online voices (Wave N) -->
-    <string name="settings_tts_keys_openrouter_hint">Для анлайн-голасу Gemini патрэбны ключ OpenRouter. Задайце яго на старонцы «Падключэнне».</string>
+    <string name="settings_tts_keys_openrouter_hint">Для анлайн-галасоў Gemini і Seed патрэбны ключ OpenRouter. Задайце яго на старонцы «Падключэнне».</string>
     <string name="settings_minimax_provider_label">Правайдар</string>
     <string name="settings_minimax_provider_official">Афіцыйны</string>
     <string name="settings_minimax_provider_fal">fal.ai</string>
@@ -2495,7 +2495,7 @@
     <string name="setup_mode_smart_title">Разумны памочнік</string>
     <string name="setup_mode_smart_badge">рэкамендуем</string>
     <string name="setup_mode_smart_desc">Разумее любыя фразы, адказвае на пытанні, шукае зарадкі і будуе маршруты. Патрэбны ключ і інтэрнэт.</string>
-    <string name="setup_conn_openrouter_desc">Адзін ключ для разумнага памочніка і анлайн-голасу Gemini. Рахунак папаўняеце самі.</string>
+    <string name="setup_conn_openrouter_desc">Адзін ключ для разумнага памочніка і анлайн-галасоў Gemini і Seed. Рахунак папаўняеце самі.</string>
     <string name="setup_conn_google_title">Google напрамую</string>
     <string name="setup_conn_google_desc">Бясплатны дзённы ліміт ад Google.</string>
     <string name="setup_conn_google_warn">Працуе не ва ўсіх краінах: дзе Google закрыў доступ, ключ не падключыцца.</string>

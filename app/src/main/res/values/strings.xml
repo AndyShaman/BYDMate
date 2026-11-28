@@ -1424,7 +1424,7 @@
     <string name="tts_online_failed_silent">Локальный голос недоступен, ответ только на экране.</string>
 
     <!-- TTS: keys for online voices (Wave N) -->
-    <string name="settings_tts_keys_openrouter_hint">Для онлайн-голоса Gemini нужен ключ OpenRouter. Задайте его на странице «Подключение».</string>
+    <string name="settings_tts_keys_openrouter_hint">Для онлайн-голосов Gemini и Seed нужен ключ OpenRouter. Задайте его на странице «Подключение».</string>
     <string name="settings_minimax_provider_label">Провайдер</string>
     <string name="settings_minimax_provider_official">Официальный</string>
     <string name="settings_minimax_provider_fal">fal.ai</string>
@@ -2511,7 +2511,7 @@
     <string name="setup_mode_smart_title">Умный помощник</string>
     <string name="setup_mode_smart_badge">рекомендуем</string>
     <string name="setup_mode_smart_desc">Понимает любые фразы, отвечает на вопросы, ищет зарядки и строит маршруты. Нужен ключ и интернет.</string>
-    <string name="setup_conn_openrouter_desc">Один ключ для умного помощника и онлайн-голоса Gemini. Счёт пополняете сами.</string>
+    <string name="setup_conn_openrouter_desc">Один ключ для умного помощника и онлайн-голосов Gemini и Seed. Счёт пополняете сами.</string>
     <string name="setup_conn_google_title">Google напрямую</string>
     <string name="setup_conn_google_desc">Бесплатный дневной лимит от Google.</string>
     <string name="setup_conn_google_warn">Работает не во всех странах: где Google закрыл доступ, ключ не подключится.</string>

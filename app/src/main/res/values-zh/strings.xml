@@ -1385,7 +1385,7 @@
     <string name="tts_online_failed_silent">本地语音不可用，回答仅显示在屏幕上。</string>
 
     <!-- TTS: keys for online voices (Wave N) -->
-    <string name="settings_tts_keys_openrouter_hint">在线 Gemini 语音需要 OpenRouter 密钥，请在「连接」页面设置。</string>
+    <string name="settings_tts_keys_openrouter_hint">在线 Gemini 和 Seed 语音需要 OpenRouter 密钥，请在「连接」页面设置。</string>
     <string name="settings_minimax_provider_label">提供方</string>
     <string name="settings_minimax_provider_official">官方</string>
     <string name="settings_minimax_provider_fal">fal.ai</string>
@@ -2444,7 +2444,7 @@
     <string name="setup_mode_smart_title">智能助手</string>
     <string name="setup_mode_smart_badge">推荐</string>
     <string name="setup_mode_smart_desc">听懂自然表达、回答问题、找充电站并规划路线。需要密钥和网络。</string>
-    <string name="setup_conn_openrouter_desc">一个密钥同时用于智能助手和 Gemini 在线语音，余额自行充值。</string>
+    <string name="setup_conn_openrouter_desc">一个密钥同时用于智能助手和 Gemini、Seed 在线语音，余额自行充值。</string>
     <string name="setup_conn_google_title">直连 Google</string>
     <string name="setup_conn_google_desc">Google 提供免费每日额度。</string>
     <string name="setup_conn_google_warn">并非所有国家可用：在 Google 受限地区无法连接。</string>

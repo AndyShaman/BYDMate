@@ -1278,7 +1278,7 @@
     <string name="tts_online_failed_silent">The local voice is unavailable, the answer is on screen only.</string>
 
     <!-- TTS: keys for online voices (Wave N) -->
-    <string name="settings_tts_keys_openrouter_hint">Online Gemini voice needs an OpenRouter key. Set it on the Connection page.</string>
+    <string name="settings_tts_keys_openrouter_hint">Online Gemini and Seed voices need an OpenRouter key. Set it on the Connection page.</string>
     <string name="settings_minimax_provider_label">Provider</string>
     <string name="settings_minimax_provider_official">Official</string>
     <string name="settings_minimax_provider_fal">fal.ai</string>
@@ -2343,7 +2343,7 @@
     <string name="setup_mode_smart_title">Smart assistant</string>
     <string name="setup_mode_smart_badge">recommended</string>
     <string name="setup_mode_smart_desc">Understands any phrase, answers questions, finds chargers, and builds routes. Needs a key and internet.</string>
-    <string name="setup_conn_openrouter_desc">One key for the smart assistant and the Gemini online voice. Top up your own balance.</string>
+    <string name="setup_conn_openrouter_desc">One key for the smart assistant and the Gemini and Seed online voices. Top up your own balance.</string>
     <string name="setup_conn_google_title">Google direct</string>
     <string name="setup_conn_google_desc">Free daily quota from Google.</string>
     <string name="setup_conn_google_warn">Not available in all countries: where Google blocks access, the key will not connect.</string>

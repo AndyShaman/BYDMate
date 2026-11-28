@@ -1420,7 +1420,7 @@
     <string name="tts_online_failed_silent">Głos lokalny jest niedostępny, odpowiedź tylko na ekranie.</string>
 
     <!-- TTS: keys for online voices (Wave N) -->
-    <string name="settings_tts_keys_openrouter_hint">Głos online Gemini wymaga klucza OpenRouter. Ustaw go na stronie „Połączenie”.</string>
+    <string name="settings_tts_keys_openrouter_hint">Głosy online Gemini i Seed wymagają klucza OpenRouter. Ustaw go na stronie „Połączenie”.</string>
     <string name="settings_minimax_provider_label">Dostawca</string>
     <string name="settings_minimax_provider_official">Oficjalny</string>
     <string name="settings_minimax_provider_fal">fal.ai</string>
@@ -2495,7 +2495,7 @@
     <string name="setup_mode_smart_title">Inteligentny asystent</string>
     <string name="setup_mode_smart_badge">zalecane</string>
     <string name="setup_mode_smart_desc">Rozumie dowolne zdania, odpowiada na pytania, szuka ładowarek i wyznacza trasy. Wymaga klucza i internetu.</string>
-    <string name="setup_conn_openrouter_desc">Jeden klucz dla inteligentnego asystenta i głosu online Gemini. Konto doładowujesz samodzielnie.</string>
+    <string name="setup_conn_openrouter_desc">Jeden klucz dla inteligentnego asystenta i głosów online Gemini i Seed. Konto doładowujesz samodzielnie.</string>
     <string name="setup_conn_google_title">Google bezpośrednio</string>
     <string name="setup_conn_google_desc">Darmowy dzienny limit od Google.</string>
     <string name="setup_conn_google_warn">Nie działa we wszystkich krajach: tam, gdzie Google zablokował dostęp, klucz się nie połączy.</string>

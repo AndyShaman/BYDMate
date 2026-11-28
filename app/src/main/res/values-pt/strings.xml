@@ -1272,7 +1272,7 @@
     <string name="tts_online_failed_silent">A voz local não está disponível, a resposta está só na tela.</string>
 
     <!-- TTS: keys for online voices (Wave N) -->
-    <string name="settings_tts_keys_openrouter_hint">A voz online Gemini precisa de uma chave OpenRouter. Defina-a na página «Conexão».</string>
+    <string name="settings_tts_keys_openrouter_hint">As vozes online Gemini e Seed precisam de uma chave OpenRouter. Defina-a na página «Conexão».</string>
     <string name="settings_minimax_provider_label">Provedor</string>
     <string name="settings_minimax_provider_official">Oficial</string>
     <string name="settings_minimax_provider_fal">fal.ai</string>
@@ -2346,7 +2346,7 @@
     <string name="setup_mode_smart_title">Assistente inteligente</string>
     <string name="setup_mode_smart_badge">recomendado</string>
     <string name="setup_mode_smart_desc">Entende qualquer frase, responde perguntas, busca carregadores e traça rotas. Precisa de chave e internet.</string>
-    <string name="setup_conn_openrouter_desc">Uma chave para o assistente inteligente e a voz online Gemini. Você mesmo recarrega o saldo.</string>
+    <string name="setup_conn_openrouter_desc">Uma chave para o assistente inteligente e as vozes online Gemini e Seed. Você mesmo recarrega o saldo.</string>
     <string name="setup_conn_google_title">Google direto</string>
     <string name="setup_conn_google_desc">Limite diário gratuito do Google.</string>
     <string name="setup_conn_google_warn">Não funciona em todos os países: onde o Google bloqueou o acesso, a chave não conecta.</string>
