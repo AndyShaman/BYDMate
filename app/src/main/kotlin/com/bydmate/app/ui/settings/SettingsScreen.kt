@@ -84,15 +84,11 @@ internal enum class SettingsSection(@StringRes val labelRes: Int, val icon: Imag
 
 internal val PrimaryColor = AccentGreen
 
-/** Own phrases for built-in commands are hidden while the built-in phrase list settles. */
-internal const val SHOW_VOICE_USER_PHRASES = false
-
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
     onNavigateToAgentChat: () -> Unit = {},
     onNavigateToVoiceJournal: () -> Unit = {},
-    onNavigateToVoiceUserPhrases: () -> Unit = {},
     onNavigateToTariffPeriods: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -191,7 +187,7 @@ fun SettingsScreen(
                         SettingsSection.BATTERY -> BatterySection(state, viewModel, onNavigateToTariffPeriods)
                         SettingsSection.INTEGRATIONS -> IntegrationsSection(state, viewModel)
                         SettingsSection.VOICE -> VoiceSettingsContent(
-                            state, viewModel, onNavigateToVoiceJournal, onNavigateToAgentChat, onNavigateToVoiceUserPhrases,
+                            state, viewModel, onNavigateToVoiceJournal, onNavigateToAgentChat,
                         )
                         SettingsSection.WIDGET -> WidgetSection()
                         SettingsSection.DISPLAY -> DisplaySection()

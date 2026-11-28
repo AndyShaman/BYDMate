@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
-import com.bydmate.app.agent.SHOW_CONTACTS_PERMISSION_REQUEST
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,7 +18,6 @@ import java.util.Locale
 sealed interface PostRestoreItem {
     data object Overlay : PostRestoreItem
     data object Mic : PostRestoreItem
-    data object Contacts : PostRestoreItem
     data object AsrModel : PostRestoreItem
     data class TtsVoice(val voiceId: String) : PostRestoreItem
 }
@@ -117,14 +115,10 @@ class PostRestoreCheck(
 
     private fun needsOverlay(t: RestoredToggles) = t.widget || t.blindSpot || t.voice || t.agent
 
-    private fun needsContacts(t: RestoredToggles) = SHOW_CONTACTS_PERMISSION_REQUEST && t.agent &&
-        !probes.hasPermission(Manifest.permission.READ_CONTACTS)
-
     private fun evaluate(t: RestoredToggles, overlay: Boolean): PostRestoreReport {
         val items = buildList {
             if (needsOverlay(t) && !overlay) add(PostRestoreItem.Overlay)
             if (t.voice && !probes.hasPermission(Manifest.permission.RECORD_AUDIO)) add(PostRestoreItem.Mic)
-            if (needsContacts(t)) add(PostRestoreItem.Contacts)
             if (t.voice && !probes.asrModelReady()) add(PostRestoreItem.AsrModel)
             if (t.tts && t.ttsOffline && !probes.ttsVoiceReady(t.ttsVoiceId)) {
                 add(PostRestoreItem.TtsVoice(t.ttsVoiceId))
@@ -157,7 +151,6 @@ class PostRestoreCheck(
                 TAG,
                 "PostRestore: pending=true overlay=$overlay " +
                     "mic=${flag(t.voice, PostRestoreItem.Mic !in report.items)} " +
-                    "contacts=${flag(t.agent, PostRestoreItem.Contacts !in report.items)} " +
                     "asr=${flag(t.voice, PostRestoreItem.AsrModel !in report.items)} " +
                     "tts=${flag(t.tts, report.items.none { it is PostRestoreItem.TtsVoice })} " +
                     "reboot=${PostRestoreNotice.REBOOT in report.notices}",

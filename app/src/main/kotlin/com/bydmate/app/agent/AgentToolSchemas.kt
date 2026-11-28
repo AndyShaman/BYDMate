@@ -100,15 +100,6 @@ internal suspend fun agentToolSchemas(
         emptyList(),
     ))
     put(tool(
-        "call_contact",
-        "Позвонить контакту из телефонной книги по имени. Если совпадений несколько, " +
-            "задай ровно один уточняющий вопрос, какой контакт нужен.",
-        JSONObject().put("name", JSONObject()
-            .put("type", "string")
-            .put("description", "Имя контакта, как записано в телефонной книге")),
-        listOf("name"),
-    ))
-    put(tool(
         "where_am_i",
         "Где сейчас машина: ближайшие населённые пункты вокруг текущей GPS-позиции (данные " +
             "OpenStreetMap) с расстоянием до центра в км и стороной света от машины, ближайший " +
@@ -118,7 +109,7 @@ internal suspend fun agentToolSchemas(
         JSONObject(), emptyList(),
     ))
     // Always declared: with no Exa key the execute path below falls back to the primary
-    // connection's native search (openrouter:web_search server tool or z.ai web_search).
+    // connection's native search (openrouter:web_search server tool).
     put(tool(
         "web_search",
         "Поиск в интернете по актуальным вопросам, которых нет в других инструментах.",

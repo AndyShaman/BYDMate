@@ -62,7 +62,6 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
     private val selectedTtsVoice: () -> TtsVoice,
     private val appStrings: AppStrings,
     private val echoFilter: SelfEchoFilter = SelfEchoFilter(),
-    private val userPhrases: VoiceUserPhrases = VoiceUserPhrases(),
     private val autoVoiceDuck: AutoVoiceDuck = AutoVoiceDuck.OFF,
 ) {
     // Method injection, like AgentTools.injectSplit: keeps every existing constructor call intact.
@@ -648,15 +647,13 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
     /** Side-effect-free resolution of a transcript to an actionable command. Precedence (the
      *  agent follow-up window, checked by the caller, outranks all of them):
      *  1. an automation phrase equal to the whole utterance, word for word after normalization;
-     *  2. the user's own phrase for a built-in command, equal to the whole utterance;
-     *  3. the built-in NluParser on the full utterance;
-     *  4. the agent (Resolution.None, with the parser's reason).
-     *  A user-made phrase goes first so the user can take over a phrase the parser gets wrong;
+     *  2. the built-in NluParser on the full utterance;
+     *  3. the agent (Resolution.None, with the parser's reason).
+     *  An automation phrase goes first so the user can take over a phrase the parser gets wrong;
      *  it never fires from inside a longer utterance, so «открой окно» never swallows
      *  «открой окно наполовину», «не открывай окно» or «открой окно на палец». */
     private suspend fun resolve(text: String): Resolution {
         automationResolver.match(text)?.let { return Resolution.Auto(it) }
-        userPhrases.match(text)?.let { return Resolution.Cmd(listOf(it.command), "phrase:${it.id}") }
         return parse(text)
     }
 

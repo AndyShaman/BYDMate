@@ -84,10 +84,6 @@ fun PostRestoreDialog(viewModel: PostRestoreViewModel) {
                                 stringResource(R.string.post_restore_mic),
                                 stringResource(R.string.post_restore_allow),
                             ) { permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
-                            PostRestoreItem.Contacts -> ActionRow(
-                                stringResource(R.string.post_restore_contacts),
-                                stringResource(R.string.post_restore_allow),
-                            ) { permissionLauncher.launch(Manifest.permission.READ_CONTACTS) }
                             PostRestoreItem.AsrModel -> DownloadRow(
                                 stringResource(R.string.post_restore_asr),
                                 stringResource(R.string.post_restore_download_asr),

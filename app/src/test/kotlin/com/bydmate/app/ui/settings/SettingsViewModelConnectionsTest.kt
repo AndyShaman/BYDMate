@@ -296,17 +296,6 @@ class SettingsViewModelConnectionsTest {
 
     // --- Tests ---
 
-    @Test fun `saveZaiApiKey persists and updates state`() = runTest {
-        val vm = buildViewModel()
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        vm.saveZaiApiKey("zk")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals("zk", vm.uiState.value.zaiApiKey)
-        assertEquals("zk", settingsDao.map[SettingsRepository.KEY_ZAI_API_KEY])
-    }
-
     @Test fun `applyCustomPreset fills name url and model but not the key`() = runTest {
         val vm = buildViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
@@ -328,18 +317,18 @@ class SettingsViewModelConnectionsTest {
         val vm = buildViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.selectPrimaryConn("zai")
+        vm.selectPrimaryConn("google")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals("zai", vm.uiState.value.primaryConn)
-        assertEquals("zai", settingsDao.map[SettingsRepository.KEY_AGENT_PRIMARY_CONN])
+        assertEquals("google", vm.uiState.value.primaryConn)
+        assertEquals("google", settingsDao.map[SettingsRepository.KEY_AGENT_PRIMARY_CONN])
     }
 
     @Test fun `selectFallbackConn empty clears fallback`() = runTest {
         val vm = buildViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.selectFallbackConn("zai")
+        vm.selectFallbackConn("google")
         testDispatcher.scheduler.advanceUntilIdle()
         vm.selectFallbackConn("")
         testDispatcher.scheduler.advanceUntilIdle()
@@ -352,18 +341,23 @@ class SettingsViewModelConnectionsTest {
         val vm = buildViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.selectPrimaryConn("zai")
+        vm.selectPrimaryConn("custom")
         testDispatcher.scheduler.advanceUntilIdle()
         assertTrue(!vm.uiState.value.agentConnConfigured)
 
-        vm.saveZaiApiKey("zk")
+        vm.saveCustomBaseUrl("https://api.example.com/v1")
+        vm.saveCustomApiKey("ck")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(!vm.uiState.value.agentConnConfigured) // the model is still missing
+
+        vm.saveCustomModel("m")
         testDispatcher.scheduler.advanceUntilIdle()
         assertTrue(vm.uiState.value.agentConnConfigured)
     }
 
     @Test fun `testConnection reports round trip on success`() = runTest {
-        val conn = LlmConnection(id = "zai", label = "z.ai", baseUrl = "https://api.z.ai/api/paas/v4", apiKey = "zk", model = "glm-4.7-flash")
-        coEvery { llmConnectionResolver.get("zai") } returns conn
+        val conn = LlmConnection(id = "custom", label = "Своё", baseUrl = "https://api.example.com/v1", apiKey = "ck", model = "m")
+        coEvery { llmConnectionResolver.get("custom") } returns conn
         val message = JSONObject().put("role", "assistant").put("content", "готов")
         coEvery { openRouterClient.chatRaw(conn.baseUrl, conn.apiKey, conn.model, any<JSONArray>(), null) } returns
             Result.success(message)
@@ -371,10 +365,10 @@ class SettingsViewModelConnectionsTest {
         val vm = buildViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.testConnection("zai")
+        vm.testConnection("custom")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        val result = vm.uiState.value.connTestResults["zai"]
+        val result = vm.uiState.value.connTestResults["custom"]
         assertTrue(result != null)
         // Locale-agnostic: assert the "check_ok" branch ran (elapsed-seconds figure present),
         // not the "not configured" branch (Robolectric's default locale is en_US, not ru).
@@ -430,8 +424,8 @@ class SettingsViewModelConnectionsTest {
     }
 
     @Test fun `testConnection second tap while running is ignored`() = runTest {
-        val conn = LlmConnection(id = "zai", label = "z.ai", baseUrl = "https://api.z.ai/api/paas/v4", apiKey = "zk", model = "glm-4.7-flash")
-        coEvery { llmConnectionResolver.get("zai") } returns conn
+        val conn = LlmConnection(id = "custom", label = "Своё", baseUrl = "https://api.example.com/v1", apiKey = "ck", model = "m")
+        coEvery { llmConnectionResolver.get("custom") } returns conn
         val gate = CompletableDeferred<Unit>()
         coEvery { openRouterClient.chatRaw(any(), any(), any(), any<JSONArray>(), null) } coAnswers {
             gate.await()
@@ -441,11 +435,11 @@ class SettingsViewModelConnectionsTest {
         val vm = buildViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.testConnection("zai")
+        vm.testConnection("custom")
         testDispatcher.scheduler.runCurrent() // in flight, suspended on gate
-        assertEquals("zai", vm.uiState.value.connTestRunning)
+        assertEquals("custom", vm.uiState.value.connTestRunning)
 
-        vm.testConnection("zai") // second tap while running — must be ignored
+        vm.testConnection("custom") // second tap while running — must be ignored
         testDispatcher.scheduler.runCurrent()
 
         gate.complete(Unit)

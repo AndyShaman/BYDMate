@@ -35,7 +35,11 @@ open class SettingsRepository @Inject constructor(
         const val KEY_DC_TARIFF = "dc_tariff"
         const val KEY_UNITS = "units" // "km" or "miles"
         const val KEY_PRESSURE_UNIT = "pressure_unit" // "bar" or "psi"
-        const val KEY_CURRENCY = "currency" // "BYN", "RUB", "USD", "EUR", "CNY"
+        const val KEY_CURRENCY = "currency" // "BYN", "RUB", ..., or CUSTOM_CURRENCY_CODE
+        /** User-typed currency symbol when KEY_CURRENCY == CUSTOM_CURRENCY_CODE. */
+        const val KEY_CURRENCY_CUSTOM = "currency_custom"
+        const val CUSTOM_CURRENCY_CODE = "CUSTOM"
+        const val CUSTOM_CURRENCY_MAX_CHARS = 8
         /** The car's charging connector the voice agent filters stations by (ChargeConnector.key). */
         const val KEY_CHARGE_CONNECTOR = "charge_connector"
         const val KEY_TRIP_COST_TARIFF = "trip_cost_tariff" // "home", "dc", or numeric
@@ -67,7 +71,10 @@ open class SettingsRepository @Inject constructor(
          *  (billed from OpenRouter credits); non-blank = Exa. */
         const val KEY_EXA_API_KEY = "exa_api_key"
         // Wave J: multi-provider LLM connections for the voice agent
+        /** Legacy key kept only so old backups restore it and LlmConnectionMigration can move it. */
         const val KEY_ZAI_API_KEY = "zai_api_key"
+        const val KEY_GOOGLE_API_KEY = "google_api_key"
+        const val KEY_GOOGLE_MODEL = "google_model"
         const val KEY_CUSTOM_NAME = "custom_llm_name"
         const val KEY_CUSTOM_BASE_URL = "custom_llm_base_url"
         const val KEY_CUSTOM_API_KEY = "custom_llm_api_key"
@@ -75,10 +82,12 @@ open class SettingsRepository @Inject constructor(
         /** Optional JSON object merged into every chat-completions body of the custom connection
          *  (e.g. {"thinking": false} to switch off reasoning). Blank = nothing extra. */
         const val KEY_CUSTOM_EXTRA_JSON = "custom_llm_extra_json"
-        /** "openrouter" | "zai" | "custom"; blank = openrouter (pre-wave-J default). */
+        /** "openrouter" | "google" | "custom"; blank = openrouter (pre-wave-J default). */
         const val KEY_AGENT_PRIMARY_CONN = "agent_primary_conn"
         /** Same values; blank = no fallback. */
         const val KEY_AGENT_FALLBACK_CONN = "agent_fallback_conn"
+        /** Per-connection connectivity-check results JSON (device state, excluded from backups). */
+        const val KEY_LLM_CONNECTION_CHECKS = "llm_connection_checks"
         const val KEY_ALICE_ENDPOINT = "alice_endpoint"
         const val KEY_ALICE_API_KEY = "alice_api_key"
         const val KEY_ALICE_ENABLED = "alice_enabled"
@@ -231,6 +240,13 @@ open class SettingsRepository @Inject constructor(
             Currency("BRL", "R$"),
             Currency("IDR", "Rp"),
         )
+        fun resolveCurrency(code: String, customSymbol: String = ""): Currency {
+            if (code == CUSTOM_CURRENCY_CODE) {
+                val custom = customSymbol.trim().take(CUSTOM_CURRENCY_MAX_CHARS)
+                if (custom.isNotEmpty()) return Currency(CUSTOM_CURRENCY_CODE, custom)
+            }
+            return CURRENCIES.find { it.code == code } ?: CURRENCIES.first()
+        }
     }
 
     data class Currency(val code: String, val symbol: String)
@@ -271,7 +287,19 @@ open class SettingsRepository @Inject constructor(
 
     suspend fun getCurrency(): Currency {
         val code = getString(KEY_CURRENCY, DEFAULT_CURRENCY)
-        return CURRENCIES.find { it.code == code } ?: CURRENCIES.first()
+        val custom = if (code == CUSTOM_CURRENCY_CODE) getString(KEY_CURRENCY_CUSTOM, "") else ""
+        return resolveCurrency(code, custom)
+    }
+
+    /** Saves a user-defined currency symbol (trimmed, capped at [CUSTOM_CURRENCY_MAX_CHARS]); blank returns false and changes nothing. */
+    suspend fun setCustomCurrency(text: String): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return false
+        setStrings(mapOf(
+            KEY_CURRENCY to CUSTOM_CURRENCY_CODE,
+            KEY_CURRENCY_CUSTOM to trimmed.take(CUSTOM_CURRENCY_MAX_CHARS),
+        ))
+        return true
     }
 
     suspend fun getCurrencySymbol(): String = getCurrency().symbol

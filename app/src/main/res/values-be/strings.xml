@@ -278,7 +278,6 @@
     <string name="settings_widget_buttons_label">Кнопкі на віджэце</string>
     <string name="settings_widget_buttons_description">Адзін тап па віджэце высоўвае 4 кнопкі, двайны тап адкрывае BYDMate. Кнопка запускае правіла з трыгерам «Націсканне кнопкі».</string>
 
-
     <!-- Settings: Application section -->
     <string name="settings_app_units_header">Адзінкі і валюта</string>
     <string name="settings_app_distance_label">Адлегласць</string>
@@ -299,7 +298,6 @@
     <string name="settings_update_check_toggle_label">Правяраць абнаўленні</string>
     <string name="settings_update_check_toggle_description">Праз 30 секунд пасля запуску правяраць GitHub і прапаноўваць абнавіцца</string>
     <string name="settings_update_check_button">Праверыць абнаўленні зараз</string>
-
 
     <!-- Settings: Update dialog -->
     <string name="settings_update_dialog_title">Абнаўленні</string>
@@ -825,7 +823,6 @@
     <string name="battery_health_avg_since_charge_label">з апошняй зарадкі</string>
     <string name="battery_health_avg_all_time_label">за ўвесь час</string>
     <string name="battery_health_avg_soc_hint" formatted="false">Сярэднеўзважаны ўзровень зараду: чым даўжэй батарэя стаіць зараджанай, тым вышэйшае значэнне. Для LFP-батарэі BYD карысна трымаць яго ніжэй: захоўванне на высокім зарадзе паскарае старэнне. Арыенцір: да 65% выдатна, 65-85% нармальна, вышэй 85% лепш зараджаць пазней ці радзей. Зарад да 100% раз у 1-2 тыдні ўсё роўна патрэбны для балансіроўкі ячэек. Лічыцца па гісторыі паездак і зарадак BYDMate.</string>
-
 
     <!-- Settings: unit chips and language labels -->
     <string name="settings_tariff_trip_custom_chip">Свой</string>
@@ -1397,22 +1394,9 @@
     <string name="settings_voice_button_current">Бягучая: %1$s</string>
     <string name="settings_voice_a11y_hint">Запуск кнопкай руля патрабуе службы спецыяльных магчымасцей (уключаецца аўтаматычна ў раздзеле Дысплей).</string>
 
-    <!-- call_contact tool: contacts permission row -->
-    <string name="settings_voice_contacts_label">Доступ да кантактаў</string>
-    <string name="settings_voice_contacts_description">Патрэбны для званка кантакту па імені голасам</string>
-    <string name="settings_voice_contacts_grant">Дазволіць</string>
-
     <!-- Voice journal: debug screen with the last voice sessions -->
     <string name="settings_voice_journal_entry_title">Журнал голасу</string>
     <string name="settings_voice_journal_entry_description">Апошнія 50 галасавых сесій</string>
-    <string name="settings_voice_user_phrases_title">Свае фразы для каманд</string>
-    <string name="settings_voice_user_phrases_description">Свае словы для ўбудаваных афлайн-каманд</string>
-    <string name="settings_voice_user_phrases_button">Адкрыць</string>
-    <string name="voice_user_phrases_hint">Свая фраза спрацоўвае, толькі калі сказана цалкам, і тады важнейшая за ўбудаваную каманду.</string>
-    <string name="voice_user_phrases_add">Дадаць</string>
-    <string name="voice_user_phrases_field">Фраза</string>
-    <string name="voice_user_phrases_too_long">Не даўжэй за %1$d сімвалаў</string>
-    <string name="voice_user_phrases_too_many">Не больш за %1$d фраз на каманду</string>
     <string name="voice_journal_route_nlu">Каманда</string>
     <string name="voice_journal_route_automation">Аўтаматызацыя</string>
     <string name="voice_journal_route_agent">Агент</string>
@@ -1518,7 +1502,6 @@
     <string name="settings_conn_model_label">Мадэль (id)</string>
     <string name="settings_conn_check">Праверыць</string>
     <string name="settings_conn_checking">Правяраю…</string>
-    <string name="settings_zai_hint">Бясплатны варыянт, адказвае павольней. Падыходзіць як запасны.</string>
     <string name="settings_custom_hint">Любы OpenAI-сумяшчальны API. Прэсет падстаўляе адрас і мадэль, ключ свой.</string>
     <string name="settings_custom_extra_json_label">Дадатковыя параметры запыту (JSON)</string>
     <string name="settings_custom_extra_json_hint">Дадаюцца ў кожны запыт да гэтага сервера, напрыклад {\"thinking\": false} каб выключыць разважанні</string>
@@ -1836,7 +1819,6 @@
     <string name="post_restore_intro">Налады адноўлены. Каб усё працавала, засталося:</string>
     <string name="post_restore_overlay">Віджэт і вокны паверх іншых праграм</string>
     <string name="post_restore_mic">Мікрафон для галасавога кіравання</string>
-    <string name="post_restore_contacts">Кантакты для званкоў праз агента</string>
     <string name="post_restore_asr">Мадэль распазнавання маўлення</string>
     <string name="post_restore_tts">Голас агучвання: %1$s</string>
     <string name="post_restore_reboot">Перазагрузіце магнітолу, каб адключэнне штатнага асістэнта ўступіла ў сілу</string>

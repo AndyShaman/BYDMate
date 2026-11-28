@@ -69,6 +69,7 @@ object BackupParts {
         SettingsRepository.KEY_OPENROUTER_API_KEY,
         SettingsRepository.KEY_EXA_API_KEY,
         SettingsRepository.KEY_ZAI_API_KEY,
+        SettingsRepository.KEY_GOOGLE_API_KEY,
         SettingsRepository.KEY_CUSTOM_API_KEY,
         SettingsRepository.KEY_ALICE_API_KEY,
         SettingsRepository.KEY_ABRP_API_KEY,
@@ -102,6 +103,7 @@ object BackupParts {
         SettingsRepository.KEY_AUTO_BACKUP_LAST_RESULT,
         SettingsRepository.KEY_AUTO_BACKUP_PENDING_UPLOAD,
         SettingsRepository.KEY_TG_REPORT_OUTBOX,
+        SettingsRepository.KEY_LLM_CONNECTION_CHECKS,
     )
 
     fun tablesOf(part: BackupPart): List<String> = when (part) {

@@ -67,7 +67,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.res.stringResource
 import com.bydmate.app.R
-import com.bydmate.app.agent.SHOW_CONTACTS_PERMISSION_REQUEST
+import com.bydmate.app.agent.LlmConnectionResolver
 import com.bydmate.app.data.remote.OpenRouterModel
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.ui.tech.TyrePressureUnit
@@ -224,7 +224,6 @@ internal fun VoiceSettingsContent(
     viewModel: SettingsViewModel,
     onNavigateToVoiceJournal: () -> Unit,
     onNavigateToAgentChat: () -> Unit,
-    onNavigateToVoiceUserPhrases: () -> Unit,
 ) {
     val context = LocalContext.current
 
@@ -247,16 +246,6 @@ internal fun VoiceSettingsContent(
     fun hasAudioPerm() = ContextCompat.checkSelfPermission(
         context, Manifest.permission.RECORD_AUDIO
     ) == PackageManager.PERMISSION_GRANTED
-
-    fun hasContactsPerm() = ContextCompat.checkSelfPermission(
-        context, Manifest.permission.READ_CONTACTS
-    ) == PackageManager.PERMISSION_GRANTED
-
-    // READ_CONTACTS permission for call_contact — standard runtime dialog only, no ADB.
-    var contactsPermGranted by remember { mutableStateOf(hasContactsPerm()) }
-    val contactsPermLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted -> contactsPermGranted = granted }
 
     // --- Section 1: Агент (enable toggle, name, persona, gender, debug tools) ---
     SectionHeader(text = stringResource(R.string.settings_agent_section_header))
@@ -662,27 +651,6 @@ internal fun VoiceSettingsContent(
         )
     }
 
-    // Contacts permission (call_contact tool)
-    if (SHOW_CONTACTS_PERMISSION_REQUEST) {
-        Card(
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 12.dp)) {
-                SettingStatusRow(
-                    title = stringResource(R.string.settings_voice_contacts_label),
-                    description = stringResource(R.string.settings_voice_contacts_description),
-                    ok = contactsPermGranted,
-                    buttonLabel = if (!contactsPermGranted) stringResource(R.string.settings_voice_contacts_grant) else null,
-                    onClick = if (!contactsPermGranted) {
-                        { contactsPermLauncher.launch(Manifest.permission.READ_CONTACTS) }
-                    } else null,
-                )
-            }
-        }
-    }
-
     SettingHint(stringResource(R.string.settings_voice_a11y_hint))
 
     // Voice journal (last MAX voice sessions: what was heard and how it went)
@@ -699,15 +667,6 @@ internal fun VoiceSettingsContent(
                 onClick = onNavigateToVoiceJournal,
                 style = SettingButtonStyle.Secondary,
             )
-            if (SHOW_VOICE_USER_PHRASES) {
-                SettingActionRow(
-                    title = stringResource(R.string.settings_voice_user_phrases_title),
-                    description = stringResource(R.string.settings_voice_user_phrases_description),
-                    buttonLabel = stringResource(R.string.settings_voice_user_phrases_button),
-                    onClick = onNavigateToVoiceUserPhrases,
-                    style = SettingButtonStyle.Secondary,
-                )
-            }
         }
     }
 
@@ -1077,9 +1036,15 @@ internal fun ModelSelectionCard(state: SettingsUiState, viewModel: SettingsViewM
     // stringResource is resolved OUTSIDE buildList (its lambda is not composable).
     val customTitle = stringResource(R.string.settings_conn_custom_title)
     val options = buildList {
-        if (state.openRouterConfigured) add("openrouter" to "OpenRouter · ${state.openRouterModelName.ifBlank { state.openRouterModel }}")
-        if (state.zaiConfigured) add("zai" to "z.ai · glm-4.7-flash")
-        if (state.customConfigured) add("custom" to "${state.customName.ifBlank { customTitle }} · ${state.customModel}")
+        if (state.openRouterConfigured) {
+            add(LlmConnectionResolver.ID_OPENROUTER to "OpenRouter · ${state.openRouterModelName.ifBlank { state.openRouterModel }}")
+        }
+        if (state.googleConfigured) {
+            add(LlmConnectionResolver.ID_GOOGLE to "Google · ${state.googleModel.ifBlank { LlmConnectionResolver.DEFAULT_GOOGLE_MODEL }}")
+        }
+        if (state.customConfigured) {
+            add(LlmConnectionResolver.ID_CUSTOM to "${state.customName.ifBlank { customTitle }} · ${state.customModel}")
+        }
     }
     Card(
         shape = RoundedCornerShape(12.dp),
@@ -1148,12 +1113,12 @@ private fun ConnDropdown(
 
 @Composable
 internal fun SearchStatusCard(state: SettingsUiState) {
-    val searchOk = state.exaApiKey.isNotBlank() ||
-        (state.primaryConn.ifBlank { "openrouter" } != "custom" && state.agentConnConfigured)
+    val nativeSearchOk = state.primaryConn.ifBlank { LlmConnectionResolver.ID_OPENROUTER } ==
+        LlmConnectionResolver.ID_OPENROUTER && state.agentConnConfigured
+    val searchOk = state.exaApiKey.isNotBlank() || nativeSearchOk
     val source = when {
         state.exaApiKey.isNotBlank() -> stringResource(R.string.settings_search_source_exa)
-        state.primaryConn.ifBlank { "openrouter" } != "custom" && state.agentConnConfigured ->
-            stringResource(R.string.settings_search_source_native)
+        nativeSearchOk -> stringResource(R.string.settings_search_source_native)
         else -> stringResource(R.string.settings_search_source_none)
     }
     Card(

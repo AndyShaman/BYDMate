@@ -64,7 +64,6 @@ import com.bydmate.app.ui.automation.TRIGGER_PARAMS
 import com.bydmate.app.ui.automation.TriggerParamOption
 import com.bydmate.app.ui.automation.localizedEnumLabel
 import com.bydmate.app.voice.VoiceGate
-import com.bydmate.app.voice.VoiceUserPhrases
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -96,7 +95,7 @@ import kotlin.math.roundToInt
  * Executor results are compact JSON strings fed back as tool-role messages.
  */
 @Singleton
-class AgentTools @Inject constructor(
+class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-injected dependencies
     private val gate: VoiceGate,
     private val batteryStateRepository: BatteryStateRepository,
     private val rangeCalculator: RangeCalculator,
@@ -110,12 +109,10 @@ class AgentTools @Inject constructor(
     private val exaSearchClient: ExaSearchClient,
     private val openRouterClient: OpenRouterClient,
     private val settingsRepository: SettingsRepository,
-    private val contactLookup: ContactLookup,
     @ApplicationContext private val context: Context,
     private val clusterVoiceControl: ClusterVoiceControl,
     private val chargerSearchClient: ChargerSearchClient,
     private val insightsManager: InsightsManager,
-    private val zaiSearchClient: ZaiSearchClient,
     private val llmConnections: LlmConnectionResolver,
 ) {
     // Split-screen dependencies are not in the @Inject constructor to avoid updating
@@ -150,16 +147,6 @@ class AgentTools @Inject constructor(
     @Inject
     internal fun injectDriverMemory(memory: DriverMemory) {
         driverMemory = memory
-    }
-
-    // Same method-injection reason as splitPrefs above. The in-memory default holds no phrases,
-    // so create_automation then checks only the other rules.
-    private var userPhrases: VoiceUserPhrases = VoiceUserPhrases()
-
-    /** Called by Hilt after construction; call manually in unit tests of voice-phrase collisions. */
-    @Inject
-    internal fun injectUserPhrases(phrases: VoiceUserPhrases) {
-        userPhrases = phrases
     }
 
     // Same method-injection reason as splitPrefs above. Null until Hilt injects it; get_vehicle_state
@@ -402,7 +389,6 @@ class AgentTools @Inject constructor(
                 "get_vehicle_state" -> vehicleState()
                 "get_weather" -> getWeather(args)
                 "where_am_i" -> whereAmI()
-                "call_contact" -> callContact(args)
                 "web_search" -> webSearch(args)
                 "query_trips" -> queryTrips(args)
                 "query_charges" -> queryCharges(args)
@@ -685,31 +671,6 @@ class AgentTools @Inject constructor(
         return JSONObject().put("error", msg).toString()
     }
 
-    // --- call_contact ---
-
-    // Phone numbers never appear in the tool response: the single-match branch reports
-    // only the contact's name, and the ambiguous branch reports only candidate names.
-    private suspend fun callContact(args: JSONObject): String {
-        val name = args.optString("name").trim()
-        if (name.isEmpty()) return """{"error":"не указано имя"}"""
-        val hasPermission = runCatchingCancellable { contactLookup.hasPermission() }.getOrDefault(false)
-        if (!hasPermission) return """{"error":"звонок по имени пока недоступен: нет доступа к контактам"}"""
-        val matches = runCatchingCancellable { contactLookup.findByName(name) }
-            .getOrElse { return """{"error":"не удалось прочитать контакты"}""" }
-        return when {
-            matches.isEmpty() -> """{"error":"контакт не найден"}"""
-            matches.size == 1 -> {
-                val m = matches.first()
-                val action = ActionDef(
-                    command = "", displayName = m.name, kind = "call",
-                    payload = JSONObject().put("phone", m.phone).put("autoDial", true).toString(),
-                )
-                return confirmDangerous(action, "Звонок: ${m.name}")
-            }
-            else -> JSONObject().put("matches", JSONArray(matches.map { it.name })).toString()
-        }
-    }
-
     // --- web_search ---
 
     // Exa failure falls through to the primary connection's native search; only when the
@@ -728,13 +689,11 @@ class AgentTools @Inject constructor(
         return nativeSearch(query)
     }
 
-    /** Native search of the PRIMARY connection; custom connections have none. */
+    /** Native search of the PRIMARY connection; Google direct and custom connections have none. */
     private suspend fun nativeSearch(query: String): String {
         val conn = runCatchingCancellable { llmConnections.primary() }.getOrNull() ?: return SEARCH_ERROR
         return when (conn.id) {
             LlmConnectionResolver.ID_OPENROUTER -> openRouterWebSearch(conn, query)
-            LlmConnectionResolver.ID_ZAI ->
-                zaiSearchClient.search(conn.apiKey, query).getOrElse { SEARCH_ERROR }
             else -> SEARCH_ERROR
         }
     }
@@ -2035,10 +1994,10 @@ class AgentTools @Inject constructor(
             is Built.Value -> r.value
         }
 
-        // Validate voice-phrase collisions (the user's phrases for built-in commands, duplicates
-        // across rules). editingId=0L because this is a new rule with no persisted id yet.
+        // Validate voice-phrase collisions across existing rules. editingId=0L because this is a
+        // new rule with no persisted id yet.
         RuleDraftValidator.validateTriggers(
-            listOf(trigger), editingId = 0L, existingRules = existing, userCommandPhrases = userPhrases.owners(),
+            listOf(trigger), editingId = 0L, existingRules = existing,
         )?.let { return JSONObject().put("error", triggerErrorText(it)).toString() }
 
         val actions = mutableListOf<ActionDef>()
@@ -2418,8 +2377,6 @@ class AgentTools @Inject constructor(
         TriggerValidationError.OneShotWithEvent,
         TriggerValidationError.OneShotTwice -> "разовое правило по дате этим инструментом не создаётся"
         TriggerValidationError.VoicePhraseEmpty -> "не указана голосовая фраза"
-        is TriggerValidationError.VoicePhraseBuiltin ->
-            "эта фраза уже используется встроенной командой «${err.command}», выбери другую"
         is TriggerValidationError.VoicePhraseTaken -> "эта фраза уже используется автоматизацией «${err.rule}»"
     }
 

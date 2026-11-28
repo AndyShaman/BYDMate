@@ -29,7 +29,6 @@ internal object AgentToolErrorCode {
         "только на паркинге" to "park_required",
         "часть действий не выполнилась" to "partial",
         "автоматизация не найдена" to "automation_not_found",
-        "контакт не найден" to "contact_not_found",
         "подтверждение на экране" to "needs_confirmation",
         "нет доступа" to "no_permission",
         "Навигатор" to "navigator",

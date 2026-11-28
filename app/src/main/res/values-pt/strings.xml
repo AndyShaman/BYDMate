@@ -1234,7 +1234,6 @@
     <string name="settings_conn_model_label">Modelo (id)</string>
     <string name="settings_conn_check">Verificar</string>
     <string name="settings_conn_checking">Verificando…</string>
-    <string name="settings_zai_hint">Opção gratuita, responde mais devagar. Serve como reserva.</string>
     <string name="settings_custom_hint">Qualquer API compatível com OpenAI. A predefinição preenche o endereço e o modelo, a chave é sua.</string>
     <string name="settings_custom_extra_json_label">Parâmetros extra do pedido (JSON)</string>
     <string name="settings_custom_extra_json_hint">Adicionados a cada pedido a este servidor, por exemplo {\"thinking\": false} para desativar o raciocínio</string>
@@ -1400,19 +1399,8 @@
     <string name="settings_voice_button_label">Atribuir botão</string>
     <string name="settings_voice_button_current">Atual: %1$s</string>
     <string name="settings_voice_a11y_hint">O acionamento pelo botão do volante requer o serviço de acessibilidade (ativado automaticamente na seção Tela).</string>
-    <string name="settings_voice_contacts_label">Acesso aos contatos</string>
-    <string name="settings_voice_contacts_description">Necessário para ligar para um contato pelo nome por voz</string>
-    <string name="settings_voice_contacts_grant">Conceder</string>
     <string name="settings_voice_journal_entry_title">Registro de voz</string>
     <string name="settings_voice_journal_entry_description">Últimas 50 sessões de voz</string>
-    <string name="settings_voice_user_phrases_title">Frases próprias para comandos</string>
-    <string name="settings_voice_user_phrases_description">Suas palavras para comandos offline integrados</string>
-    <string name="settings_voice_user_phrases_button">Abrir</string>
-    <string name="voice_user_phrases_hint">Sua frase só funciona quando dita inteira e, nesse caso, tem prioridade sobre o comando integrado.</string>
-    <string name="voice_user_phrases_add">Adicionar</string>
-    <string name="voice_user_phrases_field">Frase</string>
-    <string name="voice_user_phrases_too_long">No máximo %1$d caracteres</string>
-    <string name="voice_user_phrases_too_many">No máximo %1$d frases por comando</string>
     <string name="voice_journal_route_nlu">Comando</string>
     <string name="voice_journal_route_automation">Automação</string>
     <string name="voice_journal_route_agent">Agente</string>
@@ -1687,7 +1675,6 @@
     <string name="post_restore_intro">Configurações restauradas. Para que tudo funcione, falta:</string>
     <string name="post_restore_overlay">Widget e janelas sobre outros apps</string>
     <string name="post_restore_mic">Microfone para controle por voz</string>
-    <string name="post_restore_contacts">Contatos para chamadas pelo agente</string>
     <string name="post_restore_asr">Modelo de reconhecimento de fala</string>
     <string name="post_restore_tts">Voz das respostas: %1$s</string>
     <string name="post_restore_reboot">Reinicie a central multimídia para que a desativação do assistente nativo entre em vigor</string>

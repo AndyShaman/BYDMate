@@ -289,23 +289,6 @@ internal fun IntegrationsSection(state: SettingsUiState, viewModel: SettingsView
     }
 
     ConnectionCard(
-        title = "z.ai",
-        configured = state.zaiConfigured,
-        testResult = state.connTestResults["zai"],
-        testRunning = state.connTestRunning == "zai",
-        onTest = { viewModel.testConnection("zai") },
-    ) {
-        SettingsTextField(
-            label = stringResource(R.string.settings_conn_api_key_label),
-            value = state.zaiApiKey,
-            onValueChange = { viewModel.saveZaiApiKey(it) },
-            keyboardType = KeyboardType.Password,
-            secret = true
-        )
-        SettingHint(stringResource(R.string.settings_zai_hint))
-    }
-
-    ConnectionCard(
         title = stringResource(R.string.settings_conn_custom_title),
         configured = state.customConfigured,
         testResult = state.connTestResults["custom"],

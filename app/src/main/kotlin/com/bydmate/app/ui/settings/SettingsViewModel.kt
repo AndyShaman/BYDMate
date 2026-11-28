@@ -13,6 +13,7 @@ import android.util.Log
 import android.os.SystemClock
 import com.bydmate.app.agent.AgentOrchestrator
 import com.bydmate.app.agent.AgentResult
+import com.bydmate.app.agent.LlmConnectionCheck
 import com.bydmate.app.agent.LlmConnectionResolver
 import com.bydmate.app.data.backup.AutoBackupPeriod
 import com.bydmate.app.data.backup.AutoBackupRunner
@@ -48,8 +49,6 @@ import com.bydmate.app.util.AppStrings
 import com.bydmate.app.util.appLocalizedContext
 import com.bydmate.app.R
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import org.json.JSONArray
-import org.json.JSONObject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -270,8 +269,9 @@ data class SettingsUiState(
     val routeNavigator: String = com.bydmate.app.data.automation.RouteNavigatorUris.YANDEX,
     /** Long-term facts the agent remembered about the driver (DriverMemory). */
     val agentMemoryFacts: List<String> = emptyList(),
-    // Wave J: multi-provider LLM connections (OpenRouter / z.ai / custom)
-    val zaiApiKey: String = "",
+    // Multi-provider LLM connections (OpenRouter / Google / custom)
+    val googleApiKey: String = "",
+    val googleModel: String = "",
     val customName: String = "",
     val customBaseUrl: String = "",
     val customApiKey: String = "",
@@ -290,12 +290,12 @@ data class SettingsUiState(
 
 ) {
     val openRouterConfigured: Boolean get() = openRouterApiKey.isNotBlank() && openRouterModel.isNotBlank()
-    val zaiConfigured: Boolean get() = zaiApiKey.isNotBlank()
+    val googleConfigured: Boolean get() = googleApiKey.isNotBlank()
     val customConfigured: Boolean get() =
         customBaseUrl.isNotBlank() && customApiKey.isNotBlank() && customModel.isNotBlank()
-    val agentConnConfigured: Boolean get() = when (primaryConn.ifBlank { "openrouter" }) {
-        "zai" -> zaiConfigured
-        "custom" -> customConfigured
+    val agentConnConfigured: Boolean get() = when (primaryConn.ifBlank { LlmConnectionResolver.ID_OPENROUTER }) {
+        LlmConnectionResolver.ID_GOOGLE -> googleConfigured
+        LlmConnectionResolver.ID_CUSTOM -> customConfigured
         else -> openRouterConfigured
     }
     /** The saved log can go to the user's own bot: a finished recording, none running, a bot bound, not already sent (#324, #417). */
@@ -342,6 +342,15 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     private val logTelegramSender: com.bydmate.app.diagnostics.LogTelegramSender,
     private val vehicleKindMonitor: com.bydmate.app.data.nativestack.VehicleKindMonitor,
 ) : ViewModel() {
+
+    private var llmConnectionCheck: LlmConnectionCheck =
+        LlmConnectionCheck(llmConnectionResolver, openRouterClient, settingsRepository)
+
+    /** Called by Hilt after construction; tests reuse the constructor-built default over their fakes. */
+    @Inject
+    internal fun injectLlmConnectionCheck(check: LlmConnectionCheck) {
+        llmConnectionCheck = check
+    }
 
     /** ADB control-channel verdict for the line under the ADB-restore toggle. */
     val adbVerdict: StateFlow<com.bydmate.app.data.autoservice.AdbVerdict?> = adbVerdictMonitor.verdict
@@ -574,8 +583,9 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                     com.bydmate.app.data.automation.RouteNavigatorUris.PREFS_NAME, Context.MODE_PRIVATE
                 ).getString(com.bydmate.app.data.automation.RouteNavigatorUris.KEY_ROUTE_NAVIGATOR, null))
 
-            // Wave J: multi-provider LLM connections
-            val zaiApiKey = settingsRepository.getString(SettingsRepository.KEY_ZAI_API_KEY, "")
+            // Multi-provider LLM connections
+            val googleApiKey = settingsRepository.getString(SettingsRepository.KEY_GOOGLE_API_KEY, "")
+            val googleModel = settingsRepository.getString(SettingsRepository.KEY_GOOGLE_MODEL, "")
             val customName = settingsRepository.getString(SettingsRepository.KEY_CUSTOM_NAME, "")
             val customBaseUrl = settingsRepository.getString(SettingsRepository.KEY_CUSTOM_BASE_URL, "")
             val customApiKey = settingsRepository.getString(SettingsRepository.KEY_CUSTOM_API_KEY, "")
@@ -635,7 +645,8 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                     agentGender = agentGender,
                     routeNavigator = routeNavigator,
                     agentMemoryFacts = driverMemory.facts(),
-                    zaiApiKey = zaiApiKey,
+                    googleApiKey = googleApiKey,
+                    googleModel = googleModel,
                     customName = customName,
                     customBaseUrl = customBaseUrl,
                     customApiKey = customApiKey,
@@ -817,8 +828,15 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
 
     /** Save currency preference. */
     fun saveCurrency(code: String) {
-        val currency = SettingsRepository.CURRENCIES.find { it.code == code }
-            ?: SettingsRepository.CURRENCIES.first()
+        if (code == SettingsRepository.CUSTOM_CURRENCY_CODE) {
+            viewModelScope.launch {
+                settingsRepository.setString(SettingsRepository.KEY_CURRENCY, code)
+                val currency = settingsRepository.getCurrency()
+                _uiState.update { it.copy(currency = currency.code, currencySymbol = currency.symbol) }
+            }
+            return
+        }
+        val currency = SettingsRepository.resolveCurrency(code)
         _uiState.update { it.copy(currency = currency.code, currencySymbol = currency.symbol) }
         viewModelScope.launch {
             settingsRepository.setString(SettingsRepository.KEY_CURRENCY, code)
@@ -879,9 +897,8 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         }
     }
 
-    // Wave J: multi-provider LLM connections (OpenRouter / z.ai / custom)
+    // Multi-provider LLM connections (OpenRouter / Google / custom)
 
-    fun saveZaiApiKey(value: String) = saveConnField(value, SettingsRepository.KEY_ZAI_API_KEY) { s, v -> s.copy(zaiApiKey = v) }
     fun saveCustomName(value: String) = saveConnField(value, SettingsRepository.KEY_CUSTOM_NAME) { s, v -> s.copy(customName = v) }
     fun saveCustomBaseUrl(value: String) = saveConnField(value, SettingsRepository.KEY_CUSTOM_BASE_URL) { s, v -> s.copy(customBaseUrl = v, customModelList = emptyList(), customModelsError = null) }
     fun saveCustomApiKey(value: String) = saveConnField(value, SettingsRepository.KEY_CUSTOM_API_KEY) { s, v -> s.copy(customApiKey = v) }
@@ -922,21 +939,19 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         if (_uiState.value.connTestRunning != null) return
         _uiState.update { it.copy(connTestRunning = connId) }
         viewModelScope.launch {
-            val conn = runCatching { llmConnectionResolver.get(connId) }.getOrNull()
-            val text = if (conn == null) {
-                appStrings.get(R.string.settings_conn_not_configured)
-            } else {
-                val start = SystemClock.elapsedRealtime()
-                val messages = JSONArray().put(
-                    JSONObject().put("role", "user").put("content", "Ответь одним словом: готов")
-                )
-                val result = openRouterClient.chatRaw(conn.baseUrl, conn.apiKey, conn.model, messages, null)
-                val elapsedSec = (SystemClock.elapsedRealtime() - start) / 1000.0
-                result.fold(
-                    onSuccess = { appStrings.get(R.string.settings_conn_check_ok, elapsedSec) },
-                    onFailure = { networkErrorMessage(it) },
-                )
-            }
+            val start = SystemClock.elapsedRealtime()
+            val result = llmConnectionCheck.check(connId)
+            val elapsedSec = (SystemClock.elapsedRealtime() - start) / 1000.0
+            val text = result.fold(
+                onSuccess = { appStrings.get(R.string.settings_conn_check_ok, elapsedSec) },
+                onFailure = { err ->
+                    if (err is LlmConnectionCheck.NotConfiguredException) {
+                        appStrings.get(R.string.settings_conn_not_configured)
+                    } else {
+                        networkErrorMessage(err)
+                    }
+                },
+            )
             _uiState.update {
                 it.copy(connTestRunning = null, connTestResults = it.connTestResults + (connId to text))
             }

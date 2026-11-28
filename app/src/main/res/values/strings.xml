@@ -278,7 +278,6 @@
     <string name="settings_widget_buttons_label">Кнопки на виджете</string>
     <string name="settings_widget_buttons_description">Один тап по виджету выдвигает 4 кнопки, двойной тап открывает BYDMate. Кнопка запускает правило с триггером «Нажатие кнопки».</string>
 
-
     <!-- Settings: Application section -->
     <string name="settings_app_units_header">Единицы и валюта</string>
     <string name="settings_app_distance_label">Расстояние</string>
@@ -299,7 +298,6 @@
     <string name="settings_update_check_toggle_label">Проверять обновления</string>
     <string name="settings_update_check_toggle_description">Через 30 секунд после запуска проверять GitHub и предлагать обновиться</string>
     <string name="settings_update_check_button">Проверить обновления сейчас</string>
-
 
     <!-- Settings: Update dialog -->
     <string name="settings_update_dialog_title">Обновления</string>
@@ -829,7 +827,6 @@
     <string name="battery_health_avg_since_charge_label">с последней зарядки</string>
     <string name="battery_health_avg_all_time_label">за всё время</string>
     <string name="battery_health_avg_soc_hint" formatted="false">Средневзвешенный уровень заряда: чем дольше батарея стоит заряженной, тем выше значение. Для LFP-батареи BYD полезно держать его пониже: хранение на высоком заряде ускоряет старение. Ориентир: до 65% отлично, 65-85% нормально, выше 85% лучше заряжать позже или реже. Заряд до 100% раз в 1-2 недели всё равно нужен для балансировки ячеек. Считается по истории поездок и зарядок BYDMate.</string>
-
 
     <!-- Settings: unit chips and language labels -->
     <string name="settings_tariff_trip_custom_chip">Свой</string>
@@ -1401,22 +1398,9 @@
     <string name="settings_voice_button_current">Текущая: %1$s</string>
     <string name="settings_voice_a11y_hint">Запуск кнопкой руля требует службы специальных возможностей (включается автоматически в разделе Дисплей).</string>
 
-    <!-- call_contact tool: contacts permission row -->
-    <string name="settings_voice_contacts_label">Доступ к контактам</string>
-    <string name="settings_voice_contacts_description">Нужен для звонка контакту по имени голосом</string>
-    <string name="settings_voice_contacts_grant">Разрешить</string>
-
     <!-- Voice journal: debug screen with the last voice sessions -->
     <string name="settings_voice_journal_entry_title">Журнал голоса</string>
     <string name="settings_voice_journal_entry_description">Последние 50 голосовых сессий</string>
-    <string name="settings_voice_user_phrases_title">Свои фразы для команд</string>
-    <string name="settings_voice_user_phrases_description">Свои слова для встроенных офлайн-команд</string>
-    <string name="settings_voice_user_phrases_button">Открыть</string>
-    <string name="voice_user_phrases_hint">Своя фраза срабатывает, только когда сказана целиком, и тогда важнее встроенной команды.</string>
-    <string name="voice_user_phrases_add">Добавить</string>
-    <string name="voice_user_phrases_field">Фраза</string>
-    <string name="voice_user_phrases_too_long">Не длиннее %1$d символов</string>
-    <string name="voice_user_phrases_too_many">Не больше %1$d фраз на команду</string>
     <string name="voice_journal_route_nlu">Команда</string>
     <string name="voice_journal_route_automation">Автоматизация</string>
     <string name="voice_journal_route_agent">Агент</string>
@@ -1522,7 +1506,6 @@
     <string name="settings_conn_model_label">Модель (id)</string>
     <string name="settings_conn_check">Проверить</string>
     <string name="settings_conn_checking">Проверяю…</string>
-    <string name="settings_zai_hint">Бесплатный вариант, отвечает медленнее. Подходит как запасной.</string>
     <string name="settings_custom_hint">Любой OpenAI-совместимый API. Пресет подставляет адрес и модель, ключ свой.</string>
     <string name="settings_custom_extra_json_label">Доп. параметры запроса (JSON)</string>
     <string name="settings_custom_extra_json_hint">Подмешиваются в каждый запрос к этому серверу, например {\"thinking\": false} чтобы выключить рассуждения</string>
@@ -1851,7 +1834,6 @@
     <string name="post_restore_intro">Настройки восстановлены. Чтобы всё работало, осталось:</string>
     <string name="post_restore_overlay">Виджет и окна поверх других приложений</string>
     <string name="post_restore_mic">Микрофон для голосового управления</string>
-    <string name="post_restore_contacts">Контакты для звонков через агента</string>
     <string name="post_restore_asr">Модель распознавания речи</string>
     <string name="post_restore_tts">Голос озвучки: %1$s</string>
     <string name="post_restore_reboot">Перезагрузите магнитолу, чтобы отключение штатного ассистента вступило в силу</string>

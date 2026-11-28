@@ -22,11 +22,6 @@ class VoiceTriggerValidationTest {
         assertEquals(VoiceTriggerValidation.Collision.OtherRule("Карта"),
             VoiceTriggerValidation.check("навигатор", taken))
     }
-    @Test fun `user phrase of a built-in command is UserCommandPhrase with the command name`() {
-        val userPhrases = mapOf(VoicePhrase.normalize("свежий воздух") to "все окна на проветривание")
-        assertEquals(VoiceTriggerValidation.Collision.UserCommandPhrase("все окна на проветривание"),
-            VoiceTriggerValidation.check("Свежий воздух!", emptyMap(), userPhrases))
-    }
     @Test fun `only an exact duplicate collides, a longer phrase does not`() {
         val taken = mapOf(VoicePhrase.normalize("навигатор") to "Карта")
         assertEquals(VoiceTriggerValidation.Collision.None,
@@ -35,8 +30,6 @@ class VoiceTriggerValidationTest {
     @Test fun `another inflection of a taken phrase does not collide`() {
         val taken = mapOf(VoicePhrase.normalize("открой окна") to "Проветрить")
         assertEquals(VoiceTriggerValidation.Collision.None, VoiceTriggerValidation.check("открой окно", taken))
-        assertEquals(VoiceTriggerValidation.Collision.None,
-            VoiceTriggerValidation.check("открой окно", emptyMap(), mapOf(VoicePhrase.normalize("открой окна") to "Окна")))
         assertEquals(VoiceTriggerValidation.Collision.OtherRule("Проветрить"),
             VoiceTriggerValidation.check("Открой, окна!", taken))
     }

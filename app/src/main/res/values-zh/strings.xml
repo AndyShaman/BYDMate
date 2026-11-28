@@ -112,7 +112,6 @@
     <!-- Settings: Recalculate confirmation dialog -->
     <string name="settings_cancel_button">取消</string>
 
-
     <!-- Settings: Integrations section -->
     <string name="settings_abrp_section_header">ABRP - 遥测</string>
     <string name="settings_abrp_telemetry_label">实时数据 -> A Better Route Planner</string>
@@ -177,7 +176,6 @@
     <string name="settings_widget_buttons_label">小组件按钮</string>
     <string name="settings_widget_buttons_description">单击滑出 4 个按钮，双击打开 BYDMate。按钮运行带有"按钮按下"触发器的规则。</string>
 
-
     <!-- Settings: Application section -->
     <string name="settings_app_units_header">单位与货币</string>
     <string name="settings_app_distance_label">距离</string>
@@ -198,7 +196,6 @@
     <string name="settings_update_check_toggle_label">检查更新</string>
     <string name="settings_update_check_toggle_description">启动 30 秒后检查 GitHub 并提示更新</string>
     <string name="settings_update_check_button">立即检查更新</string>
-
 
     <!-- Settings: Update dialog -->
     <string name="settings_update_dialog_title">更新</string>
@@ -662,7 +659,6 @@
     <string name="battery_health_avg_since_charge_label">自上次充电</string>
     <string name="battery_health_avg_all_time_label">全部时间</string>
     <string name="battery_health_avg_soc_hint" formatted="false">按时间加权的平均电量：电池保持高电量的时间越长，该值越高。比亚迪LFP电池长期高电量存放会加速日历老化，建议保持较低水平。参考：65%以下很好，65-85%正常，高于85%建议推迟或减少充电。每1-2周仍需充满一次以平衡电芯。根据BYDMate行程和充电历史计算。</string>
-
 
     <!-- Settings: unit chips and language labels -->
     <string name="settings_tariff_trip_custom_chip">自定义</string>
@@ -1363,22 +1359,9 @@
     <string name="settings_voice_button_current">当前：%1$s</string>
     <string name="settings_voice_a11y_hint">方向盘触发需要无障碍服务（在"显示"中自动启用）。</string>
 
-    <!-- call_contact tool: contacts permission row -->
-    <string name="settings_voice_contacts_label">通讯录访问权限</string>
-    <string name="settings_voice_contacts_description">用于按姓名语音拨打联系人</string>
-    <string name="settings_voice_contacts_grant">授权</string>
-
     <!-- Voice journal: debug screen with the last voice sessions -->
     <string name="settings_voice_journal_entry_title">语音日志</string>
     <string name="settings_voice_journal_entry_description">最近50次语音会话</string>
-    <string name="settings_voice_user_phrases_title">自定义命令短语</string>
-    <string name="settings_voice_user_phrases_description">为内置离线命令添加自己的说法</string>
-    <string name="settings_voice_user_phrases_button">打开</string>
-    <string name="voice_user_phrases_hint">自定义短语只有完整说出时才会执行，此时优先于内置命令。</string>
-    <string name="voice_user_phrases_add">添加</string>
-    <string name="voice_user_phrases_field">短语</string>
-    <string name="voice_user_phrases_too_long">最多 %1$d 个字符</string>
-    <string name="voice_user_phrases_too_many">每个命令最多 %1$d 个短语</string>
     <string name="voice_journal_route_nlu">命令</string>
     <string name="voice_journal_route_automation">自动化</string>
     <string name="voice_journal_route_agent">助手</string>
@@ -1484,7 +1467,6 @@
     <string name="settings_conn_model_label">模型 (id)</string>
     <string name="settings_conn_check">检查</string>
     <string name="settings_conn_checking">检查中…</string>
-    <string name="settings_zai_hint">免费方案，回复较慢。适合作为备用。</string>
     <string name="settings_custom_hint">任何兼容 OpenAI 的 API。预设会填入地址和模型，密钥需自备。</string>
     <string name="settings_custom_extra_json_label">附加请求参数 (JSON)</string>
     <string name="settings_custom_extra_json_hint">会加入发送到该服务器的每个请求，例如 {\"thinking\": false} 可关闭推理</string>
@@ -1801,7 +1783,6 @@
     <string name="post_restore_intro">设置已恢复。要让一切正常工作，还需：</string>
     <string name="post_restore_overlay">悬浮窗和显示在其他应用上层的窗口</string>
     <string name="post_restore_mic">语音控制所需的麦克风</string>
-    <string name="post_restore_contacts">通过助手拨打电话所需的通讯录</string>
     <string name="post_restore_asr">语音识别模型</string>
     <string name="post_restore_tts">朗读语音：%1$s</string>
     <string name="post_restore_reboot">重启车机，关闭原厂语音助手才会生效</string>

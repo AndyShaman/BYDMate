@@ -278,7 +278,6 @@
     <string name="settings_widget_buttons_label">Przyciski na widżecie</string>
     <string name="settings_widget_buttons_description">Jedno dotknięcie widżetu wysuwa 4 przyciski, podwójne otwiera BYDMate. Przycisk uruchamia regułę z wyzwalaczem „Naciśnięcie przycisku”.</string>
 
-
     <!-- Settings: Application section -->
     <string name="settings_app_units_header">Jednostki i waluta</string>
     <string name="settings_app_distance_label">Odległość</string>
@@ -299,7 +298,6 @@
     <string name="settings_update_check_toggle_label">Sprawdzaj aktualizacje</string>
     <string name="settings_update_check_toggle_description">30 sekund po starcie sprawdzaj GitHub i proponuj aktualizację</string>
     <string name="settings_update_check_button">Sprawdź aktualizacje teraz</string>
-
 
     <!-- Settings: Update dialog -->
     <string name="settings_update_dialog_title">Aktualizacje</string>
@@ -825,7 +823,6 @@
     <string name="battery_health_avg_since_charge_label">od ostatniego ładowania</string>
     <string name="battery_health_avg_all_time_label">od początku</string>
     <string name="battery_health_avg_soc_hint" formatted="false">Średni ważony poziom naładowania: im dłużej akumulator stoi naładowany, tym wyższa wartość. Dla akumulatora LFP w BYD warto trzymać ją niżej: przechowywanie przy wysokim naładowaniu przyspiesza starzenie. Orientacyjnie: do 65% świetnie, 65-85% normalnie, powyżej 85% lepiej ładować później lub rzadziej. Ładowanie do 100% raz na 1-2 tygodnie i tak jest potrzebne do balansowania ogniw. Liczone na podstawie historii przejazdów i ładowań w BYDMate.</string>
-
 
     <!-- Settings: unit chips and language labels -->
     <string name="settings_tariff_trip_custom_chip">Własna</string>
@@ -1397,22 +1394,9 @@
     <string name="settings_voice_button_current">Bieżący: %1$s</string>
     <string name="settings_voice_a11y_hint">Uruchamianie przyciskiem kierownicy wymaga usługi ułatwień dostępu (włącza się automatycznie w sekcji Ekran).</string>
 
-    <!-- call_contact tool: contacts permission row -->
-    <string name="settings_voice_contacts_label">Dostęp do kontaktów</string>
-    <string name="settings_voice_contacts_description">Potrzebny, żeby zadzwonić do kontaktu po imieniu głosem</string>
-    <string name="settings_voice_contacts_grant">Przyznaj</string>
-
     <!-- Voice journal: debug screen with the last voice sessions -->
     <string name="settings_voice_journal_entry_title">Dziennik głosu</string>
     <string name="settings_voice_journal_entry_description">Ostatnie 50 sesji głosowych</string>
-    <string name="settings_voice_user_phrases_title">Własne frazy komend</string>
-    <string name="settings_voice_user_phrases_description">Własne słowa dla wbudowanych komend offline</string>
-    <string name="settings_voice_user_phrases_button">Otwórz</string>
-    <string name="voice_user_phrases_hint">Twoja fraza działa tylko wtedy, gdy zostanie wypowiedziana w całości, i wtedy ma pierwszeństwo przed wbudowaną komendą.</string>
-    <string name="voice_user_phrases_add">Dodaj</string>
-    <string name="voice_user_phrases_field">Fraza</string>
-    <string name="voice_user_phrases_too_long">Maksymalnie %1$d znaków</string>
-    <string name="voice_user_phrases_too_many">Maksymalnie %1$d fraz na komendę</string>
     <string name="voice_journal_route_nlu">Komenda</string>
     <string name="voice_journal_route_automation">Automatyzacja</string>
     <string name="voice_journal_route_agent">Agent</string>
@@ -1518,7 +1502,6 @@
     <string name="settings_conn_model_label">Model (id)</string>
     <string name="settings_conn_check">Sprawdź</string>
     <string name="settings_conn_checking">Sprawdzam…</string>
-    <string name="settings_zai_hint">Wariant darmowy, odpowiada wolniej. Nadaje się jako zapasowy.</string>
     <string name="settings_custom_hint">Dowolne API zgodne z OpenAI. Ustawienie wstępne podstawia adres i model, klucz jest twój.</string>
     <string name="settings_custom_extra_json_label">Dodatkowe parametry żądania (JSON)</string>
     <string name="settings_custom_extra_json_hint">Dodawane do każdego żądania do tego serwera, na przykład {\"thinking\": false} aby wyłączyć rozumowanie</string>
@@ -1836,7 +1819,6 @@
     <string name="post_restore_intro">Ustawienia przywrócone. Aby wszystko działało, zostało:</string>
     <string name="post_restore_overlay">Widżet i okna nad innymi aplikacjami</string>
     <string name="post_restore_mic">Mikrofon do sterowania głosem</string>
-    <string name="post_restore_contacts">Kontakty do połączeń przez agenta</string>
     <string name="post_restore_asr">Model rozpoznawania mowy</string>
     <string name="post_restore_tts">Głos odpowiedzi: %1$s</string>
     <string name="post_restore_reboot">Uruchom ponownie radio, aby wyłączenie wbudowanego asystenta zaczęło działać</string>

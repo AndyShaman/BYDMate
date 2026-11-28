@@ -48,7 +48,7 @@ class ExaSearchClient @Inject constructor(private val http: OkHttpClient) {
         private const val TEXT_LIMIT = 1500
 
         /** The web_search tool's JSON: up to [MAX_RESULTS] {title, url, text} entries, text cut to
-         *  [TEXT_LIMIT]; [urlKey] and [textKey] name the engine's own fields. Shared with ZaiSearchClient. */
+         *  [TEXT_LIMIT]; [urlKey] and [textKey] name the engine's own fields. */
         internal fun resultsJson(results: JSONArray, urlKey: String, textKey: String): String {
             val out = JSONArray()
             for (i in 0 until minOf(results.length(), MAX_RESULTS)) {

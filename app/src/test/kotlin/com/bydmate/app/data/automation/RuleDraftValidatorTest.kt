@@ -123,15 +123,6 @@ class RuleDraftValidatorTest {
         assertNull(RuleDraftValidator.validateTriggers(triggers, -1L, emptyList()))
     }
 
-    @Test fun user_phrase_of_a_builtin_command_is_invalid_and_names_the_command() {
-        val triggers = listOf(TriggerDef(param = "Voice", chineseName = "语音", operator = "==", value = "Проветрить!", displayName = "x", kind = "voice"))
-        val userPhrases = mapOf(com.bydmate.app.voice.VoicePhrase.normalize("проветрить") to "все окна на проветривание")
-        assertEquals(
-            TriggerValidationError.VoicePhraseBuiltin("все окна на проветривание"),
-            RuleDraftValidator.validateTriggers(triggers, -1L, emptyList(), userPhrases),
-        )
-    }
-
     @Test fun voice_phrase_taken_by_other_rule_is_invalid_and_names_the_rule() {
         val triggers = listOf(TriggerDef(param = "Voice", chineseName = "语音", operator = "==", value = "навигатор", displayName = "x", kind = "voice"))
         val existing = listOf(ruleWithVoice(id = 2, phrase = "навигатор"))

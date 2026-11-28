@@ -16,9 +16,9 @@ data class LlmConnection(
 )
 
 /**
- * Resolves the three connection slots (OpenRouter / z.ai / custom) from the settings
- * table. A connection is "configured" when every field it needs is non-blank; the
- * z.ai slot pins its model (free flash tier) so only the key is required.
+ * Resolves the three connection slots (OpenRouter / Google / custom) from the settings
+ * table. A connection is "configured" when every field it needs is non-blank; Google
+ * defaults to [DEFAULT_GOOGLE_MODEL] when its model is blank so only the key is required.
  */
 @Singleton
 class LlmConnectionResolver @Inject constructor(
@@ -32,10 +32,16 @@ class LlmConnectionResolver @Inject constructor(
             if (key.isBlank() || model.isBlank()) null
             else LlmConnection(ID_OPENROUTER, "OpenRouter", OPENROUTER_BASE_URL, key, model)
         }
-        ID_ZAI -> {
-            val key = str(SettingsRepository.KEY_ZAI_API_KEY)
+        ID_GOOGLE -> {
+            val key = str(SettingsRepository.KEY_GOOGLE_API_KEY)
             if (key.isBlank()) null
-            else LlmConnection(ID_ZAI, "z.ai", ZAI_BASE_URL, key, ZAI_MODEL)
+            else LlmConnection(
+                ID_GOOGLE,
+                "Google",
+                GOOGLE_BASE_URL,
+                key,
+                str(SettingsRepository.KEY_GOOGLE_MODEL).ifBlank { DEFAULT_GOOGLE_MODEL },
+            )
         }
         ID_CUSTOM -> {
             val url = str(SettingsRepository.KEY_CUSTOM_BASE_URL).trim().trimEnd('/')
@@ -53,7 +59,7 @@ class LlmConnectionResolver @Inject constructor(
     }
 
     suspend fun configured(): List<LlmConnection> =
-        listOf(ID_OPENROUTER, ID_ZAI, ID_CUSTOM).mapNotNull { get(it) }
+        listOf(ID_OPENROUTER, ID_GOOGLE, ID_CUSTOM).mapNotNull { get(it) }
 
     /**
      * The chosen primary slot, or — when it is unset or not fully configured — the first
@@ -77,11 +83,11 @@ class LlmConnectionResolver @Inject constructor(
 
     companion object {
         const val ID_OPENROUTER = "openrouter"
-        const val ID_ZAI = "zai"
+        const val ID_GOOGLE = "google"
         const val ID_CUSTOM = "custom"
         const val OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-        const val ZAI_BASE_URL = "https://api.z.ai/api/paas/v4"
-        const val ZAI_MODEL = "glm-4.7-flash"
+        const val GOOGLE_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+        const val DEFAULT_GOOGLE_MODEL = "gemini-3.5-flash-lite"
         // Selector label when the user left the custom connection unnamed (agent UI is Russian-first).
         internal const val DEFAULT_CUSTOM_LABEL = "Своё"
     }

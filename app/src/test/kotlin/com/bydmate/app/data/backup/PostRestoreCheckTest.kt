@@ -111,7 +111,6 @@ class PostRestoreCheckTest {
     fun `daemon grant fails - overlay item, marker kept`() = runBlocking {
         markPending()
         probes.toggles = probes.toggles.copy(agent = true)
-        probes.granted += Manifest.permission.READ_CONTACTS
         probes.overlay = false
         val c = check
 
