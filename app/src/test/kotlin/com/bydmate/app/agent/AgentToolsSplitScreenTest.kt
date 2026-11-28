@@ -49,7 +49,6 @@ class AgentToolsSplitScreenTest {
     private val exa = mockk<ExaSearchClient>()
     private val openRouterClient = mockk<OpenRouterClient>()
     private val settingsRepository = mockk<SettingsRepository>()
-    private val contactLookup = mockk<ContactLookup>()
     private val context = mockk<Context>(relaxed = true)
 
     // Mock SplitPreferences — isFeatureEnabled() returns true by default.
@@ -88,7 +87,6 @@ class AgentToolsSplitScreenTest {
         exaSearchClient = exa,
         openRouterClient = openRouterClient,
         settingsRepository = settingsRepository,
-        contactLookup = contactLookup,
         context = context,
     ).apply {
         injectSplit(splitPreferences, splitMgr)

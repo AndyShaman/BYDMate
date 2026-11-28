@@ -38,11 +38,36 @@ class LlmConnectionResolverTest {
     }
 
     @Test
-    fun `zai needs only a key and pins glm model`() = runTest {
-        stub(SettingsRepository.KEY_ZAI_API_KEY to "zk")
-        val c = resolver.get(LlmConnectionResolver.ID_ZAI)!!
-        assertEquals("https://api.z.ai/api/paas/v4", c.baseUrl)
-        assertEquals("glm-4.7-flash", c.model)
+    fun `google needs only a key and defaults to gemini-3_5-flash-lite`() = runTest {
+        stub(SettingsRepository.KEY_GOOGLE_API_KEY to "g")
+        val c = resolver.get(LlmConnectionResolver.ID_GOOGLE)
+        assertEquals(
+            LlmConnection(
+                id = "google",
+                label = "Google",
+                baseUrl = LlmConnectionResolver.GOOGLE_BASE_URL,
+                apiKey = "g",
+                model = LlmConnectionResolver.DEFAULT_GOOGLE_MODEL,
+            ),
+            c,
+        )
+        assertEquals("https://generativelanguage.googleapis.com/v1beta/openai", c!!.baseUrl)
+        assertEquals("gemini-3.5-flash-lite", c.model)
+    }
+
+    @Test
+    fun `google uses custom model when configured`() = runTest {
+        stub(
+            SettingsRepository.KEY_GOOGLE_API_KEY to "g",
+            SettingsRepository.KEY_GOOGLE_MODEL to "gemini-4-hydrogen",
+        )
+        assertEquals("gemini-4-hydrogen", resolver.get(LlmConnectionResolver.ID_GOOGLE)!!.model)
+    }
+
+    @Test
+    fun `google without key is not configured`() = runTest {
+        stub(SettingsRepository.KEY_GOOGLE_MODEL to "gemini-4-hydrogen")
+        assertNull(resolver.get(LlmConnectionResolver.ID_GOOGLE))
     }
 
     @Test
@@ -89,17 +114,26 @@ class LlmConnectionResolverTest {
     fun `primary falls back when the chosen slot is not configured`() = runTest {
         stub(
             SettingsRepository.KEY_AGENT_PRIMARY_CONN to LlmConnectionResolver.ID_OPENROUTER,
-            SettingsRepository.KEY_ZAI_API_KEY to "z",
+            SettingsRepository.KEY_GOOGLE_API_KEY to "g",
         )
-        assertEquals(LlmConnectionResolver.ID_ZAI, resolver.primary()!!.id)
+        assertEquals(LlmConnectionResolver.ID_GOOGLE, resolver.primary()!!.id)
+    }
+
+    @Test
+    fun `primary resolves google when selected and configured`() = runTest {
+        stub(
+            SettingsRepository.KEY_AGENT_PRIMARY_CONN to LlmConnectionResolver.ID_GOOGLE,
+            SettingsRepository.KEY_GOOGLE_API_KEY to "g",
+        )
+        assertEquals(LlmConnectionResolver.ID_GOOGLE, resolver.primary()!!.id)
     }
 
     @Test
     fun `fallback null when same as primary or unconfigured`() = runTest {
         stub(
-            SettingsRepository.KEY_AGENT_PRIMARY_CONN to "zai",
-            SettingsRepository.KEY_AGENT_FALLBACK_CONN to "zai",
-            SettingsRepository.KEY_ZAI_API_KEY to "zk",
+            SettingsRepository.KEY_AGENT_PRIMARY_CONN to LlmConnectionResolver.ID_GOOGLE,
+            SettingsRepository.KEY_AGENT_FALLBACK_CONN to LlmConnectionResolver.ID_GOOGLE,
+            SettingsRepository.KEY_GOOGLE_API_KEY to "g",
         )
         assertNull(resolver.fallback())
     }
@@ -107,9 +141,9 @@ class LlmConnectionResolverTest {
     @Test
     fun `fallback resolves distinct configured connection`() = runTest {
         stub(
-            SettingsRepository.KEY_AGENT_PRIMARY_CONN to "zai",
-            SettingsRepository.KEY_AGENT_FALLBACK_CONN to "openrouter",
-            SettingsRepository.KEY_ZAI_API_KEY to "zk",
+            SettingsRepository.KEY_AGENT_PRIMARY_CONN to LlmConnectionResolver.ID_GOOGLE,
+            SettingsRepository.KEY_AGENT_FALLBACK_CONN to LlmConnectionResolver.ID_OPENROUTER,
+            SettingsRepository.KEY_GOOGLE_API_KEY to "g",
             SettingsRepository.KEY_OPENROUTER_API_KEY to "sk",
             SettingsRepository.KEY_OPENROUTER_MODEL to "m",
         )
@@ -117,8 +151,29 @@ class LlmConnectionResolverTest {
     }
 
     @Test
-    fun `configured lists only fully configured connections`() = runTest {
+    fun `configured lists all configured connections in fixed slot order`() = runTest {
+        stub(
+            SettingsRepository.KEY_OPENROUTER_API_KEY to "sk",
+            SettingsRepository.KEY_OPENROUTER_MODEL to "or-m",
+            SettingsRepository.KEY_GOOGLE_API_KEY to "g",
+            SettingsRepository.KEY_CUSTOM_BASE_URL to "https://x/v1",
+            SettingsRepository.KEY_CUSTOM_API_KEY to "ck",
+            SettingsRepository.KEY_CUSTOM_MODEL to "cm",
+        )
+        assertEquals(
+            listOf(
+                LlmConnectionResolver.ID_OPENROUTER,
+                LlmConnectionResolver.ID_GOOGLE,
+                LlmConnectionResolver.ID_CUSTOM,
+            ),
+            resolver.configured().map { it.id },
+        )
+    }
+
+    @Test
+    fun `unmigrated zai key alone leaves configured empty and get zai null`() = runTest {
         stub(SettingsRepository.KEY_ZAI_API_KEY to "zk")
-        assertEquals(listOf(LlmConnectionResolver.ID_ZAI), resolver.configured().map { it.id })
+        assertEquals(emptyList<LlmConnection>(), resolver.configured())
+        assertNull(resolver.get("zai"))
     }
 }

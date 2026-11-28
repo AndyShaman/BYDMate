@@ -36,16 +36,14 @@ fun agentTools(
     exaSearchClient: ExaSearchClient = mockk(relaxed = true),
     openRouterClient: OpenRouterClient = mockk(relaxed = true),
     settingsRepository: SettingsRepository = mockk(relaxed = true),
-    contactLookup: ContactLookup = mockk(relaxed = true),
     context: Context = mockk(relaxed = true),
     clusterVoiceControl: ClusterVoiceControl = mockk(relaxed = true),
     chargerSearchClient: ChargerSearchClient = mockk(relaxed = true),
     insightsManager: InsightsManager = mockk(relaxed = true),
-    zaiSearchClient: ZaiSearchClient = mockk(relaxed = true),
     llmConnections: LlmConnectionResolver = mockk(relaxed = true),
 ): AgentTools = AgentTools(
     gate, batteryStateRepository, rangeCalculator, tripDao, chargeDao, actionDispatcher, ruleDao,
     automationEngine, placeRepository, weatherClient, exaSearchClient, openRouterClient,
-    settingsRepository, contactLookup, context, clusterVoiceControl, chargerSearchClient,
-    insightsManager, zaiSearchClient, llmConnections,
+    settingsRepository, context, clusterVoiceControl, chargerSearchClient,
+    insightsManager, llmConnections,
 )

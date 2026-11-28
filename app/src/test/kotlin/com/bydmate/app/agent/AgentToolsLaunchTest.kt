@@ -48,7 +48,6 @@ class AgentToolsLaunchTest {
     private val exa = mockk<ExaSearchClient>()
     private val openRouterClient = mockk<OpenRouterClient>()
     private val settingsRepository = mockk<SettingsRepository>()
-    private val contactLookup = mockk<ContactLookup>()
     private val context = mockk<Context>(relaxed = true)
     private val clusterVoiceControl = mockk<ClusterVoiceControl>(relaxUnitFun = true)
     private val chargerSearchClient = mockk<ChargerSearchClient>(relaxed = true)
@@ -67,7 +66,6 @@ class AgentToolsLaunchTest {
         exaSearchClient = exa,
         openRouterClient = openRouterClient,
         settingsRepository = settingsRepository,
-        contactLookup = contactLookup,
         context = context,
         clusterVoiceControl = clusterVoiceControl,
         chargerSearchClient = chargerSearchClient,

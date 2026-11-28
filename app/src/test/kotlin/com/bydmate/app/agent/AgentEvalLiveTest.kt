@@ -66,9 +66,9 @@ class AgentEvalLiveTest {
         mockk<SettingsRepository>().also {
             coEvery { it.getString(SettingsRepository.KEY_EXA_API_KEY, "") } returns "exa-key"
         },
-        mockk<ContactLookup>(relaxed = true), mockk<Context>(relaxed = true),
+        mockk<Context>(relaxed = true),
         mockk<ClusterVoiceControl>(relaxed = true), mockk<ChargerSearchClient>(relaxed = true),
-        mockk<InsightsManager>(relaxed = true), mockk<ZaiSearchClient>(relaxed = true),
+        mockk<InsightsManager>(relaxed = true),
         mockk<LlmConnectionResolver>(relaxed = true),
     ).also { it.ruleWatchScope = CoroutineScope(Dispatchers.Unconfined) }
 

@@ -39,7 +39,6 @@ class AgentToolsAutomationAuditTest {
         exaSearchClient = mockk<ExaSearchClient>(),
         openRouterClient = mockk<OpenRouterClient>(),
         settingsRepository = mockk<SettingsRepository>(),
-        contactLookup = mockk<ContactLookup>(),
     )
 
     private suspend fun create(name: String, trigger: String, actions: String): JSONObject =

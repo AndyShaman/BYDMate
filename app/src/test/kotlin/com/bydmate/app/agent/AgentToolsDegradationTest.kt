@@ -28,8 +28,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Wave C Task 7: degradation matrix for the 5 new tool groups (get_vehicle_state GPS,
- * get_weather, web_search, list/set/create automations, call_contact). Covers failure
+ * Wave C Task 7: degradation matrix for the tool groups (get_vehicle_state GPS,
+ * get_weather, web_search, list/set/create automations). Covers failure
  * branches not already pinned by the per-tool test files, plus schemas()/create_automation
  * against malformed LLM input.
  */
@@ -48,7 +48,6 @@ class AgentToolsDegradationTest {
     private val exa = mockk<ExaSearchClient>()
     private val openRouterClient = mockk<OpenRouterClient>()
     private val settingsRepository = mockk<SettingsRepository>()
-    private val contactLookup = mockk<ContactLookup>()
 
     private val context = mockk<Context>(relaxed = true)
 
@@ -66,7 +65,6 @@ class AgentToolsDegradationTest {
         exaSearchClient = exa,
         openRouterClient = openRouterClient,
         settingsRepository = settingsRepository,
-        contactLookup = contactLookup,
         context = context,
     )
 
@@ -202,28 +200,6 @@ class AgentToolsDegradationTest {
     fun execute_rethrows_cancellation_exception() = runTest {
         every { gate.vehicleSnapshot() } throws CancellationException("session stopped")
         tools().execute(call("get_vehicle_state", "{}"))
-    }
-
-    // --- runCatchingCancellable: cancellation inside a wrapped suspend call site must still
-    // propagate out of execute(), not collapse into that branch's own error JSON. findByName()
-    // is one of ~10 call sites in this file wrapped for a specific Russian message; a plain
-    // runCatching there would swallow the CancellationException itself, before it ever reaches
-    // execute()'s top-level rethrow. ---
-    @Test(expected = CancellationException::class)
-    fun call_contact_findByName_cancellation_propagates_not_swallowed() = runTest {
-        coEvery { contactLookup.hasPermission() } returns true
-        coEvery { contactLookup.findByName(any()) } throws CancellationException("session stopped")
-        tools().execute(call("call_contact", """{"name":"Мама"}"""))
-    }
-
-    // Pin: runCatchingCancellable must keep runCatching's Throwable scope. A device-only Error
-    // (NoSuchMethodError passes JVM tests but throws at runtime — see JSONObject.put(Float)
-    // precedent) must map to the call site's Russian error, not escape the tool call.
-    @Test fun call_contact_findByName_error_throwable_maps_to_site_error() = runTest {
-        coEvery { contactLookup.hasPermission() } returns true
-        coEvery { contactLookup.findByName(any()) } throws NoSuchMethodError("device-only")
-        val raw = tools().execute(call("call_contact", """{"name":"Мама"}"""))
-        assertEquals("не удалось прочитать контакты", JSONObject(raw).getString("error"))
     }
 
     // --- FIX 2: call action displayName must never carry the phone number ---

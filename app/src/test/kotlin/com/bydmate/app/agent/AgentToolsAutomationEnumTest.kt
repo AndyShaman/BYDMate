@@ -57,7 +57,6 @@ class AgentToolsAutomationEnumTest {
     private val exa = mockk<ExaSearchClient>()
     private val openRouterClient = mockk<OpenRouterClient>()
     private val settingsRepository = mockk<SettingsRepository>()
-    private val contactLookup = mockk<ContactLookup>()
 
     private val context = ApplicationProvider.getApplicationContext<Application>()
 
@@ -75,7 +74,6 @@ class AgentToolsAutomationEnumTest {
         exaSearchClient = exa,
         openRouterClient = openRouterClient,
         settingsRepository = settingsRepository,
-        contactLookup = contactLookup,
         context = context,
     )
 

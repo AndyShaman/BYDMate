@@ -41,7 +41,6 @@ class AgentToolsAppCloseTest {
         exaSearchClient = mockk<ExaSearchClient>(),
         openRouterClient = mockk<OpenRouterClient>(),
         settingsRepository = mockk<SettingsRepository>(),
-        contactLookup = mockk<ContactLookup>(),
     )
 
     private suspend fun create(t: AgentTools, actions: String) = JSONObject(t.execute(AgentToolCall("1", "create_automation",

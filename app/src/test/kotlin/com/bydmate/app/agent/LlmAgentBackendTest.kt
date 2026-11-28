@@ -38,7 +38,7 @@ class LlmAgentBackendTest {
 
     @Test
     fun `transient failure retries primary once then succeeds`() = runTest {
-        coEvery { resolver.primary() } returns conn("zai")
+        coEvery { resolver.primary() } returns conn("custom")
         coEvery { resolver.fallback() } returns null
         coEvery { client.chatRaw(any(), any(), any(), any(), any(), any()) } returnsMany listOf(
             Result.failure(LlmHttpException(500)),
@@ -46,27 +46,27 @@ class LlmAgentBackendTest {
         )
         val r = backend.chat(listOf(AgentMessage.User("q")), null)
         assertEquals("привет", r.getOrThrow().content)
-        coVerify(exactly = 2) { client.chatRaw("https://zai/v1", "key-zai", "model-zai", any(), any(), any()) }
+        coVerify(exactly = 2) { client.chatRaw("https://custom/v1", "key-custom", "model-custom", any(), any(), any()) }
     }
 
     @Test
     fun `auth failure skips retry and goes to fallback`() = runTest {
-        coEvery { resolver.primary() } returns conn("zai")
+        coEvery { resolver.primary() } returns conn("custom")
         coEvery { resolver.fallback() } returns conn("openrouter")
-        coEvery { client.chatRaw("https://zai/v1", any(), any(), any(), any(), any()) } returns
+        coEvery { client.chatRaw("https://custom/v1", any(), any(), any(), any(), any()) } returns
             Result.failure(LlmHttpException(401))
         coEvery { client.chatRaw("https://openrouter/v1", any(), any(), any(), any(), any()) } returns
             Result.success(okMessage())
         val r = backend.chat(listOf(AgentMessage.User("q")), null)
         assertEquals("привет", r.getOrThrow().content)
-        coVerify(exactly = 1) { client.chatRaw("https://zai/v1", any(), any(), any(), any(), any()) }
+        coVerify(exactly = 1) { client.chatRaw("https://custom/v1", any(), any(), any(), any(), any()) }
     }
 
     @Test
     fun `all attempts fail - LlmError carries message for the LAST error`() = runTest {
-        coEvery { resolver.primary() } returns conn("zai")
+        coEvery { resolver.primary() } returns conn("custom")
         coEvery { resolver.fallback() } returns conn("openrouter")
-        coEvery { client.chatRaw("https://zai/v1", any(), any(), any(), any(), any()) } returns
+        coEvery { client.chatRaw("https://custom/v1", any(), any(), any(), any(), any()) } returns
             Result.failure(LlmHttpException(500))
         coEvery { client.chatRaw("https://openrouter/v1", any(), any(), any(), any(), any()) } returns
             Result.failure(LlmHttpException(429))
@@ -117,13 +117,58 @@ class LlmAgentBackendTest {
     // --- provider extras: reasoning/thinking off, usage in the stream ---
 
     @Test
-    fun `providerExtras disables reasoning for openrouter and thinking for zai`() {
+    fun `providerExtras disables reasoning for openrouter`() {
         val or = LlmAgentBackend.providerExtras(conn(LlmConnectionResolver.ID_OPENROUTER), streaming = true)!!
         assertEquals("minimal", or.getJSONObject("reasoning").getString("effort"))
         assertTrue(or.getJSONObject("reasoning").getBoolean("exclude"))
         assertTrue(or.getJSONObject("stream_options").getBoolean("include_usage"))
-        val zai = LlmAgentBackend.providerExtras(conn(LlmConnectionResolver.ID_ZAI), streaming = true)!!
-        assertEquals("disabled", zai.getJSONObject("thinking").getString("type"))
+    }
+
+    @Test
+    fun `providerExtras for google streaming sets reasoning_effort minimal and stream_options`() {
+        val googleConn = LlmConnection(
+            LlmConnectionResolver.ID_GOOGLE,
+            "Google",
+            LlmConnectionResolver.GOOGLE_BASE_URL,
+            "g",
+            LlmConnectionResolver.DEFAULT_GOOGLE_MODEL,
+        )
+        val extras = LlmAgentBackend.providerExtras(googleConn, streaming = true)!!
+        assertEquals(2, extras.length())
+        assertEquals("minimal", extras.getString("reasoning_effort"))
+        assertEquals(1, extras.getJSONObject("stream_options").length())
+        assertTrue(extras.getJSONObject("stream_options").getBoolean("include_usage"))
+        assertFalse(extras.has("reasoning"))
+        assertFalse(extras.has("provider"))
+    }
+
+    @Test
+    fun `providerExtras for google non-streaming sets only reasoning_effort minimal`() {
+        val googleConn = LlmConnection(
+            LlmConnectionResolver.ID_GOOGLE,
+            "Google",
+            LlmConnectionResolver.GOOGLE_BASE_URL,
+            "g",
+            LlmConnectionResolver.DEFAULT_GOOGLE_MODEL,
+        )
+        val extras = LlmAgentBackend.providerExtras(googleConn, streaming = false)!!
+        assertEquals(1, extras.length())
+        assertEquals("minimal", extras.getString("reasoning_effort"))
+        assertFalse(extras.has("stream_options"))
+        assertFalse(extras.has("reasoning"))
+        assertFalse(extras.has("provider"))
+    }
+
+    @Test
+    fun `cachesStaticPrefix is false for google connection`() {
+        val googleConn = LlmConnection(
+            LlmConnectionResolver.ID_GOOGLE,
+            "Google",
+            LlmConnectionResolver.GOOGLE_BASE_URL,
+            "g",
+            "gemini-3.5-flash-lite",
+        )
+        assertFalse(LlmAgentBackend.cachesStaticPrefix(googleConn))
     }
 
     // stream_options is only legal with stream=true — a non-streaming turn (askDetached, i.e.
@@ -180,19 +225,6 @@ class LlmAgentBackendTest {
         val o = LlmAgentBackend.parseExtraJson("""  {"thinking": false, "nested": {"a": 1}}  """)!!
         assertFalse(o.getBoolean("thinking"))
         assertEquals(1, o.getJSONObject("nested").getInt("a"))
-    }
-
-    @Test
-    fun `zai extras reach chatRaw`() = runTest {
-        coEvery { resolver.primary() } returns conn(LlmConnectionResolver.ID_ZAI)
-        coEvery { resolver.fallback() } returns null
-        coEvery { client.chatRaw(any(), any(), any(), any(), any(), any()) } returns Result.success(okMessage())
-        backend.chat(listOf(AgentMessage.User("q")), null).getOrThrow()
-        coVerify(exactly = 1) {
-            client.chatRaw(any(), any(), any(), any(), any(), match<JSONObject> {
-                it.getJSONObject("thinking").getString("type") == "disabled"
-            })
-        }
     }
 
     @Test
@@ -261,7 +293,7 @@ class LlmAgentBackendTest {
 
     @Test
     fun `empty reply with finish_reason error after a forwarded delta is not retried`() = runTest {
-        coEvery { resolver.primary() } returns conn("zai")
+        coEvery { resolver.primary() } returns conn("custom")
         coEvery { resolver.fallback() } returns conn("openrouter")
         coEvery { client.chatStream(any(), any(), any(), any(), any(), any(), any()) } answers {
             val cb = arg<(String) -> Unit>(6)
@@ -292,9 +324,9 @@ class LlmAgentBackendTest {
     fun `slow transient failure skips the retry but still tries the fallback`() = runTest {
         var now = 0L
         backend.nowMs = { now }
-        coEvery { resolver.primary() } returns conn("zai")
+        coEvery { resolver.primary() } returns conn("custom")
         coEvery { resolver.fallback() } returns conn("openrouter")
-        coEvery { client.chatRaw("https://zai/v1", any(), any(), any(), any(), any()) } answers {
+        coEvery { client.chatRaw("https://custom/v1", any(), any(), any(), any(), any()) } answers {
             now += 15_000  // past RETRY_BUDGET_MS, still inside FALLBACK_BUDGET_MS
             Result.failure(LlmHttpException(500))
         }
@@ -302,7 +334,7 @@ class LlmAgentBackendTest {
             Result.success(okMessage())
         val r = backend.chat(listOf(AgentMessage.User("q")), null)
         assertEquals("привет", r.getOrThrow().content)
-        coVerify(exactly = 1) { client.chatRaw("https://zai/v1", any(), any(), any(), any(), any()) }
+        coVerify(exactly = 1) { client.chatRaw("https://custom/v1", any(), any(), any(), any(), any()) }
         coVerify(exactly = 1) { client.chatRaw("https://openrouter/v1", any(), any(), any(), any(), any()) }
     }
 
@@ -310,21 +342,21 @@ class LlmAgentBackendTest {
     fun `attempt past the fallback budget fails fast with no further calls`() = runTest {
         var now = 0L
         backend.nowMs = { now }
-        coEvery { resolver.primary() } returns conn("zai")
+        coEvery { resolver.primary() } returns conn("custom")
         coEvery { resolver.fallback() } returns conn("openrouter")
-        coEvery { client.chatRaw("https://zai/v1", any(), any(), any(), any(), any()) } answers {
+        coEvery { client.chatRaw("https://custom/v1", any(), any(), any(), any(), any()) } answers {
             now += 25_000  // the call timeout burned the whole budget
             Result.failure(LlmHttpException(500))
         }
         val e = backend.chat(listOf(AgentMessage.User("q")), null).exceptionOrNull()
         assertEquals("Сервер модели недоступен, попробуй позже", (e as LlmError).userMessage)
-        coVerify(exactly = 1) { client.chatRaw("https://zai/v1", any(), any(), any(), any(), any()) }
+        coVerify(exactly = 1) { client.chatRaw("https://custom/v1", any(), any(), any(), any(), any()) }
         coVerify(exactly = 0) { client.chatRaw("https://openrouter/v1", any(), any(), any(), any(), any()) }
     }
 
     @Test
     fun `onDelta routes through chatStream not chatRaw`() = runTest {
-        coEvery { resolver.primary() } returns conn("zai")
+        coEvery { resolver.primary() } returns conn("custom")
         coEvery { client.chatStream(any(), any(), any(), any(), any(), any(), any()) } returns
             Result.success(JSONObject("""{"content":"Привет."}"""))
         val deltas = mutableListOf<String>()
@@ -336,21 +368,21 @@ class LlmAgentBackendTest {
 
     @Test
     fun `transient stream failure before any delta retries and falls back`() = runTest {
-        coEvery { resolver.primary() } returns conn("zai")
+        coEvery { resolver.primary() } returns conn("custom")
         coEvery { resolver.fallback() } returns conn("openrouter")
-        coEvery { client.chatStream("https://zai/v1", any(), any(), any(), any(), any(), any()) } returns
+        coEvery { client.chatStream("https://custom/v1", any(), any(), any(), any(), any(), any()) } returns
             Result.failure(LlmHttpException(500))
         coEvery { client.chatStream("https://openrouter/v1", any(), any(), any(), any(), any(), any()) } returns
             Result.success(JSONObject("""{"content":"Ок."}"""))
         val reply = backend.chat(listOf(AgentMessage.User("хай")), null) {}.getOrThrow()
         assertEquals("Ок.", reply.content)
-        coVerify(exactly = 2) { client.chatStream("https://zai/v1", any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 2) { client.chatStream("https://custom/v1", any(), any(), any(), any(), any(), any()) }
         coVerify(exactly = 1) { client.chatStream("https://openrouter/v1", any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
     fun `stream failure after forwarded delta does not retry and says interrupted`() = runTest {
-        coEvery { resolver.primary() } returns conn("zai")
+        coEvery { resolver.primary() } returns conn("custom")
         coEvery { resolver.fallback() } returns conn("openrouter")
         coEvery { client.chatStream(any(), any(), any(), any(), any(), any(), any()) } answers {
             val cb = arg<(String) -> Unit>(6)

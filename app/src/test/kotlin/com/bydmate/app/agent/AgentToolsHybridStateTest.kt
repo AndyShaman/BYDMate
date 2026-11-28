@@ -46,7 +46,6 @@ class AgentToolsHybridStateTest {
         exaSearchClient = mockk<ExaSearchClient>(),
         openRouterClient = mockk<OpenRouterClient>(),
         settingsRepository = mockk<SettingsRepository>(),
-        contactLookup = mockk<ContactLookup>(),
         context = context,
     ).also { t ->
         if (kind != null) {

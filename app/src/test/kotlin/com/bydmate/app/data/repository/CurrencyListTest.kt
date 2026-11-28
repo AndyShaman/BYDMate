@@ -6,6 +6,7 @@ import com.bydmate.app.data.repository.SettingsRepository.Companion.CURRENCIES
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -63,5 +64,40 @@ class CurrencyListTest {
         assertEquals(expectedPrefix, CURRENCIES.take(expectedPrefix.size))
         assertEquals(1, CURRENCIES.count { it == SettingsRepository.Currency("BRL", "R$") })
         assertEquals(1, CURRENCIES.count { it == SettingsRepository.Currency("IDR", "Rp") })
+    }
+
+    @Test fun `setCustomCurrency trims and stores custom symbol`() = runTest {
+        assertTrue(repo.setCustomCurrency("  сомони "))
+        assertEquals(SettingsRepository.CUSTOM_CURRENCY_CODE, dao.map[SettingsRepository.KEY_CURRENCY])
+        assertEquals("CUSTOM", dao.map[SettingsRepository.KEY_CURRENCY])
+        assertEquals("сомони", dao.map[SettingsRepository.KEY_CURRENCY_CUSTOM])
+        assertEquals(SettingsRepository.Currency("CUSTOM", "сомони"), repo.getCurrency())
+        assertEquals("сомони", repo.getCurrencySymbol())
+    }
+
+    @Test fun `setCustomCurrency rejects blank input and leaves saved currency untouched`() = runTest {
+        dao.map[SettingsRepository.KEY_CURRENCY] = "RUB"
+        assertFalse(repo.setCustomCurrency("   "))
+        assertEquals("RUB", dao.map[SettingsRepository.KEY_CURRENCY])
+        assertEquals(SettingsRepository.Currency("RUB", "₽"), repo.getCurrency())
+    }
+
+    @Test fun `setCustomCurrency truncates input to CUSTOM_CURRENCY_MAX_CHARS`() = runTest {
+        assertEquals(8, SettingsRepository.CUSTOM_CURRENCY_MAX_CHARS)
+        assertTrue(repo.setCustomCurrency("abcdefghijk"))
+        assertEquals("abcdefgh", dao.map[SettingsRepository.KEY_CURRENCY_CUSTOM])
+        assertEquals("abcdefgh", repo.getCurrencySymbol())
+    }
+
+    @Test fun `CUSTOM currency with blank or missing custom text falls back to BYN`() = runTest {
+        dao.map[SettingsRepository.KEY_CURRENCY] = SettingsRepository.CUSTOM_CURRENCY_CODE
+        assertEquals("BYN", repo.getCurrency().code)
+
+        dao.map[SettingsRepository.KEY_CURRENCY_CUSTOM] = "   "
+        assertEquals("BYN", repo.getCurrency().code)
+    }
+
+    @Test fun `CURRENCIES stays fixed and has no CUSTOM entry`() {
+        assertFalse(CURRENCIES.any { it.code == SettingsRepository.CUSTOM_CURRENCY_CODE })
     }
 }

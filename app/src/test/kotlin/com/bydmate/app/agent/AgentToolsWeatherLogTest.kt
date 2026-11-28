@@ -48,7 +48,6 @@ class AgentToolsWeatherLogTest {
         exaSearchClient = mockk<ExaSearchClient>(),
         openRouterClient = mockk<OpenRouterClient>(),
         settingsRepository = mockk<SettingsRepository>(),
-        contactLookup = mockk<ContactLookup>(),
     )
 
     private fun weatherLog(): List<String> =

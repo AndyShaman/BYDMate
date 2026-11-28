@@ -48,7 +48,6 @@ class AgentToolsReadTest {
     private val exa = mockk<ExaSearchClient>()
     private val openRouterClient = mockk<OpenRouterClient>()
     private val settingsRepository = mockk<SettingsRepository>()
-    private val contactLookup = mockk<ContactLookup>()
     private val insightsManager = mockk<InsightsManager>(relaxed = true)
 
     private val context = mockk<Context>(relaxed = true)
@@ -67,7 +66,6 @@ class AgentToolsReadTest {
         exaSearchClient = exa,
         openRouterClient = openRouterClient,
         settingsRepository = settingsRepository,
-        contactLookup = contactLookup,
         context = context,
         insightsManager = insightsManager,
     ).also { it.nowMs = { 1_000_000_000_000L } }

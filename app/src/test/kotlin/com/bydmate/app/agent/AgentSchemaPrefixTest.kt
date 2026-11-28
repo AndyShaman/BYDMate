@@ -48,7 +48,6 @@ class AgentSchemaPrefixTest {
     private val exa = mockk<ExaSearchClient>()
     private val openRouterClient = mockk<OpenRouterClient>()
     private val settingsRepository = mockk<SettingsRepository>()
-    private val contactLookup = mockk<ContactLookup>()
     private val context = mockk<Context>(relaxed = true)
 
     private fun tools() = agentTools(
@@ -65,7 +64,6 @@ class AgentSchemaPrefixTest {
         exaSearchClient = exa,
         openRouterClient = openRouterClient,
         settingsRepository = settingsRepository,
-        contactLookup = contactLookup,
         context = context,
     ).also { it.ruleWatchScope = CoroutineScope(Dispatchers.Unconfined) }
 

@@ -38,8 +38,6 @@ class AgentToolsSearchTest {
     private val exa = mockk<ExaSearchClient>()
     private val openRouterClient = mockk<OpenRouterClient>()
     private val settingsRepository = mockk<SettingsRepository>()
-    private val contactLookup = mockk<ContactLookup>()
-    private val zaiSearchClient = mockk<ZaiSearchClient>()
     private val llmConnections = mockk<LlmConnectionResolver>()
 
     private val context = mockk<Context>(relaxed = true)
@@ -58,9 +56,7 @@ class AgentToolsSearchTest {
         exaSearchClient = exa,
         openRouterClient = openRouterClient,
         settingsRepository = settingsRepository,
-        contactLookup = contactLookup,
         context = context,
-        zaiSearchClient = zaiSearchClient,
         llmConnections = llmConnections,
     )
 
@@ -94,7 +90,7 @@ class AgentToolsSearchTest {
         }
     }
 
-    // (1) Exa key present, Exa succeeds -> Exa result, zai/openrouter never called.
+    // (1) Exa key present, Exa succeeds -> Exa result, openrouter never called.
     @Test fun execute_web_search_exa_success_short_circuits_native_fallback() = runTest {
         coEvery { settingsRepository.getString(SettingsRepository.KEY_EXA_API_KEY, "") } returns "exa-key-123"
         coEvery { exa.search("exa-key-123", "погода в Москве") } returns Result.success("""{"results":[]}""")
@@ -102,7 +98,6 @@ class AgentToolsSearchTest {
             AgentToolCall("1", "web_search", """{"query":"погода в Москве"}""")))
         assertTrue(out.has("results"))
         coVerify(exactly = 1) { exa.search("exa-key-123", "погода в Москве") }
-        coVerify(exactly = 0) { zaiSearchClient.search(any(), any()) }
         coVerify(exactly = 0) { openRouterClient.chatRaw(any(), any(), any(), any(), any()) }
     }
 
@@ -112,29 +107,34 @@ class AgentToolsSearchTest {
         coEvery { settingsRepository.getString(SettingsRepository.KEY_EXA_API_KEY, "") } returns "exa-key-123"
         coEvery { exa.search(any(), any()) } returns Result.failure(RuntimeException("HTTP 401"))
         val conn = LlmConnection(
-            LlmConnectionResolver.ID_ZAI, "z.ai", LlmConnectionResolver.ZAI_BASE_URL, "zk", LlmConnectionResolver.ZAI_MODEL,
+            LlmConnectionResolver.ID_OPENROUTER, "OpenRouter", LlmConnectionResolver.OPENROUTER_BASE_URL, "or-key", "m",
         )
         coEvery { llmConnections.primary() } returns conn
-        coEvery { zaiSearchClient.search("zk", "x") } returns
-            Result.success("""{"results":[{"title":"T","url":"u","text":"t"}]}""")
-        val out = JSONObject(tools().execute(AgentToolCall("1", "web_search", """{"query":"x"}""")))
-        assertTrue(out.has("results"))
-        coVerify(exactly = 1) { zaiSearchClient.search("zk", "x") }
+        coEvery {
+            openRouterClient.chatRaw(
+                LlmConnectionResolver.OPENROUTER_BASE_URL, "or-key", "m", any(),
+                match<JSONArray> { toolsArg ->
+                    toolsArg.length() == 1 && toolsArg.getJSONObject(0).getString("type") == "openrouter:web_search"
+                },
+            )
+        } returns Result.success(JSONObject().put("content", "найдено"))
+        val out = tools().execute(AgentToolCall("1", "web_search", """{"query":"x"}"""))
+        assertEquals("найдено", out)
     }
 
-    // (3) No Exa key, primary = zai -> zaiSearchClient.search called with the z.ai key.
-    @Test fun execute_web_search_without_exa_primary_zai_calls_zai_client() = runTest {
-        coEvery { settingsRepository.getString(SettingsRepository.KEY_EXA_API_KEY, "") } returns ""
+    // (3) Exa key set, primary = Google -> Exa result returned.
+    @Test fun execute_web_search_with_exa_primary_google_returns_exa_result() = runTest {
+        coEvery { settingsRepository.getString(SettingsRepository.KEY_EXA_API_KEY, "") } returns "exa-key-123"
         val conn = LlmConnection(
-            LlmConnectionResolver.ID_ZAI, "z.ai", LlmConnectionResolver.ZAI_BASE_URL, "zk", LlmConnectionResolver.ZAI_MODEL,
+            LlmConnectionResolver.ID_GOOGLE, "Google", LlmConnectionResolver.GOOGLE_BASE_URL, "g-key", LlmConnectionResolver.DEFAULT_GOOGLE_MODEL,
         )
         coEvery { llmConnections.primary() } returns conn
-        coEvery { zaiSearchClient.search("zk", "погода в Минске") } returns Result.success("""{"results":[]}""")
+        coEvery { exa.search("exa-key-123", "погода в Минске") } returns Result.success("""{"results":[]}""")
         val out = JSONObject(
             tools().execute(AgentToolCall("1", "web_search", """{"query":"погода в Минске"}""")),
         )
         assertTrue(out.has("results"))
-        coVerify(exactly = 1) { zaiSearchClient.search("zk", "погода в Минске") }
+        coVerify(exactly = 1) { exa.search("exa-key-123", "погода в Минске") }
     }
 
     // (4) No Exa key, primary = openrouter -> chatRaw called with the openrouter:web_search
@@ -158,14 +158,25 @@ class AgentToolsSearchTest {
         assertEquals("в Москве +20", out)
     }
 
-    // (5) No Exa key, primary = custom -> fixed error (custom connections have no native search).
+    // (5) No Exa key, primary = Google -> fixed error (Google direct has no native search).
+    @Test fun execute_web_search_without_exa_primary_google_reports_fixed_error() = runTest {
+        coEvery { settingsRepository.getString(SettingsRepository.KEY_EXA_API_KEY, "") } returns ""
+        val conn = LlmConnection(
+            LlmConnectionResolver.ID_GOOGLE, "Google", LlmConnectionResolver.GOOGLE_BASE_URL, "g-key", LlmConnectionResolver.DEFAULT_GOOGLE_MODEL,
+        )
+        coEvery { llmConnections.primary() } returns conn
+        val out = JSONObject(tools().execute(AgentToolCall("1", "web_search", """{"query":"x"}""")))
+        assertEquals("поиск недоступен", out.getString("error"))
+        coVerify(exactly = 0) { openRouterClient.chatRaw(any(), any(), any(), any(), any()) }
+    }
+
+    // (6) No Exa key, primary = custom -> fixed error (custom connections have no native search).
     @Test fun execute_web_search_without_exa_primary_custom_reports_fixed_error() = runTest {
         coEvery { settingsRepository.getString(SettingsRepository.KEY_EXA_API_KEY, "") } returns ""
         val conn = LlmConnection(LlmConnectionResolver.ID_CUSTOM, "Своё", "https://example.com/v1", "ck", "custom-model")
         coEvery { llmConnections.primary() } returns conn
         val out = JSONObject(tools().execute(AgentToolCall("1", "web_search", """{"query":"x"}""")))
         assertEquals("поиск недоступен", out.getString("error"))
-        coVerify(exactly = 0) { zaiSearchClient.search(any(), any()) }
         coVerify(exactly = 0) { openRouterClient.chatRaw(any(), any(), any(), any(), any()) }
     }
 

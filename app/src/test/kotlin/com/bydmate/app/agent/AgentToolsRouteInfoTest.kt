@@ -45,7 +45,6 @@ class AgentToolsRouteInfoTest {
     private val exa = mockk<ExaSearchClient>(relaxed = true)
     private val openRouterClient = mockk<OpenRouterClient>(relaxed = true)
     private val settingsRepository = mockk<SettingsRepository>(relaxed = true)
-    private val contactLookup = mockk<ContactLookup>(relaxed = true)
 
     private val context = mockk<Context>(relaxed = true)
 
@@ -63,7 +62,6 @@ class AgentToolsRouteInfoTest {
         exaSearchClient = exa,
         openRouterClient = openRouterClient,
         settingsRepository = settingsRepository,
-        contactLookup = contactLookup,
         context = context,
     ).also { it.nowMs = { 1_000_000_000_000L } }
 

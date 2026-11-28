@@ -37,7 +37,6 @@ class AgentToolsOriginFilterTest {
         weatherClient = mockk<WeatherClient>(),
         exaSearchClient = mockk<ExaSearchClient>(),
         openRouterClient = mockk<OpenRouterClient>(),
-        contactLookup = mockk<ContactLookup>(),
     )
 
     private fun toolNames(schemas: JSONArray): Set<String> =

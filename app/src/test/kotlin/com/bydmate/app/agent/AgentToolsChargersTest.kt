@@ -54,7 +54,6 @@ class AgentToolsChargersTest {
     private val exa = mockk<ExaSearchClient>(relaxed = true)
     private val openRouterClient = mockk<OpenRouterClient>(relaxed = true)
     private val settingsRepository = mockk<SettingsRepository>(relaxed = true)
-    private val contactLookup = mockk<ContactLookup>(relaxed = true)
     private val context = mockk<Context>(relaxed = true)
     private val chargerSearchClient = mockk<ChargerSearchClient>(relaxed = true)
 
@@ -72,7 +71,6 @@ class AgentToolsChargersTest {
         exaSearchClient = exa,
         openRouterClient = openRouterClient,
         settingsRepository = settingsRepository,
-        contactLookup = contactLookup,
         context = context,
         chargerSearchClient = charger,
     ).also {

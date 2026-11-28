@@ -27,8 +27,8 @@ import org.junit.Test
 import java.util.Collections
 
 /**
- * Resolver precedence on the continuous path (VoiceController.resolve): an automation or user
- * phrase equal to the whole utterance first, then the built-in parser, then the agent. A phrase
+ * Resolver precedence on the continuous path (VoiceController.resolve): an automation phrase
+ * equal to the whole utterance first, then the built-in parser, then the agent. A phrase
  * inside a longer utterance never fires.
  */
 class VoiceControllerPrecedenceTest {
@@ -59,7 +59,7 @@ class VoiceControllerPrecedenceTest {
     }
 
     /** A real VoiceAutomationResolver over one enabled rule (id 9, name «Моё») with [automationPhrase]. */
-    private fun rig(automationPhrase: String?, userPhrases: VoiceUserPhrases): Rig {
+    private fun rig(automationPhrase: String?): Rig {
         val gate = mockk<VoiceGate> {
             every { isEnabled() } returns true
             every { vehicleSnapshot() } returns null
@@ -88,7 +88,6 @@ class VoiceControllerPrecedenceTest {
             ruStressMarker = RuStressMarker { null },
             selectedTtsVoice = { TtsVoiceCatalog.byId("dmitri") },
             appStrings = appStringsOver(ctx),
-            userPhrases = userPhrases,
         )
         return Rig(controller, asr, dispatcher, engine, journal).also { r ->
             coEvery { dispatcher.dispatch(any<ActionDef>(), any()) } answers {
@@ -111,8 +110,6 @@ class VoiceControllerPrecedenceTest {
         return VoiceCommandLabels.of((parsed as ParseResult.Command).commands)
     }
 
-    private fun phrases(id: String, phrase: String) = VoiceUserPhrases().apply { add(id, phrase) }
-
     private fun Rig.say(text: String): VoiceJournalEntry {
         controller.onPttPressed()
         awaitTrue { controller.listening.value }
@@ -125,7 +122,7 @@ class VoiceControllerPrecedenceTest {
     // --- exact matches outrank the parser ---
 
     @Test fun `exact automation phrase beats a built-in command phrase`() {
-        val r = rig("закрой окна", VoiceUserPhrases())
+        val r = rig("закрой окна")
         val entry = r.say("закрой окна")
 
         assertEquals(VoiceJournalEntry.Route.AUTOMATION, entry.route)
@@ -134,58 +131,20 @@ class VoiceControllerPrecedenceTest {
         assertEquals(emptyList<String>(), r.dispatched.toList())
     }
 
-    @Test fun `exact automation phrase beats an exact user phrase`() {
-        val r = rig("задраить трюм", phrases("windows_close_all", "задраить трюм"))
-
-        assertEquals(VoiceJournalEntry.Route.AUTOMATION, r.say("задраить трюм").route)
-        assertEquals(emptyList<String>(), r.dispatched.toList())
-    }
-
     @Test fun `automation phrase with fillers around it is exact`() {
-        val r = rig("включи режим дом", VoiceUserPhrases())
+        val r = rig("включи режим дом")
         val entry = r.say("эй включи режим дом")
 
         assertEquals(VoiceJournalEntry.Route.AUTOMATION, entry.route)
         coVerify(exactly = 1) { r.engine.fireVoiceRule(9L, any()) }
     }
 
-    @Test fun `exact user phrase beats the built-in parser`() {
-        // The parser alone would open the windows; the user tied this phrase to closing them.
-        val r = rig(null, phrases("windows_close_all", "открой окна"))
-        val entry = r.say("открой окна")
-
-        assertEquals(VoiceJournalEntry.Route.NLU, entry.route)
-        assertEquals(VoiceJournalEntry.Outcome.OK, entry.outcome)
-        assertEquals("phrase:windows_close_all", entry.command)
-        assertEquals(listOf("车窗关闭"), r.dispatched.toList())
-    }
-
-    @Test fun `user phrase with fillers stripped is exact and beats the parser`() {
-        val text = "слушай открой окно пожалуйста"
-        assertNotEquals("phrase:windows_close_all", parserLabel(text))
-        val r = rig(null, phrases("windows_close_all", "открой окно"))
-
-        assertEquals("phrase:windows_close_all", r.say(text).command)
-        assertEquals(listOf("车窗关闭"), r.dispatched.toList())
-    }
-
     // --- a phrase inside a longer utterance never fires ---
-
-    @Test fun `a user phrase inside a longer utterance leaves it to the parser`() {
-        val text = "открой окно наполовину"
-        val expected = parserLabel(text)
-        val r = rig(null, phrases("windows_close_all", "открой окно"))
-        val entry = r.say(text)
-
-        assertEquals(VoiceJournalEntry.Route.NLU, entry.route)
-        assertEquals(expected, entry.command)
-        assertTrue(r.dispatched.none { it == "车窗关闭" })
-    }
 
     @Test fun `an automation phrase inside a longer utterance leaves it to the parser`() {
         val text = "открой окно наполовину"
         val expected = parserLabel(text)
-        val r = rig("окно", VoiceUserPhrases())
+        val r = rig("окно")
         val entry = r.say(text)
 
         assertEquals(VoiceJournalEntry.Route.NLU, entry.route)
@@ -195,21 +154,10 @@ class VoiceControllerPrecedenceTest {
 
     // --- exact means word for word, not the same stems ---
 
-    @Test fun `another inflection of a user phrase is not exact and the parser keeps the phrase`() {
-        val text = "открой окно"
-        val expected = parserLabel(text)
-        val r = rig(null, phrases("windows_close_all", "открой окна"))
-        val entry = r.say(text)
-
-        assertEquals(VoiceJournalEntry.Route.NLU, entry.route)
-        assertEquals(expected, entry.command)
-        assertTrue(r.dispatched.none { it == "车窗关闭" })
-    }
-
     @Test fun `another inflection of an automation phrase is not exact and the parser keeps the phrase`() {
         val text = "открой окно"
         val expected = parserLabel(text)
-        val r = rig("открой окна", VoiceUserPhrases())
+        val r = rig("открой окна")
         val entry = r.say(text)
 
         assertEquals(VoiceJournalEntry.Route.NLU, entry.route)
@@ -228,38 +176,24 @@ class VoiceControllerPrecedenceTest {
         coVerify(exactly = 0) { engine.fireVoiceRule(any(), any()) }
     }
 
-    @Test fun `a user phrase inside an utterance the parser does not read goes to the agent`() {
-        rig(null, phrases("windows_close_all", "задраить трюм"))
-            .assertRefused("ну задраить трюм быстро", VoiceRefusal.UNRECOGNIZED)
-    }
-
     @Test fun `an automation phrase inside an utterance the parser does not read goes to the agent`() {
-        rig("задраить трюм", VoiceUserPhrases()).assertRefused("ну задраить трюм быстро", VoiceRefusal.UNRECOGNIZED)
-        rig("открой окно", VoiceUserPhrases()).assertRefused("открой окно в салоне на палец", VoiceRefusal.UNRECOGNIZED)
-        rig("открой люк", VoiceUserPhrases()).assertRefused("открой люк позже", VoiceRefusal.UNRECOGNIZED)
+        rig("задраить трюм").assertRefused("ну задраить трюм быстро", VoiceRefusal.UNRECOGNIZED)
+        rig("открой окно").assertRefused("открой окно в салоне на палец", VoiceRefusal.UNRECOGNIZED)
+        rig("открой люк").assertRefused("открой люк позже", VoiceRefusal.UNRECOGNIZED)
     }
 
-    @Test fun `negation around a user or automation phrase goes to the agent`() {
-        rig(null, phrases("windows_close_all", "открой окно")).assertRefused("не открой окно", VoiceRefusal.UNRECOGNIZED)
-        rig("задраить трюм", VoiceUserPhrases()).assertRefused("нельзя задраить трюм", VoiceRefusal.UNRECOGNIZED)
+    @Test fun `negation around an automation phrase goes to the agent`() {
+        rig("задраить трюм").assertRefused("нельзя задраить трюм", VoiceRefusal.UNRECOGNIZED)
     }
 
     @Test fun `phrases the dictionary does not hold go to the agent`() {
-        rig("открой окно", VoiceUserPhrases()).assertRefused("открой окно полностью наполовину", VoiceRefusal.UNRECOGNIZED)
-        rig(null, phrases("windows_close_all", "открой окна"))
-            .assertRefused("открой окна и люк наполовину", VoiceRefusal.UNRECOGNIZED)
+        rig("открой окно").assertRefused("открой окно полностью наполовину", VoiceRefusal.UNRECOGNIZED)
     }
 
-    @Test fun `an exact user phrase with a negation word is still the user's own`() {
-        val r = rig(null, phrases("windows_close_all", "не дуй"))
-        assertEquals("phrase:windows_close_all", r.say("не дуй").command)
-        assertEquals(listOf("车窗关闭"), r.dispatched.toList())
-    }
+    // --- no automation phrase ---
 
-    // --- no user-made phrase ---
-
-    @Test fun `without automation or user phrase the parser handles the phrase`() {
-        val r = rig(null, VoiceUserPhrases())
+    @Test fun `without automation phrase the parser handles the phrase`() {
+        val r = rig(null)
         val entry = r.say("закрой окна")
 
         assertEquals(VoiceJournalEntry.Route.NLU, entry.route)
@@ -267,7 +201,7 @@ class VoiceControllerPrecedenceTest {
     }
 
     @Test fun `nothing matched goes to the agent with the unrecognized reason`() {
-        val r = rig(null, VoiceUserPhrases())
+        val r = rig(null)
         val entry = r.say("расскажи анекдот")
 
         assertEquals(VoiceJournalEntry.Route.REFUSED, entry.route)
