@@ -206,7 +206,7 @@
     <ID>LargeClass:AutoserviceChargingDetectorTest.kt$AutoserviceChargingDetectorTest</ID>
     <ID>LargeClass:ClusterProjectionManager.kt$ClusterProjectionManager</ID>
     <ID>LargeClass:DiagnosticDumpWriter.kt$DiagnosticDumpWriter</ID>
-    <ID>LargeClass:SettingsViewModel.kt$SettingsViewModel : ViewModel</ID>
+    <ID>LargeClass:SettingsViewModel.kt$SettingsViewModel : ViewModelAssistantSettingsPort</ID>
     <ID>LargeClass:SettingsViewModelTest.kt$SettingsViewModelTest</ID>
     <ID>LargeClass:SherpaTtsEngineTest.kt$SherpaTtsEngineTest</ID>
     <ID>LargeClass:Split37EngineTest.kt$Split37EngineTest</ID>
@@ -598,7 +598,7 @@
     <ID>TooManyFunctions:SettingsAppVoice.kt$com.bydmate.app.ui.settings.SettingsAppVoice.kt</ID>
     <ID>TooManyFunctions:SettingsRepository.kt$SettingsRepository</ID>
     <ID>TooManyFunctions:SettingsService.kt$com.bydmate.app.ui.settings.SettingsService.kt</ID>
-    <ID>TooManyFunctions:SettingsViewModel.kt$SettingsViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:SettingsViewModel.kt$SettingsViewModel : ViewModelAssistantSettingsPort</ID>
     <ID>TooManyFunctions:SherpaTtsEngine.kt$SherpaTtsEngine : TtsEngine</ID>
     <ID>TooManyFunctions:SherpaTtsEngine.kt$SherpaTtsEngine$Companion</ID>
     <ID>TooManyFunctions:Split37Daemon.kt$com.bydmate.app.helper.Split37Daemon.kt</ID>

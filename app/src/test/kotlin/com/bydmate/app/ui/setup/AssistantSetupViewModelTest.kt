@@ -584,8 +584,18 @@ class AssistantSetupViewModelTest {
         assertEquals("Заряд 78 процентов.", vm.state.value.testAnswer)
         assertEquals(true, vm.state.value.testOk)
         assertNull(vm.state.value.testReason)
+    }
 
-        // OK entry with answer = null and non-empty detail must keep testAnswer null
+    @Test
+    fun `TEST never shows the journal detail of a command without a spoken answer`() = runTest(testDispatcher) {
+        val journal = VoiceJournal(file = null)
+        val vm = buildViewModel(journal = journal)
+        vm.attach(FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "gemini")))
+        advanceUntilIdle()
+        vm.chooseMode(SetupMode.OFFLINE)
+        nowMs = 2_000L
+        advanceSteps(vm, 4) // -> TEST
+
         nowMs = 5_000L
         journal.add(
             VoiceJournalEntry(
