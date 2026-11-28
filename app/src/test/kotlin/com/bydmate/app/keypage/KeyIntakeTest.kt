@@ -28,7 +28,7 @@ class KeyIntakeTest {
     private val client = mockk<OpenRouterClient>()
     private var now = 5000L
     private val check = LlmConnectionCheck(resolver, client, settings) { now }
-    private val intake = KeyIntake(settings, resolver, check)
+    private val intake = KeyIntake(settings, check)
 
     @Test
     fun `openrouter without saved model probes default model, stores key and model, marks Ok`() = runTest {
@@ -138,7 +138,7 @@ class KeyIntakeTest {
             val localSettings = SettingsRepository(localDao, mockk<LocalePreferences>(relaxed = true))
             val localResolver = LlmConnectionResolver(localSettings)
             val localCheck = LlmConnectionCheck(localResolver, client, localSettings) { now }
-            val localIntake = KeyIntake(localSettings, localResolver, localCheck)
+            val localIntake = KeyIntake(localSettings, localCheck)
             val key = "sk-transient-$idx"
             coEvery { client.chatRaw(any(), any(), any(), any(), any(), any()) } returns Result.failure(cause)
 

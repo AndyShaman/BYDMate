@@ -18,7 +18,6 @@ import javax.inject.Singleton
 @Singleton
 class KeyIntake @Inject constructor(
     private val settings: SettingsRepository,
-    @Suppress("UNUSED_PARAMETER") resolver: LlmConnectionResolver,
     private val check: LlmConnectionCheck,
 ) {
     /** Probes (for LLM slots) and stores [submission] into [slot] according to the shared intake rule. */
