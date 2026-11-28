@@ -33,6 +33,7 @@ import com.bydmate.app.data.vehicle.HelperBootstrap
 import com.bydmate.app.data.vehicle.HelperClient
 import com.bydmate.app.data.vehicle.SeatChannelStore
 import com.bydmate.app.service.UpdateChecker
+import com.bydmate.app.ui.setup.AssistantSettingsPort
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -50,6 +51,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -626,5 +628,31 @@ class SettingsViewModelConnectionsTest {
 
         assertTrue("model list must be cleared on URL change", vm.uiState.value.customModelList.isEmpty())
         assertEquals(null, vm.uiState.value.customModelsError)
+    }
+
+    // --- Step 4a: AssistantSettingsPort, loaded flag, reloadConnections ---
+
+    @Test fun `SettingsViewModel implements AssistantSettingsPort and sets loaded once settings load`() = runTest {
+        assertFalse(SettingsUiState().loaded)
+
+        val vm = buildViewModel()
+        val port: AssistantSettingsPort = vm
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.loaded)
+        assertEquals(vm.uiState.value, port.settings.value)
+    }
+
+    @Test fun `reloadConnections picks up connection keys written behind ViewModel back`() = runTest {
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.googleConfigured)
+
+        settingsDao.map[SettingsRepository.KEY_GOOGLE_API_KEY] = "g"
+        vm.reloadConnections()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("g", vm.uiState.value.googleApiKey)
+        assertTrue(vm.uiState.value.googleConfigured)
     }
 }
