@@ -106,6 +106,7 @@ class ClusterMusicBridge @Inject constructor(
 
     /** The final clear must outlive the service scope, which TrackingService cancels right after stop(). */
     private val ownScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val coverSlot = CoverEncodeSlot(ownScope) { Log.w(TAG, "cover read failed: ${it.javaClass.simpleName}") }
 
     @Volatile private var job: Job? = null
     /** The poll's scope: a rewrite scheduled by the sessions listener is its child, so stop() joins it. */
@@ -159,7 +160,7 @@ class ClusterMusicBridge @Inject constructor(
             while (isActive) {
                 runCatching {
                     val pending = mutex.withLock { if (isActive) tick() else null }
-                    if (pending != null && isActive) finishCoverPoll(pending)
+                    if (pending != null && isActive) coverSlot.submit(pending.trackKey) { finishCoverPoll(pending) }
                 }.onFailure {
                     if (it is CancellationException) throw it
                     Log.w(TAG, "tick failed: ${it.message}")
@@ -175,6 +176,7 @@ class ClusterMusicBridge @Inject constructor(
         job = null
         pollScope = null
         removeSessionsListener()
+        coverSlot.cancel()
         ownScope.launch {
             running.cancelAndJoin()
             val outcome = withTimeoutOrNull(STOP_CLEAR_TIMEOUT_MS) {

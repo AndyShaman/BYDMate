@@ -12,7 +12,10 @@ import android.net.Uri
 import android.util.Log
 import com.bydmate.app.helper.HelperBinderProtocol
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
@@ -241,5 +244,38 @@ internal class ClusterMusicArtwork(private val context: Context) {
         val isSystem = provider.applicationInfo != null &&
             (provider.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
         return isSystem && provider.authority == "media"
+    }
+}
+
+/**
+ * Runs one cover read at a time beside the text card's poll (#425). A blocking content provider
+ * read cannot be cancelled, so the poll hands the read here and never waits for it; a new track
+ * cancels the read still running for the previous one.
+ */
+internal class CoverEncodeSlot(
+    private val scope: CoroutineScope,
+    private val onError: (Throwable) -> Unit = {},
+) {
+    private var job: Job? = null
+    private var key: String? = null
+
+    @Synchronized
+    fun submit(trackKey: String, block: suspend () -> Unit) {
+        if (job?.isActive == true && key == trackKey) return
+        job?.cancel()
+        key = trackKey
+        job = scope.launch {
+            runCatching { block() }.onFailure {
+                if (it is CancellationException) throw it
+                onError(it)
+            }
+        }
+    }
+
+    @Synchronized
+    fun cancel() {
+        job?.cancel()
+        job = null
+        key = null
     }
 }

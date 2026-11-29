@@ -611,6 +611,8 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         stopReason = reason
         stopRequested.set(true)   // (1) gate every continuation before cancelling anything
         runCatching { ttsEngine.stop() }
+        // The half-streamed answer would otherwise flash again when the next session opens.
+        runCatching { clearDialogHook() }
         Log.i(TAG, "stopContinuousSession: hard stop; askActive=${cancellableAskJob?.isActive} routingActive=${routingJob?.isActive}")
         cancellableAskJob?.cancel()  // (2) cancel pending agent ask / follow-up
         routingJob?.cancel()         // (3) cancel in-flight routing (NLU dispatch or agent path)
@@ -623,7 +625,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
      *  agentFallback path the legacy final-transcript routing uses below (VoiceJournal writes,
      *  noteAction, announce — all unchanged). decodeMs is also logged for RTF measurement on
      *  the car, and threaded into the VoiceJournal detail for each utterance. */
-    private suspend fun routeUtterance(transcript: String, decodeMs: Long, captureAgeMs: Long = 0L) {
+    private suspend fun routeUtterance(transcript: String, decodeMs: Long, captureAgeMs: Long) {
         // Orb dialog: show "Ты: <phrase>" (clearing any prior answer) and cancel a pending clear so a
         // fresh turn keeps the block visible. The pill has already flipped to "Думаю" at the call site.
         turn = Turn(startedAtMs = System.currentTimeMillis())
@@ -1112,20 +1114,22 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             askJob.start()
             try {
                 askJob.join()
+            } catch (e: CancellationException) {
+                // The hard stop cancels this routing turn together with the ask, so join() throws
+                // here; the stop itself already dropped the half answer from the dialog.
+                if (stopRequested.get()) {
+                    record(VoiceJournalEntry(transcript = transcript, route = VoiceJournalEntry.Route.AGENT,
+                        detail = withDecodeMs(transcript, decodeMs), outcome = VoiceJournalEntry.Outcome.ERROR,
+                        refusal = VoiceRefusal.HARD_STOP, asrMs = decodeMs), "Agent ask cancelled: hard stop")
+                }
+                throw e
             } finally {
                 cancellableAskJob = null
             }
         }
         runCatching { queue?.finish() }
-        val result = r ?: run {
-            // Hard stop: the streamed half-sentence in the "Агент: …" row belongs to an answer
-            // that will never finish. Drop it so the driver is not left reading a stub.
-            runCatching { clearDialogHook() }
-            record(VoiceJournalEntry(transcript = transcript, route = VoiceJournalEntry.Route.AGENT,
-                detail = withDecodeMs(transcript, decodeMs), outcome = VoiceJournalEntry.Outcome.ERROR,
-                refusal = VoiceRefusal.HARD_STOP, asrMs = decodeMs), "Agent ask cancelled: hard stop")
-            return
-        }
+        // Null only when the ask was cancelled, which only the hard stop does (journaled above).
+        val result = r ?: return
         // Hard stop gate: if the orb went off between ask.join() returning and this point,
         // the answer must not resurrect state, TTS, or the orb dialog (the path below has
         // no suspension point that would deliver the cancellation).
