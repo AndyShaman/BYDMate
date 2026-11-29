@@ -16,6 +16,8 @@ package com.bydmate.app.voice
  * - For single-word transcripts: checks only if word length >= 4 chars and within 1.5s
  *   after playback ends (avoids filtering short driver commands like "да" / "стоп").
  * - Empty transcripts (after normalization) are always treated as garbage echo.
+ * - Both the 20s TTL and the 1.5s single-word window are evaluated at capture time
+ *   (`now() - captureAgeMs`) so slow cloud recognition does not shift a phrase past its window.
  */
 class SelfEchoFilter(private val now: () -> Long = System::currentTimeMillis) {
     companion object {
@@ -56,7 +58,8 @@ class SelfEchoFilter(private val now: () -> Long = System::currentTimeMillis) {
     }
 
     /**
-     * Checks if the given ASR transcript is likely a self-echo.
+     * Checks if the given ASR transcript is likely a self-echo at capture time
+     * (`now() - captureAgeMs`).
      *
      * Returns true if:
      * - Transcript is empty after normalization (garbage), OR
@@ -66,7 +69,7 @@ class SelfEchoFilter(private val now: () -> Long = System::currentTimeMillis) {
      *
      * Returns false otherwise (treat as legitimate user command).
      */
-    fun isEcho(transcript: String): Boolean {
+    fun isEcho(transcript: String, captureAgeMs: Long = 0L): Boolean {
         val transcriptWords = normalize(transcript)
 
         // Empty after normalization = garbage
@@ -74,31 +77,26 @@ class SelfEchoFilter(private val now: () -> Long = System::currentTimeMillis) {
             return true
         }
 
-        val currentTimeMs = now()
+        val atMs = now() - captureAgeMs
+        val inShortWindow = (atMs - playbackEndMs) in 0L until SHORT_ECHO_WINDOW_MS
 
         // Check each active phrase in buffer
         for (phrase in phraseBuffer) {
-            // Phrase is active only within TTL
-            if (currentTimeMs - phrase.spokenAtMs > PHRASE_TTL_MS) {
+            // Phrase is active only within TTL and after it was spoken
+            if ((atMs - phrase.spokenAtMs) !in 0L..PHRASE_TTL_MS) {
                 continue
             }
 
             // Multi-word (2+ words) case: check containment ratio
             if (transcriptWords.size >= 2) {
-                val containment = calculateContainment(transcriptWords, phrase.normalizedWords)
-                if (containment >= CONTAINMENT_THRESHOLD) {
+                if (calculateContainment(transcriptWords, phrase.normalizedWords) >= CONTAINMENT_THRESHOLD) {
                     return true
                 }
-            }
-
-            // Single-word case: check length >= 4 and within SHORT_ECHO_WINDOW
-            if (transcriptWords.size == 1) {
+            } else {
+                // Single-word case: check length >= 4 and within SHORT_ECHO_WINDOW
                 val word = transcriptWords[0]
-                if (word.length >= 4 && phrase.normalizedWords.contains(word)) {
-                    val timeSincePlaybackEnd = currentTimeMs - playbackEndMs
-                    if (timeSincePlaybackEnd < SHORT_ECHO_WINDOW_MS) {
-                        return true
-                    }
+                if (inShortWindow && word.length >= 4 && phrase.normalizedWords.contains(word)) {
+                    return true
                 }
             }
         }

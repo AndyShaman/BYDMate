@@ -137,7 +137,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
     // A vehicle-write unit that has already started runs to completion regardless — VehicleApiImpl
     // wraps composite (window fan-out, fridge preset) and seat (switch+level) write sequences in
     // withContext(NonCancellable), so a cancellation mid-sequence can never leave the car
-    // half-commanded. processingUtterance is retained as a flag for the barge-in / busy-drop path.
+    // half-commanded. processingUtterance is retained as a flag for the busy-drop path.
     @Volatile private var processingUtterance = false
     private val stopRequested = AtomicBoolean(false)
     // Playback window of the continuous session: while our own TTS is audible and for
@@ -166,7 +166,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
     internal var clock: () -> Long = System::currentTimeMillis
 
     // Session auto-close waiting for the reply to end (play_music, the close-after-command toggle,
-    // the driver's own request); a name barge-in cancels it, a new phrase cancels all but play_music.
+    // the driver's own request); a new phrase cancels all but play_music.
     // One pending close at a time: reason and job live in one holder.
     private class PendingClose(val reason: String, val job: Job)
     @Volatile private var pendingClose: PendingClose? = null
@@ -416,6 +416,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             var heardSpeech = false
             var utterances = 0
             var decodeFailures = 0
+            var lastForwardedCapturedAtMs: Long? = null
             try {
                 // Wave P: no session cap; silence auto-stop below is the only auto-exit.
                 // The mark runs on the capture thread when the frame is read, not when it is
@@ -447,16 +448,19 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                         Log.i(TAG, it)
                         Trace.event(TraceArea.VOICE, "echo-tail", "result" to it.removePrefix("echo tail: "))
                     }
-                    gated
+                    FrameMark(gated, now)
                 }
                     .filter { frame ->
                         // Once a stop has been requested (see stopContinuousSession()) no further
                         // frames are forwarded to the recognizer, even while an in-flight utterance
                         // started before the stop is still being routed.
                         if (stopRequested.get()) return@filter false
-                        !frame.mark
+                        !frame.mark.gated
                     }
-                    .map { it.pcm }
+                    .map { frame ->
+                        lastForwardedCapturedAtMs = frame.mark.capturedAtMs
+                        frame.pcm
+                    }
                 continuousAsr.transcribe(pcm).collect { ev ->
                     when (ev) {
                         is ContinuousAsrEvent.SpeechStart -> {
@@ -512,28 +516,18 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                             if (ev.text.isNotBlank()) silentMs = 0L
                             val decodeMs = System.currentTimeMillis() - lastEventMs
                             if (processingUtterance) {
-                                if (AgentNameMatcher.matches(ev.text, agentIdentity().name)) {
-                                    cancellableAskJob?.takeIf { it.isActive }?.let { ask ->
-                                        Log.i(TAG, "Barge-in by name")
-                                        Trace.event(TraceArea.USER, "barge-in", by = turn.heardId)
-                                        ask.cancel()
-                                        bargeIn(ev.text, "Barge-in by name")
-                                    } ?: run {
-                                        Log.i(TAG, "Barge-in by name ignored: no cancellable ask")
-                                        Trace.event(TraceArea.VOICE, "dropped", "reason" to "name-no-ask", by = turn.heardId)
-                                    }
-                                    return@collect
-                                }
                                 Log.i(TAG, busyDropLine(ev.text))
                                 Trace.event(TraceArea.VOICE, "dropped", "reason" to "busy", by = turn.heardId)
                                 droppedWhileBusy++
                                 return@collect
                             }
+                            val captureAgeMs = lastForwardedCapturedAtMs
+                                ?.let { (clock() - it).coerceAtLeast(0L) } ?: 0L
                             processingUtterance = true
                             val job = launch(start = CoroutineStart.LAZY) {
                                 runCatching { updateListeningOverlay(appStrings.get(R.string.voice_thinking)) }
                                 try {
-                                    routeUtterance(ev.text, decodeMs)
+                                    routeUtterance(ev.text, decodeMs, captureAgeMs)
                                 } catch (t: Throwable) {
                                     // A single utterance's routing crashed. Only capture/ASR failures
                                     // (caught below) tear the session down -- this one just gets
@@ -602,23 +596,6 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         }
     }
 
-    /** Name barge-in: silence the agent and hand the turn back to the driver. The caller has
-     *  already cancelled the in-flight ask. */
-    private fun bargeIn(transcript: String, logMsg: String) {
-        // Before stop(): the session auto-close resumes on the very speaking=false it causes.
-        pendingClose?.takeIf { it.job.isActive }?.let {
-            it.job.cancel()
-            Log.i(TAG, "${it.reason} auto-close cancelled by barge-in: the driver stays in the dialog")
-        }
-        runCatching { ttsEngine.stop() }
-        earcon.ok()
-        _state.value = VoiceUiState.Listening
-        runCatching { updateListeningOverlay(appStrings.get(R.string.voice_listening)) }
-        record(VoiceJournalEntry(transcript = transcript, route = VoiceJournalEntry.Route.AGENT,
-            detail = "Прерван по имени", outcome = VoiceJournalEntry.Outcome.OK,
-            refusal = VoiceRefusal.BARGE_IN), logMsg)
-    }
-
     /** User contract: orb button is a hard OFF switch. Cancels everything immediately, regardless
      *  of whether an utterance is mid-routing. Order: (1) set stop flag FIRST so every
      *  continuation path (pcm filter, routing finally, ask callback) sees it before any job is
@@ -646,7 +623,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
      *  agentFallback path the legacy final-transcript routing uses below (VoiceJournal writes,
      *  noteAction, announce — all unchanged). decodeMs is also logged for RTF measurement on
      *  the car, and threaded into the VoiceJournal detail for each utterance. */
-    private suspend fun routeUtterance(transcript: String, decodeMs: Long) {
+    private suspend fun routeUtterance(transcript: String, decodeMs: Long, captureAgeMs: Long = 0L) {
         // Orb dialog: show "Ты: <phrase>" (clearing any prior answer) and cancel a pending clear so a
         // fresh turn keeps the block visible. The pill has already flipped to "Думаю" at the call site.
         turn = Turn(startedAtMs = System.currentTimeMillis())
@@ -655,11 +632,11 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         cancelScheduledClear()
         Log.i(TAG, "Continuous session utterance: decodeMs=$decodeMs")
 
-        // Echo filter: only check if the transcript had no agent name prefix (if it did have the name,
-        // stripLeadingName would have returned something different). Name-gated barge-in always passes.
+        // Echo filter: skip when the transcript had a leading agent name (stripLeadingName returned
+        // a shorter command), since a driver addressing the agent by name is not self-echo.
         // A silent drop: no earcon, no state change, no spoken "Не понял" -- speaking that phrase
         // would itself be noteSpoken'd and risk being echo-caught again, looping the agent's own voice.
-        if (transcript == command && echoFilter.isEcho(transcript)) {
+        if (transcript == command && echoFilter.isEcho(transcript, captureAgeMs)) {
             heard(decodeMs, "echo")
             record(VoiceJournalEntry(transcript = transcript, route = VoiceJournalEntry.Route.REFUSED,
                 detail = withDecodeMs(transcript, decodeMs), outcome = VoiceJournalEntry.Outcome.NOT_UNDERSTOOD,
@@ -1141,13 +1118,12 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         }
         runCatching { queue?.finish() }
         val result = r ?: run {
-            // Barge-in: the streamed half-sentence in the "Агент: …" row belongs to an answer
-            // that will never finish. Drop it so the driver is not left reading a stub while
-            // the orb is already listening again.
+            // Hard stop: the streamed half-sentence in the "Агент: …" row belongs to an answer
+            // that will never finish. Drop it so the driver is not left reading a stub.
             runCatching { clearDialogHook() }
             record(VoiceJournalEntry(transcript = transcript, route = VoiceJournalEntry.Route.AGENT,
                 detail = withDecodeMs(transcript, decodeMs), outcome = VoiceJournalEntry.Outcome.ERROR,
-                refusal = VoiceRefusal.BARGE_IN, asrMs = decodeMs), "Agent ask cancelled by name barge-in")
+                refusal = VoiceRefusal.HARD_STOP, asrMs = decodeMs), "Agent ask cancelled: hard stop")
             return
         }
         // Hard stop gate: if the orb went off between ask.join() returning and this point,
@@ -1320,6 +1296,9 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             audible || nowMs < windowEndMs
     }
 }
+
+/** Capture-thread mark attached to each mic frame: whether playback gated it and when it was read. */
+internal data class FrameMark(val gated: Boolean, val capturedAtMs: Long)
 
 /** Control-flow signal to auto-stop the continuous session on prolonged silence. A
  *  CancellationException so it tears down the collect chain (mic, VAD, recognizer) cleanly. */

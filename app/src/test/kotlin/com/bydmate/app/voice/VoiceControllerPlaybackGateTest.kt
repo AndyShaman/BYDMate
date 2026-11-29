@@ -459,7 +459,7 @@ class VoiceControllerPlaybackGateTest {
         r.sync()
         runBlocking { withTimeout(WAIT_MS) { r.controller.routingJobForTest()?.join() } }
 
-        val entry = r.journal.entries.value.last()
+        val entry = r.journal.entries.value.first() // the journal keeps the newest entry first
         assertEquals(VoiceJournalEntry.Route.REFUSED, entry.route)
         assertEquals(VoiceRefusal.ECHO, entry.refusal)
         assertEquals("закрыты", entry.transcript)
@@ -489,7 +489,7 @@ class VoiceControllerPlaybackGateTest {
         r.sync()
         runBlocking { withTimeout(WAIT_MS) { r.controller.routingJobForTest()?.join() } }
 
-        val entry = r.journal.entries.value.last()
+        val entry = r.journal.entries.value.first() // the journal keeps the newest entry first
         assertEquals(VoiceJournalEntry.Route.AGENT, entry.route)
         assertTrue(entry.refusal != VoiceRefusal.ECHO)
         coVerify(exactly = 1) { r.orchestrator.ask("закрыты", any(), any()) }
