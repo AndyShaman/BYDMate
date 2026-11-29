@@ -24,6 +24,7 @@ import org.junit.Test
 import java.util.concurrent.atomic.AtomicBoolean
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@Suppress("LargeClass") // one holder, many download, delete and migration sequences
 class VoiceModelDownloadsTest {
 
     private fun TestScope.buildHolder(

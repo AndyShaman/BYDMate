@@ -50,10 +50,6 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
         val ttsReady: Set<String> = emptySet(),
         val ttsProgress: Map<String, Int> = emptyMap(),
         val ttsFailed: Set<String> = emptySet(),
-        val gigaAmReady: Boolean = false,
-        val gigaAmProgress: Int = -1,
-        val gigaAmPhase: GigaAmModelManager.Phase? = null,
-        val gigaAmFailure: Throwable? = null,
         val vadReady: Boolean = false,
         val vadProgress: Int = -1,
         val vadFailure: Throwable? = null,
@@ -62,30 +58,23 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
         val asrPhase: Map<String, GigaAmModelManager.Phase> = emptyMap(),
         val asrFailure: Map<String, Throwable> = emptyMap(),
     ) {
-        internal fun withAsrStart(specId: String, isV3: Boolean): State = copy(
+        internal fun withAsrStart(specId: String): State = copy(
             asrProgress = asrProgress + (specId to 0),
             asrPhase = asrPhase + (specId to GigaAmModelManager.Phase.DOWNLOAD),
             asrFailure = asrFailure - specId,
-            gigaAmProgress = if (isV3) 0 else gigaAmProgress,
-            gigaAmPhase = if (isV3) GigaAmModelManager.Phase.DOWNLOAD else gigaAmPhase,
-            gigaAmFailure = if (isV3) null else gigaAmFailure,
         )
 
         internal fun withAsrProgress(
             specId: String,
-            isV3: Boolean,
             phase: GigaAmModelManager.Phase,
             pct: Int,
         ): State = if (specId !in asrProgress) this else copy(
             asrProgress = asrProgress + (specId to pct),
             asrPhase = asrPhase + (specId to phase),
-            gigaAmProgress = if (isV3) pct else gigaAmProgress,
-            gigaAmPhase = if (isV3) phase else gigaAmPhase,
         )
 
         internal fun withAsrFinish(
             specId: String,
-            isV3: Boolean,
             ready: Boolean,
             vadReady: Boolean,
             err: Throwable?,
@@ -95,10 +84,6 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
             asrReady = if (ready) asrReady + specId else asrReady - specId,
             asrFailure = if (err != null) asrFailure + (specId to err) else asrFailure - specId,
             vadReady = vadReady,
-            gigaAmProgress = if (isV3) -1 else gigaAmProgress,
-            gigaAmPhase = if (isV3) null else gigaAmPhase,
-            gigaAmReady = if (isV3) ready else gigaAmReady,
-            gigaAmFailure = if (isV3) err else gigaAmFailure,
         )
     }
 
@@ -109,6 +94,7 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
     private val ttsJobs = mutableMapOf<String, Job>() // keyed by modelDirId
     private val asrJobs = mutableMapOf<String, Job>() // keyed by AsrModelSpec.id
     private var vadJob: Job? = null
+    private var migrationJob: Job? = null
     private var stateGen = 0L
 
     init {
@@ -123,7 +109,6 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
         scope.launch {
             val genBefore = synchronized(jobsLock) { stateGen }
             val ttsReady = TtsVoiceCatalog.ALL.filter { tts.isReady(it) }.map { it.id }.toSet()
-            val gigaAmReady = gigaAm.isReady()
             val vadReady = gigaAm.isVadReady()
             val asrReady = readAsrReady()
             synchronized(jobsLock) {
@@ -131,7 +116,6 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
                 _state.update {
                     it.copy(
                         ttsReady = ttsReady,
-                        gigaAmReady = gigaAmReady,
                         vadReady = vadReady,
                         asrReady = asrReady,
                     )
@@ -241,12 +225,6 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
         scope.launch { tts.delete(dirId) }
     }
 
-    /** Downloads the Russian GigaAM v3 speech-recognition model and warms up ASR on success. */
-    fun downloadGigaAm() = downloadAsr(AsrModelSpec.GIGAAM_V3_RU)
-
-    /** Cancels any in-flight Russian GigaAM v3 download and removes the model files from disk. */
-    fun deleteGigaAm() = deleteAsr(AsrModelSpec.GIGAAM_V3_RU)
-
     /** Downloads only the shared speech detector (silero VAD) for online voice languages. */
     fun downloadVad() {
         synchronized(jobsLock) {
@@ -262,7 +240,6 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
                     coroutineContext.ensureActive()
                     val ready = gigaAm.isVadReady()
                     val refreshedAsrReady = if (result.isSuccess) readAsrReady() else null
-                    val refreshedGigaAmReady = if (result.isSuccess) gigaAm.isReady() else null
                     val err = result.exceptionOrNull()
                     if (err == null) Log.i(TAG, "download ok: vad")
                     else Log.w(TAG, "download failed: vad (${err.javaClass.simpleName})")
@@ -275,7 +252,6 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
                                 vadReady = ready,
                                 vadProgress = -1,
                                 vadFailure = err,
-                                gigaAmReady = refreshedGigaAmReady ?: it.gigaAmReady,
                                 asrReady = refreshedAsrReady ?: it.asrReady,
                             )
                         }
@@ -290,34 +266,74 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
 
     /** Downloads the ASR model for [spec] and warms up ASR on success. */
     fun downloadAsr(spec: AsrModelSpec) {
-        val isV3 = spec.id == AsrModelSpec.GIGAAM_V3_RU.id
+        startAsrDownload(spec, recordFailure = true)
+    }
+
+    /**
+     * Migrates an existing Russian GigaAM v3 install to v4 in the background: v3 keeps running
+     * until v4 finishes downloading, then v3 is deleted (keeping the shared VAD). If v4 is already
+     * ready with leftover v3 on disk, only deletes v3. Silent on failure so v3 keeps working.
+     */
+    fun migrateRussianAsr() {
+        synchronized(jobsLock) {
+            if (migrationJob?.isActive == true) return
+            migrationJob = scope.launch {
+                val me = coroutineContext[Job]
+                try {
+                    val v3 = asrManager(AsrModelSpec.GIGAAM_V3_RU)
+                    val v4 = asrManager(AsrModelSpec.GIGAAM_V4_RU_EN)
+                    when {
+                        !v3.isModelReady() -> Unit
+                        v4.isReady() -> {
+                            Log.i(TAG, "migrate ru asr: v4 ready, deleting leftover v3")
+                            deleteAsr(AsrModelSpec.GIGAAM_V3_RU)
+                        }
+                        v3.isReady() -> {
+                            Log.i(TAG, "migrate ru asr: start v3 -> v4")
+                            startAsrDownload(AsrModelSpec.GIGAAM_V4_RU_EN, recordFailure = false).join()
+                            if (v4.isReady()) {
+                                Log.i(TAG, "migrate ru asr: ok, deleting v3")
+                                deleteAsr(AsrModelSpec.GIGAAM_V3_RU)
+                            } else {
+                                Log.w(TAG, "migrate ru asr: failed, keeping v3")
+                            }
+                        }
+                    }
+                } finally {
+                    synchronized(jobsLock) { if (migrationJob === me) migrationJob = null }
+                }
+            }
+        }
+    }
+
+    private fun startAsrDownload(spec: AsrModelSpec, recordFailure: Boolean): Job {
         val manager = asrManager(spec)
         synchronized(jobsLock) {
-            if (asrJobs.containsKey(spec.id)) return // already downloading this spec
-            _state.update { it.withAsrStart(spec.id, isV3) }
+            asrJobs[spec.id]?.let { return it }
+            _state.update { it.withAsrStart(spec.id) }
             Log.i(TAG, "download start: asr/${spec.id}")
-            asrJobs[spec.id] = scope.launch {
+            val job = scope.launch {
                 val me = coroutineContext[Job]
                 try {
                     val result = manager.download { phase, pct ->
-                        _state.update { it.withAsrProgress(spec.id, isV3, phase, pct) }
+                        _state.update { it.withAsrProgress(spec.id, phase, pct) }
                     }
                     coroutineContext.ensureActive()
                     val ready = manager.isReady()
                     val vadReady = gigaAm.isVadReady() || manager.isVadReady()
                     val refreshedAsrReady = if (result.isSuccess) readAsrReady() else null
-                    val refreshedGigaAmReady = if (result.isSuccess) gigaAm.isReady() else null
                     val err = result.exceptionOrNull()
                     if (err == null) Log.i(TAG, "download ok: asr/${spec.id}")
                     else Log.w(TAG, "download failed: asr/${spec.id} (${err.javaClass.simpleName})")
+                    val reportedErr = if (recordFailure) err else null
                     synchronized(jobsLock) {
                         if (asrJobs[spec.id] !== me) return@launch
                         asrJobs.remove(spec.id)
                         stateGen++
                         _state.update {
-                            val finished = it.withAsrFinish(spec.id, isV3, ready, vadReady, err)
-                            if (refreshedAsrReady != null && refreshedGigaAmReady != null) {
-                                finished.copy(asrReady = refreshedAsrReady, gigaAmReady = refreshedGigaAmReady)
+                            val finished = it.withAsrFinish(spec.id, ready, vadReady, reportedErr)
+                            if (refreshedAsrReady != null) {
+                                finished.copy(asrReady = refreshedAsrReady)
                             } else {
                                 finished
                             }
@@ -328,12 +344,13 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
                     synchronized(jobsLock) { if (asrJobs[spec.id] === me) asrJobs.remove(spec.id) }
                 }
             }
+            asrJobs[spec.id] = job
+            return job
         }
     }
 
     /** Cancels any in-flight download for [spec] and removes its model files from disk (keeping shared VAD). */
     fun deleteAsr(spec: AsrModelSpec) {
-        val isV3 = spec.id == AsrModelSpec.GIGAAM_V3_RU.id
         Log.i(TAG, "delete: asr/${spec.id}")
         synchronized(jobsLock) {
             asrJobs.remove(spec.id)?.cancel()
@@ -344,10 +361,6 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
                     asrProgress = s.asrProgress - spec.id,
                     asrPhase = s.asrPhase - spec.id,
                     asrFailure = s.asrFailure - spec.id,
-                    gigaAmReady = if (isV3) false else s.gigaAmReady,
-                    gigaAmProgress = if (isV3) -1 else s.gigaAmProgress,
-                    gigaAmPhase = if (isV3) null else s.gigaAmPhase,
-                    gigaAmFailure = if (isV3) null else s.gigaAmFailure,
                 )
             }
         }

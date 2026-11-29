@@ -10,6 +10,7 @@ import org.junit.Test
 
 class LanguageNeedsTest {
 
+    @Suppress("LongMethod") // one table of ready-state combinations for Russian
     @Test
     fun `RU accepts v4 or legacy v3 recognition model and checks VAD when offline voice is ready`() {
         val v3 = AsrModelSpec.GIGAAM_V3_RU.id

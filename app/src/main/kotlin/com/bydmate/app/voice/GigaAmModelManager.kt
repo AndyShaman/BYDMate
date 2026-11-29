@@ -30,7 +30,7 @@ class GigaAmModelManager(
     private val usableSpace: () -> Long = { context.filesDir.usableSpace },
     val spec: AsrModelSpec = AsrModelSpec.GIGAAM_V3_RU,
 ) {
-    /** Which stage of [download] a reported percentage belongs to. The unpack of a ~226 MiB
+    /** Which stage of [download] a reported percentage belongs to. The unpack of a ~153 MiB
      *  bzip2 archive takes minutes on a DiLink 3 and pulls nothing over the network, so the
      *  UI must be able to label it as something other than "Downloading" (issue: progress
      *  appears stuck at 99% on Song Plus / DiLink 3.0). */
@@ -416,13 +416,13 @@ class GigaAmModelManager(
 
     /** Archive has a single top-level folder; flatten it into [target].
      *  Tar Slip guard: [tarEntryFile], shared with TtsModelManager. Suspend: the model is a
-     *  single ~226 MiB entry and diskMutex is held for the whole unpack, so the
+     *  single ~153 MiB entry and diskMutex is held for the whole unpack, so the
      *  per-entry copy loop must stay cancellable (chunked copy + ensureActive).
      *
      *  [onProgress] reports 0..100 measured on the *compressed* archive file, not on the
      *  bytes written: the single tar entry gives no usable intermediate position, while the
      *  file position is exact and monotonic whatever the compression ratio turns out to be.
-     *  It fires only when the whole percent changes, so a 226 MiB unpack costs ~100 calls. */
+     *  It fires only when the whole percent changes, so a 153 MiB unpack costs ~100 calls. */
     internal suspend fun untarFlatten(archive: File, target: File, onProgress: (Int) -> Unit = {}) {
         val canonicalTarget = target.canonicalFile
         val totalBytes = archive.length().coerceAtLeast(1L)
@@ -502,7 +502,6 @@ class GigaAmModelManager(
                 "sherpa-onnx-nemo-ctc-giga-am-v3-russian-2025-12-16.tar.bz2"
         const val VAD_URL =
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
-        const val MODEL_SIZE_LABEL = "226 МБ"
 
         /** Uncompressed size ~= download size: an int8 .onnx barely compresses. */
         const val MODEL_ARCHIVE_BYTES = 226L * 1024 * 1024
@@ -561,4 +560,8 @@ class AsrModels(
 
     /** Manager owning the shared VAD file (always V3). */
     fun vadManager(): GigaAmModelManager = manager(AsrModelSpec.GIGAAM_V3_RU)
+
+    /** Spec to load and run for [language]: prefers v4 for Russian, falling back to a ready v3. */
+    fun runnableSpec(language: VoiceLanguage): AsrModelSpec? =
+        AsrModelSpec.runnableForLanguage(language) { manager(it).isReady() }
 }

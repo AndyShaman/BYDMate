@@ -27,7 +27,7 @@ fun languageNeeds(
     ttsVoice: String,
     ttsReady: Set<String>,
 ): List<LanguageNeed> = buildList {
-    val asrSpec = AsrModelSpec.forLanguage(language)
+    val asrSpec = AsrModelSpec.runnableForLanguage(language) { it.id in asrReady }
     if (asrSpec != null && asrSpec.id !in asrReady) {
         add(LanguageNeed.RECOGNITION_MODEL)
     } else if (!vadReady) {

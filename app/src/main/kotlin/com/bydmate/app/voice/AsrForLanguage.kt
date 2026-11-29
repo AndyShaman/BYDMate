@@ -6,7 +6,7 @@ package com.bydmate.app.voice
  * for online-only languages.
  */
 fun recognitionReadyFor(language: VoiceLanguage, models: AsrModels): Boolean {
-    val spec = AsrModelSpec.forLanguage(language)
+    val spec = models.runnableSpec(language)
     return if (spec != null) models.manager(spec).isReady() else models.vadManager().isVadReady()
 }
 

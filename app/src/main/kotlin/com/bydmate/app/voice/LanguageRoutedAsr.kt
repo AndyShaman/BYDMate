@@ -8,13 +8,14 @@ import java.util.Collections
 import java.util.IdentityHashMap
 
 /**
- * Routes [ContinuousAsr] calls to the engine matching the active [VoiceLanguage]'s [AsrModelSpec]
- * (or the shared cloud engine when `forLanguage` returns null). Caches one engine per spec and
- * releases the previous engine once whenever the resolved spec changes, deferring release while
- * any [transcribe] session is still collecting on that engine.
+ * Routes [ContinuousAsr] calls to the engine matching the active [VoiceLanguage]'s runnable
+ * [AsrModelSpec] (or the shared cloud engine when [runnable] returns null). Caches one engine per
+ * spec and releases the previous engine once whenever the resolved spec changes, deferring release
+ * while any [transcribe] session is still collecting on that engine.
  */
 class LanguageRoutedAsr(
     private val language: () -> VoiceLanguage,
+    private val runnable: (VoiceLanguage) -> AsrModelSpec? = AsrModelSpec::forLanguage,
     private val engineFor: (AsrModelSpec?) -> ContinuousAsr,
 ) : ContinuousAsr {
 
@@ -26,7 +27,9 @@ class LanguageRoutedAsr(
     private var hasActive = false
 
     private fun acquireCurrent(retainSession: Boolean = false): Pair<AsrModelSpec?, ContinuousAsr> {
-        val spec = AsrModelSpec.forLanguage(language())
+        val lang = language()
+        val spec = runnable(lang)
+        val targetSpec = AsrModelSpec.forLanguage(lang)
         var releaseNow: ContinuousAsr? = null
         val next = synchronized(lock) {
             val nextEngine = engines.getOrPut(spec) { engineFor(spec) }
@@ -50,7 +53,7 @@ class LanguageRoutedAsr(
             nextEngine
         }
         releaseNow?.release()
-        return spec to next
+        return targetSpec to next
     }
 
     private fun finishSession(engine: ContinuousAsr) {

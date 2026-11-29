@@ -92,6 +92,7 @@ object VoiceModule {
         val language = { VoiceLanguage.fromCode(prefs().getString(VoiceLanguage.PREF_KEY, null)) }
         return LanguageRoutedAsr(
             language = language,
+            runnable = models::runnableSpec,
             engineFor = { spec ->
                 if (spec != null) {
                     provideContinuousAsr(models.manager(spec), guard)

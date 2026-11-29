@@ -358,6 +358,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         // A voice archive that moved on (TtsVoice.archiveRevision) is fetched out-of-band, like
         // the stress dictionary above: the old voice keeps speaking until the new one lands.
         voiceModelDownloads?.updateOutdatedTts()
+        voiceModelDownloads?.migrateRussianAsr()
         // Barge-in: kill any ongoing TTS so it neither talks over the user nor bleeds into capture.
         runCatching { ttsEngine.stop() }
         lastSpeakingSeenMs = 0L

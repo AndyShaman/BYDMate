@@ -245,17 +245,11 @@ class AssistantSetupViewModel internal constructor(
 private fun startRecognitionDownload(downloads: VoiceModelDownloads, languageCode: String) {
     val lang = VoiceLanguage.fromCode(languageCode)
     val snap = downloads.state.value
+    val spec = AsrModelSpec.forLanguage(lang)
     when {
-        lang == VoiceLanguage.RU -> if (!snap.gigaAmReady) {
-            Log.i("AssistantSetupVM", "start gigaam download")
-            downloads.downloadGigaAm()
-        }
-        lang == VoiceLanguage.EN -> {
-            val spec = AsrModelSpec.GIGAAM_V4_RU_EN
-            if (spec.id !in snap.asrReady) {
-                Log.i("AssistantSetupVM", "start asr download spec=${spec.id}")
-                downloads.downloadAsr(spec)
-            }
+        spec != null -> if (spec.id !in snap.asrReady) {
+            Log.i("AssistantSetupVM", "start asr download spec=${spec.id}")
+            downloads.downloadAsr(spec)
         }
         !snap.vadReady -> {
             Log.i("AssistantSetupVM", "start vad download lang=${lang.code}")

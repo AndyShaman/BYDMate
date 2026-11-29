@@ -777,14 +777,14 @@ class TrackingService : Service(), LocationListener {
         // Pre-warm the GigaAM recognizer (Task 5): building it now, off the main thread, means
         // the first PTT's transcribe() doesn't pay the ~1.3 s cold model-load cost before the
         // mic starts recording (field defect: first words swallowed). Fire-and-forget, gated on
-        // the voice toggle so we don't load a 226 MiB model for drivers who never enabled voice.
+        // the voice toggle so we don't load a 153 MiB model for drivers who never enabled voice.
         serviceScope.launch(Dispatchers.IO) {
             runCatching {
                 val voiceLang = com.bydmate.app.voice.VoiceLanguage.fromCode(
                     getSharedPreferences("voice", Context.MODE_PRIVATE)
                         .getString(com.bydmate.app.voice.VoiceLanguage.PREF_KEY, null),
                 )
-                val spec = com.bydmate.app.voice.AsrModelSpec.forLanguage(voiceLang)
+                val spec = asrModels.runnableSpec(voiceLang)
                 val selectedManager = spec?.let { asrModels.manager(it) }
                 val vadManager = asrModels.vadManager()
                 // A tripped guard means the last ASR model loads did not finish: a corrupt .onnx

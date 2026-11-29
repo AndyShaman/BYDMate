@@ -1653,7 +1653,7 @@
     <string name="post_restore_tts">Voz das respostas: %1$s</string>
     <string name="post_restore_reboot">Reinicie a central multimídia para que a desativação do assistente nativo entre em vigor</string>
     <string name="post_restore_allow">Permitir</string>
-    <string name="post_restore_download_asr">Baixar 226 MB</string>
+    <string name="post_restore_download_asr">Baixar 153 MB</string>
     <string name="post_restore_download">Baixar</string>
     <string name="post_restore_close">Fechar</string>
     <string name="notif_channel_tracking_name">BYDMate: viagens e carregamentos</string>
@@ -2401,7 +2401,7 @@
     <string name="tts_seed_voice_emoserafima">Serafima</string>
     <string name="tts_seed_voice_cs902">CS902</string>
     <string name="tts_seed_voice_natasha">Natasha</string>
-    <string name="setup_asr_desc">Modelo de reconhecimento de voz em russo, 226 MB. Baixado uma vez.</string>
+    <string name="setup_asr_desc">Modelo de reconhecimento de voz em russo e inglês, 153 MB. Baixado uma vez.</string>
     <string name="setup_asr_background_hint">Você pode continuar: o download termina em segundo plano.</string>
     <string name="setup_asr_done">Pronto</string>
     <string name="setup_asr_retry">Tentar novamente</string>

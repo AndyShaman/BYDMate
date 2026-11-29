@@ -130,11 +130,10 @@ private fun LanguageNeedRow(
     when (need) {
         LanguageNeed.RECOGNITION_MODEL -> {
             val spec = AsrModelSpec.forLanguage(language) ?: return
-            val isV3 = spec == AsrModelSpec.GIGAAM_V3_RU
-            val progress = if (isV3) state.gigaAmDownloadProgress else state.asrDownloadProgress[spec.id] ?: -1
-            val phase = if (isV3) state.gigaAmDownloadPhase else state.asrDownloadPhase[spec.id]
-            val failed = if (isV3) state.gigaAmDownloadFailed else spec.id in state.asrDownloadFailed
-            val shortfall = if (isV3) state.gigaAmSpaceShortfall else state.asrSpaceShortfall[spec.id]
+            val progress = state.asrDownloadProgress[spec.id] ?: -1
+            val phase = state.asrDownloadPhase[spec.id]
+            val failed = spec.id in state.asrDownloadFailed
+            val shortfall = state.asrSpaceShortfall[spec.id]
             val errorText = when {
                 !failed -> null
                 shortfall != null -> stringResource(
@@ -152,7 +151,7 @@ private fun LanguageNeedRow(
                 errorText = errorText,
                 onAction = {
                     Trace.event(TraceArea.USER, "settings_lang_download_asr", "id" to spec.id)
-                    if (isV3) viewModel.downloadGigaAmModel() else viewModel.downloadAsrModel(spec)
+                    viewModel.downloadAsrModel(spec)
                 },
             )
         }
@@ -666,14 +665,13 @@ internal fun AssistantMorePage(
 
 @Composable
 private fun GigaAmModelCard(spec: AsrModelSpec, state: SettingsUiState, viewModel: SettingsViewModel) {
-    val isV3 = spec == AsrModelSpec.GIGAAM_V3_RU
-    val ready = if (isV3) state.gigaAmModelReady else spec.id in state.asrReady
-    val progress = if (isV3) state.gigaAmDownloadProgress else state.asrDownloadProgress[spec.id] ?: -1
-    val phase = if (isV3) state.gigaAmDownloadPhase else state.asrDownloadPhase[spec.id]
-    val failed = if (isV3) state.gigaAmDownloadFailed else spec.id in state.asrDownloadFailed
-    val shortfall = if (isV3) state.gigaAmSpaceShortfall else state.asrSpaceShortfall[spec.id]
-    val title = if (isV3) "GigaAM" else "GigaAM v4"
-    val sizeLabel = if (isV3) GigaAmModelManager.MODEL_SIZE_LABEL else "${spec.sizeMb} MB"
+    val ready = spec.id in state.asrReady
+    val progress = state.asrDownloadProgress[spec.id] ?: -1
+    val phase = state.asrDownloadPhase[spec.id]
+    val failed = spec.id in state.asrDownloadFailed
+    val shortfall = state.asrSpaceShortfall[spec.id]
+    val title = "GigaAM v4"
+    val sizeLabel = "${spec.sizeMb} MB"
     Card(
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),

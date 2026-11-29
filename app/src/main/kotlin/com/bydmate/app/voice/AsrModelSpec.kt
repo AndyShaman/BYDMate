@@ -38,11 +38,26 @@ data class AsrModelSpec(
 
         val ALL: List<AsrModelSpec> = listOf(GIGAAM_V3_RU, GIGAAM_V4_RU_EN)
 
-        /** Recognition model for [language], or null when [language] uses cloud transcription. */
+        /** Target recognition model for [language], or null when [language] uses cloud transcription. */
         fun forLanguage(language: VoiceLanguage): AsrModelSpec? = when (language) {
-            VoiceLanguage.RU -> GIGAAM_V3_RU
-            VoiceLanguage.EN -> GIGAAM_V4_RU_EN
+            VoiceLanguage.RU, VoiceLanguage.EN -> GIGAAM_V4_RU_EN
             else -> null
+        }
+
+        /**
+         * Recognition model to run for [language] given what is ready on disk:
+         * Russian runs v4 once ready, keeps running an existing v3 install until v4 arrives,
+         * and otherwise targets v4. Every other language runs [forLanguage].
+         */
+        fun runnableForLanguage(
+            language: VoiceLanguage,
+            isReady: (AsrModelSpec) -> Boolean,
+        ): AsrModelSpec? {
+            val target = forLanguage(language) ?: return null
+            if (language == VoiceLanguage.RU && !isReady(target) && isReady(GIGAAM_V3_RU)) {
+                return GIGAAM_V3_RU
+            }
+            return target
         }
     }
 }

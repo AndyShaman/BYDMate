@@ -422,7 +422,11 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                     val voiceLang = com.bydmate.app.voice.VoiceLanguage.fromCode(
                         voicePrefs.getString(com.bydmate.app.voice.VoiceLanguage.PREF_KEY, null),
                     )
-                    val spec = com.bydmate.app.voice.AsrModelSpec.forLanguage(voiceLang)
+                    val spec = if (asrModels != null) {
+                        asrModels.runnableSpec(voiceLang)
+                    } else {
+                        com.bydmate.app.voice.AsrModelSpec.forLanguage(voiceLang)
+                    }
                     val activeManager = spec?.let { asrModels?.manager(it) } ?: gigaAmModelManager
                     val vadManager = asrModels?.vadManager() ?: gigaAmModelManager
                     val modelReady = if (spec == null) "n/a" else activeManager.isModelReady().toString()

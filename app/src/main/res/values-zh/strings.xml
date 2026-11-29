@@ -1761,7 +1761,7 @@
     <string name="post_restore_tts">朗读语音：%1$s</string>
     <string name="post_restore_reboot">重启车机，关闭原厂语音助手才会生效</string>
     <string name="post_restore_allow">允许</string>
-    <string name="post_restore_download_asr">下载 226 MB</string>
+    <string name="post_restore_download_asr">下载 153 MB</string>
     <string name="post_restore_download">下载</string>
     <string name="post_restore_close">关闭</string>
     <string name="notif_channel_tracking_name">BYDMate：行程记录</string>
@@ -2499,7 +2499,7 @@
     <string name="tts_seed_voice_emoserafima">谢拉菲玛</string>
     <string name="tts_seed_voice_cs902">CS902</string>
     <string name="tts_seed_voice_natasha">娜塔莎</string>
-    <string name="setup_asr_desc">俄语离线语音识别模型，约 226 MB，只需下载一次。</string>
+    <string name="setup_asr_desc">俄语和英语离线语音识别模型，约 153 MB，只需下载一次。</string>
     <string name="setup_asr_background_hint">可以先继续下一步，下载会在后台完成。</string>
     <string name="setup_asr_done">已完成</string>
     <string name="setup_asr_retry">重试</string>

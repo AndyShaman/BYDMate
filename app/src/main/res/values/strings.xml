@@ -1812,7 +1812,7 @@
     <string name="post_restore_tts">Голос озвучки: %1$s</string>
     <string name="post_restore_reboot">Перезагрузите магнитолу, чтобы отключение штатного ассистента вступило в силу</string>
     <string name="post_restore_allow">Разрешить</string>
-    <string name="post_restore_download_asr">Скачать 226 МБ</string>
+    <string name="post_restore_download_asr">Скачать 153 МБ</string>
     <string name="post_restore_download">Скачать</string>
     <string name="post_restore_close">Закрыть</string>
     <string name="notif_channel_tracking_name">BYDMate: учёт поездок</string>
@@ -2566,7 +2566,7 @@
     <string name="tts_seed_voice_emoserafima">Серафима</string>
     <string name="tts_seed_voice_cs902">CS902</string>
     <string name="tts_seed_voice_natasha">Наташа</string>
-    <string name="setup_asr_desc">Модель распознавания русской речи, 226 МБ. Скачивается один раз.</string>
+    <string name="setup_asr_desc">Модель распознавания русской и английской речи, 153 МБ. Скачивается один раз.</string>
     <string name="setup_asr_background_hint">Можно идти дальше: загрузка продолжится сама.</string>
     <string name="setup_asr_done">Готово</string>
     <string name="setup_asr_retry">Повторить</string>

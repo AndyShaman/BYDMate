@@ -86,7 +86,7 @@ class AsrLoadGuard(private val prefs: SharedPreferences) {
         private val ARTIFACTS = listOf(ARTIFACT_RECOGNIZER, ARTIFACT_VAD, ARTIFACT_TTS)
 
         /** 2, not 1: a single interrupted load can be an unrelated mid-load process kill
-         *  (LMK, force-stop); quarantining the 226 MiB model on one such event would be a
+         *  (LMK, force-stop); quarantining the 153 MiB model on one such event would be a
          *  false positive costing the user a full re-download. */
         internal const val TRIP_THRESHOLD = 2
     }

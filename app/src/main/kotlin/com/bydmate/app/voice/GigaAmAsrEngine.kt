@@ -166,7 +166,7 @@ internal class GigaAmAsrEngine @Suppress("LongParameterList") constructor(
         (if (cloudDecode != null) modelManager.isVadReady() && cloudReady() else modelManager.isReady()) &&
             loadGuard?.isTripped() != true
 
-    // Cached across sessions: creating the recognizer loads the 226 MiB GigaAM model from disk
+    // Cached across sessions: creating the recognizer loads the 153 MiB GigaAM model from disk
     // (~1.3 s on the 780G) — paying that on every PTT press delayed both the music duck and the
     // first listened words (field defect APK 337). The VAD stays per-collection: it is cheap and
     // stateful, so a fresh instance per session is the safe reset.
@@ -188,7 +188,7 @@ internal class GigaAmAsrEngine @Suppress("LongParameterList") constructor(
 
     override fun requiresWarmBeforeListening(): Boolean = warmVad
 
-    /** Pre-builds the cached recognizer (~1.3 s cold load of the 226 MiB model) so the first
+    /** Pre-builds the cached recognizer (~1.3 s cold load of the 153 MiB model) so the first
      *  PTT's transcribe() starts the mic immediately instead of after model load (field defect:
      *  first words swallowed on the first session after app start). With [warmVad] also the
      *  spare VAD. In cloud mode only the spare VAD is built (no offline recognizer). */
@@ -213,7 +213,7 @@ internal class GigaAmAsrEngine @Suppress("LongParameterList") constructor(
 
     /** Single synchronized build point for the shared recognizer: warmUp() and transcribe()
      *  both funnel through here, so a background warm-up racing a PTT session can never each
-     *  load the 226 MiB model and orphan the loser's handle. */
+     *  load the 153 MiB model and orphan the loser's handle. */
     @Synchronized
     private fun obtainRecognizer(): RecognizerHandle =
         cachedRecognizer ?: run {

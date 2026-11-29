@@ -252,16 +252,7 @@ data class SettingsUiState(
     val minimaxProvider: String = "official",
     /** Never expose the raw MiniMax key in state -- only whether one is saved. */
     val minimaxKeySet: Boolean = false,
-    // GigaAM v3 ASR settings (free-form Russian speech recognition, offline)
-    val gigaAmModelReady: Boolean = false,
-    val gigaAmDownloadProgress: Int = -1,   // -1 = idle, 0..100 = in progress
-    /** Which stage [gigaAmDownloadProgress] is currently in; null while idle. The unpack
-     *  stage pulls nothing over the network and takes minutes on a DiLink 3, so the UI
-     *  labels it separately instead of leaving a frozen "Downloading" bar. */
-    val gigaAmDownloadPhase: GigaAmModelManager.Phase? = null,
-    val gigaAmDownloadFailed: Boolean = false,
-    /** Non-null when the failure was the storage precheck rather than the network. */
-    val gigaAmSpaceShortfall: SpaceShortfall? = null,
+    // GigaAM ASR and shared silero VAD download state
     val vadReady: Boolean = false,
     val vadDownloadProgress: Int = -1,
     val vadDownloadFailed: Boolean = false,
@@ -452,11 +443,6 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                         ttsReadyVoices = downloads.ttsReady,
                         ttsDownloadProgress = downloads.ttsProgress,
                         ttsDownloadFailed = downloads.ttsFailed,
-                        gigaAmModelReady = downloads.gigaAmReady,
-                        gigaAmDownloadProgress = downloads.gigaAmProgress,
-                        gigaAmDownloadPhase = downloads.gigaAmPhase,
-                        gigaAmDownloadFailed = downloads.gigaAmFailure != null,
-                        gigaAmSpaceShortfall = SpaceShortfall.from(downloads.gigaAmFailure),
                         vadReady = downloads.vadReady,
                         vadDownloadProgress = downloads.vadProgress,
                         vadDownloadFailed = downloads.vadFailure != null,
@@ -1664,11 +1650,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         }
     }
 
-    // --- GigaAM v3 ASR (free-form Russian speech recognition, offline) ---
-
-    fun downloadGigaAmModel() = voiceModelDownloads.downloadGigaAm()
-
-    fun deleteGigaAmModel() = voiceModelDownloads.deleteGigaAm()
+    // --- GigaAM ASR (offline speech recognition) ---
 
     fun downloadAsrModel(spec: AsrModelSpec) = voiceModelDownloads.downloadAsr(spec)
 
