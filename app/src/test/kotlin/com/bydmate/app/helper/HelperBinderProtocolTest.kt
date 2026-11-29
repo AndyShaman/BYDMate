@@ -29,6 +29,18 @@ class HelperBinderProtocolTest {
     @Test fun `every verb keeps the wire number it shipped with`() {
         assertEquals(WIRE_NUMBERS.toSortedMap(), declaredCodes().toSortedMap())
     }
+
+    @Test fun `cluster cover protocol constants match wire contract`() {
+        assertEquals(73, HelperBinderProtocol.TX_SET_CLUSTER_COVER)
+        assertEquals(0, HelperBinderProtocol.COVER_OP_CLEAR)
+        assertEquals(1, HelperBinderProtocol.COVER_OP_SET)
+        assertEquals(2, HelperBinderProtocol.COVER_OP_REASSERT)
+        assertEquals(0, HelperBinderProtocol.COVER_OK)
+        assertEquals(1, HelperBinderProtocol.COVER_UNSUPPORTED)
+        assertEquals(2, HelperBinderProtocol.COVER_REFUSED)
+        assertEquals(-1, HelperBinderProtocol.COVER_FAILED)
+        assertEquals(256 * 1024, HelperBinderProtocol.MAX_COVER_PNG_BYTES)
+    }
 }
 
 private val WIRE_NUMBERS: Map<String, Int> by lazy {
@@ -58,5 +70,6 @@ private val WIRE_NUMBERS: Map<String, Int> by lazy {
         "TX_PRESS_HOME" to 67,
         "TX_TPMS_READ_START" to 68, "TX_TPMS_WRITE_START" to 69, "TX_FW_READ_START" to 70, "TX_DIAG_JOB_STATUS" to 71,
         "TX_SET_TASK_SPLIT_PRIMARY" to 72,
+        "TX_SET_CLUSTER_COVER" to 73,
     )
 }
