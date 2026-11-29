@@ -42,5 +42,27 @@ class ServiceStartWorkerGateTest {
     /** The user restarted the head unit in the car: the screen is on, the service must run. */
     @Test fun `a cold boot with the screen on starts`() {
         assertTrue(ServiceStartWorker.shouldStart("BOOT_COMPLETED", interactive = true, coldBoot = true))
+        assertTrue(ServiceStartWorker.shouldStart("BOOT_COMPLETED", interactive = true, coldBoot = true, quickBootOff = false))
+    }
+
+    /** Sentry Mode wakes the screen without turning the car on: sys.shutdown.requested stays QuickBoot. */
+    @Test fun `a cold boot during quickBootOff is skipped even with the screen on`() {
+        assertFalse(ServiceStartWorker.shouldStart("BOOT_COMPLETED", interactive = true, coldBoot = true, quickBootOff = true))
+    }
+
+    @Test fun `task_removed and service_destroyed during quickBootOff are skipped even with the screen on`() {
+        assertFalse(ServiceStartWorker.shouldStart(AutostartTrace.SOURCE_TASK_REMOVED, interactive = true, quickBootOff = true))
+        assertFalse(ServiceStartWorker.shouldStart(AutostartTrace.SOURCE_SERVICE_DESTROYED, interactive = true, quickBootOff = true))
+    }
+
+    @Test fun `other sources still start during quickBootOff regardless of screen state`() {
+        val others = listOf(
+            "BOOT_COMPLETED", "USER_PRESENT", "MY_PACKAGE_REPLACED",
+            "RECOVER_START", BootReceiver.ACTION_RECOVER_START, "something_new", "", null,
+        )
+        for (source in others) {
+            assertTrue("$source off quickBootOff", ServiceStartWorker.shouldStart(source, interactive = false, coldBoot = false, quickBootOff = true))
+            assertTrue("$source on quickBootOff", ServiceStartWorker.shouldStart(source, interactive = true, coldBoot = false, quickBootOff = true))
+        }
     }
 }

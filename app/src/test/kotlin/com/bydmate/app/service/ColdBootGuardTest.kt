@@ -1,5 +1,6 @@
 package com.bydmate.app.service
 
+import android.app.Service
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -69,5 +70,80 @@ class ColdBootGuardTest {
         guard.onStart(coldBoot = true, first = true, interactive = true)
         assertFalse(guard.onScreenOff(interactive = true))
         assertTrue(guard.onScreenOff(interactive = false))
+    }
+
+    @Test fun `a cold-boot service stops at once during quickBootOff even with the screen on`() {
+        val guard = ColdBootGuard()
+        assertTrue(guard.onStart(coldBoot = true, first = true, interactive = true, quickBootOff = true))
+        assertTrue(guard.armed)
+    }
+
+    @Test fun `a cold-boot service with screen on and quickBootOff false arms without stopping`() {
+        val guard = ColdBootGuard()
+        assertFalse(guard.onStart(coldBoot = true, first = true, interactive = true, quickBootOff = false))
+        assertTrue(guard.armed)
+    }
+
+    @Test fun `a non-cold start during quickBootOff does not stop and is not armed`() {
+        val guard = ColdBootGuard()
+        assertFalse(guard.onStart(coldBoot = false, first = true, interactive = true, quickBootOff = true))
+        assertFalse(guard.armed)
+    }
+
+    @Test fun `an armed guard stops on screen event during quickBootOff even with the screen on`() {
+        val guard = ColdBootGuard()
+        guard.onStart(coldBoot = true, first = true, interactive = true, quickBootOff = false)
+        assertTrue(guard.onScreenOff(interactive = true, quickBootOff = true))
+    }
+
+    @Test fun `an unarmed guard does not stop on screen event even with dark screen and quickBootOff`() {
+        val guard = ColdBootGuard()
+        assertFalse(guard.onScreenOff(interactive = false, quickBootOff = true))
+    }
+
+    @Test fun `driving disarms the guard before onPoll checks quickBootOff`() {
+        val guard = ColdBootGuard()
+        guard.onStart(coldBoot = true, first = true, interactive = true, quickBootOff = false)
+        guard.onSpeed(10.0)
+        assertFalse(guard.onPoll(quickBootOff = true))
+    }
+
+    @Test fun `an armed guard stops on poll when quickBootOff is true and stays up when false`() {
+        val guard = ColdBootGuard()
+        guard.onStart(coldBoot = true, first = true, interactive = true, quickBootOff = false)
+        assertFalse(guard.onPoll(quickBootOff = false))
+        assertTrue(guard.onPoll(quickBootOff = true))
+    }
+
+    @Test fun `startResult is START_NOT_STICKY while armed and START_STICKY after a non-cold start`() {
+        val guard = ColdBootGuard()
+        guard.onStart(coldBoot = true, first = true, interactive = true, quickBootOff = false)
+        assertEquals(Service.START_NOT_STICKY, guard.startResult())
+
+        guard.onStart(coldBoot = false, first = false, interactive = true)
+        assertEquals(Service.START_STICKY, guard.startResult())
+    }
+
+    @Test fun `restartOnDestroy is true unless the guard itself triggered a stop`() {
+        val fresh = ColdBootGuard()
+        assertTrue(fresh.restartOnDestroy())
+
+        val normal = ColdBootGuard()
+        normal.onStart(coldBoot = false, first = true, interactive = true)
+        assertTrue(normal.restartOnDestroy())
+
+        val stoppedOnStart = ColdBootGuard()
+        assertTrue(stoppedOnStart.onStart(coldBoot = true, first = true, interactive = true, quickBootOff = true))
+        assertFalse(stoppedOnStart.restartOnDestroy())
+
+        val stoppedOnScreenOff = ColdBootGuard()
+        stoppedOnScreenOff.onStart(coldBoot = true, first = true, interactive = true, quickBootOff = false)
+        assertTrue(stoppedOnScreenOff.onScreenOff(interactive = true, quickBootOff = true))
+        assertFalse(stoppedOnScreenOff.restartOnDestroy())
+
+        val stoppedOnPoll = ColdBootGuard()
+        stoppedOnPoll.onStart(coldBoot = true, first = true, interactive = true, quickBootOff = false)
+        assertTrue(stoppedOnPoll.onPoll(quickBootOff = true))
+        assertFalse(stoppedOnPoll.restartOnDestroy())
     }
 }

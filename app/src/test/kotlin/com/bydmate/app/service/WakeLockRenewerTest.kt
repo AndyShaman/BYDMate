@@ -38,4 +38,29 @@ class WakeLockRenewerTest {
     fun `renew interval leaves margin against the lock timeout`() {
         assertEquals(true, WakeLockRenewer.RENEW_INTERVAL_MS < WakeLockRenewer.TIMEOUT_MS)
     }
+
+    @Test
+    fun `start then stop acquires once and releases once`() = runTest {
+        var acquires = 0
+        var releases = 0
+        val renewer = WakeLockRenewer(backgroundScope, { acquires++ }, { releases++ }, renewIntervalMs = 1_000)
+        renewer.start()
+        runCurrent()
+        renewer.stop()
+        assertEquals(1, acquires)
+        assertEquals(1, releases)
+    }
+
+    @Test
+    fun `renewOnce after stop does not acquire again`() = runTest {
+        var acquires = 0
+        var releases = 0
+        val renewer = WakeLockRenewer(backgroundScope, { acquires++ }, { releases++ }, renewIntervalMs = 1_000)
+        renewer.start()
+        runCurrent()
+        renewer.stop()
+        renewer.renewOnce()
+        assertEquals(1, acquires)
+        assertEquals(1, releases)
+    }
 }

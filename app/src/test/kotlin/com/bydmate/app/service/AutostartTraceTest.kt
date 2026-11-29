@@ -59,7 +59,6 @@ class AutostartTraceTest {
             AutostartTrace.TRIGGER_A11Y,
             AutostartTrace.TRIGGER_WELCOME,
             AutostartTrace.SOURCE_TASK_REMOVED,
-            AutostartTrace.workerTrigger(AutostartTrace.SOURCE_SCREEN_ON),
             AutostartTrace.KEY_COLD_BOOT, "cold_boot_guard", "screen_off_at_start",
         ).forEach { assertEquals(it, TraceSanitizer.value(it)) }
     }
@@ -85,5 +84,21 @@ class AutostartTraceTest {
         assertEquals(true, AutostartTrace.coldBootGuardApplies(32))
         assertEquals(false, AutostartTrace.coldBootGuardApplies(33))
         assertEquals(false, AutostartTrace.coldBootGuardApplies(34))
+    }
+
+    @Test fun `quickBootOff constants match the DiLink 5 system property`() {
+        assertEquals("sys.shutdown.requested", AutostartTrace.PROP_SHUTDOWN_REQUESTED)
+        assertEquals("QuickBoot", AutostartTrace.VALUE_QUICKBOOT)
+    }
+
+    @Test fun `isQuickBootOff is true only on Android 12 when shutdown property is exact QuickBoot`() {
+        assertEquals(true, AutostartTrace.isQuickBootOff(31, "QuickBoot"))
+        assertEquals(true, AutostartTrace.isQuickBootOff(32, "QuickBoot"))
+        assertEquals(false, AutostartTrace.isQuickBootOff(30, "QuickBoot"))
+        assertEquals(false, AutostartTrace.isQuickBootOff(33, "QuickBoot"))
+        assertEquals(false, AutostartTrace.isQuickBootOff(31, null))
+        assertEquals(false, AutostartTrace.isQuickBootOff(31, ""))
+        assertEquals(false, AutostartTrace.isQuickBootOff(31, "0userrequested"))
+        assertEquals(false, AutostartTrace.isQuickBootOff(31, "quickboot"))
     }
 }

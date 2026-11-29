@@ -15,6 +15,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -36,6 +37,7 @@ class AutomationEngineServiceStartTest {
     private class HeadUnit(
         var elapsed: Long = 3_600_000L,
         var screenOn: Boolean = true,
+        var quickBootOff: Boolean = false,
         var wallOffset: Long = 1_700_000_000_000L,
     ) {
         val wall get() = elapsed + wallOffset
@@ -80,6 +82,7 @@ class AutomationEngineServiceStartTest {
         engine.elapsedMs = { unit.elapsed }
         engine.nowMs = { unit.wall }
         engine.interactiveProvider = { unit.screenOn }
+        engine.quickBootOffProvider = { unit.quickBootOff }
         return engine to ruleDao
     }
 
@@ -324,5 +327,37 @@ class AutomationEngineServiceStartTest {
         second.evaluate(diParsData(soc = 50), null)
 
         coVerify(exactly = 1) { secondDao.updateLastTriggered(1, any()) }
+    }
+
+    @Test fun `service_start waits during quickBootOff even with the screen on and fires once cleared`() = runBlocking {
+        val unit = HeadUnit(screenOn = true, quickBootOff = true)
+        val (engine, dao) = engine(unit)
+
+        engine.evaluate(diParsData(soc = 50), null)
+        coVerify(exactly = 0) { dao.updateLastTriggered(any(), any()) }
+        assertTrue(engine.serviceStartDumpLine().contains("quickboot_off=true"))
+
+        unit.quickBootOff = false
+        engine.evaluate(diParsData(soc = 50), null)
+        coVerify(exactly = 1) { dao.updateLastTriggered(1, any()) }
+    }
+
+    @Test fun `service_start window closes when quickBootOff becomes true after start fired`() = runBlocking {
+        val unit = HeadUnit(screenOn = true, quickBootOff = false)
+        val firstRule = rule(1, listOf(serviceStartTrigger()))
+        val secondRule = rule(2, listOf(serviceStartTrigger()))
+        var enabled = listOf(firstRule)
+        val (engine, dao) = engine(unit, firstRule)
+        coEvery { dao.getEnabled() } answers { enabled }
+
+        engine.evaluate(diParsData(soc = 50), null)
+        coVerify(exactly = 1) { dao.updateLastTriggered(1, any()) }
+
+        unit.elapsed += 5_000L
+        unit.quickBootOff = true
+        enabled = listOf(firstRule, secondRule)
+        engine.evaluate(diParsData(soc = 50), null)
+
+        coVerify(exactly = 0) { dao.updateLastTriggered(2, any()) }
     }
 }
