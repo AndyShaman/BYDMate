@@ -119,7 +119,7 @@ class OpenRouterSttClient(
 
     companion object {
         const val STT_MODEL = "google/gemini-3.5-transcribe"
-        const val FAST_STT_MODEL = "openai/gpt-4o-mini-transcribe"
+        internal const val FAST_STT_MODEL = "openai/gpt-4o-mini-transcribe"
         internal const val CALL_TIMEOUT_SEC = 10L
 
         // Live check 2026-11-29: the fast model answers in ~1.6 s against ~3 s and is as exact on
@@ -128,7 +128,7 @@ class OpenRouterSttClient(
             VoiceLanguage.PL, VoiceLanguage.RO, VoiceLanguage.DE, VoiceLanguage.TR, VoiceLanguage.AR,
         )
 
-        fun modelFor(language: VoiceLanguage): String =
+        internal fun modelFor(language: VoiceLanguage): String =
             if (language in FAST_LANGUAGES) FAST_STT_MODEL else STT_MODEL
         private val JSON_MEDIA = "application/json".toMediaType()
     }
