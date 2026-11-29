@@ -329,6 +329,8 @@ Changes apply right away, during the projection itself: move a slider and watch 
 
 The "Track on the cluster" toggle in **Settings → Display** shows the title and artist on the cluster music card for players the stock firmware skips: Yandex Navigator (Alice), Yandex Music, Spotify, internet radio and others. The firmware fills in the stock players and Bluetooth by itself.
 
+If the player provides the track's cover, the card shows it instead of the stock note. The cover comes from the player itself, no internet needed. A track without a cover keeps the note.
+
 ### Cars With a Mini Cluster Window (Sea Lion 07 and Similar)
 
 On some models the stock cluster shows the projection not full screen but in a fixed zone (on Sea Lion 07, the right third). A full-screen window gets cropped there. Fix: shrink the window and move it into the visible zone with the sliders above.
