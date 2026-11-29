@@ -2,6 +2,8 @@ package com.bydmate.app.voice.online
 
 import com.bydmate.app.agent.LlmConnection
 import com.bydmate.app.agent.LlmConnectionResolver
+import com.bydmate.app.voice.AudioCapture
+import com.bydmate.app.voice.GigaAmAsrEngine
 import com.bydmate.app.voice.VoiceLanguage
 import io.mockk.coEvery
 import io.mockk.mockk
@@ -83,7 +85,7 @@ class OpenRouterSttClientTest {
         val (url, auth, body) = capturedRequests.single()
         assertEquals("https://example.test/api/v1/audio/transcriptions", url)
         assertEquals("Bearer k", auth)
-        assertEquals(OpenRouterSttClient.STT_MODEL, body.getString("model"))
+        assertEquals(OpenRouterSttClient.FAST_STT_MODEL, body.getString("model"))
         assertEquals("de", body.getString("language"))
         val inputAudio = body.getJSONObject("input_audio")
         assertEquals("wav", inputAudio.getString("format"))
@@ -152,9 +154,44 @@ class OpenRouterSttClientTest {
         assertTrue(client.configured())
     }
 
+    // Live check 2026-11-29 (48 synthetic clips + Andy's car recording): gpt-4o-mini-transcribe
+    // answers in ~1.6 s against ~3 s for Gemini and is as exact on pl/ro/de/tr/ar; on uk it
+    // garbles words, on kk it is far worse and it rejects the code "uz" with HTTP 400.
     @Test
-    fun `STT_MODEL matches expected OpenRouter transcription model`() {
+    fun `fast model for pl ro de tr ar, Gemini for uk kk uz`() {
+        assertEquals("openai/gpt-4o-mini-transcribe", OpenRouterSttClient.FAST_STT_MODEL)
         assertEquals("google/gemini-3.5-transcribe", OpenRouterSttClient.STT_MODEL)
+        val fast = listOf(VoiceLanguage.PL, VoiceLanguage.RO, VoiceLanguage.DE, VoiceLanguage.TR, VoiceLanguage.AR)
+        val gemini = listOf(VoiceLanguage.UK, VoiceLanguage.KK, VoiceLanguage.UZ)
+        fast.forEach { assertEquals(it.code, OpenRouterSttClient.FAST_STT_MODEL, OpenRouterSttClient.modelFor(it)) }
+        gemini.forEach { assertEquals(it.code, OpenRouterSttClient.STT_MODEL, OpenRouterSttClient.modelFor(it)) }
+    }
+
+    @Test
+    fun `transcribe sends the per-language model`() = runTest {
+        stubConnection()
+        val models = mutableListOf<String>()
+        val (client, _) = clientWith { chain ->
+            val buf = Buffer()
+            chain.request().body!!.writeTo(buf)
+            models += JSONObject(buf.readUtf8()).getString("model")
+            jsonResponse(chain, 200, """{"text":"ok"}""")
+        }
+
+        client.transcribe(sampleUtterance, 16_000, VoiceLanguage.UZ)
+        client.transcribe(sampleUtterance, 16_000, VoiceLanguage.TR)
+
+        assertEquals(listOf(OpenRouterSttClient.STT_MODEL, OpenRouterSttClient.FAST_STT_MODEL), models)
+    }
+
+    // The capture channel holds the frames spoken while a cloud request runs; trySend drops the
+    // newest frames once it is full. It must hold the longest request plus the VAD's closing
+    // silence, or a phrase said right after the previous one is lost.
+    @Test
+    fun `capture buffer outlasts the longest cloud request`() {
+        val bufferMs = AudioCapture.CAPTURE_BUFFER_FRAMES * AudioCapture.READ_CHUNK_MS
+        val needMs = OpenRouterSttClient.CALL_TIMEOUT_SEC * 1000 + (GigaAmAsrEngine.VAD_MIN_SILENCE_SEC * 1000).toLong()
+        assertTrue("buffer ${bufferMs}ms < request ${needMs}ms", bufferMs > needMs)
     }
 
     @Test
