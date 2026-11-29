@@ -8,6 +8,7 @@ import android.media.MediaRecorder
 import android.util.Log
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlin.concurrent.thread
 
@@ -23,6 +24,11 @@ class AudioCapture(
         // 100 ms of mono PCM16 @ 16 kHz. Reading in small fixed chunks (not minBuf/2 ~ 500 ms) gives
         // the recognizer ~10 partials/sec, which is what makes early-fire feel instant.
         private const val READ_CHUNK = 1600
+        internal const val READ_CHUNK_MS = READ_CHUNK * 1000L / SAMPLE_RATE
+        // Frames spoken while a cloud recognition request runs wait here (trySend drops the
+        // newest once it is full): 15 s outlasts the 10 s request cap plus the VAD's closing
+        // silence. The default of 64 frames held only 6.4 s.
+        internal const val CAPTURE_BUFFER_FRAMES = 150
         // VOICE_RECOGNITION, VOICE_COMMUNICATION, MIC, UNPROCESSED, DEFAULT
         private val SOURCES = intArrayOf(
             MediaRecorder.AudioSource.VOICE_RECOGNITION,    // 6
@@ -131,7 +137,7 @@ class AudioCapture(
             restoreDuck()
             worker.interrupt()
         }
-    }
+    }.buffer(CAPTURE_BUFFER_FRAMES)
 
     /** Lower background media so it doesn't drown out the speaker / force the user to
      *  shout into the mic. Only acts when music is actually playing and louder than the

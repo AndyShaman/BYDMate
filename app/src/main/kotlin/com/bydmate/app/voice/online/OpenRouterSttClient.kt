@@ -28,7 +28,6 @@ import kotlin.coroutines.resumeWithException
 class OpenRouterSttClient(
     http: OkHttpClient,
     private val connections: LlmConnectionResolver,
-    private val model: String = STT_MODEL,
 ) {
     // Dedicated client with a per-utterance wall-clock cap so one slow/stalled upload never
     // hangs the continuous voice session.
@@ -65,7 +64,7 @@ class OpenRouterSttClient(
             lastKnownConfigured = true
             val wav = WavCodec.encodeWav(samples, sampleRate)
             val payload = JSONObject().apply {
-                put("model", model)
+                put("model", modelFor(language))
                 put(
                     "input_audio",
                     JSONObject().apply {
@@ -120,7 +119,17 @@ class OpenRouterSttClient(
 
     companion object {
         const val STT_MODEL = "google/gemini-3.5-transcribe"
-        private const val CALL_TIMEOUT_SEC = 10L
+        const val FAST_STT_MODEL = "openai/gpt-4o-mini-transcribe"
+        internal const val CALL_TIMEOUT_SEC = 10L
+
+        // Live check 2026-11-29: the fast model answers in ~1.6 s against ~3 s and is as exact on
+        // these languages; on uk it garbles words, on kk it is far worse, and it rejects "uz".
+        private val FAST_LANGUAGES = setOf(
+            VoiceLanguage.PL, VoiceLanguage.RO, VoiceLanguage.DE, VoiceLanguage.TR, VoiceLanguage.AR,
+        )
+
+        fun modelFor(language: VoiceLanguage): String =
+            if (language in FAST_LANGUAGES) FAST_STT_MODEL else STT_MODEL
         private val JSON_MEDIA = "application/json".toMediaType()
     }
 }
