@@ -84,6 +84,9 @@ data class ScreenBacklightReply(val outcome: Int, val status: Int, val detail: S
  */
 data class AutoVoiceReply(val outcome: Int, val detail: String)
 
+/** Result of TX_SET_CLUSTER_COVER: outcome is HelperBinderProtocol.COVER_*, detail is raw sendInfo return. */
+data class ClusterCoverReply(val outcome: Int, val detail: Int = 0)
+
 /** One TX_HUD_SDK call: the instrument SDK method way 3 makes after its raw writes, as OpenBYD does. */
 sealed class HudSdkCall(val method: Int, val sdkName: String) {
     data class Guidance(val turnKind: Int, val distanceM: Int) :
@@ -725,6 +728,16 @@ interface HelperClient {
 
     /** Raw autoservice setBuffer status (transact 14); null when the daemon is unreachable or too old. */
     suspend fun writeBufferStatus(dev: Int, fid: Int, bytes: ByteArray): Int?
+
+    /** Sets the cluster music card cover art from raw PNG bytes (TX_SET_CLUSTER_COVER, #425).
+     *  Null when the daemon is unreachable or too old to handle the transaction. */
+    suspend fun setClusterCover(png: ByteArray): ClusterCoverReply? = null
+
+    /** Re-sends the last cover path without re-transferring PNG bytes (TX_SET_CLUSTER_COVER, #425). */
+    suspend fun reassertClusterCover(): ClusterCoverReply? = null
+
+    /** Clears the cluster music card cover back to "default" and removes staged PNGs (#425). */
+    suspend fun clearClusterCover(): ClusterCoverReply? = null
 }
 
 @Singleton
@@ -1512,6 +1525,28 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
         }
         return status
     }
+
+    override suspend fun setClusterCover(png: ByteArray): ClusterCoverReply? {
+        if (png.isEmpty() || png.size > HelperBinderProtocol.MAX_COVER_PNG_BYTES) {
+            return ClusterCoverReply(HelperBinderProtocol.COVER_FAILED)
+        }
+        return transactClusterCover(HelperBinderProtocol.COVER_OP_SET, png)
+    }
+
+    override suspend fun reassertClusterCover(): ClusterCoverReply? =
+        transactClusterCover(HelperBinderProtocol.COVER_OP_REASSERT, null)
+
+    override suspend fun clearClusterCover(): ClusterCoverReply? =
+        transactClusterCover(HelperBinderProtocol.COVER_OP_CLEAR, null)
+
+    private suspend fun transactClusterCover(op: Int, png: ByteArray?): ClusterCoverReply? =
+        transactParsed(HelperBinderProtocol.TX_SET_CLUSTER_COVER, { p ->
+            p.writeInt(op)
+            if (op == HelperBinderProtocol.COVER_OP_SET) p.writeByteArray(png)
+        }) { reply ->
+            if (reply.dataAvail() < 8) return@transactParsed null
+            ClusterCoverReply(outcome = reply.readInt(), detail = reply.readInt())
+        }
 
     /** (status,value) reply; true iff status == 0. Shared by the boolean projection ops. */
     private suspend fun statusOk(code: Int, writeArgs: (Parcel) -> Unit): Boolean =

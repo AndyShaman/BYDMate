@@ -305,6 +305,8 @@ fun main(args: Array<String>) {
                 HelperBinderProtocol.TX_SET_TASK_WINDOWING_MODE,
                 HelperBinderProtocol.TX_SET_TASK_SPLIT_PRIMARY -> handleWindowingModeTransact(code, data, reply)
 
+                HelperBinderProtocol.TX_SET_CLUSTER_COVER -> handleClusterCoverTransact(data, reply)
+
                 HelperBinderProtocol.TX_CREATE_VIRTUAL_DISPLAY -> {
                     var logFlags = 0; var logWidth = 0; var logHeight = 0
                     runCatching {
@@ -1321,12 +1323,10 @@ private fun autoContainerCall(cmd: Int): Boolean =
 /** Testable core: [exec] runs a shell script with one positional arg and returns its exit code. */
 internal fun autoContainerCall(cmd: Int, exec: (String, String) -> Int): Boolean {
     require(cmd == 16 || cmd == 18 || cmd == 0) { "auto_container cmd $cmd not whitelisted" }
-    if (exec("service call auto_container 2 i32 1000 i32 \"$1\" s16 \"\"", cmd.toString()) == 0) return true
-    // DiLink 3 registers the cluster compositor under a CamelCase service name
-    // (hint from @klimuts, PR #77). Leopard 3 / DiLink 5 answers on snake_case above,
-    // and `service call` exits non-zero on a missing service, so this second attempt
-    // never runs on platforms where the snake_case name works.
-    return exec("service call AutoContainer 2 i32 1000 i32 \"$1\" s16 \"\"", cmd.toString()) == 0
+    // Leopard 3 / DiLink 5 answers on snake_case; DiLink 3 registers CamelCase (PR #77).
+    return AUTO_CONTAINER_SERVICES.any { svc ->
+        exec("service call $svc 2 i32 1000 i32 \"$1\" s16 \"\"", cmd.toString()) == 0
+    }
 }
 
 /**

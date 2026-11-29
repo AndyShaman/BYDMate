@@ -704,6 +704,33 @@ object HelperBinderProtocol {
      */
     val TX_SET_TASK_SPLIT_PRIMARY: Int = IBinder.FIRST_CALL_TRANSACTION + 71  // 72
 
+    /**
+     * Sets or clears the album cover image in the cluster's music card via auto_container
+     * sendInfo(type=2000, arg=0, hostPath) under shell uid (issue #425).
+     *
+     * Request:
+     *   int op  (COVER_OP_CLEAR = 0, COVER_OP_SET = 1, COVER_OP_REASSERT = 2)
+     *   byte[] png  (present ONLY when op == COVER_OP_SET; raw PNG bytes, max MAX_COVER_PNG_BYTES)
+     *
+     * Reply:
+     *   int outcome  (COVER_OK = 0, COVER_UNSUPPORTED = 1, COVER_REFUSED = 2, COVER_FAILED = -1)
+     *   int detail   (raw auto_container sendInfo int result when called, else 0)
+     *
+     * An old daemon without this handler makes transact return false -> client returns null.
+     */
+    val TX_SET_CLUSTER_COVER: Int = IBinder.FIRST_CALL_TRANSACTION + 72  // 73
+
+    const val COVER_OP_CLEAR = 0
+    const val COVER_OP_SET = 1
+    const val COVER_OP_REASSERT = 2
+
+    const val COVER_OK = 0
+    const val COVER_UNSUPPORTED = 1
+    const val COVER_REFUSED = 2
+    const val COVER_FAILED = -1
+
+    const val MAX_COVER_PNG_BYTES = 256 * 1024
+
     /** TX_SET_AUTO_VOICE outcomes: called; no such method on this firmware; the audio service or
      *  the call threw. */
     const val AUTO_VOICE_APPLIED = 0

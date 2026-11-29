@@ -88,6 +88,21 @@ class ClusterMusicBridge @Inject constructor(
                 ?.let { SentinelDecoder.decodeInt(it) }
     }, ui7)
     private val mutex = Mutex()
+    private val artwork = ClusterMusicArtwork(context)
+    private val cover = ClusterCoverSync(
+        port = object : ClusterCoverSync.Port {
+            override suspend fun set(png: ByteArray) =
+                helper.setClusterCover(png)?.let { ClusterCoverSync.Reply(it.outcome, it.detail) }
+            override suspend fun reassert() =
+                helper.reassertClusterCover()?.let { ClusterCoverSync.Reply(it.outcome, it.detail) }
+            override suspend fun clear() =
+                helper.clearClusterCover()?.let { ClusterCoverSync.Reply(it.outcome, it.detail) }
+        },
+        onUnsupported = { reason ->
+            Log.i(TAG, "cover off until restart: $reason")
+            Trace.event(TraceArea.CAR, "cluster_music", "cover" to "unsupported", "reason" to reason)
+        },
+    )
 
     /** The final clear must outlive the service scope, which TrackingService cancels right after stop(). */
     private val ownScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -107,11 +122,20 @@ class ClusterMusicBridge @Inject constructor(
     @Volatile private var lastFids: ClusterMusicFids? = null
     private var fidsLogged = false
     private val owner = ClusterMusicOwner()
+    /** Track key matching [ClusterMusicSync.shown], null when no card of ours is shown. */
+    @Volatile private var lastShownTrackKey: String? = null
     /** Last outcome other than NONE / TICKED and when, for the dump. */
     @Volatile private var lastOutcome: Outcome? = null
     @Volatile private var lastOutcomeAt = 0L
     /** Outcome and reason of the last cluster_music outcome line in the trace. */
     @Volatile private var lastTracedOutcome: String? = null
+
+    private class PendingCover(
+        val outcome: Outcome,
+        val trackKey: String,
+        val packageName: String,
+        val source: CoverSource,
+    )
 
     /**
      * [ensureAccess] re-arms notification-listener access (TrackingService's GrantSelfHeal); it runs
@@ -133,7 +157,10 @@ class ClusterMusicBridge @Inject constructor(
                 }
             }
             while (isActive) {
-                runCatching { mutex.withLock { if (isActive) tick() } }.onFailure {
+                runCatching {
+                    val pending = mutex.withLock { if (isActive) tick() else null }
+                    if (pending != null && isActive) finishCoverPoll(pending)
+                }.onFailure {
                     if (it is CancellationException) throw it
                     Log.w(TAG, "tick failed: ${it.message}")
                 }
@@ -154,13 +181,19 @@ class ClusterMusicBridge @Inject constructor(
                 mutex.withLock {
                     // The owner is read again before every attempt: another player may take
                     // the card while a failed clear waits for its retry.
-                    var result = sync.release(lastFids, ownerBeforeClear())
+                    var clearTarget = ownerBeforeClear()
+                    var result = sync.release(lastFids, clearTarget)
                     while (result == Outcome.CLEAR_FAILED) {
                         delay(POLL_MS)
-                        result = sync.release(lastFids, ownerBeforeClear())
+                        clearTarget = ownerBeforeClear()
+                        result = sync.release(lastFids, clearTarget)
                     }
                     wasEnabled = false
                     access.onSwitch(false)
+                    lastShownTrackKey = null
+                    val coverOutcome = if (clearTarget is Target.OtherPlaying) Outcome.HANDED_OFF else result
+                    cover.onStep(coverOutcome, null, null)
+                    artwork.clearCache()
                     result
                 }
             }
@@ -170,7 +203,7 @@ class ClusterMusicBridge @Inject constructor(
 
     private fun enabled(): Boolean = prefs.getBoolean(ClusterProjectionManager.KEY_CLUSTER_MUSIC_CARD, false)
 
-    private suspend fun tick() {
+    private suspend fun tick(): PendingCover? {
         val enabled = enabled()
         if (enabled != wasEnabled) {
             Log.i(TAG, "switch ${if (enabled) "on" else "off"}")
@@ -180,15 +213,73 @@ class ClusterMusicBridge @Inject constructor(
         if (access.onSwitch(enabled)) ensureAccess?.invoke("cluster-music on")
         val fids = resolveFids()
         if (!enabled) {
-            report(sync.step(false, fids, ownerBeforeClear(), SystemClock.elapsedRealtime()), null)
-            return
+            val clearTarget = ownerBeforeClear()
+            val outcome = sync.step(false, fids, clearTarget, SystemClock.elapsedRealtime())
+            if (sync.shown == null) lastShownTrackKey = null
+            report(outcome, null)
+            val coverOutcome = if (clearTarget is Target.OtherPlaying) Outcome.HANDED_OFF else outcome
+            cover.onStep(coverOutcome, lastShownTrackKey, null)
+            if (lastShownTrackKey == null) artwork.clearCache()
+            return null
         }
-        val sessions = readSessions() ?: return
+        val entries = readSessionEntries() ?: return null
         if (!rebinding && shouldAddSessionsListener(ui7, listenerRegistered = sessionsListener != null)) addSessionsListener()
-        val target = observe(sessions, via = "poll")
+        val target = observe(entries.map { it.first }, via = "poll")
         val outcome = sync.step(true, fids, target, SystemClock.elapsedRealtime()) { enabled() && job?.isActive == true }
         report(outcome, target)
+        return stepCoverAfterPoll(outcome, target, entries)
     }
+
+    private suspend fun stepCoverAfterPoll(
+        outcome: Outcome,
+        target: Target,
+        entries: List<Pair<ClusterMusicCard.SessionSnapshot, MediaMetadata?>>,
+    ): PendingCover? {
+        if (sync.shown == null || target !is Target.Show) {
+            lastShownTrackKey = null
+            val coverOutcome = if (target is Target.OtherPlaying) Outcome.HANDED_OFF else outcome
+            cover.onStep(coverOutcome, null, null)
+            artwork.clearCache()
+            return null
+        }
+        val md = metadataFor(entries, target)
+        val trackKey = coverTrackKey(
+            target.packageName,
+            target.card.title,
+            target.card.artist,
+            md?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID),
+        )
+        lastShownTrackKey = trackKey
+        if (cover.unsupported) return null
+        val source = inspectCoverSource(md)
+        if (source == null) {
+            artwork.clearCache()
+            cover.onStep(outcome, trackKey, null)
+            return null
+        }
+        artwork.cachedFor(trackKey, source)?.let { png ->
+            cover.onStep(outcome, trackKey, png)
+            return null
+        }
+        return PendingCover(outcome, trackKey, target.packageName, source)
+    }
+
+    private suspend fun finishCoverPoll(pending: PendingCover) {
+        val png = artwork.encode(pending.packageName, pending.source)
+        mutex.withLock {
+            if (!enabled() || job?.isActive != true || lastShownTrackKey != pending.trackKey) return
+            artwork.remember(pending.trackKey, pending.source, png)
+            cover.onStep(pending.outcome, pending.trackKey, png)
+        }
+    }
+
+    private fun metadataFor(
+        entries: List<Pair<ClusterMusicCard.SessionSnapshot, MediaMetadata?>>,
+        target: Target.Show,
+    ): MediaMetadata? =
+        entries.firstOrNull { (snap, _) ->
+            snap.packageName == target.packageName && snap.title?.trim() == target.card.title
+        }?.second ?: entries.firstOrNull { (snap, _) -> snap.packageName == target.packageName }?.second
 
     /**
      * Decides the target from [sessions] and records it in [owner], logging a change of target.
@@ -210,12 +301,17 @@ class ClusterMusicBridge @Inject constructor(
      * it. The owner is decided again right before a rewrite, exactly as a poll decides it.
      */
     private suspend fun watchTick() {
+        var observedTarget: Target? = null
         val outcome = sync.watch(
             lastFids,
             SystemClock.elapsedRealtime(),
-            current = { readSessions(rearm = false)?.let { observe(it, via = "watch") } },
+            current = { readSessions(rearm = false)?.let { observe(it, via = "watch").also { t -> observedTarget = t } } },
         ) { enabled() && job?.isActive == true }
+        if (sync.shown == null) lastShownTrackKey = null
         report(outcome, null, reason = "watch")
+        val coverOutcome = if (observedTarget is Target.OtherPlaying) Outcome.HANDED_OFF else outcome
+        cover.onStep(coverOutcome, lastShownTrackKey, null)
+        if (lastShownTrackKey == null) artwork.clearCache()
     }
 
     /**
@@ -296,13 +392,18 @@ class ClusterMusicBridge @Inject constructor(
 
     /** Non-UI7: the forced rewrite, the owner decided again right before it, as the watch does. */
     private suspend fun reassertTick(sessions: Int?) {
+        var observedTarget: Target? = null
         val outcome = sync.reassert(
             lastFids,
             SystemClock.elapsedRealtime(),
-            current = { readSessions(rearm = false)?.let { observe(it, via = "sessions") } },
+            current = { readSessions(rearm = false)?.let { observe(it, via = "sessions").also { t -> observedTarget = t } } },
         ) { enabled() && job?.isActive == true }
+        if (sync.shown == null) lastShownTrackKey = null
         if (outcome == Outcome.NONE) Log.d(TAG, "sessions changed ($sessions active), nothing of ours to rewrite")
         report(outcome, null, reason = "sessions changed, $sessions active")
+        val coverOutcome = if (observedTarget is Target.OtherPlaying) Outcome.HANDED_OFF else outcome
+        cover.onStep(coverOutcome, lastShownTrackKey, null)
+        if (lastShownTrackKey == null) artwork.clearCache()
     }
 
     /** The catalog arrives some time after start; until it has every required symbol nothing is written. */
@@ -328,7 +429,7 @@ class ClusterMusicBridge @Inject constructor(
      * the card since the last poll keeps it. Unreadable sessions fall back to [Target.Idle], a clear.
      */
     private suspend fun ownerBeforeClear(): Target {
-        if (!sync.dirty) return Target.Idle
+        if (!sync.dirty && !cover.dirty) return Target.Idle
         return runCatching { readTarget(rearm = false) }.onFailure {
             if (it is CancellationException) throw it
             Log.w(TAG, "owner read before clear failed: ${it.javaClass.simpleName}")
@@ -342,7 +443,12 @@ class ClusterMusicBridge @Inject constructor(
      * Null when the sessions can't be read: without listener access the poll decides nothing.
      * [rearm] false (the feature is off or stopping) skips re-arming the access.
      */
-    private suspend fun readSessions(rearm: Boolean = true): List<ClusterMusicCard.SessionSnapshot>? {
+    private suspend fun readSessions(rearm: Boolean = true): List<ClusterMusicCard.SessionSnapshot>? =
+        readSessionEntries(rearm)?.map { it.first }
+
+    private suspend fun readSessionEntries(
+        rearm: Boolean = true,
+    ): List<Pair<ClusterMusicCard.SessionSnapshot, MediaMetadata?>>? {
         val msm = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
         val controllers = try {
             msm.getActiveSessions(ComponentName(context, MediaSessionListenerService::class.java))
@@ -362,7 +468,7 @@ class ClusterMusicBridge @Inject constructor(
         return controllers.map {
             val md = it.metadata
             val pb = it.playbackState
-            ClusterMusicCard.SessionSnapshot(
+            val snap = ClusterMusicCard.SessionSnapshot(
                 packageName = it.packageName,
                 playbackState = pb?.state,
                 title = md?.getString(MediaMetadata.METADATA_KEY_TITLE),
@@ -376,6 +482,7 @@ class ClusterMusicBridge @Inject constructor(
                 },
                 durationMs = md?.getLong(MediaMetadata.METADATA_KEY_DURATION),
             )
+            snap to md
         }
     }
 
@@ -429,6 +536,7 @@ class ClusterMusicBridge @Inject constructor(
             "last_outcome=" + (outcome?.let { "${it.name.lowercase()} age=${(now - lastOutcomeAt) / 1_000}s" } ?: "(none)"),
             "source_reasserts=${sync.sourceReasserts} last_source_read=" +
                 (sync.lastSourceRead?.let { "$it age=${(now - readAt) / 1_000}s" } ?: "(none)"),
+            cover.dumpLine(),
         )
     }
 
