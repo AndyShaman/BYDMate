@@ -425,15 +425,23 @@ class AssistantSetupViewModelTest {
     }
 
     @Test
-    fun `entering RECOGNITION downloads GigaAM when not ready and allows advancing immediately`() = runTest(testDispatcher) {
-        val gigaAm = mockk<GigaAmModelManager>(relaxed = true)
-        val gate = CompletableDeferred<Unit>()
-        every { gigaAm.isReady() } returns false
-        coEvery { gigaAm.download(any()) } coAnswers {
-            gate.await()
-            Result.success(Unit)
+    fun `entering RECOGNITION for Russian downloads v4 when missing and allows advancing immediately`() = runTest(testDispatcher) {
+        val v3Missing = mockk<GigaAmModelManager>(relaxed = true).also {
+            every { it.isReady() } returns false
+            coEvery { it.download(any()) } returns Result.success(Unit)
         }
-        val downloads = buildDownloads(gigaAm = gigaAm)
+        val gate = CompletableDeferred<Unit>()
+        val v4Missing = mockk<GigaAmModelManager>(relaxed = true).also {
+            every { it.isReady() } returns false
+            coEvery { it.download(any()) } coAnswers {
+                gate.await()
+                Result.success(Unit)
+            }
+        }
+        val downloads = buildDownloads(
+            gigaAm = v3Missing,
+            asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Missing else v3Missing },
+        )
         val vm = buildViewModel(downloads = downloads)
         vm.attach(FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "offline", ttsVoice = "irina")))
         advanceUntilIdle() // let attach read the loaded settings before the driver chooses
@@ -445,15 +453,26 @@ class AssistantSetupViewModelTest {
         advanceSteps(vm, 2) // MODE -> VOICE -> RECOGNITION
         assertEquals(SetupStep.RECOGNITION, vm.state.value.step)
         assertTrue(vm.state.value.canAdvance)
-        coVerify(exactly = 1) { gigaAm.download(any()) }
+        coVerify(exactly = 1) { v4Missing.download(any()) }
+        coVerify(exactly = 0) { v3Missing.download(any()) }
+        coVerify(exactly = 0) { v3Missing.downloadVad(any()) }
 
         gate.complete(Unit)
         advanceUntilIdle()
 
         // Already ready: no download started
-        val readyGigaAm = mockk<GigaAmModelManager>(relaxed = true)
-        every { readyGigaAm.isReady() } returns true
-        val vmReady = buildViewModel(downloads = buildDownloads(gigaAm = readyGigaAm))
+        val v3Ready = mockk<GigaAmModelManager>(relaxed = true).also {
+            every { it.isReady() } returns false
+        }
+        val v4Ready = mockk<GigaAmModelManager>(relaxed = true).also {
+            every { it.isReady() } returns true
+        }
+        val vmReady = buildViewModel(
+            downloads = buildDownloads(
+                gigaAm = v3Ready,
+                asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Ready else v3Ready },
+            ),
+        )
         vmReady.attach(FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "offline", ttsVoice = "irina")))
         advanceUntilIdle() // let attach read the loaded settings before the driver chooses
         vmReady.next() // LANGUAGE -> MODE
@@ -464,7 +483,9 @@ class AssistantSetupViewModelTest {
         advanceSteps(vmReady, 2) // -> RECOGNITION
         assertEquals(SetupStep.RECOGNITION, vmReady.state.value.step)
         assertTrue(vmReady.state.value.canAdvance)
-        coVerify(exactly = 0) { readyGigaAm.download(any()) }
+        coVerify(exactly = 0) { v4Ready.download(any()) }
+        coVerify(exactly = 0) { v3Ready.download(any()) }
+        coVerify(exactly = 0) { v3Ready.downloadVad(any()) }
     }
 
     @Test

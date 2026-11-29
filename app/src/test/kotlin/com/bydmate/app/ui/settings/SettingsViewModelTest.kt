@@ -853,7 +853,8 @@ class SettingsViewModelTest {
         assertEquals("engineer", prefs.getString("agent_persona", null))
     }
 
-    @Test fun `viewModel mirrors VoiceModelDownloads state for TTS success and GigaAM storage failure`() = runTest {
+    @Test fun `viewModel mirrors VoiceModelDownloads state for TTS success and ASR storage failure`() = runTest {
+        voicePrefs().edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
         val mb = 1024L * 1024L
         val tts = mockk<com.bydmate.app.voice.TtsModelManager>(relaxed = true)
         val alena = com.bydmate.app.voice.TtsVoiceCatalog.byId("alena")
@@ -872,15 +873,17 @@ class SettingsViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         vm.downloadTtsVoice("alena")
-        vm.downloadGigaAmModel()
+        vm.downloadLanguageAsrModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
+        val v4Id = com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN.id
         assertTrue("alena" in vm.uiState.value.ttsReadyVoices)
-        assertTrue(vm.uiState.value.gigaAmDownloadFailed)
-        assertEquals(SpaceShortfall(requiredMb = 300, availableMb = 100), vm.uiState.value.gigaAmSpaceShortfall)
+        assertTrue(v4Id in vm.uiState.value.asrDownloadFailed)
+        assertEquals(SpaceShortfall(requiredMb = 300, availableMb = 100), vm.uiState.value.asrSpaceShortfall[v4Id])
     }
 
-    @Test fun `downloadGigaAmModel survives ViewModel clear`() = runTest {
+    @Test fun `downloadLanguageAsrModel survives ViewModel clear`() = runTest {
+        voicePrefs().edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
         val gate = CompletableDeferred<Unit>()
         var ready = false
         var returnedNormally = false
@@ -903,9 +906,10 @@ class SettingsViewModelTest {
         androidx.lifecycle.ViewModelProvider(store, factory)[SettingsViewModel::class.java]
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.downloadGigaAmModel()
+        val v4Id = com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN.id
+        vm.downloadLanguageAsrModel()
         testDispatcher.scheduler.advanceUntilIdle()
-        assertTrue(holder.state.value.gigaAmProgress >= 0)
+        assertTrue((holder.state.value.asrProgress[v4Id] ?: -1) >= 0)
 
         // Simulate leaving Settings while the download is still in flight.
         store.clear()
@@ -915,8 +919,8 @@ class SettingsViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertTrue(returnedNormally)
-        assertTrue(holder.state.value.gigaAmReady)
-        assertEquals(-1, holder.state.value.gigaAmProgress)
+        assertTrue(v4Id in holder.state.value.asrReady)
+        assertFalse(v4Id in holder.state.value.asrProgress)
     }
 
     @Test fun `two ViewModels sharing one VoiceModelDownloads observe and guard the same TTS download`() = runTest {
@@ -960,16 +964,17 @@ class SettingsViewModelTest {
         val gigaAm = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
         every { gigaAm.isReady() } answers { onDisk }
 
+        val v4Id = com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN.id
         val holder = buildVoiceModelDownloads(gigaAm = gigaAm)
         holder.refresh()
         testDispatcher.scheduler.advanceUntilIdle()
-        assertTrue(holder.state.value.gigaAmReady)
+        assertTrue(v4Id in holder.state.value.asrReady)
 
         onDisk = false
         val vm = buildViewModel(voiceModelDownloads = holder)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertFalse(vm.uiState.value.gigaAmModelReady)
+        assertFalse(v4Id in vm.uiState.value.asrReady)
     }
 
     @Test fun `setAgentGender switches selected local voice to its counterpart`() = runTest {
@@ -3225,15 +3230,15 @@ class SettingsViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
         verify(exactly = 1) { enDownloads.deleteAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN) }
 
-        // RU -> GIGAAM_V3_RU
+        // RU -> GIGAAM_V4_RU_EN
         val (ruVm, ruDownloads) = buildWithSpy("ru")
         ruVm.downloadLanguageAsrModel()
         testDispatcher.scheduler.advanceUntilIdle()
-        verify(exactly = 1) { ruDownloads.downloadAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V3_RU) }
+        verify(exactly = 1) { ruDownloads.downloadAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN) }
 
         ruVm.deleteLanguageAsrModel()
         testDispatcher.scheduler.advanceUntilIdle()
-        verify(exactly = 1) { ruDownloads.deleteAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V3_RU) }
+        verify(exactly = 1) { ruDownloads.deleteAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN) }
 
         // PL (online-only) -> neither download nor delete
         val (plVm, plDownloads) = buildWithSpy("pl")
@@ -3242,8 +3247,6 @@ class SettingsViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
         verify(exactly = 0) { plDownloads.downloadAsr(any()) }
         verify(exactly = 0) { plDownloads.deleteAsr(any()) }
-        verify(exactly = 0) { plDownloads.downloadGigaAm() }
-        verify(exactly = 0) { plDownloads.deleteGigaAm() }
         verify(exactly = 0) { plDownloads.downloadVad() }
     }
 }

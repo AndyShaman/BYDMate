@@ -212,6 +212,18 @@ class VoiceControllerSessionTest {
         awaitVerify { verify(exactly = 1) { downloads.updateOutdatedTts() } }
     }
 
+    @Test fun `ptt session start triggers russian asr migration`() {
+        val fakeAsr = FakeContinuousAsr(ready = true)
+        val controller = makeController(fakeAsr, mockk(relaxed = true))
+        val downloads = mockk<VoiceModelDownloads>(relaxed = true)
+        controller.injectVoiceModelDownloads(downloads)
+
+        controller.onPttPressed()
+        awaitTrue { controller.listening.value }
+
+        awaitVerify { verify(exactly = 1) { downloads.migrateRussianAsr() } }
+    }
+
     // (a) PTT with isReady=true routes each Utterance into the NLU dispatch path, and the
     // session keeps listening for a second Utterance without a second PTT press.
     @Test fun `ptt press starts continuous session and routes each utterance to NLU dispatch`() {

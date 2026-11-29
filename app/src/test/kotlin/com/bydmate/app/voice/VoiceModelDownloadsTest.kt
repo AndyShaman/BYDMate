@@ -41,6 +41,18 @@ class VoiceModelDownloadsTest {
         asrManager = asrManager,
     )
 
+    private fun TestScope.buildV4Holder(
+        tts: TtsModelManager = mockk(relaxed = true),
+        v4Manager: GigaAmModelManager = mockk(relaxed = true),
+        v3Manager: GigaAmModelManager = mockk(relaxed = true),
+        continuousAsr: ContinuousAsr = mockk(relaxed = true),
+    ): VoiceModelDownloads = buildHolder(
+        tts = tts,
+        gigaAm = v3Manager,
+        continuousAsr = continuousAsr,
+        asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Manager else v3Manager },
+    )
+
     @Test
     fun `downloadTts success marks voice ready, clears progress and preloads stress dict`() = runTest {
         val tts = mockk<TtsModelManager>(relaxed = true)
@@ -231,226 +243,231 @@ class VoiceModelDownloadsTest {
     }
 
     @Test
-    fun `refresh reads ttsReady and gigaAmReady from managers`() = runTest {
+    fun `refresh reads ttsReady and asrReady from managers`() = runTest {
         val tts = mockk<TtsModelManager>(relaxed = true)
-        val gigaAm = mockk<GigaAmModelManager>(relaxed = true)
+        val v4Manager = mockk<GigaAmModelManager>(relaxed = true)
         every { tts.isReady(any()) } returns false
-        every { gigaAm.isReady() } returns false
+        every { v4Manager.isReady() } returns false
 
-        val holder = buildHolder(tts = tts, gigaAm = gigaAm)
+        val holder = buildV4Holder(tts = tts, v4Manager = v4Manager)
         advanceUntilIdle()
-        assertFalse(holder.state.value.gigaAmReady)
+        assertTrue(holder.state.value.asrReady.isEmpty())
         assertTrue(holder.state.value.ttsReady.isEmpty())
 
-        every { gigaAm.isReady() } returns true
+        every { v4Manager.isReady() } returns true
         every { tts.isReady(TtsVoiceCatalog.byId("irina")) } returns true
         every { tts.isReady(TtsVoiceCatalog.byId("dmitri")) } returns true
 
         holder.refresh()
         advanceUntilIdle()
 
-        assertTrue(holder.state.value.gigaAmReady)
+        assertEquals(setOf(AsrModelSpec.GIGAAM_V4_RU_EN.id), holder.state.value.asrReady)
         assertEquals(setOf("dmitri", "irina"), holder.state.value.ttsReady)
     }
 
     @Test
     fun `refresh during downloads keeps their progress`() = runTest {
         val tts = mockk<TtsModelManager>(relaxed = true)
-        val gigaAm = mockk<GigaAmModelManager>(relaxed = true)
+        val v4Manager = mockk<GigaAmModelManager>(relaxed = true)
         val gate = CompletableDeferred<Unit>()
         every { tts.isReady(any()) } returns false
-        every { gigaAm.isReady() } returns false
+        every { v4Manager.isReady() } returns false
         coEvery { tts.download(any(), any()) } coAnswers {
             gate.await()
             Result.success(Unit)
         }
-        coEvery { gigaAm.download(any()) } coAnswers {
+        coEvery { v4Manager.download(any()) } coAnswers {
             gate.await()
             Result.success(Unit)
         }
 
-        val holder = buildHolder(tts = tts, gigaAm = gigaAm)
+        val holder = buildV4Holder(tts = tts, v4Manager = v4Manager)
         advanceUntilIdle()
         holder.downloadTts("ruslan")
-        holder.downloadGigaAm()
+        holder.downloadAsr(AsrModelSpec.GIGAAM_V4_RU_EN)
         advanceUntilIdle()
 
         holder.refresh()
         advanceUntilIdle()
 
         assertTrue("ruslan" in holder.state.value.ttsProgress)
-        assertTrue(holder.state.value.gigaAmProgress >= 0)
+        assertTrue((holder.state.value.asrProgress[AsrModelSpec.GIGAAM_V4_RU_EN.id] ?: -1) >= 0)
         gate.complete(Unit)
         advanceUntilIdle()
     }
 
     @Test
-    fun `downloadGigaAm success marks ready, resets progress and phase, clears failure and warms up asr`() = runTest {
-        val gigaAm = mockk<GigaAmModelManager>(relaxed = true)
+    fun `downloadAsr success marks ready, resets progress and phase, clears failure and warms up asr`() = runTest {
+        val v4Manager = mockk<GigaAmModelManager>(relaxed = true)
         val continuousAsr = mockk<ContinuousAsr>(relaxed = true)
-        coEvery { gigaAm.download(any()) } returns Result.success(Unit)
-        every { gigaAm.isReady() } returns true
+        coEvery { v4Manager.download(any()) } returns Result.success(Unit)
+        every { v4Manager.isReady() } returns true
 
-        val holder = buildHolder(gigaAm = gigaAm, continuousAsr = continuousAsr)
+        val holder = buildV4Holder(v4Manager = v4Manager, continuousAsr = continuousAsr)
         advanceUntilIdle()
 
-        holder.downloadGigaAm()
+        holder.downloadAsr(AsrModelSpec.GIGAAM_V4_RU_EN)
         advanceUntilIdle()
 
+        val id = AsrModelSpec.GIGAAM_V4_RU_EN.id
         val state = holder.state.value
-        assertTrue(state.gigaAmReady)
-        assertEquals(-1, state.gigaAmProgress)
-        assertNull(state.gigaAmPhase)
-        assertNull(state.gigaAmFailure)
+        assertTrue(id in state.asrReady)
+        assertFalse(id in state.asrProgress)
+        assertNull(state.asrPhase[id])
+        assertNull(state.asrFailure[id])
         verify(exactly = 1) { continuousAsr.warmUp() }
     }
 
     @Test
-    fun `downloadGigaAm storage failure sets gigaAmFailure and subsequent success clears it`() = runTest {
-        val gigaAm = mockk<GigaAmModelManager>(relaxed = true)
+    fun `downloadAsr storage failure sets asrFailure and subsequent success clears it`() = runTest {
+        val v4Manager = mockk<GigaAmModelManager>(relaxed = true)
         val mb = 1024L * 1024L
         val shortfall = GigaAmModelManager.InsufficientStorageException(
             requiredBytes = 500 * mb,
             availableBytes = 120 * mb,
         )
-        coEvery { gigaAm.download(any()) } returns Result.failure(shortfall)
-        every { gigaAm.isReady() } returns false
+        coEvery { v4Manager.download(any()) } returns Result.failure(shortfall)
+        every { v4Manager.isReady() } returns false
 
-        val holder = buildHolder(gigaAm = gigaAm)
+        val holder = buildV4Holder(v4Manager = v4Manager)
         advanceUntilIdle()
 
-        holder.downloadGigaAm()
+        val id = AsrModelSpec.GIGAAM_V4_RU_EN.id
+        holder.downloadAsr(AsrModelSpec.GIGAAM_V4_RU_EN)
         advanceUntilIdle()
 
-        assertSame(shortfall, holder.state.value.gigaAmFailure)
-        assertFalse(holder.state.value.gigaAmReady)
-        assertEquals(-1, holder.state.value.gigaAmProgress)
+        assertSame(shortfall, holder.state.value.asrFailure[id])
+        assertFalse(id in holder.state.value.asrReady)
+        assertFalse(id in holder.state.value.asrProgress)
 
-        coEvery { gigaAm.download(any()) } returns Result.success(Unit)
-        every { gigaAm.isReady() } returns true
+        coEvery { v4Manager.download(any()) } returns Result.success(Unit)
+        every { v4Manager.isReady() } returns true
 
-        holder.downloadGigaAm()
+        holder.downloadAsr(AsrModelSpec.GIGAAM_V4_RU_EN)
         advanceUntilIdle()
 
-        assertNull(holder.state.value.gigaAmFailure)
-        assertTrue(holder.state.value.gigaAmReady)
+        assertNull(holder.state.value.asrFailure[id])
+        assertTrue(id in holder.state.value.asrReady)
     }
 
     @Test
-    fun `downloadGigaAm ignores re-entry while in flight`() = runTest {
-        val gigaAm = mockk<GigaAmModelManager>(relaxed = true)
+    fun `downloadAsr ignores re-entry while in flight`() = runTest {
+        val v4Manager = mockk<GigaAmModelManager>(relaxed = true)
         val gate = CompletableDeferred<Unit>()
-        coEvery { gigaAm.download(any()) } coAnswers {
+        coEvery { v4Manager.download(any()) } coAnswers {
             gate.await()
             Result.success(Unit)
         }
-        every { gigaAm.isReady() } returns true
+        every { v4Manager.isReady() } returns true
 
-        val holder = buildHolder(gigaAm = gigaAm)
+        val holder = buildV4Holder(v4Manager = v4Manager)
         advanceUntilIdle()
 
-        holder.downloadGigaAm()
+        holder.downloadAsr(AsrModelSpec.GIGAAM_V4_RU_EN)
         advanceUntilIdle()
-        holder.downloadGigaAm()
+        holder.downloadAsr(AsrModelSpec.GIGAAM_V4_RU_EN)
         advanceUntilIdle()
 
         gate.complete(Unit)
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { gigaAm.download(any()) }
+        coVerify(exactly = 1) { v4Manager.download(any()) }
     }
 
     @Test
-    fun `deleteGigaAm during download cancels it, leaves idle state and deletes once`() = runTest {
-        val gigaAm = mockk<GigaAmModelManager>(relaxed = true)
+    fun `deleteAsr during download cancels it, leaves idle state and deletes once`() = runTest {
+        val v4Manager = mockk<GigaAmModelManager>(relaxed = true)
         val gate = CompletableDeferred<Unit>()
-        coEvery { gigaAm.download(any()) } coAnswers {
+        coEvery { v4Manager.download(any()) } coAnswers {
             gate.await()
             Result.success(Unit)
         }
-        every { gigaAm.isReady() } returns true
+        every { v4Manager.isReady() } returns true
 
-        val holder = buildHolder(gigaAm = gigaAm)
+        val holder = buildV4Holder(v4Manager = v4Manager)
         advanceUntilIdle()
 
-        holder.downloadGigaAm()
+        val id = AsrModelSpec.GIGAAM_V4_RU_EN.id
+        holder.downloadAsr(AsrModelSpec.GIGAAM_V4_RU_EN)
         advanceUntilIdle()
 
-        holder.deleteGigaAm()
+        holder.deleteAsr(AsrModelSpec.GIGAAM_V4_RU_EN)
         advanceUntilIdle()
 
         val afterDelete = holder.state.value
-        assertEquals(-1, afterDelete.gigaAmProgress)
-        assertNull(afterDelete.gigaAmPhase)
-        assertFalse(afterDelete.gigaAmReady)
-        assertNull(afterDelete.gigaAmFailure)
+        assertFalse(id in afterDelete.asrProgress)
+        assertNull(afterDelete.asrPhase[id])
+        assertFalse(id in afterDelete.asrReady)
+        assertNull(afterDelete.asrFailure[id])
 
         gate.complete(Unit)
         advanceUntilIdle()
 
         val afterGate = holder.state.value
-        assertEquals(-1, afterGate.gigaAmProgress)
-        assertNull(afterGate.gigaAmPhase)
-        assertFalse(afterGate.gigaAmReady)
-        assertNull(afterGate.gigaAmFailure)
-        coVerify(exactly = 1) { gigaAm.delete() }
+        assertFalse(id in afterGate.asrProgress)
+        assertNull(afterGate.asrPhase[id])
+        assertFalse(id in afterGate.asrReady)
+        assertNull(afterGate.asrFailure[id])
+        coVerify(exactly = 1) { v4Manager.delete() }
     }
 
     @Test
-    fun `late gigaAm progress callback after deleteGigaAm is ignored`() = runTest {
-        val gigaAm = mockk<GigaAmModelManager>(relaxed = true)
+    fun `late asr progress callback after deleteAsr is ignored`() = runTest {
+        val v4Manager = mockk<GigaAmModelManager>(relaxed = true)
         val gate = CompletableDeferred<Unit>()
         val progressSlot = slot<(GigaAmModelManager.Phase, Int) -> Unit>()
-        coEvery { gigaAm.download(capture(progressSlot)) } coAnswers {
+        coEvery { v4Manager.download(capture(progressSlot)) } coAnswers {
             gate.await()
             Result.success(Unit)
         }
-        every { gigaAm.isReady() } returns true
+        every { v4Manager.isReady() } returns true
 
-        val holder = buildHolder(gigaAm = gigaAm)
+        val holder = buildV4Holder(v4Manager = v4Manager)
         advanceUntilIdle()
 
-        holder.downloadGigaAm()
+        val id = AsrModelSpec.GIGAAM_V4_RU_EN.id
+        holder.downloadAsr(AsrModelSpec.GIGAAM_V4_RU_EN)
         advanceUntilIdle()
 
-        holder.deleteGigaAm()
+        holder.deleteAsr(AsrModelSpec.GIGAAM_V4_RU_EN)
         advanceUntilIdle()
 
         progressSlot.captured(GigaAmModelManager.Phase.UNPACK, 55)
 
-        assertEquals(-1, holder.state.value.gigaAmProgress)
-        assertNull(holder.state.value.gigaAmPhase)
+        assertFalse(id in holder.state.value.asrProgress)
+        assertNull(holder.state.value.asrPhase[id])
 
         gate.complete(Unit)
         advanceUntilIdle()
     }
 
     @Test
-    fun `downloadGigaAm exposes reported phase and percent while in flight`() = runTest {
-        val gigaAm = mockk<GigaAmModelManager>(relaxed = true)
+    fun `downloadAsr exposes reported phase and percent while in flight`() = runTest {
+        val v4Manager = mockk<GigaAmModelManager>(relaxed = true)
         val gate = CompletableDeferred<Unit>()
         val progressSlot = slot<(GigaAmModelManager.Phase, Int) -> Unit>()
-        coEvery { gigaAm.download(capture(progressSlot)) } coAnswers {
+        coEvery { v4Manager.download(capture(progressSlot)) } coAnswers {
             gate.await()
             Result.success(Unit)
         }
-        every { gigaAm.isReady() } returns true
+        every { v4Manager.isReady() } returns true
 
-        val holder = buildHolder(gigaAm = gigaAm)
+        val holder = buildV4Holder(v4Manager = v4Manager)
         advanceUntilIdle()
 
-        holder.downloadGigaAm()
+        val id = AsrModelSpec.GIGAAM_V4_RU_EN.id
+        holder.downloadAsr(AsrModelSpec.GIGAAM_V4_RU_EN)
         advanceUntilIdle()
 
         progressSlot.captured(GigaAmModelManager.Phase.UNPACK, 94)
-        assertEquals(94, holder.state.value.gigaAmProgress)
-        assertEquals(GigaAmModelManager.Phase.UNPACK, holder.state.value.gigaAmPhase)
+        assertEquals(94, holder.state.value.asrProgress[id])
+        assertEquals(GigaAmModelManager.Phase.UNPACK, holder.state.value.asrPhase[id])
 
         gate.complete(Unit)
         advanceUntilIdle()
 
-        assertNull(holder.state.value.gigaAmPhase)
-        assertEquals(-1, holder.state.value.gigaAmProgress)
+        assertNull(holder.state.value.asrPhase[id])
+        assertFalse(id in holder.state.value.asrProgress)
     }
 
     @Test
@@ -646,11 +663,11 @@ class VoiceModelDownloadsTest {
         coVerify(exactly = 1) { v4Manager.download(any()) }
         coVerify(exactly = 0) { v3Manager.download(any()) }
         assertTrue("gigaam-v4-ru-en" in holder.state.value.asrReady)
-        assertFalse(holder.state.value.gigaAmReady)
+        assertFalse(AsrModelSpec.GIGAAM_V3_RU.id in holder.state.value.asrReady)
     }
 
     @Test
-    fun `downloadVad refreshes asrReady and gigaAmReady for models already on disk`() = runTest {
+    fun `downloadVad refreshes asrReady for models already on disk`() = runTest {
         val v3Manager = mockk<GigaAmModelManager>(relaxed = true)
         val v4Manager = mockk<GigaAmModelManager>(relaxed = true)
         var vadReady = false
@@ -672,20 +689,18 @@ class VoiceModelDownloadsTest {
             asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Manager else v3Manager },
         )
         advanceUntilIdle()
-        assertFalse(holder.state.value.gigaAmReady)
         assertTrue(holder.state.value.asrReady.isEmpty())
 
         holder.downloadVad()
         advanceUntilIdle()
 
         assertTrue(holder.state.value.vadReady)
-        assertTrue(holder.state.value.gigaAmReady)
         assertTrue(AsrModelSpec.GIGAAM_V3_RU.id in holder.state.value.asrReady)
         assertTrue(AsrModelSpec.GIGAAM_V4_RU_EN.id in holder.state.value.asrReady)
     }
 
     @Test
-    fun `downloadAsr for v4 refreshes asrReady and gigaAmReady when v3 model was already on disk`() = runTest {
+    fun `downloadAsr for v4 refreshes asrReady when v3 model was already on disk`() = runTest {
         val v3Manager = mockk<GigaAmModelManager>(relaxed = true)
         val v4Manager = mockk<GigaAmModelManager>(relaxed = true)
         var vadReady = false
@@ -709,15 +724,155 @@ class VoiceModelDownloadsTest {
             asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Manager else v3Manager },
         )
         advanceUntilIdle()
-        assertFalse(holder.state.value.gigaAmReady)
         assertTrue(holder.state.value.asrReady.isEmpty())
 
         holder.downloadAsr(AsrModelSpec.GIGAAM_V4_RU_EN)
         advanceUntilIdle()
 
         assertTrue(holder.state.value.vadReady)
-        assertTrue(holder.state.value.gigaAmReady)
         assertTrue(AsrModelSpec.GIGAAM_V3_RU.id in holder.state.value.asrReady)
         assertTrue(AsrModelSpec.GIGAAM_V4_RU_EN.id in holder.state.value.asrReady)
+    }
+
+    // --- Russian ASR migration (v3 -> v4) ---
+
+    @Test
+    fun `migrateRussianAsr downloads v4 once while v3 stays ready, then deletes v3 keeping vad on success`() = runTest {
+        val v3Manager = mockk<GigaAmModelManager>(relaxed = true)
+        val v4Manager = mockk<GigaAmModelManager>(relaxed = true)
+        var v3ModelReady = true
+        var v4ModelReady = false
+        val vadReady = true
+        val gate = CompletableDeferred<Result<Unit>>()
+        every { v3Manager.spec } returns AsrModelSpec.GIGAAM_V3_RU
+        every { v4Manager.spec } returns AsrModelSpec.GIGAAM_V4_RU_EN
+        every { v3Manager.isModelReady() } answers { v3ModelReady }
+        every { v4Manager.isModelReady() } answers { v4ModelReady }
+        every { v3Manager.isVadReady() } answers { vadReady }
+        every { v4Manager.isVadReady() } answers { vadReady }
+        every { v3Manager.isReady() } answers { v3ModelReady && vadReady }
+        every { v4Manager.isReady() } answers { v4ModelReady && vadReady }
+        coEvery { v4Manager.download(any()) } coAnswers {
+            val res = gate.await()
+            if (res.isSuccess) v4ModelReady = true
+            res
+        }
+        coEvery { v3Manager.delete() } coAnswers { v3ModelReady = false }
+
+        val holder = buildHolder(
+            gigaAm = v3Manager,
+            asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Manager else v3Manager },
+        )
+        advanceUntilIdle()
+        assertTrue(AsrModelSpec.GIGAAM_V3_RU.id in holder.state.value.asrReady)
+
+        holder.migrateRussianAsr()
+        holder.migrateRussianAsr() // second call while in flight starts nothing
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { v4Manager.download(any()) }
+        coVerify(exactly = 0) { v3Manager.download(any()) }
+        coVerify(exactly = 0) { v3Manager.delete() }
+        assertTrue(AsrModelSpec.GIGAAM_V3_RU.id in holder.state.value.asrReady)
+        assertTrue(AsrModelSpec.GIGAAM_V4_RU_EN.id in holder.state.value.asrProgress)
+
+        gate.complete(Result.success(Unit))
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { v3Manager.delete() }
+        coVerify(exactly = 0) { v3Manager.deleteVad() }
+        coVerify(exactly = 0) { v4Manager.deleteVad() }
+        val state = holder.state.value
+        assertTrue(AsrModelSpec.GIGAAM_V4_RU_EN.id in state.asrReady)
+        assertFalse(AsrModelSpec.GIGAAM_V3_RU.id in state.asrReady)
+        assertTrue(state.vadReady)
+    }
+
+    @Test
+    fun `migrateRussianAsr keeps v3 ready without v3 failure when v4 download fails`() = runTest {
+        val v3Manager = mockk<GigaAmModelManager>(relaxed = true)
+        val v4Manager = mockk<GigaAmModelManager>(relaxed = true)
+        every { v3Manager.spec } returns AsrModelSpec.GIGAAM_V3_RU
+        every { v4Manager.spec } returns AsrModelSpec.GIGAAM_V4_RU_EN
+        every { v3Manager.isModelReady() } returns true
+        every { v3Manager.isVadReady() } returns true
+        every { v3Manager.isReady() } returns true
+        every { v4Manager.isModelReady() } returns false
+        every { v4Manager.isVadReady() } returns true
+        every { v4Manager.isReady() } returns false
+        coEvery { v4Manager.download(any()) } returns Result.failure(RuntimeException("offline"))
+
+        val holder = buildHolder(
+            gigaAm = v3Manager,
+            asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Manager else v3Manager },
+        )
+        advanceUntilIdle()
+
+        holder.migrateRussianAsr()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { v3Manager.delete() }
+        val state = holder.state.value
+        assertTrue(AsrModelSpec.GIGAAM_V3_RU.id in state.asrReady)
+        assertFalse(AsrModelSpec.GIGAAM_V3_RU.id in state.asrFailure)
+    }
+
+    @Test
+    fun `migrateRussianAsr does nothing when v3 is not on disk`() = runTest {
+        val v3Manager = mockk<GigaAmModelManager>(relaxed = true)
+        val v4Manager = mockk<GigaAmModelManager>(relaxed = true)
+        every { v3Manager.spec } returns AsrModelSpec.GIGAAM_V3_RU
+        every { v4Manager.spec } returns AsrModelSpec.GIGAAM_V4_RU_EN
+        every { v3Manager.isModelReady() } returns false
+        every { v3Manager.isReady() } returns false
+        every { v4Manager.isModelReady() } returns false
+        every { v4Manager.isReady() } returns false
+
+        val holder = buildHolder(
+            gigaAm = v3Manager,
+            asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Manager else v3Manager },
+        )
+        advanceUntilIdle()
+
+        holder.migrateRussianAsr()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { v4Manager.download(any()) }
+        coVerify(exactly = 0) { v3Manager.download(any()) }
+        coVerify(exactly = 0) { v3Manager.delete() }
+    }
+
+    @Test
+    fun `migrateRussianAsr deletes leftover v3 without downloading when v4 is already ready`() = runTest {
+        val v3Manager = mockk<GigaAmModelManager>(relaxed = true)
+        val v4Manager = mockk<GigaAmModelManager>(relaxed = true)
+        var v3ModelReady = true
+        val vadReady = true
+        every { v3Manager.spec } returns AsrModelSpec.GIGAAM_V3_RU
+        every { v4Manager.spec } returns AsrModelSpec.GIGAAM_V4_RU_EN
+        every { v3Manager.isModelReady() } answers { v3ModelReady }
+        every { v3Manager.isVadReady() } returns vadReady
+        every { v3Manager.isReady() } answers { v3ModelReady && vadReady }
+        every { v4Manager.isModelReady() } returns true
+        every { v4Manager.isVadReady() } returns vadReady
+        every { v4Manager.isReady() } returns true
+        coEvery { v3Manager.delete() } coAnswers { v3ModelReady = false }
+
+        val holder = buildHolder(
+            gigaAm = v3Manager,
+            asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Manager else v3Manager },
+        )
+        advanceUntilIdle()
+
+        holder.migrateRussianAsr()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { v4Manager.download(any()) }
+        coVerify(exactly = 1) { v3Manager.delete() }
+        coVerify(exactly = 0) { v3Manager.deleteVad() }
+        coVerify(exactly = 0) { v4Manager.deleteVad() }
+        val state = holder.state.value
+        assertTrue(AsrModelSpec.GIGAAM_V4_RU_EN.id in state.asrReady)
+        assertFalse(AsrModelSpec.GIGAAM_V3_RU.id in state.asrReady)
     }
 }

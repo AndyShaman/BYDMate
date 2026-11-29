@@ -11,8 +11,22 @@ import org.junit.Test
 class LanguageNeedsTest {
 
     @Test
-    fun `RU checks v3 recognition model and VAD when offline voice is ready`() {
+    fun `RU accepts v4 or legacy v3 recognition model and checks VAD when offline voice is ready`() {
         val v3 = AsrModelSpec.GIGAAM_V3_RU.id
+        val v4 = AsrModelSpec.GIGAAM_V4_RU_EN.id
+        assertEquals(
+            emptyList<LanguageNeed>(),
+            languageNeeds(
+                language = VoiceLanguage.RU,
+                openRouterKeySet = false,
+                asrReady = setOf(v4),
+                vadReady = true,
+                ttsSource = TtsRouter.OFFLINE,
+                ttsVoice = "dmitri",
+                ttsReady = setOf("dmitri"),
+            ),
+        )
+
         assertEquals(
             emptyList<LanguageNeed>(),
             languageNeeds(
@@ -45,6 +59,19 @@ class LanguageNeedsTest {
                 language = VoiceLanguage.RU,
                 openRouterKeySet = false,
                 asrReady = setOf(v3),
+                vadReady = false,
+                ttsSource = TtsRouter.OFFLINE,
+                ttsVoice = "dmitri",
+                ttsReady = setOf("dmitri"),
+            ),
+        )
+
+        assertEquals(
+            listOf(LanguageNeed.SPEECH_DETECTOR),
+            languageNeeds(
+                language = VoiceLanguage.RU,
+                openRouterKeySet = false,
+                asrReady = setOf(v4),
                 vadReady = false,
                 ttsSource = TtsRouter.OFFLINE,
                 ttsVoice = "dmitri",

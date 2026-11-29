@@ -36,8 +36,8 @@ class AsrModelSpecTest {
     }
 
     @Test
-    fun `forLanguage maps RU to v3, EN to v4, and online languages to null`() {
-        assertEquals(AsrModelSpec.GIGAAM_V3_RU, AsrModelSpec.forLanguage(VoiceLanguage.RU))
+    fun `forLanguage maps RU and EN to v4, and online languages to null`() {
+        assertEquals(AsrModelSpec.GIGAAM_V4_RU_EN, AsrModelSpec.forLanguage(VoiceLanguage.RU))
         assertEquals(AsrModelSpec.GIGAAM_V4_RU_EN, AsrModelSpec.forLanguage(VoiceLanguage.EN))
         listOf(
             VoiceLanguage.PL,
