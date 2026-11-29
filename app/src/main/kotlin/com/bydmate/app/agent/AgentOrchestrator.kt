@@ -165,7 +165,7 @@ class AgentOrchestrator @Inject constructor(
 
     /** Disabled or Error when the agent may not run a turn at all; null when it may. */
     private suspend fun notReady(): AgentResult? = when {
-        !settingsRepository.isAgentEnabled() -> AgentResult.Disabled
+        !settingsRepository.isAgentEnabled() && identity().language.offline -> AgentResult.Disabled
         !backend.isConfigured() -> AgentResult.Error(NOT_CONFIGURED_TEXT)
         else -> null
     }

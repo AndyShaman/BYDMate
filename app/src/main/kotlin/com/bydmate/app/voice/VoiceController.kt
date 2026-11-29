@@ -453,7 +453,10 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                             heardSpeech = true
                             lastEventMs = System.currentTimeMillis()
                             lastTickSilentMs = 0L
-                            silentMs = 0L
+                            // Online-only cloud sessions can emit SpeechStart on noise segments
+                            // that transcribe to empty text; only a non-empty Utterance resets
+                            // their silence auto-stop countdown.
+                            if (agentIdentity().language.offline) silentMs = 0L
                             // The live VAD now detects speech while a routing child is in
                             // flight; clobbering Thinking here would violate the busy-drop
                             // contract (no state change while an utterance is being routed).
@@ -496,6 +499,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                         }
                         is ContinuousAsrEvent.Utterance -> {
                             utterances++
+                            if (ev.text.isNotBlank()) silentMs = 0L
                             val decodeMs = System.currentTimeMillis() - lastEventMs
                             if (processingUtterance) {
                                 if (AgentNameMatcher.matches(ev.text, agentIdentity().name)) {
@@ -986,7 +990,12 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             record(nluEntry(transcript, decodeMs, label, VoiceJournalEntry.Outcome.BLOCKED)
                 .copy(reason = failure.reason, refusal = VoiceRefusal.DISPATCH_FAILED),
                 "NLU blocked: $what transcript=\"$transcript\" reason=${failure.reason}")
-            announce("Голос", "Услышал: «$transcript». Отказ: $shown", failure.plain ?: "Не получилось")
+            val spoken = if (agentIdentity().language == VoiceLanguage.RU) {
+                failure.plain ?: "Не получилось"
+            } else {
+                "Не получилось"
+            }
+            announce("Голос", "Услышал: «$transcript». Отказ: $shown", spoken)
         }
     }
 

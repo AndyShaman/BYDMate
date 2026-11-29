@@ -765,6 +765,15 @@ class TrackingService : Service(), LocationListener {
             }
         }
 
+        serviceScope.launch(Dispatchers.IO) {
+            openRouterSttClient.follow(
+                kotlinx.coroutines.flow.combine(
+                    settingsRepository.observeString(com.bydmate.app.data.repository.SettingsRepository.KEY_OPENROUTER_API_KEY),
+                    settingsRepository.observeString(com.bydmate.app.data.repository.SettingsRepository.KEY_OPENROUTER_MODEL),
+                ) { a, b -> a to b },
+            )
+        }
+
         // Pre-warm the GigaAM recognizer (Task 5): building it now, off the main thread, means
         // the first PTT's transcribe() doesn't pay the ~1.3 s cold model-load cost before the
         // mic starts recording (field defect: first words swallowed). Fire-and-forget, gated on
@@ -778,10 +787,6 @@ class TrackingService : Service(), LocationListener {
                 val spec = com.bydmate.app.voice.AsrModelSpec.forLanguage(voiceLang)
                 val selectedManager = spec?.let { asrModels.manager(it) }
                 val vadManager = asrModels.vadManager()
-                if (spec == null) {
-                    // Refresh OpenRouter availability off the main thread so cloudReady() is current before PTT.
-                    runCatching { openRouterSttClient.configured() }
-                }
                 // A tripped guard means the last ASR model loads did not finish: a corrupt .onnx
                 // aborting the process from native code (SIGABRT, no Java exception), or just a
                 // process kill mid-load. The files are checked against their known-good hashes

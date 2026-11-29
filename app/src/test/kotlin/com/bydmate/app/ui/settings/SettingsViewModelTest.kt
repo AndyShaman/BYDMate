@@ -3066,7 +3066,7 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `setVoiceLanguage to online-only turns agent on while English leaves agent state untouched`() = runTest {
+    fun `setVoiceLanguage to online-only turns agent on and back to English turns it off again`() = runTest {
         val prefs = voicePrefs()
         prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
 
@@ -3085,10 +3085,11 @@ class SettingsViewModelTest {
         assertTrue(vmOff.uiState.value.agentEnabled)
         assertEquals("true", settingsDao.map[SettingsRepository.KEY_AGENT_ENABLED])
 
+        // The agent came on only because of the online language: back to English it goes off again.
         vmOff.setVoiceLanguage("en")
         testDispatcher.scheduler.advanceUntilIdle()
-        assertTrue(vmOff.uiState.value.agentEnabled)
-        assertEquals("true", settingsDao.map[SettingsRepository.KEY_AGENT_ENABLED])
+        assertFalse(vmOff.uiState.value.agentEnabled)
+        assertEquals("false", settingsDao.map[SettingsRepository.KEY_AGENT_ENABLED])
     }
 
     @Test

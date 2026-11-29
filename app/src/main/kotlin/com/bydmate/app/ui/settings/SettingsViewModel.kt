@@ -90,6 +90,7 @@ import com.bydmate.app.voice.VoiceModelDownloads
 import com.bydmate.app.voice.VoiceSamples
 import com.bydmate.app.voice.online.OnlineVoiceCatalog
 import com.bydmate.app.voice.online.TtsRouter
+import com.bydmate.app.voice.online.effectiveTtsSource
 import java.io.File
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
@@ -1671,12 +1672,24 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
 
     fun downloadAsrModel(spec: AsrModelSpec) = voiceModelDownloads.downloadAsr(spec)
 
+    fun downloadLanguageAsrModel() {
+        val spec = AsrModelSpec.forLanguage(VoiceLanguage.fromCode(_uiState.value.voiceLanguage)) ?: return
+        voiceModelDownloads.downloadAsr(spec)
+    }
+
+    fun deleteLanguageAsrModel() {
+        val spec = AsrModelSpec.forLanguage(VoiceLanguage.fromCode(_uiState.value.voiceLanguage)) ?: return
+        voiceModelDownloads.deleteAsr(spec)
+    }
+
     fun downloadVad() = voiceModelDownloads.downloadVad()
 
     // --- Voice agent (hidden) ---
 
     override fun setAgentEnabled(enabled: Boolean) {
         if (!enabled && _uiState.value.agentLocked) return
+        appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
+            .edit().remove(PREF_AGENT_ON_FOR_LANGUAGE).apply()
         _uiState.update { it.copy(agentEnabled = enabled) }
         viewModelScope.launch { settingsRepository.setAgentEnabled(enabled) }
     }
@@ -1725,13 +1738,25 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     override fun setVoiceLanguage(code: String) {
         val target = VoiceLanguage.fromCode(code)
         val previous = VoiceLanguage.fromCode(_uiState.value.voiceLanguage)
-        appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
-            .edit().putString(VoiceLanguage.PREF_KEY, target.code).apply()
-        if (!target.offline && !_uiState.value.agentEnabled) {
-            setAgentEnabled(true)
+        val prefs = appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        prefs.edit().putString(VoiceLanguage.PREF_KEY, target.code).apply()
+        val turningOnForLanguage = !target.offline && !_uiState.value.agentEnabled
+        val turningOffAfterLanguage = target.offline && prefs.getBoolean(PREF_AGENT_ON_FOR_LANGUAGE, false)
+        if (target == previous) {
+            if (turningOnForLanguage) {
+                setAgentEnabled(true)
+                prefs.edit().putBoolean(PREF_AGENT_ON_FOR_LANGUAGE, true).apply()
+            }
+            return
         }
-        if (target == previous) return
         _uiState.update { it.copy(voiceLanguage = target.code) }
+        if (turningOnForLanguage) {
+            setAgentEnabled(true)
+            prefs.edit().putBoolean(PREF_AGENT_ON_FOR_LANGUAGE, true).apply()
+        } else if (turningOffAfterLanguage) {
+            // Update voiceLanguage before setAgentEnabled(false) so agentLocked reflects the new offline language.
+            setAgentEnabled(false)
+        }
         reconcileVoiceForLanguage(target)
     }
 
@@ -1765,20 +1790,11 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         gender: TtsGender,
         language: VoiceLanguage,
         effectiveVoice: com.bydmate.app.voice.TtsVoice,
-    ): String = when (state.ttsSource) {
-        MINIMAX_SOURCE -> if (language != VoiceLanguage.RU) OnlineVoiceCatalog.GEMINI else state.ttsSource
-        OnlineVoiceCatalog.SEED ->
-            if (OnlineVoiceCatalog.voices(OnlineVoiceCatalog.SEED, gender, language).isEmpty()) {
-                OnlineVoiceCatalog.GEMINI
-            } else {
-                state.ttsSource
-            }
-        TtsRouter.OFFLINE -> {
-            val offlineUsable = effectiveVoice.speaks(language) && effectiveVoice.id in state.ttsReadyVoices
-            if (!offlineUsable && state.openRouterApiKey.isNotBlank()) OnlineVoiceCatalog.GEMINI
-            else state.ttsSource
-        }
-        else -> state.ttsSource
+    ): String {
+        val effective = effectiveTtsSource(state.ttsSource, gender, language)
+        if (effective != TtsRouter.OFFLINE) return effective
+        val offlineUsable = effectiveVoice.speaks(language) && effectiveVoice.id in state.ttsReadyVoices
+        return if (!offlineUsable && state.openRouterApiKey.isNotBlank()) OnlineVoiceCatalog.GEMINI else effective
     }
 
     /**
@@ -1857,6 +1873,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             "Проверка связи. Вызови инструмент get_vehicle_state и ответь одним коротким " +
                 "предложением: какой заряд батареи."
         private const val MINIMAX_SOURCE = "minimax"
+        private const val PREF_AGENT_ON_FOR_LANGUAGE = "agent_on_for_language"
         /** Telegram bind code: six digits. */
         private const val BIND_CODE_MIN = 100_000
         private const val BIND_CODE_SPAN = 900_000

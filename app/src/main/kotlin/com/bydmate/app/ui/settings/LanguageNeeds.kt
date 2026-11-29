@@ -5,6 +5,7 @@ package com.bydmate.app.ui.settings
 import com.bydmate.app.voice.AsrModelSpec
 import com.bydmate.app.voice.TtsVoiceCatalog
 import com.bydmate.app.voice.VoiceLanguage
+import com.bydmate.app.voice.online.OnlineVoiceCatalog
 import com.bydmate.app.voice.online.TtsRouter
 
 /** What is still missing on disk or in settings for the selected assistant language to work. */
@@ -33,12 +34,13 @@ fun languageNeeds(
         // ASR model download bundles VAD, so ask for VAD alone only when no ASR model download is pending.
         add(LanguageNeed.SPEECH_DETECTOR)
     }
-    if (!language.offline && !openRouterKeySet) {
+    val needsOpenRouterForTts = ttsSource == OnlineVoiceCatalog.GEMINI || ttsSource == OnlineVoiceCatalog.SEED
+    if ((!language.offline || needsOpenRouterForTts) && !openRouterKeySet) {
         add(LanguageNeed.OPENROUTER_KEY)
     }
-    if (ttsSource == TtsRouter.OFFLINE) {
+    if (ttsSource == TtsRouter.OFFLINE && TtsVoiceCatalog.ALL.any { it.speaks(language) }) {
         val voice = TtsVoiceCatalog.byId(ttsVoice)
-        if (voice.speaks(language) && voice.id !in ttsReady) {
+        if (!voice.speaks(language) || voice.id !in ttsReady) {
             add(LanguageNeed.VOICE)
         }
     }

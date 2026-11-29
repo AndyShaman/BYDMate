@@ -1383,7 +1383,7 @@
     <string name="voice_listening">Слушаю</string>
     <string name="voice_thinking">Думаю</string>
     <string name="voice_error_model_missing">Голосовая модель не загружена. Скачайте её в Настройках, раздел Помощник.</string>
-    <string name="voice_error_cloud_stt_missing">Распознавание речи на этом языке работает через ключ OpenRouter. Добавьте ключ в Настройках, раздел Помощник.</string>
+    <string name="voice_error_cloud_stt_missing">Для распознавания речи на этом языке нужны ключ OpenRouter и детектор речи. Откройте страницу «Язык» в Настройках, раздел Помощник.</string>
     <string name="voice_block_park_required">Требуется паркинг</string>
 
     <!-- GigaAM v3: free-form Russian speech recognition (offline) -->

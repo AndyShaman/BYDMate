@@ -1379,7 +1379,7 @@
     <string name="voice_listening">Слухаю</string>
     <string name="voice_thinking">Думаю</string>
     <string name="voice_error_model_missing">Галасавая мадэль не загружана. Спампуйце яе ў Наладах, раздзел Памочнік.</string>
-    <string name="voice_error_cloud_stt_missing">Распазнаванне маўлення на гэтай мове працуе праз ключ OpenRouter. Дадайце ключ у Наладах, раздзел Памочнік.</string>
+    <string name="voice_error_cloud_stt_missing">Для распазнавання маўлення на гэтай мове патрэбны ключ OpenRouter і дэтэктар маўлення. Адкрыйце старонку «Мова» ў Наладах, раздзел Памочнік.</string>
     <string name="voice_block_park_required">Патрэбны паркінг</string>
 
     <!-- GigaAM v3: free-form Russian speech recognition (offline) -->

@@ -929,26 +929,24 @@ class SherpaTtsEngine(
         internal fun dataDirFor(engine: TtsVoiceEngine, modelDir: String): String =
             if (engine == TtsVoiceEngine.PIPER) "$modelDir/espeak-ng-data" else ""
 
-        /** Dictionary stress marking is Russian-only and engine-specific: VITS_MULTI needs '+',
-         *  Supertonic needs uppercase stressed vowels because its char model speaks '+' /
-         *  combining accents literally, and PIPER must stay untouched because espeak-ng predicts
-         *  stress itself. Pure so the routing seam is unit-testable without JNI. */
+        /** Dictionary stress marking is Russian-only and VITS_MULTI-only: VITS_MULTI needs '+',
+         *  while Supertonic and PIPER stay untouched. Pure so the routing seam is unit-testable
+         *  without JNI. */
         internal fun textForSynthesis(
             engine: TtsVoiceEngine,
             text: String,
             mark: (String, RuStressMarker.Style) -> String,
             language: VoiceLanguage = VoiceLanguage.RU,
-        ): String = when {
-            language != VoiceLanguage.RU -> text
-            engine == TtsVoiceEngine.VITS_MULTI -> mark(text, RuStressMarker.Style.PLUS)
-            engine == TtsVoiceEngine.SUPERTONIC -> mark(text, RuStressMarker.Style.UPPERCASE)
-            else -> text
+        ): String = if (language == VoiceLanguage.RU && engine == TtsVoiceEngine.VITS_MULTI) {
+            mark(text, RuStressMarker.Style.PLUS)
+        } else {
+            text
         }
 
-        /** Extra GenerationConfig params passed to Supertonic for non-Russian synthesis; null
-         *  means keep the legacy generateWithCallback path unchanged. */
+        /** Extra GenerationConfig params passed to Supertonic (including Russian); null for
+         *  VITS_MULTI and PIPER. */
         internal fun generationExtra(engine: TtsVoiceEngine, language: VoiceLanguage): Map<String, String>? {
-            if (engine != TtsVoiceEngine.SUPERTONIC || language == VoiceLanguage.RU) return null
+            if (engine != TtsVoiceEngine.SUPERTONIC) return null
             val lang = language.supertonicLang ?: return null
             return mapOf("lang" to lang)
         }

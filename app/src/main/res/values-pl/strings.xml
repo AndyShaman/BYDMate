@@ -1379,7 +1379,7 @@
     <string name="voice_listening">Słucham</string>
     <string name="voice_thinking">Myślę</string>
     <string name="voice_error_model_missing">Model głosowy nie jest pobrany. Pobierz go w Ustawieniach, sekcja Asystent.</string>
-    <string name="voice_error_cloud_stt_missing">Rozpoznawanie mowy w tym języku działa z kluczem OpenRouter. Dodaj klucz w Ustawieniach, sekcja Asystent.</string>
+    <string name="voice_error_cloud_stt_missing">Rozpoznawanie mowy w tym języku wymaga klucza OpenRouter i detektora mowy. Otwórz stronę „Język” w Ustawieniach, sekcja Asystent.</string>
     <string name="voice_block_park_required">Wymagany parking</string>
 
     <!-- GigaAM v3: free-form Russian speech recognition (offline) -->

@@ -4,15 +4,22 @@ import com.bydmate.app.agent.LlmConnectionResolver
 import com.bydmate.app.voice.VoiceLanguage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONObject
 import java.io.IOException
 import java.util.Base64
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * OpenRouter speech-to-text client (`POST <baseUrl>/audio/transcriptions`) for online voice
@@ -36,6 +43,13 @@ class OpenRouterSttClient(
         (connections.get(LlmConnectionResolver.ID_OPENROUTER) != null).also {
             lastKnownConfigured = it
         }
+
+    /** Recomputes [lastKnownConfigured] via [configured] on every emission of [changes]. */
+    suspend fun follow(changes: Flow<*>) {
+        changes.collect {
+            runCatching { configured() }.onFailure { if (it is CancellationException) throw it }
+        }
+    }
 
     suspend fun transcribe(
         samples: FloatArray,
@@ -67,25 +81,46 @@ class OpenRouterSttClient(
                 .addHeader("Authorization", "Bearer ${connection.apiKey}")
                 .post(payload.toString().toRequestBody(JSON_MEDIA))
                 .build()
-            sttHttp.newCall(request).execute().use { resp ->
-                val rawBody = runCatching { resp.body?.string() }.getOrNull().orEmpty()
-                if (!resp.isSuccessful) {
-                    val snippet = rawBody.take(MAX_ERROR_CHARS).trim()
-                    throw IOException(
-                        if (snippet.isEmpty()) "OpenRouter STT HTTP ${resp.code}"
-                        else "OpenRouter STT HTTP ${resp.code}: $snippet",
-                    )
-                }
-                val json = JSONObject(rawBody)
-                if (json.isNull("text")) "" else json.optString("text", "").trim()
-            }
+            val rawBody = executeCancellable(request)
+            val json = JSONObject(rawBody)
+            if (json.isNull("text")) "" else json.optString("text", "").trim()
         }.onFailure { if (it is CancellationException) throw it }
     }
+
+    /**
+     * Executes [request] via [Call.enqueue] and reads the body while the cancellation handler is
+     * still registered, so cancelling the coroutine aborts both header wait and slow body reads.
+     */
+    private suspend fun executeCancellable(request: Request): String =
+        suspendCancellableCoroutine { cont ->
+            val call = sttHttp.newCall(request)
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) cont.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val outcome = runCatching {
+                        response.use { resp ->
+                            if (!resp.isSuccessful) {
+                                throw IOException("OpenRouter STT HTTP ${resp.code}")
+                            }
+                            resp.body?.string().orEmpty()
+                        }
+                    }
+                    if (!cont.isActive) return
+                    outcome.fold(
+                        onSuccess = { cont.resume(it) },
+                        onFailure = { cont.resumeWithException(it) },
+                    )
+                }
+            })
+        }
 
     companion object {
         const val STT_MODEL = "google/gemini-3.5-transcribe"
         private const val CALL_TIMEOUT_SEC = 10L
-        private const val MAX_ERROR_CHARS = 500
         private val JSON_MEDIA = "application/json".toMediaType()
     }
 }

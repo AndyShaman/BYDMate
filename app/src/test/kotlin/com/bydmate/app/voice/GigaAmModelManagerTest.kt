@@ -33,6 +33,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
+@Suppress("LargeClass") // one manager, many disk and download sequences
 class GigaAmModelManagerTest {
 
     @get:Rule val tmp = TemporaryFolder()

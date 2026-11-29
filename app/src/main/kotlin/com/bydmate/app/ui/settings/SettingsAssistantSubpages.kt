@@ -611,8 +611,11 @@ internal fun AssistantMorePage(
     AssistantBackRow(onBack = onBack)
     SectionHeader(text = stringResource(R.string.settings_assistant_more_title))
 
-    SectionHeader(text = stringResource(R.string.settings_asr_gigaam_title))
-    GigaAmModelCard(state = state, viewModel = viewModel)
+    val asrSpec = AsrModelSpec.forLanguage(VoiceLanguage.fromCode(state.voiceLanguage))
+    if (asrSpec != null) {
+        SectionHeader(text = stringResource(R.string.settings_asr_gigaam_title))
+        GigaAmModelCard(spec = asrSpec, state = state, viewModel = viewModel)
+    }
 
     Card(
         shape = RoundedCornerShape(12.dp),
@@ -662,21 +665,28 @@ internal fun AssistantMorePage(
 }
 
 @Composable
-private fun GigaAmModelCard(state: SettingsUiState, viewModel: SettingsViewModel) {
+private fun GigaAmModelCard(spec: AsrModelSpec, state: SettingsUiState, viewModel: SettingsViewModel) {
+    val isV3 = spec == AsrModelSpec.GIGAAM_V3_RU
+    val ready = if (isV3) state.gigaAmModelReady else spec.id in state.asrReady
+    val progress = if (isV3) state.gigaAmDownloadProgress else state.asrDownloadProgress[spec.id] ?: -1
+    val phase = if (isV3) state.gigaAmDownloadPhase else state.asrDownloadPhase[spec.id]
+    val failed = if (isV3) state.gigaAmDownloadFailed else spec.id in state.asrDownloadFailed
+    val shortfall = if (isV3) state.gigaAmSpaceShortfall else state.asrSpaceShortfall[spec.id]
+    val title = if (isV3) "GigaAM" else "GigaAM v4"
+    val sizeLabel = if (isV3) GigaAmModelManager.MODEL_SIZE_LABEL else "${spec.sizeMb} MB"
     Card(
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp)) {
-            val gigaAmDownloading = state.gigaAmDownloadProgress >= 0
-            if (gigaAmDownloading) {
-                val phaseLabel = when (state.gigaAmDownloadPhase) {
+            if (progress >= 0) {
+                val phaseLabel = when (phase) {
                     GigaAmModelManager.Phase.UNPACK -> R.string.settings_voice_model_unpacking
                     else -> R.string.settings_voice_model_downloading
                 }
                 Text(
-                    stringResource(phaseLabel, state.gigaAmDownloadProgress),
+                    stringResource(phaseLabel, progress),
                     color = TextSecondary,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(vertical = 8.dp),
@@ -687,20 +697,19 @@ private fun GigaAmModelCard(state: SettingsUiState, viewModel: SettingsViewModel
                 )
             } else {
                 SettingStatusRow(
-                    title = "GigaAM",
-                    ok = state.gigaAmModelReady,
+                    title = title,
+                    ok = ready,
                 )
                 SettingDivider()
-                if (state.gigaAmModelReady) {
+                if (ready) {
                     SettingActionRow(
                         title = stringResource(R.string.settings_asr_gigaam_ready),
                         buttonLabel = stringResource(R.string.settings_asr_gigaam_delete),
-                        onClick = { viewModel.deleteGigaAmModel() },
+                        onClick = { viewModel.deleteLanguageAsrModel() },
                         style = SettingButtonStyle.Warning,
                     )
                 } else {
-                    if (state.gigaAmDownloadFailed) {
-                        val shortfall = state.gigaAmSpaceShortfall
+                    if (failed) {
                         Text(
                             if (shortfall != null) {
                                 stringResource(
@@ -717,12 +726,9 @@ private fun GigaAmModelCard(state: SettingsUiState, viewModel: SettingsViewModel
                         )
                     }
                     SettingActionRow(
-                        title = "GigaAM",
-                        buttonLabel = stringResource(
-                            R.string.settings_asr_gigaam_download,
-                            GigaAmModelManager.MODEL_SIZE_LABEL,
-                        ),
-                        onClick = { viewModel.downloadGigaAmModel() },
+                        title = title,
+                        buttonLabel = stringResource(R.string.settings_asr_gigaam_download, sizeLabel),
+                        onClick = { viewModel.downloadLanguageAsrModel() },
                         style = SettingButtonStyle.Primary,
                     )
                 }

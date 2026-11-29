@@ -1,16 +1,21 @@
 package com.bydmate.app.ui.restore
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bydmate.app.data.backup.PostRestoreCheck
 import com.bydmate.app.data.backup.PostRestoreReport
 import com.bydmate.app.ui.settings.SpaceShortfall
+import com.bydmate.app.voice.AsrModels
 import com.bydmate.app.voice.ContinuousAsr
 import com.bydmate.app.voice.GigaAmModelManager
 import com.bydmate.app.voice.RuStressMarker
 import com.bydmate.app.voice.TtsModelManager
 import com.bydmate.app.voice.TtsVoiceCatalog
+import com.bydmate.app.voice.VoiceLanguage
+import com.bydmate.app.voice.downloadRecognitionFor
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,8 +35,9 @@ data class PostRestoreDownload(
 /** Glue between [PostRestoreCheck] and the dialog in MainActivity. */
 @HiltViewModel
 class PostRestoreViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val check: PostRestoreCheck,
-    private val gigaAmModelManager: GigaAmModelManager,
+    private val asrModels: AsrModels,
     private val ttsModelManager: TtsModelManager,
     private val ruStressMarker: RuStressMarker,
     private val continuousAsr: ContinuousAsr,
@@ -51,12 +57,14 @@ class PostRestoreViewModel @Inject constructor(
 
     fun dismiss() = check.dismiss()
 
-    /** Same manager call and follow-up as the Settings screen's GigaAM download. */
+    /** Downloads the recognition model (or VAD for online-only languages) matching the active voice language. */
     fun downloadAsr() {
         if (_asr.value.percent != null) return
+        val voice = appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        val language = VoiceLanguage.fromCode(voice.getString(VoiceLanguage.PREF_KEY, null))
         _asr.value = PostRestoreDownload(percent = 0)
         viewModelScope.launch {
-            val result = gigaAmModelManager.download { phase, pct ->
+            val result = downloadRecognitionFor(language, asrModels) { phase, pct ->
                 _asr.value = PostRestoreDownload(percent = pct, unpacking = phase == GigaAmModelManager.Phase.UNPACK)
             }
             _asr.value = PostRestoreDownload(

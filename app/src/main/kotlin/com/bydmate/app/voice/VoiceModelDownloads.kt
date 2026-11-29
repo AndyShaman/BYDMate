@@ -115,6 +115,9 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
         refresh()
     }
 
+    private fun readAsrReady(): Set<String> =
+        AsrModelSpec.ALL.filter { asrManager(it).isReady() }.map { it.id }.toSet()
+
     /** Re-reads on-disk readiness from the managers without clearing progress of downloads in flight. */
     fun refresh() {
         scope.launch {
@@ -122,7 +125,7 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
             val ttsReady = TtsVoiceCatalog.ALL.filter { tts.isReady(it) }.map { it.id }.toSet()
             val gigaAmReady = gigaAm.isReady()
             val vadReady = gigaAm.isVadReady()
-            val asrReady = AsrModelSpec.ALL.filter { asrManager(it).isReady() }.map { it.id }.toSet()
+            val asrReady = readAsrReady()
             synchronized(jobsLock) {
                 if (stateGen != genBefore) return@launch
                 _state.update {
@@ -258,6 +261,8 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
                     }
                     coroutineContext.ensureActive()
                     val ready = gigaAm.isVadReady()
+                    val refreshedAsrReady = if (result.isSuccess) readAsrReady() else null
+                    val refreshedGigaAmReady = if (result.isSuccess) gigaAm.isReady() else null
                     val err = result.exceptionOrNull()
                     if (err == null) Log.i(TAG, "download ok: vad")
                     else Log.w(TAG, "download failed: vad (${err.javaClass.simpleName})")
@@ -265,7 +270,15 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
                         if (vadJob !== me) return@launch
                         vadJob = null
                         stateGen++
-                        _state.update { it.copy(vadReady = ready, vadProgress = -1, vadFailure = err) }
+                        _state.update {
+                            it.copy(
+                                vadReady = ready,
+                                vadProgress = -1,
+                                vadFailure = err,
+                                gigaAmReady = refreshedGigaAmReady ?: it.gigaAmReady,
+                                asrReady = refreshedAsrReady ?: it.asrReady,
+                            )
+                        }
                     }
                     if (result.isSuccess) scope.launch { runCatching { continuousAsr.warmUp() } }
                 } finally {
@@ -292,6 +305,8 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
                     coroutineContext.ensureActive()
                     val ready = manager.isReady()
                     val vadReady = gigaAm.isVadReady() || manager.isVadReady()
+                    val refreshedAsrReady = if (result.isSuccess) readAsrReady() else null
+                    val refreshedGigaAmReady = if (result.isSuccess) gigaAm.isReady() else null
                     val err = result.exceptionOrNull()
                     if (err == null) Log.i(TAG, "download ok: asr/${spec.id}")
                     else Log.w(TAG, "download failed: asr/${spec.id} (${err.javaClass.simpleName})")
@@ -299,7 +314,14 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
                         if (asrJobs[spec.id] !== me) return@launch
                         asrJobs.remove(spec.id)
                         stateGen++
-                        _state.update { it.withAsrFinish(spec.id, isV3, ready, vadReady, err) }
+                        _state.update {
+                            val finished = it.withAsrFinish(spec.id, isV3, ready, vadReady, err)
+                            if (refreshedAsrReady != null && refreshedGigaAmReady != null) {
+                                finished.copy(asrReady = refreshedAsrReady, gigaAmReady = refreshedGigaAmReady)
+                            } else {
+                                finished
+                            }
+                        }
                     }
                     if (result.isSuccess) scope.launch { runCatching { continuousAsr.warmUp() } }
                 } finally {

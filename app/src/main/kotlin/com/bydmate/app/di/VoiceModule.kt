@@ -21,6 +21,7 @@ import com.bydmate.app.voice.online.OnlineVoiceCatalog
 import com.bydmate.app.voice.online.OpenRouterSttClient
 import com.bydmate.app.voice.online.OpenRouterTtsBackend
 import com.bydmate.app.voice.online.TtsRouter
+import com.bydmate.app.voice.online.effectiveTtsSource
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -164,11 +165,15 @@ object VoiceModule {
             delegate = offline,
             backends = buildOnlineBackends(prefs, http, connections, settings),
             selectedSource = {
-                val stored = prefs().getString("tts_source", TtsRouter.OFFLINE) ?: TtsRouter.OFFLINE
-                migrateLegacyTtsSource(stored) { newVal ->
+                val p = prefs()
+                val stored = p.getString("tts_source", TtsRouter.OFFLINE) ?: TtsRouter.OFFLINE
+                val migrated = migrateLegacyTtsSource(stored) { newVal ->
                     Log.i("VoiceModule", "legacy tts_source 'openai' migrated to offline")
-                    prefs().edit().putString("tts_source", newVal).apply()
+                    p.edit().putString("tts_source", newVal).apply()
                 }
+                val gender = if (p.getString("agent_gender", "m") == "f") TtsGender.FEMALE else TtsGender.MALE
+                val lang = VoiceLanguage.fromCode(p.getString(VoiceLanguage.PREF_KEY, null))
+                effectiveTtsSource(migrated, gender, lang)
             },
             selectedGender = { if (prefs().getString("agent_gender", "m") == "f") TtsGender.FEMALE else TtsGender.MALE },
             precachePhrases = {

@@ -1,12 +1,17 @@
 package com.bydmate.app.voice
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.takeWhile
+import java.util.Collections
+import java.util.IdentityHashMap
 
 /**
  * Routes [ContinuousAsr] calls to the engine matching the active [VoiceLanguage]'s [AsrModelSpec]
  * (or the shared cloud engine when `forLanguage` returns null). Caches one engine per spec and
- * releases the previous engine once whenever the resolved spec changes, so only one offline
- * recognizer stays resident in native memory.
+ * releases the previous engine once whenever the resolved spec changes, deferring release while
+ * any [transcribe] session is still collecting on that engine.
  */
 class LanguageRoutedAsr(
     private val language: () -> VoiceLanguage,
@@ -15,23 +20,54 @@ class LanguageRoutedAsr(
 
     private val lock = Any()
     private val engines = mutableMapOf<AsrModelSpec?, ContinuousAsr>()
+    private val inFlight = IdentityHashMap<ContinuousAsr, Int>()
+    private val pendingRelease: MutableSet<ContinuousAsr> = Collections.newSetFromMap(IdentityHashMap())
     private var activeSpec: AsrModelSpec? = null
     private var hasActive = false
 
-    private fun current(): ContinuousAsr {
+    private fun acquireCurrent(retainSession: Boolean = false): Pair<AsrModelSpec?, ContinuousAsr> {
         val spec = AsrModelSpec.forLanguage(language())
-        var previous: ContinuousAsr? = null
+        var releaseNow: ContinuousAsr? = null
         val next = synchronized(lock) {
+            val nextEngine = engines.getOrPut(spec) { engineFor(spec) }
+            // Re-selecting an engine before its deferred release cancels that release.
+            pendingRelease.remove(nextEngine)
             if (hasActive && activeSpec != spec) {
-                previous = engines[activeSpec]
+                val prevEngine = engines[activeSpec]
+                if (prevEngine != null && prevEngine !== nextEngine) {
+                    if ((inFlight[prevEngine] ?: 0) > 0) {
+                        pendingRelease += prevEngine
+                    } else {
+                        releaseNow = prevEngine
+                    }
+                }
             }
             activeSpec = spec
             hasActive = true
-            engines.getOrPut(spec) { engineFor(spec) }
+            if (retainSession) {
+                inFlight[nextEngine] = (inFlight[nextEngine] ?: 0) + 1
+            }
+            nextEngine
         }
-        previous?.release()
-        return next
+        releaseNow?.release()
+        return spec to next
     }
+
+    private fun finishSession(engine: ContinuousAsr) {
+        val shouldRelease = synchronized(lock) {
+            val remaining = (inFlight[engine] ?: 1) - 1
+            if (remaining <= 0) {
+                inFlight.remove(engine)
+                pendingRelease.remove(engine)
+            } else {
+                inFlight[engine] = remaining
+                false
+            }
+        }
+        if (shouldRelease) engine.release()
+    }
+
+    private fun current(): ContinuousAsr = acquireCurrent().second
 
     override fun isReady(): Boolean = current().isReady()
 
@@ -41,14 +77,30 @@ class LanguageRoutedAsr(
 
     override fun warmUp() = current().warmUp()
 
-    override fun transcribe(pcm: Flow<ShortArray>): Flow<ContinuousAsrEvent> = current().transcribe(pcm)
+    override fun transcribe(pcm: Flow<ShortArray>): Flow<ContinuousAsrEvent> = flow {
+        val (boundSpec, engine) = acquireCurrent(retainSession = true)
+        try {
+            val gatedPcm = pcm.takeWhile { AsrModelSpec.forLanguage(language()) == boundSpec }
+            emitAll(engine.transcribe(gatedPcm))
+        } finally {
+            finishSession(engine)
+        }
+    }
 
     override fun release() {
-        val toRelease = synchronized(lock) {
+        val releaseNow = mutableListOf<ContinuousAsr>()
+        synchronized(lock) {
             hasActive = false
             activeSpec = null
-            engines.values.toList()
+            for (engine in engines.values) {
+                if ((inFlight[engine] ?: 0) > 0) {
+                    pendingRelease += engine
+                } else {
+                    pendingRelease.remove(engine)
+                    releaseNow += engine
+                }
+            }
         }
-        toRelease.forEach { it.release() }
+        releaseNow.forEach { it.release() }
     }
 }

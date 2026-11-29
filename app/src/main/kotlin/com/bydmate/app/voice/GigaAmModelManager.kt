@@ -258,14 +258,31 @@ class GigaAmModelManager(
     suspend fun download(onProgress: (Phase, Int) -> Unit): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
+                val tmpVad = File(context.cacheDir, "silero_vad-${spec.dirName}.onnx.tmp")
+                tmpVad.delete()
+                // When the model dir is already complete and only the shared VAD is missing
+                // (e.g. after VAD-only recovery deleted a corrupt file), skip the archive and
+                // fetch only the VAD. When everything is already present, proceed with a full
+                // download so explicit repair/re-download still checks storage and keeps the
+                // existing model on failure.
+                if (isModelComplete(baseDir()) && !isVadReady()) {
+                    try {
+                        fetchAndPublishVad(tmpVad) { pct ->
+                            onProgress(Phase.VAD, UNPACK_END + (pct * (100 - UNPACK_END)) / 100)
+                        }
+                        onProgress(Phase.VAD, 100)
+                        ensureActive()
+                    } finally {
+                        tmpVad.delete()
+                    }
+                    return@runCatching
+                }
                 val tmpArchive = File(context.cacheDir, "${spec.dirName}.tar.bz2")
-                val tmpVad = File(context.cacheDir, "silero_vad.onnx.tmp")
                 // Leftovers of a run the car's power-off killed before `finally` ran: the
                 // archive in cacheDir and a half-written staging dir. They would count as
                 // occupied space in the precheck below and refuse every retry although
                 // freeing them is enough, with no delete button until a model is ready.
                 tmpArchive.delete()
-                tmpVad.delete()
                 diskMutex.withLock { stagingDir().deleteRecursively() }
                 // Precheck before the first byte: the peak need is the archive in cacheDir plus
                 // its same-size unpack in staging. Without this the run dies many minutes in,
@@ -306,7 +323,7 @@ class GigaAmModelManager(
     suspend fun downloadVad(onProgress: (Int) -> Unit = {}): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val tmpVad = File(context.cacheDir, "silero_vad.onnx.tmp")
+                val tmpVad = File(context.cacheDir, "silero_vad-${spec.dirName}-vad-only.onnx.tmp")
                 tmpVad.delete()
                 try {
                     fetchAndPublishVad(tmpVad, onProgress)

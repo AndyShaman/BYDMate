@@ -55,7 +55,7 @@ rule off: turn off|switch off|shut off|disable
 rule full: all way|completely|fully|full|max|maximum
 rule half: halfway|half way|half
 rule little: little|bit|little bit|slightly
-rule prep: to|at|by
+rule prep: to|at
 rule pct_word: percent
 list frac: [to] [1] quarter|[to] [1] third => 通风 ; [to] 3 quarters => 半开
 list pct1: 10..49 => 通风 ; 50..99 => 半开 ; 100 => 打开100
@@ -96,9 +96,8 @@ solo {win} <little> => {win}通风
 <ajar> {wins} [<little>] => {wins}通风
 <open> {wins} <little> => {wins}通风
 solo {wins} <little> => {wins}通风
-<on> vent mode => 车窗通风 + 天窗通风
-solo vent mode => 车窗通风 + 天窗通风
-<off> vent mode => 车窗关闭 + 天窗打开0
+solo [<on>] vent mode => 车窗通风 + 天窗通风
+solo <off> vent mode => 车窗关闭 + 天窗打开0
 
 # A share by number or fraction.
 <open> {win} [<prep>] {pct1} [<pct_word>] => {win}{pct1}
@@ -159,9 +158,9 @@ rule shade: sunshade|sunroof shade|shade
 
 rule heat_noun: heating|heat|heater
 rule cool_noun: ventilation|cooling
-list seat_pre: seat|my seat|driver seat|drivers seat|front left seat|left seat => 主驾 ;
+list seat_pre: seat|my seat|driver seat|drivers seat|front left seat|left seat|front seat => 主驾 ;
     passenger seat|passengers seat|front right seat|right seat => 副驾 ;
-    front seat|front seats|both seats|all seats => 主驾,副驾
+    front seats|both seats|all seats => 主驾,副驾
 list seat_for: driver seat|drivers seat|front left seat|left seat => 主驾 ;
     passenger seat|passengers seat|front right seat|right seat => 副驾 ;
     front seats|both seats|all seats => 主驾,副驾
@@ -194,7 +193,7 @@ solo {seat_pre} <cool_noun> {seat_lvl} => {seat_pre}座椅通风{seat_lvl}档
 rule wheel_heat: steering wheel (heating|heat|heater)|heated steering wheel
 <on> <wheel_heat> => 方向盘加热
 heat steering wheel => 方向盘加热
-<on> steering wheel and seat <heat_noun> => 方向盘加热 + 主驾座椅加热1档 + 副驾座椅加热1档
+<on> steering wheel and seat <heat_noun> => 方向盘加热 + 主驾座椅加热1档
 heat steering wheel and seats => 方向盘加热 + 主驾座椅加热1档 + 副驾座椅加热1档
 <off> <wheel_heat> => 关闭方向盘加热
 

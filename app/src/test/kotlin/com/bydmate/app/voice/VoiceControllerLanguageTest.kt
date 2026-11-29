@@ -39,6 +39,7 @@ class VoiceControllerLanguageTest {
         override fun transcribe(pcm: Flow<ShortArray>): Flow<ContinuousAsrEvent> = events
     }
 
+    @Suppress("LongParameterList") // test rig: one field per collaborator the cases inspect
     private class Rig(
         val controller: VoiceController,
         val asr: FakeContinuousAsr,
