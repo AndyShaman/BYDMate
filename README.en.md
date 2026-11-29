@@ -585,7 +585,7 @@ The stock assistant is disabled in the car's system, so turn this toggle off bef
 
 ### Requirements
 
-- Disk space: for Russian and English, the recognition model is 153 MB, one for both languages, plus a TTS voice: in Russian a regular one is 18-21 MB or the improved Mark/Sofia share a 145 MB download, in English Mark or Sofia. Roughly 175 to 300 MB in total. Other languages need only the 2 MB speech detector.
+- Disk space: for Russian and English, one recognition model for both languages: a 153 MB download, about 230 MB on disk. Plus a TTS voice: in Russian a regular one is 18-21 MB or the improved Mark/Sofia share a 145 MB download, in English Mark or Sofia. Roughly 250 to 380 MB in total. Other languages need only the 2 MB speech detector.
 - Internet: in Russian and English, needed only by the AI agent (language model), weather, search, and online voices; speech recognition, quick commands, and offline voices work without the network. In the other languages the assistant does not work without the internet.
 - Permissions: the microphone (requested when you turn it on) and the accessibility service for the wheel button (turns on automatically).
 - Confirmed on Leopard 3 (DiLink 5.0). The voice wheel button is set up for Leopard 3 out of the box, on other models teach your own button in Settings.
