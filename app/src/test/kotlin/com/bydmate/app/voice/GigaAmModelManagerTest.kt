@@ -7,12 +7,20 @@ import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.BufferedSource
+import okio.buffer
+import okio.source
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -20,6 +28,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.InputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class GigaAmModelManagerTest {
 
@@ -719,5 +731,117 @@ class GigaAmModelManagerTest {
         error as GigaAmModelManager.InsufficientStorageException
         assertEquals(450L * 1024 * 1024, error.requiredBytes)
         assertEquals(100L * 1024 * 1024, error.availableBytes)
+    }
+
+    @Test
+    fun `concurrent v4 download and v3 downloadVad do not collide on VAD temp file`() = runBlocking {
+        val filesDir = tmp.newFolder("files_vad_concurrent")
+        val v4Archive = makeArchive(mapOf("top/model.int8.onnx" to "v4", "top/tokens.txt" to "v4t"))
+        val v4Url = "https://example.test/gigaam-v4.tar.bz2"
+        val v4Spec = AsrModelSpec.GIGAAM_V4_RU_EN.copy(
+            url = v4Url,
+            archiveSha256 = GigaAmModelManager.sha256(v4Archive),
+        )
+        val vadBytes = "full-silero-vad-payload-bytes-0123456789".toByteArray()
+        val splitAt = 12
+        val vadCallCount = AtomicInteger(0)
+        val v4VadInProgress = CountDownLatch(1)
+        val releaseV4Vad = CountDownLatch(1)
+
+        val http = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val url = chain.request().url.toString()
+                val body: ResponseBody = when (url) {
+                    v4Url -> v4Archive.readBytes().toResponseBody("application/octet-stream".toMediaType())
+                    GigaAmModelManager.VAD_URL -> if (vadCallCount.incrementAndGet() == 1) {
+                        val stream = object : InputStream() {
+                            private var stage = 0
+                            override fun read(): Int = throw UnsupportedOperationException()
+                            override fun read(b: ByteArray, off: Int, len: Int): Int = when (stage) {
+                                0 -> {
+                                    stage = 1
+                                    vadBytes.copyInto(b, off, 0, splitAt)
+                                    splitAt
+                                }
+                                1 -> {
+                                    v4VadInProgress.countDown()
+                                    check(releaseV4Vad.await(5, TimeUnit.SECONDS)) { "timed out waiting to release v4 VAD" }
+                                    stage = 2
+                                    val rest = vadBytes.size - splitAt
+                                    vadBytes.copyInto(b, off, splitAt, vadBytes.size)
+                                    rest
+                                }
+                                else -> -1
+                            }
+                        }
+                        object : ResponseBody() {
+                            override fun contentType(): MediaType = "application/octet-stream".toMediaType()
+                            override fun contentLength(): Long = vadBytes.size.toLong()
+                            override fun source(): BufferedSource = stream.source().buffer()
+                        }
+                    } else {
+                        vadBytes.toResponseBody("application/octet-stream".toMediaType())
+                    }
+                    else -> error("unexpected URL: $url")
+                }
+                okhttp3.Response.Builder()
+                    .request(chain.request())
+                    .protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(200).message("OK")
+                    .body(body)
+                    .build()
+            }
+            .build()
+
+        val models = AsrModels { spec -> managerWith(filesDir, http, spec = spec) }
+        val v3 = models.vadManager()
+        val v4 = models.manager(v4Spec)
+
+        val v4Job = async(Dispatchers.IO) { v4.download { _, _ -> } }
+        assertTrue("v4 VAD download never started", v4VadInProgress.await(5, TimeUnit.SECONDS))
+
+        val v3Result = v3.downloadVad { }
+        releaseV4Vad.countDown()
+        val v4Result = v4Job.await()
+
+        assertTrue("v3 downloadVad failed: ${v3Result.exceptionOrNull()}", v3Result.isSuccess)
+        assertTrue("v4 download failed: ${v4Result.exceptionOrNull()}", v4Result.isSuccess)
+        assertArrayEquals(vadBytes, File(v4.vadPath()).readBytes())
+        assertEquals(GigaAmModelManager.Integrity.INTACT, v4.verifyIntegrity())
+        assertEquals(GigaAmModelManager.Integrity.INTACT, v3.verifyVadIntegrity())
+    }
+
+    @Test
+    fun `download fetches only VAD URL when model files are already on disk`() = runBlocking {
+        val filesDir = tmp.newFolder("files_model_present_no_vad")
+        val dir = File(filesDir, "asr/gigaam-v3-ru").apply { mkdirs() }
+        File(dir, "model.int8.onnx").writeText("existing-onnx")
+        File(dir, "tokens.txt").writeText("existing-tokens")
+
+        val vadBytes = "vad-bytes".toByteArray()
+        val requestedUrls = mutableListOf<String>()
+        val http = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val url = chain.request().url.toString()
+                requestedUrls += url
+                val bytes = if (url == GigaAmModelManager.VAD_URL) vadBytes else "unexpected".toByteArray()
+                okhttp3.Response.Builder()
+                    .request(chain.request())
+                    .protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(200).message("OK")
+                    .body(bytes.toResponseBody("application/octet-stream".toMediaType()))
+                    .build()
+            }
+            .build()
+        val m = managerWith(filesDir, http)
+        assertTrue(m.isModelReady())
+        assertFalse(m.isVadReady())
+
+        val result = m.download { _, _ -> }
+
+        assertTrue(result.isSuccess)
+        assertTrue(m.isReady())
+        assertEquals(listOf(GigaAmModelManager.VAD_URL), requestedUrls)
+        assertArrayEquals(vadBytes, File(m.vadPath()).readBytes())
     }
 }

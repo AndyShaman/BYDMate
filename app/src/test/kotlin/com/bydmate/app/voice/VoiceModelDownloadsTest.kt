@@ -648,4 +648,76 @@ class VoiceModelDownloadsTest {
         assertTrue("gigaam-v4-ru-en" in holder.state.value.asrReady)
         assertFalse(holder.state.value.gigaAmReady)
     }
+
+    @Test
+    fun `downloadVad refreshes asrReady and gigaAmReady for models already on disk`() = runTest {
+        val v3Manager = mockk<GigaAmModelManager>(relaxed = true)
+        val v4Manager = mockk<GigaAmModelManager>(relaxed = true)
+        var vadReady = false
+        every { v3Manager.spec } returns AsrModelSpec.GIGAAM_V3_RU
+        every { v4Manager.spec } returns AsrModelSpec.GIGAAM_V4_RU_EN
+        every { v3Manager.isModelReady() } returns true
+        every { v4Manager.isModelReady() } returns true
+        every { v3Manager.isVadReady() } answers { vadReady }
+        every { v4Manager.isVadReady() } answers { vadReady }
+        every { v3Manager.isReady() } answers { vadReady }
+        every { v4Manager.isReady() } answers { vadReady }
+        coEvery { v3Manager.downloadVad(any()) } coAnswers {
+            vadReady = true
+            Result.success(Unit)
+        }
+
+        val holder = buildHolder(
+            gigaAm = v3Manager,
+            asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Manager else v3Manager },
+        )
+        advanceUntilIdle()
+        assertFalse(holder.state.value.gigaAmReady)
+        assertTrue(holder.state.value.asrReady.isEmpty())
+
+        holder.downloadVad()
+        advanceUntilIdle()
+
+        assertTrue(holder.state.value.vadReady)
+        assertTrue(holder.state.value.gigaAmReady)
+        assertTrue(AsrModelSpec.GIGAAM_V3_RU.id in holder.state.value.asrReady)
+        assertTrue(AsrModelSpec.GIGAAM_V4_RU_EN.id in holder.state.value.asrReady)
+    }
+
+    @Test
+    fun `downloadAsr for v4 refreshes asrReady and gigaAmReady when v3 model was already on disk`() = runTest {
+        val v3Manager = mockk<GigaAmModelManager>(relaxed = true)
+        val v4Manager = mockk<GigaAmModelManager>(relaxed = true)
+        var vadReady = false
+        var v4ModelReady = false
+        every { v3Manager.spec } returns AsrModelSpec.GIGAAM_V3_RU
+        every { v4Manager.spec } returns AsrModelSpec.GIGAAM_V4_RU_EN
+        every { v3Manager.isModelReady() } returns true
+        every { v4Manager.isModelReady() } answers { v4ModelReady }
+        every { v3Manager.isVadReady() } answers { vadReady }
+        every { v4Manager.isVadReady() } answers { vadReady }
+        every { v3Manager.isReady() } answers { vadReady }
+        every { v4Manager.isReady() } answers { v4ModelReady && vadReady }
+        coEvery { v4Manager.download(any()) } coAnswers {
+            v4ModelReady = true
+            vadReady = true
+            Result.success(Unit)
+        }
+
+        val holder = buildHolder(
+            gigaAm = v3Manager,
+            asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Manager else v3Manager },
+        )
+        advanceUntilIdle()
+        assertFalse(holder.state.value.gigaAmReady)
+        assertTrue(holder.state.value.asrReady.isEmpty())
+
+        holder.downloadAsr(AsrModelSpec.GIGAAM_V4_RU_EN)
+        advanceUntilIdle()
+
+        assertTrue(holder.state.value.vadReady)
+        assertTrue(holder.state.value.gigaAmReady)
+        assertTrue(AsrModelSpec.GIGAAM_V3_RU.id in holder.state.value.asrReady)
+        assertTrue(AsrModelSpec.GIGAAM_V4_RU_EN.id in holder.state.value.asrReady)
+    }
 }

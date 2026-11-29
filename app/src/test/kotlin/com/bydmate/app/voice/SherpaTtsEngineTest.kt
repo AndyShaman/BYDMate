@@ -547,18 +547,14 @@ class SherpaTtsEngineTest {
     }
 
     @Test
-    fun `textForSynthesis marks text for SUPERTONIC voices with uppercase style`() {
+    fun `textForSynthesis leaves SUPERTONIC voices untouched in Russian, never calling the marker`() {
         val result = SherpaTtsEngine.textForSynthesis(
             TtsVoiceEngine.SUPERTONIC,
-            "позвонит",
-            mark = { text, style ->
-                assertEquals("позвонит", text)
-                assertEquals(RuStressMarker.Style.UPPERCASE, style)
-                "позвонИт"
-            },
+            "Включаю подогрев руля",
+            mark = { _, _ -> error("marker must not run for SUPERTONIC voices") },
             language = VoiceLanguage.RU,
         )
-        assertEquals("позвонИт", result)
+        assertEquals("Включаю подогрев руля", result)
     }
 
     @Test
@@ -1055,7 +1051,7 @@ class SherpaTtsEngineTest {
     // --- Round B: voice language support in Supertonic / synthesis / readiness ---
 
     @Test
-    fun `textForSynthesis skips stress marking for non-Russian Supertonic and always skips PIPER`() {
+    fun `textForSynthesis skips stress marking for Supertonic in any language and always skips PIPER`() {
         assertEquals(
             "Hello there",
             SherpaTtsEngine.textForSynthesis(
@@ -1066,15 +1062,11 @@ class SherpaTtsEngineTest {
             ),
         )
         assertEquals(
-            "позвонИт",
+            "Включаю подогрев руля",
             SherpaTtsEngine.textForSynthesis(
                 TtsVoiceEngine.SUPERTONIC,
-                "позвонит",
-                mark = { text, style ->
-                    assertEquals("позвонит", text)
-                    assertEquals(RuStressMarker.Style.UPPERCASE, style)
-                    "позвонИт"
-                },
+                "Включаю подогрев руля",
+                mark = { _, _ -> error("marker must not run for RU SUPERTONIC") },
                 language = VoiceLanguage.RU,
             ),
         )
@@ -1105,11 +1097,12 @@ class SherpaTtsEngineTest {
     }
 
     @Test
-    fun `generationExtra returns lang map only for non-Russian Supertonic`() {
+    fun `generationExtra returns lang map for Supertonic including Russian and null for VITS_MULTI and PIPER`() {
         assertEquals(mapOf("lang" to "de"), SherpaTtsEngine.generationExtra(TtsVoiceEngine.SUPERTONIC, VoiceLanguage.DE))
         assertEquals(mapOf("lang" to "en"), SherpaTtsEngine.generationExtra(TtsVoiceEngine.SUPERTONIC, VoiceLanguage.EN))
-        assertNull(SherpaTtsEngine.generationExtra(TtsVoiceEngine.SUPERTONIC, VoiceLanguage.RU))
+        assertEquals(mapOf("lang" to "ru"), SherpaTtsEngine.generationExtra(TtsVoiceEngine.SUPERTONIC, VoiceLanguage.RU))
         assertNull(SherpaTtsEngine.generationExtra(TtsVoiceEngine.PIPER, VoiceLanguage.EN))
+        assertNull(SherpaTtsEngine.generationExtra(TtsVoiceEngine.PIPER, VoiceLanguage.RU))
         assertNull(SherpaTtsEngine.generationExtra(TtsVoiceEngine.VITS_MULTI, VoiceLanguage.RU))
     }
 

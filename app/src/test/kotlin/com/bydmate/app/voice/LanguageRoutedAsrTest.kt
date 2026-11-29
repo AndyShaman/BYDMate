@@ -1,9 +1,18 @@
 package com.bydmate.app.voice
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -116,5 +125,85 @@ class LanguageRoutedAsrTest {
         assertEquals(1, factoryCounts[AsrModelSpec.GIGAAM_V4_RU_EN])
         assertEquals(1, v3.releaseCalls)
         assertEquals(0, v4.releaseCalls)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `does not release active engine while transcribe flow is still collecting`() = runTest {
+        var currentLanguage = VoiceLanguage.RU
+        val aStarted = CompletableDeferred<Unit>()
+        val engineA = object : ContinuousAsr {
+            var releaseCalls = 0
+            override fun isReady(): Boolean = true
+            override fun transcribe(pcm: Flow<ShortArray>): Flow<ContinuousAsrEvent> = flow {
+                aStarted.complete(Unit)
+                pcm.collect { }
+            }
+            override fun release() {
+                releaseCalls++
+            }
+        }
+        val engineB = RecordingAsr()
+        val router = LanguageRoutedAsr({ currentLanguage }) { spec ->
+            when (spec) {
+                AsrModelSpec.GIGAAM_V3_RU -> engineA
+                AsrModelSpec.GIGAAM_V4_RU_EN -> engineB
+                else -> error("unexpected spec $spec")
+            }
+        }
+
+        val pcm = Channel<ShortArray>(Channel.UNLIMITED)
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) {
+            router.transcribe(pcm.receiveAsFlow()).toList()
+        }
+        aStarted.await()
+
+        currentLanguage = VoiceLanguage.EN
+        router.warmUp()
+
+        assertEquals(0, engineA.releaseCalls)
+        assertEquals(0, engineB.releaseCalls)
+
+        pcm.close()
+        collectJob.join()
+
+        assertEquals(1, engineA.releaseCalls)
+        assertEquals(0, engineB.releaseCalls)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `language switch stops forwarding frames to open cloud session and completes returned flow`() = runTest {
+        var currentLanguage = VoiceLanguage.PL
+        val cloudSubscribed = CompletableDeferred<Unit>()
+        val receivedFrames = mutableListOf<ShortArray>()
+        val cloudEngine = object : ContinuousAsr {
+            override fun isReady(): Boolean = true
+            override fun transcribe(pcm: Flow<ShortArray>): Flow<ContinuousAsrEvent> = flow {
+                cloudSubscribed.complete(Unit)
+                pcm.collect { receivedFrames += it }
+            }
+        }
+        val ruEngine = RecordingAsr()
+        val router = LanguageRoutedAsr({ currentLanguage }) { spec ->
+            if (spec == null) cloudEngine else ruEngine
+        }
+
+        val pcm = MutableSharedFlow<ShortArray>(extraBufferCapacity = 8)
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) {
+            router.transcribe(pcm).toList()
+        }
+        cloudSubscribed.await()
+
+        pcm.emit(shortArrayOf(1))
+        pcm.emit(shortArrayOf(2))
+        assertEquals(2, receivedFrames.size)
+
+        currentLanguage = VoiceLanguage.RU
+        pcm.emit(shortArrayOf(3))
+        pcm.emit(shortArrayOf(4))
+
+        withTimeout(2_000L) { collectJob.join() }
+        assertEquals(2, receivedFrames.size)
     }
 }

@@ -597,4 +597,41 @@ class AgentOrchestratorTest {
         assertTrue(lastSys, lastSys.contains("German"))
         assertTrue(lastSys, lastSys.contains("Отвечай только на этом языке"))
     }
+
+    @Test
+    fun `online-only language runs agent even when stored switch is off`() = runTest {
+        coEvery { repo.isAgentEnabled() } returns false
+        coEvery { tools.schemas() } returns JSONArray()
+
+        val plBackend = FakeBackend(replies = ArrayDeque(listOf(answer("Gotowe."))))
+        val plOrch = AgentOrchestrator(
+            plBackend, tools, repo,
+            identity = {
+                com.bydmate.app.voice.AgentIdentity(
+                    "", com.bydmate.app.voice.AgentPersona.NAVIGATOR,
+                    language = com.bydmate.app.voice.VoiceLanguage.PL,
+                )
+            },
+        ).also { it.nowMs = { clock } }
+
+        val plResult = plOrch.ask("cześć")
+        assertTrue("expected non-Disabled result for PL, got $plResult", plResult !is AgentResult.Disabled)
+        assertEquals(AgentResult.Answer("Gotowe."), plResult)
+        assertEquals(1, plBackend.requests.size)
+
+        val ruBackend = FakeBackend(replies = ArrayDeque(listOf(answer("Готово"))))
+        val ruOrch = AgentOrchestrator(
+            ruBackend, tools, repo,
+            identity = {
+                com.bydmate.app.voice.AgentIdentity(
+                    "", com.bydmate.app.voice.AgentPersona.NAVIGATOR,
+                    language = com.bydmate.app.voice.VoiceLanguage.RU,
+                )
+            },
+        ).also { it.nowMs = { clock } }
+
+        val ruResult = ruOrch.ask("привет")
+        assertEquals(AgentResult.Disabled, ruResult)
+        assertTrue(ruBackend.requests.isEmpty())
+    }
 }

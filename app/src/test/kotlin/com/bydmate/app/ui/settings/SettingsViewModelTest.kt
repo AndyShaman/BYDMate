@@ -3115,4 +3115,134 @@ class SettingsViewModelTest {
         assertFalse(vm.uiState.value.agentEnabled)
         assertEquals("false", settingsDao.map[SettingsRepository.KEY_AGENT_ENABLED])
     }
+
+    @Test
+    fun `setVoiceLanguage to language with no offline voice moves offline source to gemini even without key`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear()
+            .putString(VoiceLanguage.PREF_KEY, "ru")
+            .putString("agent_gender", "m")
+            .putString("tts_voice", "dmitri")
+            .putString("tts_source", TtsRouter.OFFLINE)
+            .commit()
+
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.setVoiceLanguage("kk")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(OnlineVoiceCatalog.GEMINI, vm.uiState.value.ttsSource)
+        assertEquals(OnlineVoiceCatalog.GEMINI, prefs.getString("tts_source", null))
+    }
+
+    @Test
+    fun `online-only language turns agent on only while active when user left agent off`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
+
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.agentEnabled)
+
+        vm.setVoiceLanguage("pl")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.agentEnabled)
+        assertEquals("true", settingsDao.map[SettingsRepository.KEY_AGENT_ENABLED])
+
+        vm.setVoiceLanguage("ru")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.agentEnabled)
+        assertEquals("false", settingsDao.map[SettingsRepository.KEY_AGENT_ENABLED])
+    }
+
+    @Test
+    fun `switching between online-only languages keeps agent on and turns it off on switch to EN`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
+
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.agentEnabled)
+
+        vm.setVoiceLanguage("pl")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.agentEnabled)
+
+        vm.setVoiceLanguage("uk")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.agentEnabled)
+
+        vm.setVoiceLanguage("en")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.agentEnabled)
+        assertEquals("false", settingsDao.map[SettingsRepository.KEY_AGENT_ENABLED])
+    }
+
+    @Test
+    fun `user-enabled agent stays on after switching to online-only language and back to RU`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
+
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.setAgentEnabled(true)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.agentEnabled)
+
+        vm.setVoiceLanguage("pl")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.agentEnabled)
+
+        vm.setVoiceLanguage("ru")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.agentEnabled)
+        assertEquals("true", settingsDao.map[SettingsRepository.KEY_AGENT_ENABLED])
+    }
+
+    @Test
+    fun `downloadLanguageAsrModel and deleteLanguageAsrModel act on active language spec`() = runTest {
+        val prefs = voicePrefs()
+
+        fun buildWithSpy(langCode: String): Pair<SettingsViewModel, com.bydmate.app.voice.VoiceModelDownloads> {
+            prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, langCode).commit()
+            val gigaAm = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
+            coEvery { gigaAm.download(any()) } returns Result.success(Unit)
+            val downloads = io.mockk.spyk(buildVoiceModelDownloads(gigaAm = gigaAm))
+            val vm = buildViewModel(voiceModelDownloads = downloads)
+            testDispatcher.scheduler.advanceUntilIdle()
+            return vm to downloads
+        }
+
+        // EN -> GIGAAM_V4_RU_EN
+        val (enVm, enDownloads) = buildWithSpy("en")
+        enVm.downloadLanguageAsrModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { enDownloads.downloadAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN) }
+
+        enVm.deleteLanguageAsrModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { enDownloads.deleteAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN) }
+
+        // RU -> GIGAAM_V3_RU
+        val (ruVm, ruDownloads) = buildWithSpy("ru")
+        ruVm.downloadLanguageAsrModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { ruDownloads.downloadAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V3_RU) }
+
+        ruVm.deleteLanguageAsrModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { ruDownloads.deleteAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V3_RU) }
+
+        // PL (online-only) -> neither download nor delete
+        val (plVm, plDownloads) = buildWithSpy("pl")
+        plVm.downloadLanguageAsrModel()
+        plVm.deleteLanguageAsrModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 0) { plDownloads.downloadAsr(any()) }
+        verify(exactly = 0) { plDownloads.deleteAsr(any()) }
+        verify(exactly = 0) { plDownloads.downloadGigaAm() }
+        verify(exactly = 0) { plDownloads.deleteGigaAm() }
+        verify(exactly = 0) { plDownloads.downloadVad() }
+    }
 }

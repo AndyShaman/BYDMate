@@ -5,6 +5,7 @@ import com.bydmate.app.voice.VoiceLanguage
 import com.bydmate.app.voice.online.OnlineVoiceCatalog
 import com.bydmate.app.voice.online.TtsRouter
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LanguageNeedsTest {
@@ -194,5 +195,48 @@ class LanguageNeedsTest {
                 ),
             )
         }
+    }
+
+    @Test
+    fun `RU with gemini or seed source requires OpenRouter key without duplicating it on online-only languages`() {
+        val v3 = AsrModelSpec.GIGAAM_V3_RU.id
+        for (source in listOf(OnlineVoiceCatalog.GEMINI, OnlineVoiceCatalog.SEED)) {
+            val ruNeeds = languageNeeds(
+                language = VoiceLanguage.RU,
+                openRouterKeySet = false,
+                asrReady = setOf(v3),
+                vadReady = true,
+                ttsSource = source,
+                ttsVoice = "dmitri",
+                ttsReady = emptySet(),
+            )
+            assertTrue("expected OPENROUTER_KEY for RU with $source, got $ruNeeds", LanguageNeed.OPENROUTER_KEY in ruNeeds)
+
+            val plNeeds = languageNeeds(
+                language = VoiceLanguage.PL,
+                openRouterKeySet = false,
+                asrReady = emptySet(),
+                vadReady = true,
+                ttsSource = source,
+                ttsVoice = "dmitri",
+                ttsReady = emptySet(),
+            )
+            assertEquals(1, plNeeds.count { it == LanguageNeed.OPENROUTER_KEY })
+        }
+    }
+
+    @Test
+    fun `offline source with voice not speaking the language requires VOICE`() {
+        val v4 = AsrModelSpec.GIGAAM_V4_RU_EN.id
+        val needs = languageNeeds(
+            language = VoiceLanguage.EN,
+            openRouterKeySet = false,
+            asrReady = setOf(v4),
+            vadReady = true,
+            ttsSource = TtsRouter.OFFLINE,
+            ttsVoice = "dmitri",
+            ttsReady = setOf("dmitri"),
+        )
+        assertTrue("expected VOICE when offline EN uses Russian-only dmitri, got $needs", LanguageNeed.VOICE in needs)
     }
 }

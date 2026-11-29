@@ -1,8 +1,11 @@
 package com.bydmate.app.voice
 
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import com.bydmate.app.agent.AgentOrchestrator
 import com.bydmate.app.agent.AgentResult
+import com.bydmate.app.agent.AgentTools
 import com.bydmate.app.data.automation.ActionDispatcher
 import com.bydmate.app.data.automation.AutomationEngine
 import com.bydmate.app.data.automation.DispatchResult
@@ -43,6 +46,7 @@ class VoiceControllerLanguageTest {
         val dispatcher: ActionDispatcher,
         val tts: TtsEngine,
         val journal: VoiceJournal,
+        val context: Context,
     ) {
         val shown = AtomicReference<String?>(null)
     }
@@ -77,7 +81,10 @@ class VoiceControllerLanguageTest {
         coEvery { agent.ask(any(), any(), any()) } returns agentResult
         coEvery { agent.expectsFollowUp() } returns false
         val ctx = mockk<Context>(relaxed = true)
-        val tts = mockk<TtsEngine>(relaxed = true) { every { speaking } returns MutableStateFlow(false) }
+        val tts = mockk<TtsEngine>(relaxed = true) {
+            every { speaking } returns MutableStateFlow(false)
+            every { speak(any()) } returns true
+        }
         val dispatcher = mockk<ActionDispatcher>(relaxed = true)
         coEvery { dispatcher.dispatch(any<ActionDef>(), any()) } returns DispatchResult(true)
         val asr = FakeContinuousAsr()
@@ -91,7 +98,7 @@ class VoiceControllerLanguageTest {
             selectedTtsVoice = { TtsVoiceCatalog.byId("dmitri") },
             appStrings = appStringsOver(ctx),
         )
-        return Rig(controller, asr, agent, dispatcher, tts, journal).also { r ->
+        return Rig(controller, asr, agent, dispatcher, tts, journal, ctx).also { r ->
             controller.showAnswerHook = { r.shown.set(it) }
         }
     }
@@ -137,5 +144,61 @@ class VoiceControllerLanguageTest {
         assertEquals(VoiceRefusal.UNRECOGNIZED, entry.refusal)
         coVerify(exactly = 0) { r.dispatcher.dispatch(any<ActionDef>(), any()) }
         coVerify(exactly = 1) { r.agent.ask("закрой люк", any(), any()) }
+    }
+
+    private fun navRig(language: VoiceLanguage, navigatorInstalled: Boolean): Pair<Rig, AgentTools> {
+        val r = rig(diParsData(soc = 72), language = language)
+        val pm = mockk<PackageManager>(relaxed = true)
+        every { r.context.packageManager } returns pm
+        every { pm.getLaunchIntentForPackage("ru.yandex.yandexnavi") } returns
+            if (navigatorInstalled) mockk<Intent>() else null
+        val agentTools = mockk<AgentTools>(relaxed = true)
+        every { agentTools.chosenNavigatorPackages() } returns listOf("ru.yandex.yandexnavi")
+        r.controller.injectAgentTools(agentTools)
+        return r to agentTools
+    }
+
+    @Test fun `english open the navigator with no navigator installed speaks EN failed`() {
+        val (r, _) = navRig(VoiceLanguage.EN, navigatorInstalled = false)
+        r.say("open the navigator")
+        awaitTrue { r.shown.get() != null }
+        verify(exactly = 1) { r.tts.speak(VoiceLanguage.EN.failed) }
+    }
+
+    @Test fun `russian open the navigator with no navigator installed speaks Russian message`() {
+        val (r, _) = navRig(VoiceLanguage.RU, navigatorInstalled = false)
+        r.say("открой навигатор")
+        awaitTrue { r.shown.get() != null }
+        verify(exactly = 1) { r.tts.speak("Навигатор не установлен") }
+    }
+
+    @Test fun `english route home with address missing speaks EN failed`() {
+        val (r, agentTools) = navRig(VoiceLanguage.EN, navigatorInstalled = true)
+        coEvery { agentTools.routeHomeWork("home", false) } returns AgentTools.HomeWorkRoute(
+            error = "адрес не найден",
+            viaPlace = false,
+            placeName = "Дом",
+            json = """{"error":"адрес не найден"}""",
+            addressMissing = true,
+        )
+        r.say("route home")
+        awaitTrue { r.shown.get() != null }
+        verify(exactly = 1) { r.tts.speak(VoiceLanguage.EN.failed) }
+    }
+
+    @Test fun `russian route home with address missing speaks Russian message`() {
+        val (r, agentTools) = navRig(VoiceLanguage.RU, navigatorInstalled = true)
+        coEvery { agentTools.routeHomeWork("home", false) } returns AgentTools.HomeWorkRoute(
+            error = "адрес не найден",
+            viaPlace = false,
+            placeName = "Дом",
+            json = """{"error":"адрес не найден"}""",
+            addressMissing = true,
+        )
+        r.say("маршрут домой")
+        awaitTrue { r.shown.get() != null }
+        verify(exactly = 1) {
+            r.tts.speak("Адрес «Дом» не найден. Добавь Место «Дом» в BYDMate или сохрани точку «Дом» в навигаторе")
+        }
     }
 }

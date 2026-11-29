@@ -5,21 +5,35 @@ import com.bydmate.app.agent.LlmConnectionResolver
 import com.bydmate.app.voice.VoiceLanguage
 import io.mockk.coEvery
 import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class OpenRouterSttClientTest {
 
@@ -141,5 +155,96 @@ class OpenRouterSttClientTest {
     @Test
     fun `STT_MODEL matches expected OpenRouter transcription model`() {
         assertEquals("google/gemini-3.5-transcribe", OpenRouterSttClient.STT_MODEL)
+    }
+
+    @Test
+    fun `transcribe HTTP error message includes status code and never leaks response body`() = runTest {
+        val server = MockWebServer()
+        server.start()
+        try {
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(401)
+                    .setBody("""{"error":"secret-token-xyz"}"""),
+            )
+            stubConnection(baseUrl = server.url("/api/v1").toString().trimEnd('/'))
+            val client = OpenRouterSttClient(OkHttpClient(), connections)
+
+            val result = client.transcribe(sampleUtterance, 16_000, VoiceLanguage.DE)
+
+            assertTrue(result.isFailure)
+            val msg = result.exceptionOrNull()?.message.orEmpty()
+            assertTrue("expected status code 401 in message: $msg", "401" in msg)
+            assertFalse("error message leaked response body: $msg", "secret-token-xyz" in msg)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `cancelling transcribe cancels the underlying HTTP call promptly`() = runBlocking {
+        val server = MockWebServer()
+        server.start()
+        try {
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setBody("""{"text":"late"}""")
+                    .setBodyDelay(5, TimeUnit.SECONDS),
+            )
+            stubConnection(baseUrl = server.url("/api/v1").toString().trimEnd('/'))
+            val callCanceled = CountDownLatch(1)
+            val http = OkHttpClient.Builder()
+                .eventListener(object : EventListener() {
+                    override fun canceled(call: Call) {
+                        callCanceled.countDown()
+                    }
+                })
+                .build()
+            val client = OpenRouterSttClient(http, connections)
+
+            val startNs = System.nanoTime()
+            val job = launch(Dispatchers.IO) {
+                client.transcribe(sampleUtterance, 16_000, VoiceLanguage.DE)
+            }
+            assertNotNull("server never received request", server.takeRequest(2, TimeUnit.SECONDS))
+            delay(200)
+            job.cancel()
+            job.join()
+            val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs)
+
+            assertTrue("expected job to finish in under 1.5s, took ${elapsedMs}ms", elapsedMs < 1_500L)
+            assertTrue("expected OkHttp call to be cancelled", callCanceled.await(1, TimeUnit.SECONDS))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `follow refreshes lastKnownConfigured on every emission without calling transcribe`() = runTest {
+        var requests = 0
+        val (client, _) = clientWith { chain ->
+            requests++
+            jsonResponse(chain, 200, """{"text":"ok"}""")
+        }
+        val changes = MutableStateFlow(0)
+        coEvery { connections.get(LlmConnectionResolver.ID_OPENROUTER) } returns null
+
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) {
+            client.follow(changes)
+        }
+        assertFalse(client.lastKnownConfigured)
+
+        stubConnection()
+        changes.value = 1
+        assertTrue(client.lastKnownConfigured)
+
+        coEvery { connections.get(LlmConnectionResolver.ID_OPENROUTER) } returns null
+        changes.value = 2
+        assertFalse(client.lastKnownConfigured)
+        assertEquals(0, requests)
+
+        job.cancel()
     }
 }

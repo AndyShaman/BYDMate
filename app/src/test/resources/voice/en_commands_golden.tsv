@@ -129,9 +129,10 @@ Set passenger seat heating to level 3.	副驾座椅加热3档	seats
 passenger seat heat max	副驾座椅加热3档	seats	
 turn off passenger seat heating	副驾座椅加热关闭	seats	
 turn off the passenger seat heater	副驾座椅加热关闭	seats	
-turn on front seat heating	主驾座椅加热1档+副驾座椅加热1档	seats	
+turn on front seat heating	主驾座椅加热1档	seats	
+turn on front seats heating	主驾座椅加热1档+副驾座椅加热1档	seats	
 turn on heating for both seats	主驾座椅加热1档+副驾座椅加热1档	seats	
-turn off front seat heating	主驾座椅加热关闭+副驾座椅加热关闭	seats	
+turn off front seat heating	主驾座椅加热关闭	seats	
 turn off heating for all seats	主驾座椅加热关闭+副驾座椅加热关闭	seats	
 turn on seat ventilation	主驾座椅通风1档	seats	
 turn on the driver's seat cooling	主驾座椅通风1档	seats	
@@ -148,12 +149,12 @@ passenger seat cooling level two	副驾座椅通风2档	seats
 Set passenger seat ventilation to level 3.	副驾座椅通风3档	seats	
 passenger seat ventilation max	副驾座椅通风3档	seats	
 turn on ventilation for all seats	主驾座椅通风1档+副驾座椅通风1档	seats	
-turn on front seat cooling	主驾座椅通风1档+副驾座椅通风1档	seats	
+turn on front seat cooling	主驾座椅通风1档	seats	
 set both seats ventilation to max	主驾座椅通风3档+副驾座椅通风3档	seats	
-front seat cooling level 3	主驾座椅通风3档+副驾座椅通风3档	seats	
+front seat cooling level 3	主驾座椅通风3档	seats	
 turn off ventilation for all seats	主驾座椅通风关闭+副驾座椅通风关闭	seats	
-turn off front seat cooling	主驾座椅通风关闭+副驾座椅通风关闭	seats	
-turn on steering wheel and seat heating	方向盘加热+主驾座椅加热1档+副驾座椅加热1档	seats	
+turn off front seat cooling	主驾座椅通风关闭	seats	
+turn on steering wheel and seat heating	方向盘加热+主驾座椅加热1档	seats	
 heat the steering wheel and seats	方向盘加热+主驾座椅加热1档+副驾座椅加热1档	seats	
 Turn on the A/C.	自动空调	climate	
 turn on climate control	自动空调	climate	
@@ -392,6 +393,9 @@ open close the window	UNRECOGNIZED	windows	danger
 open the window to	UNRECOGNIZED	windows	danger
 open the window in the cabin	UNRECOGNIZED	windows	danger
 open the window side	UNRECOGNIZED	windows	danger
+open the window by 10 percent	UNRECOGNIZED	windows	danger
+close the driver's window and turn on vent mode	UNRECOGNIZED	windows	danger
+turn off vent mode and close the sunroof	UNRECOGNIZED	windows	
 don't open the sunroof	UNRECOGNIZED	sunroof	danger
 Do not open the sunroof.	UNRECOGNIZED	sunroof	danger
 cancel open the sunroof	UNRECOGNIZED	sunroof	danger
@@ -404,6 +408,7 @@ open the windows and sunroof halfway	UNRECOGNIZED	sunroof	danger
 open the sunroof halfway and the windows	UNRECOGNIZED	sunroof	danger
 open the sunroof except the shade	UNRECOGNIZED	sunroof	danger
 no close the sunroof	UNRECOGNIZED	sunroof	danger
+open the sunroof by 20 percent	UNRECOGNIZED	sunroof	danger
 set seat heating to level 5	UNRECOGNIZED	seats	
 turn on rear seat heating	UNRECOGNIZED	seats	
 turn on the driver's right seat heating	UNRECOGNIZED	seats	

@@ -2287,4 +2287,70 @@ class VoiceControllerSessionTest {
         awaitTrue { answers.contains(cloudSttMissingMsg) }
         awaitVerify { verify(exactly = 1) { ttsEngine.speak(VoiceLanguage.DE.failed) } }
     }
+
+    @Test fun `empty cloud segment does not reset silence countdown for PL and auto-stops at 30s`() {
+        val fakeAsr = FakeContinuousAsr(ready = true)
+        val controller = makeController(
+            fakeAsr,
+            mockk(relaxed = true),
+            agentIdentity = { AgentIdentity("", AgentPersona.NAVIGATOR, language = VoiceLanguage.PL) },
+        )
+
+        startSession(controller, fakeAsr)
+
+        fakeAsr.events.tryEmit(ContinuousAsrEvent.SilenceTick(20_000L))
+        fakeAsr.events.tryEmit(ContinuousAsrEvent.SpeechStart)
+        fakeAsr.events.tryEmit(ContinuousAsrEvent.SilenceTick(6_000L))
+        fakeAsr.events.tryEmit(ContinuousAsrEvent.SilenceTick(11_000L))
+
+        awaitTrue { !controller.listening.value }
+    }
+
+    @Test fun `speech start still resets silence countdown for RU when no utterance follows`() {
+        val fakeAsr = FakeContinuousAsr(ready = true)
+        val dispatcher = mockk<ActionDispatcher>(relaxed = true)
+        coEvery { dispatcher.dispatch(any<ActionDef>(), any()) } returns DispatchResult(true)
+        val controller = makeController(
+            fakeAsr,
+            dispatcher,
+            agentIdentity = { AgentIdentity("", AgentPersona.NAVIGATOR, language = VoiceLanguage.RU) },
+        )
+
+        startSession(controller, fakeAsr)
+
+        fakeAsr.events.tryEmit(ContinuousAsrEvent.SilenceTick(20_000L))
+        fakeAsr.events.tryEmit(ContinuousAsrEvent.SpeechStart)
+        fakeAsr.events.tryEmit(ContinuousAsrEvent.SilenceTick(6_000L))
+        fakeAsr.events.tryEmit(ContinuousAsrEvent.SilenceTick(11_000L))
+        fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("закрой окна"))
+
+        awaitVerify { coVerify(exactly = 1) { dispatcher.dispatch(match { it.command == "车窗关闭" }, any()) } }
+        assertTrue(controller.listening.value)
+    }
+
+    @Test fun `non-empty utterance restarts silence countdown for PL so session stays open after 11s`() {
+        val fakeAsr = FakeContinuousAsr(ready = true)
+        val journal = VoiceJournal()
+        val controller = makeController(
+            fakeAsr,
+            mockk(relaxed = true),
+            agentOrchestrator = answeringAgent("Gotowe."),
+            journal = journal,
+            agentIdentity = { AgentIdentity("", AgentPersona.NAVIGATOR, language = VoiceLanguage.PL) },
+        )
+
+        startSession(controller, fakeAsr)
+
+        fakeAsr.events.tryEmit(ContinuousAsrEvent.SilenceTick(20_000L))
+        fakeAsr.events.tryEmit(ContinuousAsrEvent.SpeechStart)
+        fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("otwórz okno"))
+        awaitTrue { journal.entries.value.size == 1 && controller.routingJobForTest() == null }
+
+        fakeAsr.events.tryEmit(ContinuousAsrEvent.SilenceTick(6_000L))
+        fakeAsr.events.tryEmit(ContinuousAsrEvent.SilenceTick(11_000L))
+        fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("jaki zasięg"))
+        awaitTrue { journal.entries.value.size == 2 && controller.routingJobForTest() == null }
+
+        assertTrue(controller.listening.value)
+    }
 }
