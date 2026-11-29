@@ -312,7 +312,7 @@ class ClusterMusicBridge @Inject constructor(
         if (sync.shown == null) lastShownTrackKey = null
         report(outcome, null, reason = "watch")
         val coverOutcome = if (observedTarget is Target.OtherPlaying) Outcome.HANDED_OFF else outcome
-        cover.onStep(coverOutcome, lastShownTrackKey, null)
+        cover.onWatch(coverOutcome, lastShownTrackKey)
         if (lastShownTrackKey == null) artwork.clearCache()
     }
 
@@ -404,7 +404,7 @@ class ClusterMusicBridge @Inject constructor(
         if (outcome == Outcome.NONE) Log.d(TAG, "sessions changed ($sessions active), nothing of ours to rewrite")
         report(outcome, null, reason = "sessions changed, $sessions active")
         val coverOutcome = if (observedTarget is Target.OtherPlaying) Outcome.HANDED_OFF else outcome
-        cover.onStep(coverOutcome, lastShownTrackKey, null)
+        cover.onWatch(coverOutcome, lastShownTrackKey)
         if (lastShownTrackKey == null) artwork.clearCache()
     }
 

@@ -64,6 +64,15 @@ class ClusterCoverSync(
         }
     }
 
+    /**
+     * A UI7 watch or non-UI7 reassert step: it carries no picture, so it only reasserts, clears
+     * or hands off; a track change waits for the poll, which knows whether the track has a cover.
+     */
+    suspend fun onWatch(outcome: Outcome, shownTrack: String?) {
+        if (shownTrack != null && outcome !in WATCH_OUTCOMES) return
+        onStep(outcome, shownTrack, null)
+    }
+
     private suspend fun handleSteady(outcome: Outcome, shownTrack: String?, png: ByteArray?) {
         if (shownTrack == null) {
             if (dirty) tryClear()
@@ -161,5 +170,9 @@ class ClusterCoverSync(
 
     companion object {
         const val MAX_REFUSALS = 3
+        private val WATCH_OUTCOMES = setOf(
+            Outcome.REASSERTED, Outcome.SOURCE_REASSERTED, Outcome.SESSIONS_REASSERTED,
+            Outcome.CLEARED, Outcome.HANDED_OFF,
+        )
     }
 }

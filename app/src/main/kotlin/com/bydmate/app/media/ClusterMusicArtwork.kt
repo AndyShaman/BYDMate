@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 
 private const val COVER_TAG = "ClusterMusicArtwork"
 private const val TARGET_COVER_PX = 172
@@ -96,6 +97,25 @@ private fun computeInSampleSize(width: Int, height: Int, target: Int): Int {
         sample *= 2
     }
     return sample
+}
+
+/**
+ * Decodes a stream that can be opened again in two passes: bounds first (that pass returns no
+ * bitmap, it only fills the sizes), then a decode sampled down toward [target].
+ */
+internal fun decodeSampled(
+    open: () -> InputStream?,
+    target: Int,
+    decode: (InputStream, BitmapFactory.Options) -> Bitmap? = { s, o -> BitmapFactory.decodeStream(s, null, o) },
+): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    val first = open() ?: return null
+    first.use { decode(it, bounds) }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val opts = BitmapFactory.Options().apply {
+        inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, target)
+    }
+    return open()?.use { decode(it, opts) }
 }
 
 private fun encodeSquarePng(source: Bitmap): ByteArray? {
@@ -219,18 +239,7 @@ internal class ClusterMusicArtwork(private val context: Context) {
         val authority = uri.authority ?: return null
         if (!isProviderAllowed(authority, sessionPackage)) return null
 
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, bounds)
-        } ?: return null
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-
-        val decodeOpts = BitmapFactory.Options().apply {
-            inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, TARGET_COVER_PX)
-        }
-        return context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, decodeOpts)
-        }
+        return decodeSampled(open = { context.contentResolver.openInputStream(uri) }, target = TARGET_COVER_PX)
     }
 
     @Suppress("DEPRECATION")

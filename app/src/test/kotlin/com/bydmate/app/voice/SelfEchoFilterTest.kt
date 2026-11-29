@@ -121,6 +121,7 @@ class SelfEchoFilterTest {
     @Test
     fun `buffer holds only 6 phrases max`() {
         val filter = SelfEchoFilter(now = { 0L })
+        filter.onPlaybackEnd() // single words count only right after a playback end
         filter.noteSpoken("phrase1")
         filter.noteSpoken("phrase2")
         filter.noteSpoken("phrase3")

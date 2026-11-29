@@ -25,6 +25,7 @@ class SelfEchoFilter(private val now: () -> Long = System::currentTimeMillis) {
         private const val PHRASE_TTL_MS = 20_000L
         private const val SHORT_ECHO_WINDOW_MS = 1_500L
         private const val CONTAINMENT_THRESHOLD = 0.75
+        private const val MAX_PLAYBACK_ENDS = 4
     }
 
     private data class SpokenPhrase(
@@ -34,8 +35,10 @@ class SelfEchoFilter(private val now: () -> Long = System::currentTimeMillis) {
     )
 
     private val phraseBuffer = mutableListOf<SpokenPhrase>()
-    // Written from the mic capture thread (VoiceController's frame mark).
-    @Volatile private var playbackEndMs = 0L
+    // Written from the mic capture thread (VoiceController's frame mark). Recent ends, not only
+    // the last: a streamed answer ends several parts, and slow recognition checks a phrase captured
+    // after an earlier part only once a later part has ended too.
+    @Volatile private var playbackEnds: List<Long> = emptyList()
 
     /**
      * Records a spoken TTS phrase at current time.
@@ -54,7 +57,7 @@ class SelfEchoFilter(private val now: () -> Long = System::currentTimeMillis) {
      * Used to enforce SHORT_ECHO_WINDOW_MS for single-word transcripts.
      */
     fun onPlaybackEnd() {
-        playbackEndMs = now()
+        playbackEnds = (playbackEnds + now()).takeLast(MAX_PLAYBACK_ENDS)
     }
 
     /**
@@ -78,7 +81,7 @@ class SelfEchoFilter(private val now: () -> Long = System::currentTimeMillis) {
         }
 
         val atMs = now() - captureAgeMs
-        val inShortWindow = (atMs - playbackEndMs) in 0L until SHORT_ECHO_WINDOW_MS
+        val inShortWindow = playbackEnds.any { (atMs - it) in 0L until SHORT_ECHO_WINDOW_MS }
 
         // Check each active phrase in buffer
         for (phrase in phraseBuffer) {

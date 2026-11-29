@@ -521,13 +521,12 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                                 droppedWhileBusy++
                                 return@collect
                             }
-                            val captureAgeMs = lastForwardedCapturedAtMs
-                                ?.let { (clock() - it).coerceAtLeast(0L) } ?: 0L
+                            val capturedAtMs = lastForwardedCapturedAtMs
                             processingUtterance = true
                             val job = launch(start = CoroutineStart.LAZY) {
                                 runCatching { updateListeningOverlay(appStrings.get(R.string.voice_thinking)) }
                                 try {
-                                    routeUtterance(ev.text, decodeMs, captureAgeMs)
+                                    routeUtterance(ev.text, decodeMs, capturedAtMs)
                                 } catch (t: Throwable) {
                                     // A single utterance's routing crashed. Only capture/ASR failures
                                     // (caught below) tear the session down -- this one just gets
@@ -621,11 +620,17 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                                      //     session stops are instant and not deferred to finally
     }
 
+    private fun journalAskHardStop(transcript: String, decodeMs: Long) {
+        record(VoiceJournalEntry(transcript = transcript, route = VoiceJournalEntry.Route.AGENT,
+            detail = withDecodeMs(transcript, decodeMs), outcome = VoiceJournalEntry.Outcome.ERROR,
+            refusal = VoiceRefusal.HARD_STOP, asrMs = decodeMs), "Agent ask cancelled: hard stop")
+    }
+
     /** Routes one continuous-session utterance through the exact same NLU-resolve -> apply /
      *  agentFallback path the legacy final-transcript routing uses below (VoiceJournal writes,
      *  noteAction, announce — all unchanged). decodeMs is also logged for RTF measurement on
      *  the car, and threaded into the VoiceJournal detail for each utterance. */
-    private suspend fun routeUtterance(transcript: String, decodeMs: Long, captureAgeMs: Long) {
+    private suspend fun routeUtterance(transcript: String, decodeMs: Long, capturedAtMs: Long?) {
         // Orb dialog: show "Ты: <phrase>" (clearing any prior answer) and cancel a pending clear so a
         // fresh turn keeps the block visible. The pill has already flipped to "Думаю" at the call site.
         turn = Turn(startedAtMs = System.currentTimeMillis())
@@ -638,6 +643,8 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         // a shorter command), since a driver addressing the agent by name is not self-echo.
         // A silent drop: no earcon, no state change, no spoken "Не понял" -- speaking that phrase
         // would itself be noteSpoken'd and risk being echo-caught again, looping the agent's own voice.
+        // The age is taken here, at the check: a late start of this turn must not age the phrase.
+        val captureAgeMs = capturedAtMs?.let { (clock() - it).coerceAtLeast(0L) } ?: 0L
         if (transcript == command && echoFilter.isEcho(transcript, captureAgeMs)) {
             heard(decodeMs, "echo")
             record(VoiceJournalEntry(transcript = transcript, route = VoiceJournalEntry.Route.REFUSED,
@@ -1117,19 +1124,19 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             } catch (e: CancellationException) {
                 // The hard stop cancels this routing turn together with the ask, so join() throws
                 // here; the stop itself already dropped the half answer from the dialog.
-                if (stopRequested.get()) {
-                    record(VoiceJournalEntry(transcript = transcript, route = VoiceJournalEntry.Route.AGENT,
-                        detail = withDecodeMs(transcript, decodeMs), outcome = VoiceJournalEntry.Outcome.ERROR,
-                        refusal = VoiceRefusal.HARD_STOP, asrMs = decodeMs), "Agent ask cancelled: hard stop")
-                }
+                if (stopRequested.get()) journalAskHardStop(transcript, decodeMs)
                 throw e
             } finally {
                 cancellableAskJob = null
             }
         }
         runCatching { queue?.finish() }
-        // Null only when the ask was cancelled, which only the hard stop does (journaled above).
-        val result = r ?: return
+        // Null only when the ask was cancelled, which only the hard stop does: when the ask ended
+        // before this turn saw its own cancellation, join() returned normally.
+        val result = r ?: run {
+            if (stopRequested.get()) journalAskHardStop(transcript, decodeMs)
+            return
+        }
         // Hard stop gate: if the orb went off between ask.join() returning and this point,
         // the answer must not resurrect state, TTS, or the orb dialog (the path below has
         // no suspension point that would deliver the cancellation).
