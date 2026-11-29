@@ -377,35 +377,77 @@ A voice assistant built into BYDMate that speaks ten languages. In Russian and E
 
 ### Languages
 
-The assistant's language is the first step of the wizard, or the "Language" tile in **Settings → Assistant**; Russian by default. It does not depend on the interface language.
+The assistant language is picked in the first wizard step or with the "Language" tile in **Settings → Assistant**, Russian by default. It does not depend on the interface language.
 
-| Language | Offline | How speech is recognized |
-|----------|---------|--------------------------|
-| Русский | yes | in the car, 153 MB model shared with English |
-| English | yes | in the car, the same model |
-| Polski, Română, Українська, Қазақша, Oʻzbekcha, العربية, Deutsch, Türkçe | no | in the cloud, with the OpenRouter key |
+| Language | Offline | Where speech is recognized | Wait for recognition |
+|----------|---------|----------------------------|----------------------|
+| Русский, English | yes | in the car, one model for both languages, 153 MB | no network needed |
+| Polski, Română, Deutsch, Türkçe, العربية | no | in the cloud, with an OpenRouter key | about 1.5 seconds |
+| Українська, Қазақша, Oʻzbekcha | no | in the cloud, with an OpenRouter key | about 3 seconds |
 
-- In Russian and English, frequent car commands run offline from a phrase list of each language (see [Quick Commands](#quick-commands-without-the-agent-and-without-internet)). The agent does everything else.
-- The eight online-only languages have no phrase list: the recognized phrase goes straight to the agent. They need an OpenRouter key even when the agent itself is connected through Google or your own server: speech is recognized only through OpenRouter. No recognition model is downloaded, only a 2 MB speech detector. The smart assistant cannot be switched off for such a language.
-- If the cloud could not recognize a phrase, you hear the error sound and the conversation goes on: just say it again.
-- The agent answers in the assistant's language. The voice lists show only voices that speak it (see [Voices](#voices)).
+- In Russian and English frequent car commands run offline, from a phrase list of their own for each language (see [Quick Commands](#quick-commands-without-the-agent-and-without-internet)). Everything else goes to the agent.
+- The eight online languages have no phrase list: the recognized phrase goes straight to the agent. Ukrainian, Kazakh and Uzbek are recognized by a slower model: in these languages it makes far fewer mistakes than the fast one.
+- If the cloud could not recognize a phrase, an error tone plays and the conversation goes on: just say it again.
+- In Uzbek the cloud sometimes mixes up similar words, for example "yoq" (turn on) and "yoʻq" (no). If a command did the wrong thing, say it in other words.
+- The agent answers in the assistant language. The voice lists show only voices that speak it (see [Voices](#voices)).
 
-### How to Enable It
+### What You Need
 
-The easiest way is the setup wizard: it walks you step by step to a working assistant.
+| How you want to use it | What you need |
+|------------------------|---------------|
+| Russian or English, car commands only: windows, climate, heating, music | Nothing but the recognition model (153 MB, downloaded once). No key, no internet |
+| Russian or English, smart assistant: any questions, routes, chargers, weather | Internet and one key: OpenRouter (recommended), Google direct or a custom connection |
+| Any of the other eight languages | Internet and an OpenRouter key. Without it the assistant does not work in that language, even if the agent is connected through Google or your own server: speech is recognized only through OpenRouter |
 
-1. Open **Settings → Assistant** and tap **"Set up again"**. On first launch the last welcome step offers the same: the **"Set up assistant"** button. *What should happen:* the wizard opens, the list of steps on the left, the current step on the right.
-2. **Language.** Ten languages, each marked "offline" or "online". For an online language the wizard picks the smart assistant and OpenRouter right away, and the key step cannot be skipped.
-3. **Mode.** "Car commands only" works offline and for free. "Smart assistant" understands any phrase and answers questions, it needs a key and internet.
-4. **Connection and key.** We recommend OpenRouter (sign up at openrouter.ai, paid, fractions of a cent per question). There is also Google direct with a free daily limit, but it does not work in every country: where Google closed access, the key will not connect. A third option: your own connection to an OpenAI-compatible server (address, key and model). You can paste or type the key right in the car, or send it from your phone: scan the QR code on the screen, the phone must be on the same Wi-Fi network. *What should happen:* after "Check" you see "Key works". If the key is wrong, the screen shows the reason and the key is not saved. If the check could not run, for example with no connection, the key is saved together with the reason, and you can check it again with the "Check" button on the "Connection" page.
-5. **Voice.** A "Male / Female" switch, offline voices on the left (downloaded once), online voices on the right. The lists show only voices that speak the chosen language. The button next to a voice plays a sample. Offline voices, and in Russian also the Gemini and Seed voices, play a recorded sample that works before downloading and without the internet. Other online voices read the sample live and need the internet and a key.
-6. **Speech recognition.** One model serves Russian and English, 153 MB, downloaded once, Wi-Fi is better. Other languages download only the 2 MB speech detector. You can move on, the download continues by itself.
-7. **Button.** Allow the microphone and press the wheel button you will use to call the assistant. On Leopard 3 the voice button is already assigned.
-8. **Test.** Press the wheel button and say the test phrase in the chosen language, in English "What is the battery charge?". *What should happen:* the screen shows what the assistant heard and its answer.
+### Getting an OpenRouter Key
 
-Any wizard setting can also be changed without it: in **Settings → Assistant** the "Language", "Connection", "Voice" and "Button" tiles open their own pages. The "Assistant language" page shows what the chosen language still lacks: the recognition model, the speech detector, the OpenRouter key or the voice, each with its own button. On the "Connection" page you can also pick a fallback model: if the main one fails, the agent switches to it by itself. Rare settings live under **"More"**: model test and a text chat with the agent to check it without the microphone, the voice journal, disabling BYD's built-in assistant.
+1. On your phone or computer open [openrouter.ai/keys](https://openrouter.ai/keys) and sign up. In the wizard the "No key yet?" hint on the "Connection" step opens this page: a QR code appears on the screen, point your phone camera at it.
+2. Top up your balance under Credits. A question to the assistant costs a fraction of a cent, you pay only for your own requests.
+3. On the Keys page create a key (Create Key) and copy it. The key starts with `sk-or-`.
 
-<img src="docs/screenshots/settings-voice.jpg" alt="Settings → Voice agent: agent, name, personality, voice" width="800">
+This one key works for the agent, for the Gemini and Seed online voices, and for speech recognition in the eight online languages.
+
+### Setup with the Wizard
+
+The wizard walks you step by step to a working assistant. The list of steps is on the left, the current step on the right. You can go back to a step with "Back".
+
+1. **Open the wizard.** **Settings → Assistant → "Set up again"**. On first launch the last welcome step offers the same: the **"Set up assistant"** button.
+2. **Language.** Pick the language you will speak. Each language is marked "offline" or "online".
+
+   <img src="docs/screenshots/assistant-setup-language-en.jpg" alt="Assistant setup wizard, Language step: ten languages marked offline and online" width="800">
+
+3. **Mode.** "Car commands only" works offline and for free. "Smart assistant" understands any phrase and answers questions, it needs a key and internet. For an online language the wizard picks the smart assistant right away: such languages have no other option.
+4. **Connection.** Choose what the agent runs through. We recommend OpenRouter. Google direct has a free daily limit but does not work in every country: where Google closed access, the key will not connect. "Custom connection" is for experienced users: the address of an OpenAI-compatible server, a key and a model. For an online language OpenRouter is selected and cannot be changed in the wizard.
+
+   <img src="docs/screenshots/assistant-setup-connection-en.jpg" alt="Connection step: OpenRouter, Google direct, custom connection and the No key yet hint" width="800">
+
+5. **Key.** Send the key one of two ways.
+   - **From phone.** The car and the phone must be on the same Wi-Fi network, the car's hotspot works too. Point the phone camera at the QR code, paste the key on the page that opens and tap "Send to car".
+   - **In the car.** Tap "Paste" if the key is already copied on the head unit, or type it into the "Enter key" field, then tap "Check".
+
+   *What should happen:* you see "Key works". If the key is wrong, the reason shows on the screen and on the phone, and the key is not saved. If the check could not run, for example with no connection, the key is saved together with the reason, and you can check it again on the "Connection" page. In Russian and English the step can be skipped and done later, in the other languages it cannot.
+
+   <img src="docs/screenshots/assistant-setup-key-en.jpg" alt="Key step: a QR code to send the key from a phone and a field to enter the key in the car" width="800">
+
+6. **Voice.** A "Male / Female" switch. Offline voices on the left, downloaded once. Online voices on the right sound livelier but need internet and a key. The lists show only voices that speak the chosen language. The button next to a voice plays a sample.
+
+   <img src="docs/screenshots/assistant-setup-voice-en.jpg" alt="Voice step: offline voices on the left, online voices on the right, each with a sample button" width="800">
+
+7. **Recognition.** Russian and English download a 153 MB model, Wi-Fi is better. Other languages download only the 2 MB speech detector: it hears where a phrase starts and ends. You can move on, the download continues by itself.
+8. **Button.** Allow the microphone and press the wheel button you will use to call the assistant. On Leopard 3 the voice button is already assigned.
+9. **Test.** Press the wheel button and say the test phrase, the wizard shows it in the assistant language. In English it is "What is the battery charge?". *What should happen:* the screen shows what the assistant heard and its answer.
+
+Everything chosen in the wizard shows up in **Settings → Assistant**. The "Language", "Connection", "Voice" and "Button" tiles open their own pages, you do not need the wizard for changes. The "Assistant language" page shows what the chosen language still lacks: the recognition model, the speech detector, the OpenRouter key or the voice, each with its own button. On the "Connection" page you can pick a fallback model: if the main one fails, the agent switches to it by itself. Rare settings live under **"More"**: model test and a text chat with the agent to check it without the microphone, the voice journal, disabling BYD's built-in assistant.
+
+<img src="docs/screenshots/settings-assistant-en.jpg" alt="Settings → Assistant: status, language, connection, voice and button" width="800">
+
+### If Something Goes Wrong
+
+- **The QR code does not open on the phone.** Make sure the phone and the car are on the same Wi-Fi network and turn off VPN on the phone. If the phone is connected to the car's hotspot, turn off its mobile data for a minute. If the car is not on Wi-Fi, connect it or turn on its hotspot. You can also just paste or type the key in the car.
+- **"Code expired" or "Too many invalid attempts".** Tap "New code" and scan it again.
+- **The key does not work.** The reason is written under the field. Check that the whole key was copied and that your OpenRouter balance is not empty.
+- **The assistant is silent in an online language.** Check the car's internet. The "Assistant language" page shows what is missing: the OpenRouter key or the speech detector.
+- **The answer is too quiet or too loud.** The assistant speaks through the car's voice channel, its volume follows the system voice volume, not the music volume.
 
 ### How to Talk to It
 
@@ -554,13 +596,15 @@ About volume: agent replies go through BYD's own voice channel (the same one nat
 
 ### What Determines Response Speed
 
-The agent works in three steps, and delay builds up at each one.
+An answer is made of three steps, and the delay adds up on each.
 
-1. **Speech to text.** In Russian and English entirely on the device, no network: speed depends on the head unit's processor. In the other languages the phrase goes to the cloud to be recognized, which adds the ping.
-2. **Understanding the phrase.** Phrases from the built-in list run almost instantly. Everything else goes to the language model: however long it thinks, plus the ping to the provider. This is the main source of delay. Gemini Flash through OpenRouter answers in a fraction of a second.
-3. **Speaking the answer.** Offline voices are light and fast, but still take some time. Online voices are slower: they depend on ping too.
+1. **Speech to text.** In Russian and English the phrase is recognized right in the car, no network needed. In the other languages the phrase goes to the cloud: in Polish, Romanian, German, Turkish and Arabic recognition takes about 1.5 seconds, in Ukrainian, Kazakh and Uzbek about 3 seconds.
+2. **Understanding the phrase.** Quick commands in Russian and English run at once, without the agent. Everything else is handled by the language model: Gemini 3.5 Flash Lite through OpenRouter answers in about a second. After a car command the assistant confirms it right away and does not ask the model a second time.
+3. **Speaking the answer.** Offline voices start speaking almost at once. Online voices add the time to reach their server.
 
-If you need maximum speed, turn off the "Speak agent replies aloud" toggle. There will be no TTS, the reply stays as text on the screen, and only the first two steps run. Quick commands run without internet either way.
+For example, "turn on the steering wheel heating" in German takes about 3 seconds until the confirmation on good internet, in Ukrainian about 4 seconds. All figures were measured on a good connection, on weak internet the answer takes longer.
+
+For maximum speed, turn off the "Speak agent replies aloud" toggle. There is no speech then, the reply stays as text on the screen. Quick commands run with no internet at all.
 
 ### More Settings
 
