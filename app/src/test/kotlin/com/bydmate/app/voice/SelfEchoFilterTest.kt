@@ -248,4 +248,22 @@ class SelfEchoFilterTest {
         time = 11_000L
         assertFalse(filter.isEcho("закрыты", captureAgeMs = 3_000L))
     }
+
+    // A streamed answer plays in parts: a one-word echo captured after the first part ended is
+    // checked only after slow recognition, when a later part has already ended too.
+    @Test
+    fun `single word echo after an earlier part of the answer stays echo when a later part ended before the check`() {
+        var time = 0L
+        val filter = SelfEchoFilter(now = { time })
+        filter.noteSpoken("окна закрыты")
+        time = 1_000L
+        filter.onPlaybackEnd()
+        time = 2_000L
+        filter.noteSpoken("люк тоже")
+        time = 3_000L
+        filter.onPlaybackEnd()
+        time = 6_000L
+        // captured at 1500 ms: 500 ms after the first part ended
+        assertTrue(filter.isEcho("закрыты", captureAgeMs = 4_500L))
+    }
 }

@@ -495,6 +495,32 @@ class VoiceControllerPlaybackGateTest {
         coVerify(exactly = 1) { r.orchestrator.ask("закрыты", any(), any()) }
     }
 
+    // The capture age is taken when the echo check runs, so a slow start of the routing turn
+    // (dispatch, overlay update) does not push the phrase past the single-word window.
+    @Test fun `C3 one-word echo stays filtered when the routing turn starts late`() {
+        val orchestrator = orchestrator(AgentResult.Answer("Окна закрыты"))
+        val r = rig(orchestrator, ttsEnabled = true)
+
+        r.askAgent("что с окнами")
+        runBlocking { withTimeout(WAIT_MS) { r.controller.routingJobForTest()?.join() } }
+        clearMocks(r.orchestrator, answers = false)
+
+        audible = true
+        r.silence()
+        audible = false
+        r.silence() // triggers onPlaybackEnd()
+        r.silence() // gate opens
+
+        r.controller.showHeardHook = { now += 1_400L } // the turn's start runs late
+        r.utter("закрыты")
+        r.sync()
+        runBlocking { withTimeout(WAIT_MS) { r.controller.routingJobForTest()?.join() } }
+
+        val entry = r.journal.entries.value.first() // the journal keeps the newest entry first
+        assertEquals(VoiceRefusal.ECHO, entry.refusal)
+        coVerify(exactly = 0) { r.orchestrator.ask(any(), any(), any()) }
+    }
+
     private companion object {
         const val WAIT_MS = 5_000L
         const val FRAME_SAMPLES = 1600 // 100 ms at 16 kHz, like AudioCapture's reads

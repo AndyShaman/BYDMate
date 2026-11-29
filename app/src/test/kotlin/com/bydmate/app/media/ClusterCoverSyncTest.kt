@@ -392,4 +392,39 @@ class ClusterCoverSyncTest {
         assertEquals(1, port.clearCount())
         assertFalse(sync.dirty)
     }
+
+    // The UI7 watch and the non-UI7 reassert carry no picture: while the poll still encodes the
+    // new track's cover, a watch step for that track must not put the stock note in between.
+    @Test fun `a watch step for a new track whose cover is still encoding makes no call`() = runTest {
+        val port = FakePort()
+        val sync = ClusterCoverSync(port)
+        sync.onStep(Outcome.SHOWN, "track1", fakePng(1))
+        port.calls.clear()
+
+        sync.onWatch(Outcome.NONE, "track2")
+        sync.onWatch(Outcome.TICKED, "track2")
+
+        assertTrue(port.calls.isEmpty())
+        assertTrue(sync.dirty)
+    }
+
+    @Test fun `a watch step still reasserts, clears and hands off`() = runTest {
+        val port = FakePort()
+        val sync = ClusterCoverSync(port)
+        sync.onStep(Outcome.SHOWN, "track1", fakePng(1))
+        port.calls.clear()
+
+        sync.onWatch(Outcome.REASSERTED, "track1")
+        assertEquals(1, port.reassertCount())
+
+        sync.onWatch(Outcome.NONE, null)
+        assertEquals(1, port.clearCount())
+        assertFalse(sync.dirty)
+
+        sync.onStep(Outcome.SHOWN, "track2", fakePng(2))
+        port.calls.clear()
+        sync.onWatch(Outcome.HANDED_OFF, "track2")
+        assertTrue(port.calls.isEmpty())
+        assertFalse(sync.dirty)
+    }
 }
