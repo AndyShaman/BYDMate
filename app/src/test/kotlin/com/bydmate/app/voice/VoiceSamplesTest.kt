@@ -1,15 +1,33 @@
 package com.bydmate.app.voice
 
+import android.content.res.AssetFileDescriptor
+import android.content.res.AssetManager
 import com.bydmate.app.voice.online.OnlineVoiceCatalog
 import com.bydmate.app.voice.online.TtsRouter
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.util.concurrent.AbstractExecutorService
+import java.util.concurrent.TimeUnit
 
 class VoiceSamplesTest {
+
+    private class QueuedExecutor : AbstractExecutorService() {
+        val tasks = ArrayDeque<Runnable>()
+        override fun execute(command: Runnable) { tasks.addLast(command) }
+        fun drain() { while (tasks.isNotEmpty()) tasks.removeFirst().run() }
+        override fun shutdown() {}
+        override fun shutdownNow(): List<Runnable> = emptyList()
+        override fun isShutdown(): Boolean = false
+        override fun isTerminated(): Boolean = false
+        override fun awaitTermination(timeout: Long, unit: TimeUnit): Boolean = true
+    }
 
     // Missing offline voice sample leaves the Settings «Прослушать» button silent.
     @Test
@@ -80,5 +98,26 @@ class VoiceSamplesTest {
         assertNull(VoiceSamples.assetPath("gemini", "Kore", VoiceLanguage.EN))
         assertNull(VoiceSamples.assetPath("seed", "multi_male_pavel_v3_uranus_bigtts", VoiceLanguage.DE))
         assertNull(VoiceSamples.assetPath("minimax", "x", VoiceLanguage.RU))
+    }
+
+    @Test
+    fun `stop before executor runs decode prevents playPcm`() {
+        val afd = mockk<AssetFileDescriptor>(relaxed = true)
+        val assets = mockk<AssetManager> {
+            every { openFd("voice_samples/offline/dmitri.ogg") } returns afd
+        }
+        val ttsEngine = mockk<TtsEngine>(relaxed = true)
+        val executor = QueuedExecutor()
+        val samples = AssetVoiceSamples(assets, ttsEngine, executor)
+
+        assertTrue(samples.play(TtsRouter.OFFLINE, "dmitri", VoiceLanguage.RU))
+        assertEquals(1, executor.tasks.size)
+
+        samples.stop()
+        executor.drain()
+
+        verify(exactly = 0) { ttsEngine.playPcm(any(), any()) }
+        verify(exactly = 0) { afd.fileDescriptor }
+        verify(exactly = 1) { afd.close() }
     }
 }

@@ -738,27 +738,28 @@ class VoiceModelDownloadsTest {
     // --- Russian ASR migration (v3 -> v4) ---
 
     @Test
-    fun `migrateRussianAsr downloads v4 once while v3 stays ready, then deletes v3 keeping vad on success`() = runTest {
+    fun `migrateRussianAsr downloads v4 once while v3 stays ready, and keeps v3 on v4 download success`() = runTest {
         val v3Manager = mockk<GigaAmModelManager>(relaxed = true)
         val v4Manager = mockk<GigaAmModelManager>(relaxed = true)
-        var v3ModelReady = true
+        val v3ModelReady = true
         var v4ModelReady = false
         val vadReady = true
         val gate = CompletableDeferred<Result<Unit>>()
         every { v3Manager.spec } returns AsrModelSpec.GIGAAM_V3_RU
         every { v4Manager.spec } returns AsrModelSpec.GIGAAM_V4_RU_EN
         every { v3Manager.isModelReady() } answers { v3ModelReady }
+        every { v3Manager.hasFilesOnDisk() } answers { v3ModelReady }
         every { v4Manager.isModelReady() } answers { v4ModelReady }
         every { v3Manager.isVadReady() } answers { vadReady }
         every { v4Manager.isVadReady() } answers { vadReady }
         every { v3Manager.isReady() } answers { v3ModelReady && vadReady }
         every { v4Manager.isReady() } answers { v4ModelReady && vadReady }
+        every { v4Manager.hasLoadedOk() } returns false
         coEvery { v4Manager.download(any()) } coAnswers {
             val res = gate.await()
             if (res.isSuccess) v4ModelReady = true
             res
         }
-        coEvery { v3Manager.delete() } coAnswers { v3ModelReady = false }
 
         val holder = buildHolder(
             gigaAm = v3Manager,
@@ -780,12 +781,15 @@ class VoiceModelDownloadsTest {
         gate.complete(Result.success(Unit))
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { v3Manager.delete() }
+        // v3 must stay on disk until v4 has loaded successfully at least once.
+        coVerify(exactly = 0) { v3Manager.delete() }
         coVerify(exactly = 0) { v3Manager.deleteVad() }
         coVerify(exactly = 0) { v4Manager.deleteVad() }
         val state = holder.state.value
-        assertTrue(AsrModelSpec.GIGAAM_V4_RU_EN.id in state.asrReady)
-        assertFalse(AsrModelSpec.GIGAAM_V3_RU.id in state.asrReady)
+        assertEquals(
+            setOf(AsrModelSpec.GIGAAM_V3_RU.id, AsrModelSpec.GIGAAM_V4_RU_EN.id),
+            state.asrReady,
+        )
         assertTrue(state.vadReady)
     }
 
@@ -796,6 +800,7 @@ class VoiceModelDownloadsTest {
         every { v3Manager.spec } returns AsrModelSpec.GIGAAM_V3_RU
         every { v4Manager.spec } returns AsrModelSpec.GIGAAM_V4_RU_EN
         every { v3Manager.isModelReady() } returns true
+        every { v3Manager.hasFilesOnDisk() } returns true
         every { v3Manager.isVadReady() } returns true
         every { v3Manager.isReady() } returns true
         every { v4Manager.isModelReady() } returns false
@@ -819,15 +824,17 @@ class VoiceModelDownloadsTest {
     }
 
     @Test
-    fun `migrateRussianAsr does nothing when v3 is not on disk`() = runTest {
+    fun `migrateRussianAsr does nothing when neither v3 nor v4 is ready`() = runTest {
         val v3Manager = mockk<GigaAmModelManager>(relaxed = true)
         val v4Manager = mockk<GigaAmModelManager>(relaxed = true)
         every { v3Manager.spec } returns AsrModelSpec.GIGAAM_V3_RU
         every { v4Manager.spec } returns AsrModelSpec.GIGAAM_V4_RU_EN
         every { v3Manager.isModelReady() } returns false
+        every { v3Manager.hasFilesOnDisk() } returns false
         every { v3Manager.isReady() } returns false
         every { v4Manager.isModelReady() } returns false
         every { v4Manager.isReady() } returns false
+        every { v4Manager.hasLoadedOk() } returns false
 
         val holder = buildHolder(
             gigaAm = v3Manager,
@@ -844,20 +851,53 @@ class VoiceModelDownloadsTest {
     }
 
     @Test
-    fun `migrateRussianAsr deletes leftover v3 without downloading when v4 is already ready`() = runTest {
+    fun `migrateRussianAsr keeps v3 when v4 is ready but has not loaded ok yet`() = runTest {
         val v3Manager = mockk<GigaAmModelManager>(relaxed = true)
         val v4Manager = mockk<GigaAmModelManager>(relaxed = true)
-        var v3ModelReady = true
+        every { v3Manager.spec } returns AsrModelSpec.GIGAAM_V3_RU
+        every { v4Manager.spec } returns AsrModelSpec.GIGAAM_V4_RU_EN
+        every { v3Manager.isModelReady() } returns true
+        every { v3Manager.hasFilesOnDisk() } returns true
+        every { v3Manager.isVadReady() } returns true
+        every { v3Manager.isReady() } returns true
+        every { v4Manager.isModelReady() } returns true
+        every { v4Manager.isVadReady() } returns true
+        every { v4Manager.isReady() } returns true
+        every { v4Manager.hasLoadedOk() } returns false
+
+        val holder = buildHolder(
+            gigaAm = v3Manager,
+            asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Manager else v3Manager },
+        )
+        advanceUntilIdle()
+
+        holder.migrateRussianAsr()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { v4Manager.download(any()) }
+        coVerify(exactly = 0) { v3Manager.download(any()) }
+        coVerify(exactly = 0) { v3Manager.delete() }
+        assertTrue(AsrModelSpec.GIGAAM_V3_RU.id in holder.state.value.asrReady)
+        assertTrue(AsrModelSpec.GIGAAM_V4_RU_EN.id in holder.state.value.asrReady)
+    }
+
+    @Test
+    fun `migrateRussianAsr deletes leftover v3 without downloading when v4 is ready and loaded ok`() = runTest {
+        val v3Manager = mockk<GigaAmModelManager>(relaxed = true)
+        val v4Manager = mockk<GigaAmModelManager>(relaxed = true)
+        var v3OnDisk = true
         val vadReady = true
         every { v3Manager.spec } returns AsrModelSpec.GIGAAM_V3_RU
         every { v4Manager.spec } returns AsrModelSpec.GIGAAM_V4_RU_EN
-        every { v3Manager.isModelReady() } answers { v3ModelReady }
+        every { v3Manager.isModelReady() } answers { v3OnDisk }
+        every { v3Manager.hasFilesOnDisk() } answers { v3OnDisk }
         every { v3Manager.isVadReady() } returns vadReady
-        every { v3Manager.isReady() } answers { v3ModelReady && vadReady }
+        every { v3Manager.isReady() } answers { v3OnDisk && vadReady }
         every { v4Manager.isModelReady() } returns true
         every { v4Manager.isVadReady() } returns vadReady
         every { v4Manager.isReady() } returns true
-        coEvery { v3Manager.delete() } coAnswers { v3ModelReady = false }
+        every { v4Manager.hasLoadedOk() } returns true
+        coEvery { v3Manager.delete() } coAnswers { v3OnDisk = false }
 
         val holder = buildHolder(
             gigaAm = v3Manager,
@@ -875,5 +915,67 @@ class VoiceModelDownloadsTest {
         val state = holder.state.value
         assertTrue(AsrModelSpec.GIGAAM_V4_RU_EN.id in state.asrReady)
         assertFalse(AsrModelSpec.GIGAAM_V3_RU.id in state.asrReady)
+    }
+
+    @Test
+    fun `migrateRussianAsr deletes partial v3 when v4 is ready and loaded ok`() = runTest {
+        val v3Manager = mockk<GigaAmModelManager>(relaxed = true)
+        val v4Manager = mockk<GigaAmModelManager>(relaxed = true)
+        var v3OnDisk = true
+        every { v3Manager.spec } returns AsrModelSpec.GIGAAM_V3_RU
+        every { v4Manager.spec } returns AsrModelSpec.GIGAAM_V4_RU_EN
+        every { v3Manager.isModelReady() } returns false
+        every { v3Manager.hasFilesOnDisk() } answers { v3OnDisk }
+        every { v3Manager.isVadReady() } returns true
+        every { v3Manager.isReady() } returns false
+        every { v4Manager.isModelReady() } returns true
+        every { v4Manager.isVadReady() } returns true
+        every { v4Manager.isReady() } returns true
+        every { v4Manager.hasLoadedOk() } returns true
+        coEvery { v3Manager.delete() } coAnswers { v3OnDisk = false }
+
+        val holder = buildHolder(
+            gigaAm = v3Manager,
+            asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Manager else v3Manager },
+        )
+        advanceUntilIdle()
+
+        holder.migrateRussianAsr()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { v4Manager.download(any()) }
+        coVerify(exactly = 1) { v3Manager.delete() }
+        coVerify(exactly = 0) { v3Manager.deleteVad() }
+        coVerify(exactly = 0) { v4Manager.deleteVad() }
+        assertFalse(AsrModelSpec.GIGAAM_V3_RU.id in holder.state.value.asrReady)
+        assertTrue(AsrModelSpec.GIGAAM_V4_RU_EN.id in holder.state.value.asrReady)
+    }
+
+    @Test
+    fun `migrateRussianAsr does not call delete when v4 loaded ok and v3 has no files on disk`() = runTest {
+        val v3Manager = mockk<GigaAmModelManager>(relaxed = true)
+        val v4Manager = mockk<GigaAmModelManager>(relaxed = true)
+        every { v3Manager.spec } returns AsrModelSpec.GIGAAM_V3_RU
+        every { v4Manager.spec } returns AsrModelSpec.GIGAAM_V4_RU_EN
+        every { v3Manager.isModelReady() } returns false
+        every { v3Manager.hasFilesOnDisk() } returns false
+        every { v3Manager.isVadReady() } returns true
+        every { v3Manager.isReady() } returns false
+        every { v4Manager.isModelReady() } returns true
+        every { v4Manager.isVadReady() } returns true
+        every { v4Manager.isReady() } returns true
+        every { v4Manager.hasLoadedOk() } returns true
+
+        val holder = buildHolder(
+            gigaAm = v3Manager,
+            asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Manager else v3Manager },
+        )
+        advanceUntilIdle()
+
+        holder.migrateRussianAsr()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { v4Manager.download(any()) }
+        coVerify(exactly = 0) { v3Manager.delete() }
     }
 }

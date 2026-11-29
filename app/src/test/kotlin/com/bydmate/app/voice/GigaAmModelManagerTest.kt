@@ -845,4 +845,74 @@ class GigaAmModelManagerTest {
         assertEquals(listOf(GigaAmModelManager.VAD_URL), requestedUrls)
         assertArrayEquals(vadBytes, File(m.vadPath()).readBytes())
     }
+
+    // --- Round 2 fixes: hasLoadedOk() and hasFilesOnDisk() ---
+
+    @Test
+    fun `hasLoadedOk is false after download, true after model integrity record, and false after delete or dir removal`() = runBlocking {
+        val filesDir = tmp.newFolder("files_has_loaded_ok")
+        val archive = makeArchive(mapOf(
+            "top/model.int8.onnx" to "onnx-bytes",
+            "top/tokens.txt" to "tokens",
+        ))
+        val m = managerWith(filesDir, clientFor(archive, "vad-bytes".toByteArray()))
+
+        assertFalse(m.hasLoadedOk())
+        assertTrue(m.download { _, _ -> }.isSuccess)
+        assertFalse("download alone must not mark the model as loaded", m.hasLoadedOk())
+
+        m.recordIntegrityIfMissing(model = true)
+        assertTrue(m.hasLoadedOk())
+
+        m.delete()
+        assertFalse(m.hasLoadedOk())
+
+        // Re-seed a complete dir, mark loaded, then remove the dir behind the manager's back.
+        val dir = File(filesDir, "asr/gigaam-v3-ru").apply { mkdirs() }
+        File(dir, "model.int8.onnx").writeText("onnx-bytes")
+        File(dir, "tokens.txt").writeText("tokens")
+        m.recordIntegrityIfMissing(model = true)
+        assertTrue(m.hasLoadedOk())
+
+        dir.deleteRecursively()
+        assertFalse("missing model dir must not report hasLoadedOk", m.hasLoadedOk())
+    }
+
+    @Test
+    fun `hasFilesOnDisk detects partial model, staging, and v3-only legacy v2 leftovers until delete`() = runBlocking {
+        val filesDir = tmp.newFolder("files_on_disk")
+        val v3 = managerWith(filesDir, OkHttpClient(), spec = AsrModelSpec.GIGAAM_V3_RU)
+        val v4 = managerWith(filesDir, OkHttpClient(), spec = AsrModelSpec.GIGAAM_V4_RU_EN)
+        assertFalse(v3.hasFilesOnDisk())
+        assertFalse(v4.hasFilesOnDisk())
+
+        // Partial (incomplete) model dir counts as files on disk.
+        val v3Dir = File(filesDir, "asr/gigaam-v3-ru").apply { mkdirs() }
+        File(v3Dir, "model.int8.onnx").writeText("partial")
+        assertTrue(v3.hasFilesOnDisk())
+        v3.delete()
+        assertFalse(v3.hasFilesOnDisk())
+
+        // Staging dir counts as files on disk.
+        val v4Staging = File(filesDir, "asr/.staging-gigaam-v4-ru-en").apply { mkdirs() }
+        assertTrue(v4.hasFilesOnDisk())
+        v4.delete()
+        assertFalse(v4.hasFilesOnDisk())
+        assertFalse(v4Staging.exists())
+
+        // Legacy v2 dir and its staging count for v3 only, never for v4.
+        val legacy = File(filesDir, "asr/gigaam-v2-ru").apply { mkdirs() }
+        assertTrue(v3.hasFilesOnDisk())
+        assertFalse(v4.hasFilesOnDisk())
+        v3.delete()
+        assertFalse(v3.hasFilesOnDisk())
+        assertFalse(legacy.exists())
+
+        val legacyStaging = File(filesDir, "asr/.staging-gigaam-v2-ru").apply { mkdirs() }
+        assertTrue(v3.hasFilesOnDisk())
+        assertFalse(v4.hasFilesOnDisk())
+        v3.delete()
+        assertFalse(v3.hasFilesOnDisk())
+        assertFalse(legacyStaging.exists())
+    }
 }

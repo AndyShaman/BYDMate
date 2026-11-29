@@ -489,6 +489,42 @@ class AssistantSetupViewModelTest {
     }
 
     @Test
+    fun `entering RECOGNITION for Russian with ready v3 and VAD starts no download and counts as ready`() =
+        runTest(testDispatcher) {
+            val v3Ready = mockk<GigaAmModelManager>(relaxed = true).also {
+                every { it.isReady() } returns true
+                every { it.isVadReady() } returns true
+            }
+            val v4Missing = mockk<GigaAmModelManager>(relaxed = true).also {
+                every { it.isReady() } returns false
+                every { it.isVadReady() } returns true
+            }
+            val downloads = buildDownloads(
+                gigaAm = v3Ready,
+                asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Missing else v3Ready },
+            )
+            val vm = buildViewModel(downloads = downloads)
+            vm.attach(FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "offline", ttsVoice = "irina")))
+            advanceUntilIdle()
+            assertEquals(setOf(AsrModelSpec.GIGAAM_V3_RU.id), downloads.state.value.asrReady)
+            assertTrue(downloads.state.value.vadReady)
+
+            vm.next() // LANGUAGE -> MODE
+            advanceUntilIdle()
+            vm.chooseMode(SetupMode.OFFLINE)
+            advanceUntilIdle()
+            advanceSteps(vm, 2) // MODE -> VOICE -> RECOGNITION
+
+            assertEquals(SetupStep.RECOGNITION, vm.state.value.step)
+            assertTrue(vm.state.value.canAdvance)
+            assertTrue(downloads.state.value.asrProgress.isEmpty())
+            assertEquals(-1, downloads.state.value.vadProgress)
+            coVerify(exactly = 0) { v4Missing.download(any()) }
+            coVerify(exactly = 0) { v3Ready.download(any()) }
+            coVerify(exactly = 0) { v3Ready.downloadVad(any()) }
+        }
+
+    @Test
     fun `BUTTON enables voice immediately when mic allowed and waits for permission otherwise`() = runTest(testDispatcher) {
         // Allowed on entry
         val allowedPort = FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "offline", ttsVoice = "irina"))

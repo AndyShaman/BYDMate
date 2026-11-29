@@ -257,12 +257,14 @@ class SettingsViewModelTest {
         gigaAm: com.bydmate.app.voice.GigaAmModelManager = mockk(relaxed = true),
         ruStressMarker: com.bydmate.app.voice.RuStressMarker = com.bydmate.app.voice.RuStressMarker { null },
         continuousAsr: com.bydmate.app.voice.ContinuousAsr = mockk(relaxed = true),
+        asrManager: (com.bydmate.app.voice.AsrModelSpec) -> com.bydmate.app.voice.GigaAmModelManager = { gigaAm },
     ): com.bydmate.app.voice.VoiceModelDownloads = com.bydmate.app.voice.VoiceModelDownloads(
         tts = tts,
         gigaAm = gigaAm,
         ruStressMarker = ruStressMarker,
         continuousAsr = continuousAsr,
         scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + testDispatcher),
+        asrManager = asrManager,
     )
 
     private fun buildViewModel(
@@ -274,6 +276,7 @@ class SettingsViewModelTest {
         voiceModelDownloads: com.bydmate.app.voice.VoiceModelDownloads? = null,
         llmConnectionResolver: LlmConnectionResolver? = null,
         voiceJournal: com.bydmate.app.voice.VoiceJournal = com.bydmate.app.voice.VoiceJournal(),
+        continuousAsr: com.bydmate.app.voice.ContinuousAsr? = null,
     ): SettingsViewModel {
         val ctx: Context = ApplicationProvider.getApplicationContext()
 
@@ -310,11 +313,11 @@ class SettingsViewModelTest {
         // Voice deps are not exercised by most settings tests; relaxed mocks keep them inert.
         val resolvedTtsEngine = ttsEngine ?: mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
         val resolvedVoiceSamples = voiceSamples ?: mockk<com.bydmate.app.voice.VoiceSamples>(relaxed = true)
-        val continuousAsr = mockk<com.bydmate.app.voice.ContinuousAsr>(relaxed = true)
+        val resolvedContinuousAsr = continuousAsr ?: mockk<com.bydmate.app.voice.ContinuousAsr>(relaxed = true)
         val resolvedVoiceModelDownloads = voiceModelDownloads ?: buildVoiceModelDownloads(
             tts = ttsModelManager ?: mockk(relaxed = true),
             gigaAm = gigaAmModelManager ?: mockk(relaxed = true),
-            continuousAsr = continuousAsr,
+            continuousAsr = resolvedContinuousAsr,
         )
 
         // Real recorder with an exec seam that would blow up: these tests never record.
@@ -380,7 +383,7 @@ class SettingsViewModelTest {
             localePreferences = localePreferences,
             backupManager = backupManager,
             voiceModelDownloads = resolvedVoiceModelDownloads,
-            continuousAsr = continuousAsr,
+            continuousAsr = resolvedContinuousAsr,
             ttsEngine = resolvedTtsEngine,
             voiceSamples = resolvedVoiceSamples,
             seatChannelStore = seatChannelStore,
@@ -3248,5 +3251,84 @@ class SettingsViewModelTest {
         verify(exactly = 0) { plDownloads.downloadAsr(any()) }
         verify(exactly = 0) { plDownloads.deleteAsr(any()) }
         verify(exactly = 0) { plDownloads.downloadVad() }
+    }
+
+    @Test
+    fun `Russian deleteLanguageAsrModel deletes the running model and downloadLanguageAsrModel always targets v4`() = runTest {
+        val prefs = voicePrefs()
+
+        fun buildRuWithReady(
+            v3Ready: Boolean,
+            v4Ready: Boolean,
+        ): Pair<SettingsViewModel, com.bydmate.app.voice.VoiceModelDownloads> {
+            prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "ru").commit()
+            val v3 = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true).also {
+                every { it.isReady() } returns v3Ready
+            }
+            val v4 = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true).also {
+                every { it.isReady() } returns v4Ready
+                coEvery { it.download(any()) } returns Result.success(Unit)
+            }
+            val downloads = io.mockk.spyk(
+                buildVoiceModelDownloads(
+                    gigaAm = v3,
+                    asrManager = { spec ->
+                        if (spec == com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN) v4 else v3
+                    },
+                ),
+            )
+            val vm = buildViewModel(voiceModelDownloads = downloads)
+            testDispatcher.scheduler.advanceUntilIdle()
+            return vm to downloads
+        }
+
+        // Only v3 ready -> delete removes v3, download still targets v4
+        val (v3OnlyVm, v3OnlyDownloads) = buildRuWithReady(v3Ready = true, v4Ready = false)
+        assertEquals(setOf(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V3_RU.id), v3OnlyVm.uiState.value.asrReady)
+        v3OnlyVm.deleteLanguageAsrModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { v3OnlyDownloads.deleteAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V3_RU) }
+        verify(exactly = 0) { v3OnlyDownloads.deleteAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN) }
+        v3OnlyVm.downloadLanguageAsrModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { v3OnlyDownloads.downloadAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN) }
+
+        // Both v3 and v4 ready -> delete removes v4
+        val (bothVm, bothDownloads) = buildRuWithReady(v3Ready = true, v4Ready = true)
+        bothVm.deleteLanguageAsrModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { bothDownloads.deleteAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN) }
+        verify(exactly = 0) { bothDownloads.deleteAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V3_RU) }
+
+        // Only v4 ready -> delete removes v4
+        val (v4OnlyVm, v4OnlyDownloads) = buildRuWithReady(v3Ready = false, v4Ready = true)
+        v4OnlyVm.deleteLanguageAsrModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { v4OnlyDownloads.deleteAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN) }
+        verify(exactly = 0) { v4OnlyDownloads.deleteAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V3_RU) }
+    }
+
+    @Test
+    fun `setVoiceLanguage warms up continuousAsr only when language changes`() = runTest {
+        val prefs = voicePrefs()
+        prefs.edit().clear().putString(VoiceLanguage.PREF_KEY, "pl").commit()
+        val asr = mockk<com.bydmate.app.voice.ContinuousAsr>(relaxed = true)
+        val vm = buildViewModel(continuousAsr = asr).apply { ioDispatcher = testDispatcher }
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // Same language -> no warm-up
+        vm.setVoiceLanguage("pl")
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 0) { asr.warmUp() }
+
+        // Switch pl -> ru -> warm-up once
+        vm.setVoiceLanguage("ru")
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { asr.warmUp() }
+
+        // Same language again -> no second warm-up
+        vm.setVoiceLanguage("ru")
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { asr.warmUp() }
     }
 }

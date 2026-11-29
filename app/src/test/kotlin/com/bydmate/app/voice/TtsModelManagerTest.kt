@@ -530,4 +530,29 @@ class TtsModelManagerTest {
         assertTrue(m.isOutdated(dmitri))
         assertEquals("old-onnx", File(filesDir, "tts/dmitri/model.onnx").readText())
     }
+
+    @Test
+    fun `successful download removes leftover backup dir and holds the new revision`() = runBlocking {
+        val filesDir = tmp.newFolder("rev5")
+        seedLegacyPiperDir(filesDir, "dmitri")
+        val leftoverOld = File(filesDir, "tts/dmitri.old").apply {
+            mkdirs()
+            File(this, "stale.txt").writeText("leftover")
+        }
+        val archive = makeArchive(mapOf(
+            "vits-piper-ru_RU-dmitri-medium-int8/ru_RU-dmitri-medium.onnx" to "new-onnx",
+            "vits-piper-ru_RU-dmitri-medium-int8/tokens.txt" to "new-tokens",
+            "vits-piper-ru_RU-dmitri-medium-int8/espeak-ng-data/phontab" to "ph",
+        ))
+        val m = servingManager(filesDir, archive)
+        val dmitri = TtsVoiceCatalog.byId("dmitri")
+
+        val result = m.download(dmitri) { }
+
+        assertTrue(result.isSuccess)
+        assertTrue(m.isReady(dmitri))
+        assertFalse(m.isOutdated(dmitri))
+        assertEquals("new-onnx", m.onnxFile("dmitri")?.readText())
+        assertFalse("leftover .old backup dir must be removed", leftoverOld.exists())
+    }
 }
