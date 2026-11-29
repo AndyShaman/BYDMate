@@ -154,7 +154,7 @@ class OpenRouterSttClientTest {
         assertTrue(client.configured())
     }
 
-    // Live check 2026-11-29 (48 synthetic clips + Andy's car recording): gpt-4o-mini-transcribe
+    // Live check 2026-11-29 (48 synthetic clips + a real in-car recording): gpt-4o-mini-transcribe
     // answers in ~1.6 s against ~3 s for Gemini and is as exact on pl/ro/de/tr/ar; on uk it
     // garbles words, on kk it is far worse and it rejects the code "uz" with HTTP 400.
     @Test
