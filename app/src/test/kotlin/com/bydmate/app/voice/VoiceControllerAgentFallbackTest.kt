@@ -632,9 +632,9 @@ class VoiceControllerAgentFallbackTest {
         verify(exactly = 0) { ttsEngine.startQueue() }
     }
 
-    // Hard stop (orb press) aborts the answer mid-stream; with the name barge-in gone nothing
-    // journals the turn as a barge-in.
-    @Test fun `hard stop mid-stream ends the session without a barge-in entry`() {
+    // Hard stop (orb press) aborts the answer mid-stream: the half answer leaves the dialog (it
+    // would flash again on the next open), the turn is journaled as a hard stop, never a barge-in.
+    @Test fun `hard stop mid-stream clears the half answer and journals a hard stop`() {
         val agentOrchestrator = mockk<AgentOrchestrator>()
         val askStarted = java.util.concurrent.CountDownLatch(1)
         coEvery { agentOrchestrator.ask(any(), any(), any()) } coAnswers {
@@ -666,6 +666,9 @@ class VoiceControllerAgentFallbackTest {
         controller.onPttPressed()
 
         awaitTrue { !controller.listening.value && controller.routingJobForTest() == null }
+        assertTrue(cleared.get())
+        assertEquals(null, shown.get())
+        awaitTrue { journal.entries.value.any { it.refusal == VoiceRefusal.HARD_STOP } }
         assertTrue(journal.entries.value.none { it.refusal == "barge_in" })
     }
 

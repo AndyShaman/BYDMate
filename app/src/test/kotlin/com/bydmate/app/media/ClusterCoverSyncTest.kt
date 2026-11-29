@@ -330,4 +330,66 @@ class ClusterCoverSyncTest {
         unsupportedSync.onStep(Outcome.SHOWN, "track1", fakePng(1))
         assertEquals("cover=unsupported dirty=false sends=0", unsupportedSync.dumpLine())
     }
+
+    // The UI7 watch (or the non-UI7 reassert) can show the next track first; the poll then sees
+    // it as NONE / TICKED, and the previous track's cover must not stay on it.
+    @Test fun `a new track first seen on a steady poll without a cover clears the previous one`() = runTest {
+        val port = FakePort()
+        val sync = ClusterCoverSync(port)
+        sync.onStep(Outcome.SHOWN, "track1", fakePng(1))
+        port.calls.clear()
+
+        sync.onStep(Outcome.NONE, "track1", null)
+        assertTrue(port.calls.isEmpty())
+        assertTrue(sync.dirty)
+
+        sync.onStep(Outcome.NONE, "track2", null)
+        assertEquals(1, port.clearCount())
+        assertFalse(sync.dirty)
+
+        port.calls.clear()
+        sync.onStep(Outcome.TICKED, "track2", null)
+        assertTrue(port.calls.isEmpty())
+    }
+
+    // Once latched off the cover is never touched again until restart, so a cover still shown
+    // at the latch is put back to the stock note right then instead of staying on later tracks.
+    @Test fun `latching off after a shown cover clears it once`() = runTest {
+        val port = FakePort()
+        val sync = ClusterCoverSync(port)
+        sync.onStep(Outcome.SHOWN, "track1", fakePng(1))
+        port.setReply = { Reply(HelperBinderProtocol.COVER_FAILED) }
+        sync.onStep(Outcome.SHOWN, "track2", fakePng(2))
+        sync.onStep(Outcome.SHOWN, "track2", fakePng(2))
+        port.calls.clear()
+
+        sync.onStep(Outcome.SHOWN, "track2", fakePng(2))
+
+        assertTrue(sync.unsupported)
+        assertEquals(1, port.setCount())
+        assertEquals(1, port.clearCount())
+        assertTrue(port.calls.last() is Call.Clear)
+        assertFalse(sync.dirty)
+        assertNull(sync.displayedHash)
+
+        port.calls.clear()
+        sync.onStep(Outcome.SHOWN, "track3", fakePng(3))
+        sync.onStep(Outcome.CLEARED, null, null)
+        assertTrue(port.calls.isEmpty())
+    }
+
+    @Test fun `latching off on refused reasserts clears the shown cover once`() = runTest {
+        val port = FakePort()
+        val sync = ClusterCoverSync(port)
+        sync.onStep(Outcome.SHOWN, "track1", fakePng(1))
+        port.reassertReply = { Reply(HelperBinderProtocol.COVER_REFUSED) }
+        port.calls.clear()
+
+        repeat(3) { sync.onStep(Outcome.REASSERTED, "track1", null) }
+
+        assertTrue(sync.unsupported)
+        assertEquals(3, port.reassertCount())
+        assertEquals(1, port.clearCount())
+        assertFalse(sync.dirty)
+    }
 }
