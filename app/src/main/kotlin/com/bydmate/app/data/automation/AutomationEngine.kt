@@ -28,6 +28,7 @@ import com.bydmate.app.util.AppStrings
 import com.bydmate.app.data.repository.PlaceRepository
 import com.bydmate.app.data.telegram.withReportRuleName
 import com.bydmate.app.diagnostics.Trace
+import com.bydmate.app.service.AutostartTrace
 import com.bydmate.app.service.TrackingService
 import com.bydmate.app.ui.overlay.OverlayNotificationManager
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -178,6 +179,8 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         }
     }
     @Volatile private var powerManagerWarned = false
+    // Test seam: whether DiLink 5.0 still holds its quickboot-off marker (Sentry wake).
+    internal var quickBootOffProvider: () -> Boolean = { AutostartTrace.isQuickBootOffNow() }
     // Test seam: wall clock of evaluate().
     internal var nowMs: () -> Long = { System.currentTimeMillis() }
     // Test seam: the freshest poll, read before every step so a speed gate after a pause sees
@@ -248,25 +251,33 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
     suspend fun steeringKeyRuleEnabled(): Boolean = hasEnabledSteeringKeyRule(ruleDao.getEnabled())
 
     // One line for the diagnostics dump (#177).
-    fun serviceStartDumpLine(): String =
-        "service_start: interactive=${interactiveProvider()} fired=${serviceStartFiredAt != null}"
+    fun serviceStartDumpLine(): String {
+        val quickBootOff = if (quickBootOffProvider()) " quickboot_off=true" else ""
+        return "service_start: interactive=${interactiveProvider()} fired=${serviceStartFiredAt != null}$quickBootOff"
+    }
 
     /**
-     * Whether service_start is true on this evaluate(): fires on the first one with the screen on,
-     * then stays true for [SERVICE_START_WINDOW_MS] while the screen is on. Runs under
-     * [evaluateMutex].
+     * Whether service_start is true on this evaluate(): fires on the first one with the screen on
+     * and quickboot-off clear, then stays true for [SERVICE_START_WINDOW_MS] while both hold.
+     * Runs under [evaluateMutex].
      */
     private fun serviceStartWindowOpen(): Boolean {
         // Judged on the first evaluate of the process, whatever the screen: a recovery process
         // can come up dark and see the screen only after the mark has aged.
         val bySelf = selfRestartVerdict ?: restartedBySelf().also { selfRestartVerdict = it }
         val lit = interactiveProvider()
+        val quickBootOff = quickBootOffProvider()
         val firedAt = serviceStartFiredAt
-        if (firedAt != null) return lit && elapsedMs() - firedAt <= SERVICE_START_WINDOW_MS
-        if (!lit) {
+        if (firedAt != null) return lit && !quickBootOff && elapsedMs() - firedAt <= SERVICE_START_WINDOW_MS
+        if (!lit || quickBootOff) {
             if (!serviceStartWaitLogged) {
                 serviceStartWaitLogged = true
-                Log.i(TAG, "service_start: screen off at start, waiting for screen on")
+                val msg = if (quickBootOff) {
+                    "service_start: quickboot off at start, waiting"
+                } else {
+                    "service_start: screen off at start, waiting for screen on"
+                }
+                Log.i(TAG, msg)
             }
             return false
         }

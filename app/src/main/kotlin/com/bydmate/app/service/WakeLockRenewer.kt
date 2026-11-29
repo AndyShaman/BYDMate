@@ -16,23 +16,40 @@ import kotlinx.coroutines.launch
 class WakeLockRenewer(
     private val scope: CoroutineScope,
     private val acquire: () -> Unit,
+    private val release: () -> Unit = {},
     private val renewIntervalMs: Long = RENEW_INTERVAL_MS,
 ) {
+    private val lock = Any()
     private var job: Job? = null
+    private var stopped = false
 
     fun start() {
-        if (job?.isActive == true) return
-        job = scope.launch {
-            while (isActive) {
-                acquire()
-                delay(renewIntervalMs)
+        synchronized(lock) {
+            if (stopped || job?.isActive == true) return
+            job = scope.launch {
+                while (isActive) {
+                    renewOnce()
+                    delay(renewIntervalMs)
+                }
             }
         }
     }
 
+    internal fun renewOnce() {
+        synchronized(lock) {
+            if (stopped) return
+            acquire()
+        }
+    }
+
     fun stop() {
-        job?.cancel()
-        job = null
+        synchronized(lock) {
+            if (stopped) return
+            stopped = true
+            job?.cancel()
+            job = null
+            release()
+        }
     }
 
     companion object {

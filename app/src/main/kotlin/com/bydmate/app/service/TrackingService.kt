@@ -240,6 +240,7 @@ class TrackingService : Service(), LocationListener {
 
     // Main thread only: stops a service that a cold boot started on a parked car.
     private val coldBootGuard = ColdBootGuard()
+    private var coldBootStopIssued = false
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     // Self-heal engines for daemon-backed grants. Lazy so they capture the service context only
@@ -547,9 +548,10 @@ class TrackingService : Service(), LocationListener {
             instance?.automationEngine?.steeringKeyDoubleCodes?.value?.contains(keyCode) == true
 
         /** [trigger] names the entry point for the trace (see [AutostartTrace]). */
-        fun start(context: Context, trigger: String) {
+        fun start(context: Context, trigger: String, coldBoot: Boolean = false) {
             val intent = Intent(context, TrackingService::class.java)
                 .putExtra(AutostartTrace.EXTRA_TRIGGER, trigger)
+            if (coldBoot) intent.putExtra(AutostartTrace.KEY_COLD_BOOT, true)
             context.startForegroundService(intent)
         }
 
@@ -1084,26 +1086,28 @@ class TrackingService : Service(), LocationListener {
         // n=1 is the command that follows onCreate; later ones hit an already running service.
         val n = ++startCommands
         val coldBoot = intent?.getBooleanExtra(AutostartTrace.KEY_COLD_BOOT, false) == true
+        val quickBootOff = AutostartTrace.isQuickBootOffNow()
         Trace.event(TraceArea.APP, "service-trigger",
             "trigger" to AutostartTrace.startTrigger(intent != null, intent?.getStringExtra(AutostartTrace.EXTRA_TRIGGER)),
-            "n" to n, "cold_boot" to coldBoot)
+            "n" to n, "cold_boot" to coldBoot, "quickboot_off" to quickBootOff)
         val wasArmed = coldBootGuard.armed
         val interactive = (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
-        if (coldBootGuard.onStart(coldBoot, first = n == 1, interactive = interactive)) {
-            stopForColdBoot("screen_off_at_start")
-            return START_NOT_STICKY
+        if (coldBootGuard.onStart(coldBoot, first = n == 1, interactive = interactive, quickBootOff = quickBootOff)) {
+            stopForColdBoot(if (quickBootOff) "quickboot_off_at_start" else "screen_off_at_start")
+            return coldBootGuard.startResult()
         }
         if (coldBootGuard.armed != wasArmed) Trace.event(TraceArea.APP, "cold-boot guard", "armed" to coldBootGuard.armed)
         maybeAttachWidget()
-        return START_STICKY
+        return coldBootGuard.startResult()
     }
 
-    /** The head unit rebooted itself on a parked car: give back the wake lock and GPS, wait for the screen. */
+    /** The head unit rebooted itself on a parked car: give back the wake lock and GPS. */
     private fun stopForColdBoot(reason: String) {
+        if (coldBootStopIssued) return
+        coldBootStopIssued = true
         Log.i(TAG, "cold-boot guard: $reason, stopping")
         ChainLog.append(this, "cold-boot guard stop: $reason")
         Trace.event(TraceArea.APP, "service-stop", "reason" to "cold_boot", "at" to reason)
-        ColdBootDeferral.arm(this, "cold_boot_guard")
         stopSelf()
     }
 
@@ -1365,12 +1369,22 @@ class TrackingService : Service(), LocationListener {
         }
 
         wakeLockRenewer?.stop()
-        wakeLock?.let { if (it.isHeld) it.release() }
         instance = null
         _isRunning.value = false
         adbVerdictMonitor.onServiceStopped()
 
-        // Auto-restart via WorkManager (like BydConnect AutoRestartReceiver)
+        scheduleDestroyRestart()
+
+        Trace.flush()
+        super.onDestroy()
+    }
+
+    /** Auto-restart via WorkManager unless the cold-boot guard stopped the service on a parked car. */
+    private fun scheduleDestroyRestart() {
+        if (!coldBootGuard.restartOnDestroy()) {
+            Log.i(TAG, "Restart skipped on destroy (cold-boot guard stop)")
+            return
+        }
         try {
             val request = OneTimeWorkRequestBuilder<ServiceStartWorker>()
                 .setInputData(workDataOf(AutostartTrace.KEY_WORKER_SOURCE to AutostartTrace.SOURCE_SERVICE_DESTROYED))
@@ -1384,9 +1398,6 @@ class TrackingService : Service(), LocationListener {
         } catch (e: Exception) {
             Log.w(TAG, "Failed to schedule restart: ${e.message}")
         }
-
-        Trace.flush()
-        super.onDestroy()
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -1473,9 +1484,13 @@ class TrackingService : Service(), LocationListener {
                     // Before the snapshot goes out: the Tech panel maps temperatures by the
                     // verdict when it receives this very snapshot.
                     motorPresence.onSnapshot(data, SystemClock.elapsedRealtime())
-                    val carKmh = data.speed?.toDouble()
-                    if (coldBootGuard.armed && carKmh != null && carKmh >= ColdBootGuard.DRIVING_KMH) {
-                        mainHandler.post { disarmColdBootIfMoving(carKmh, "car") }
+                    if (coldBootGuard.armed) {
+                        val carKmh = data.speed?.toDouble()
+                        if (carKmh != null && carKmh >= ColdBootGuard.DRIVING_KMH) {
+                            mainHandler.post { disarmColdBootIfMoving(carKmh, "car") }
+                        } else if (coldBootGuard.onPoll(AutostartTrace.isQuickBootOffNow())) {
+                            mainHandler.post { stopForColdBoot("quickboot_off") }
+                        }
                     }
                     _lastData.value = data
                     lastDataAtMs = System.currentTimeMillis()
@@ -1949,6 +1964,7 @@ class TrackingService : Service(), LocationListener {
         wakeLockRenewer = WakeLockRenewer(
             scope = serviceScope,
             acquire = { wakeLock?.acquire(WakeLockRenewer.TIMEOUT_MS) },
+            release = { wakeLock?.let { if (it.isHeld) it.release() } },
         ).also { it.start() }
     }
 
@@ -1972,8 +1988,12 @@ class TrackingService : Service(), LocationListener {
     // A no-op unless the cold-boot guard is armed: a normal drive with a dark screen is not touched.
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            if (!coldBootGuard.armed) return
             val interactive = (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
-            if (coldBootGuard.onScreenOff(interactive)) stopForColdBoot("screen_off")
+            val quickBootOff = AutostartTrace.isQuickBootOffNow()
+            if (coldBootGuard.onScreenOff(interactive, quickBootOff)) {
+                stopForColdBoot(if (quickBootOff) "quickboot_off" else "screen_off")
+            }
         }
     }
 

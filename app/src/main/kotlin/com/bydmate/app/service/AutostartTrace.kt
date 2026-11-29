@@ -1,5 +1,8 @@
 package com.bydmate.app.service
 
+import android.os.Build
+import com.bydmate.app.util.readSystemProperty
+
 /**
  * Values of the autostart and a11y-recovery trace lines, kept out of the Android components so they
  * can be tested. A trigger says which entry point started TrackingService: it travels as the start
@@ -23,8 +26,9 @@ internal object AutostartTrace {
     /** Worker input and service extra: the start came from a cold boot, see [isColdBoot]. */
     const val KEY_COLD_BOOT = "cold_boot"
 
-    /** Worker source of a start that waited for the screen, see [ColdBootDeferral]. */
-    const val SOURCE_SCREEN_ON = "screen_on"
+    /** Firmware quickboot-off marker on DiLink 5.0 (set in startAccOff, cleared in startAccOn). */
+    const val PROP_SHUTDOWN_REQUESTED = "sys.shutdown.requested"
+    const val VALUE_QUICKBOOT = "QuickBoot"
 
     private const val UNKNOWN = "unknown"
     private const val ACTION_BOOT_COMPLETED = "android.intent.action.BOOT_COMPLETED"
@@ -41,6 +45,14 @@ internal object AutostartTrace {
 
     /** Cold-boot deferral is enabled only on Android 12 (DiLink 5.0), where quickboot extras were verified. */
     fun coldBootGuardApplies(sdk: Int): Boolean = sdk in ANDROID_12_MIN_SDK..ANDROID_12_MAX_SDK
+
+    /** True on Android 12 (DiLink 5.0) while the firmware holds its quickboot-off marker. */
+    fun isQuickBootOff(sdk: Int, value: String?): Boolean =
+        coldBootGuardApplies(sdk) && value == VALUE_QUICKBOOT
+
+    /** Live read of [PROP_SHUTDOWN_REQUESTED]; always false outside SDK 31..32. */
+    fun isQuickBootOffNow(sdk: Int = Build.VERSION.SDK_INT): Boolean =
+        coldBootGuardApplies(sdk) && isQuickBootOff(sdk, readSystemProperty(PROP_SHUTDOWN_REQUESTED))
 
     /** "android.intent.action.BOOT_COMPLETED" -> "BOOT_COMPLETED": the package part adds nothing. */
     fun actionName(action: String?): String = action?.substringAfterLast('.')?.ifEmpty { null } ?: UNKNOWN

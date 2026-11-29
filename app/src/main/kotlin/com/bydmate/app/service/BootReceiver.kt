@@ -71,10 +71,13 @@ class BootReceiver : BroadcastReceiver() {
         Log.i(TAG, "Boot/user event: ${intent.action}")
         ChainLog.append(context, "BootReceiver: ${intent.action}")
         val input = workInput(intent)
+        val source = AutostartTrace.actionName(intent.action)
+        val coldBoot = input.getBoolean(AutostartTrace.KEY_COLD_BOOT, false)
         val interactive = (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
-        Trace.event(TraceArea.APP, "boot-receiver", "action" to AutostartTrace.actionName(intent.action),
+        val quickBootOff = AutostartTrace.isQuickBootOffNow()
+        Trace.event(TraceArea.APP, "boot-receiver", "action" to source,
             "service_running" to TrackingService.isRunning.value,
-            "cold_boot" to input.getBoolean(AutostartTrace.KEY_COLD_BOOT, false), "interactive" to interactive)
+            "cold_boot" to coldBoot, "interactive" to interactive, "quickboot_off" to quickBootOff)
 
         // Skip USER_PRESENT if service is already running
         if (intent.action == Intent.ACTION_USER_PRESENT && TrackingService.isRunning.value) {
@@ -102,18 +105,36 @@ class BootReceiver : BroadcastReceiver() {
             Log.e(TAG, "WorkManager enqueue failed: ${e.message}", e)
             ChainLog.append(context, "WorkManager FAILED: ${e.message}")
             updateBootMethod(context, "FAILED: ${e.message}")
+            directFallbackStart(context, intent.action, interactive, coldBoot, quickBootOff)
+        }
+    }
 
-            // Last resort fallback: direct start
-            try {
-                TrackingService.start(context, AutostartTrace.directFallbackTrigger(intent.action))
-                updateBootMethod(context, "DirectFallback")
-                ChainLog.append(context, "DirectFallback OK")
-                Log.i(TAG, "Direct startForegroundService fallback OK")
-            } catch (e2: Exception) {
-                updateBootMethod(context, "FAILED: ${e2.message}")
-                ChainLog.append(context, "DirectFallback FAILED: ${e2.message}")
-                Log.e(TAG, "All start methods failed: ${e2.message}", e2)
-            }
+    /** Last-resort direct start when WorkManager fails, gated the same way as [ServiceStartWorker]. */
+    private fun directFallbackStart(
+        context: Context,
+        action: String?,
+        interactive: Boolean,
+        coldBoot: Boolean,
+        quickBootOff: Boolean,
+    ) {
+        val source = AutostartTrace.actionName(action)
+        if (!ServiceStartWorker.shouldStart(source, interactive, coldBoot, quickBootOff)) {
+            Log.i(TAG, "DirectFallback skipped: source=$source cold_boot=$coldBoot " +
+                "interactive=$interactive quickboot_off=$quickBootOff")
+            ChainLog.append(context, "DirectFallback skipped")
+            Trace.event(TraceArea.APP, "boot-direct skipped", "action" to source,
+                "cold_boot" to coldBoot, "interactive" to interactive, "quickboot_off" to quickBootOff)
+            return
+        }
+        try {
+            TrackingService.start(context, AutostartTrace.directFallbackTrigger(action), coldBoot = coldBoot)
+            updateBootMethod(context, "DirectFallback")
+            ChainLog.append(context, "DirectFallback OK")
+            Log.i(TAG, "Direct startForegroundService fallback OK")
+        } catch (e2: Exception) {
+            updateBootMethod(context, "FAILED: ${e2.message}")
+            ChainLog.append(context, "DirectFallback FAILED: ${e2.message}")
+            Log.e(TAG, "All start methods failed: ${e2.message}", e2)
         }
     }
 
