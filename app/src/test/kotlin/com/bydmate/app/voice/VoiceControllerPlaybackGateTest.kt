@@ -93,15 +93,15 @@ class VoiceControllerPlaybackGateTest {
         private val mic: Channel<MicFrame<Any?>>,
         private val mark: (ShortArray) -> Any?,
     ) {
-        // Frames the controller forwards to the recognizer: its mark is true for a frame the
-        // playback gate drops.
+        // Frames the controller forwards to the recognizer: FrameMark.gated is true for a frame
+        // the playback gate drops.
         private var forwarded = 0
 
         fun capture(pcm: ShortArray) {
             now += FRAME_MS
             val m = mark(pcm)
             mic.trySend(MicFrame(pcm, m))
-            if (m != true) forwarded++
+            if (!(m as FrameMark).gated) forwarded++
         }
 
         fun silence(frames: Int = 1) = repeat(frames) { capture(ShortArray(FRAME_SAMPLES)) }
@@ -193,7 +193,8 @@ class VoiceControllerPlaybackGateTest {
             ttsModelManager = mockk(relaxed = true),
             ruStressMarker = RuStressMarker { null },
             selectedTtsVoice = { TtsVoiceCatalog.byId("dmitri") },
-            appStrings = appStringsOver(context))
+            appStrings = appStringsOver(context),
+            echoFilter = SelfEchoFilter(now = { now }))
         controller.clock = { now }
         controller.updateListeningOverlay = {}
         controller.showListeningOverlay = {}
@@ -207,8 +208,6 @@ class VoiceControllerPlaybackGateTest {
         return Rig(controller, vad, recognizer, tts, earcon, dispatcher, journal, orchestrator, mic, markFn)
             .also { rigs += it }
     }
-
-    private fun VoiceJournal.bargeIns() = entries.value.filter { it.refusal == VoiceRefusal.BARGE_IN }
 
     /** Routes [question] outside playback and waits until the agent's answer went to TTS. */
     private fun Rig.askAgent(question: String) {
@@ -297,9 +296,9 @@ class VoiceControllerPlaybackGateTest {
         coVerify(exactly = 0) { r.dispatcher.dispatch(any<ActionDef>(), any()) }
     }
 
-    // --- No name barge-in while the agent talks: the recognizer does not hear the playback ---
+    // --- Speech during playback never reaches the recognizer ---
 
-    @Test fun `speech during playback, the agent's name included, neither barges in nor is routed`() {
+    @Test fun `speech during playback is not routed even when it includes the agent name`() {
         val r = rig()
 
         audible = true
@@ -399,9 +398,9 @@ class VoiceControllerPlaybackGateTest {
         assertTrue(events.none { it.contains("закрой") })
     }
 
-    // --- Review finding 4: a barge-in cancels the play_music auto-close ---
+    // --- Name phrases while busy do not cancel a pending play_music auto-close ---
 
-    @Test fun `name barge-in during the next question keeps a play_music reply's session open`() {
+    @Test fun `name phrase while agent is busy does not cancel pending play_music auto-close`() {
         val nextAsk = CompletableDeferred<Unit>()
         val orchestrator = orchestrator()
         var asks = 0
@@ -425,12 +424,75 @@ class VoiceControllerPlaybackGateTest {
         runBlocking { withTimeout(WAIT_MS) { nextAsk.await() } }
         r.utter("Лео")
         r.sync()
-        assertEquals(1, r.journal.bargeIns().count { it.outcome == VoiceJournalEntry.Outcome.OK })
 
-        await(speaking.subscriptionCount) { it == 0 }
-        r.silence()
-        r.sync() // a closed session would never process this frame
+        assertEquals(1, r.controller.droppedWhileBusyForTest())
+        assertTrue(r.journal.entries.value.none { it.refusal == "barge_in" })
+        verify(exactly = 0) { r.tts.stop() }
         assertTrue(r.controller.listening.value)
+
+        speaking.value = false
+        await(r.controller.listening) { !it }
+    }
+
+    // --- Capture-time echo check across slow recognition ---
+
+    @Test fun `C1 one-word echo captured right after gate opens stays filtered after 3s decode`() {
+        val orchestrator = orchestrator(AgentResult.Answer("Окна закрыты"))
+        val r = rig(orchestrator, ttsEnabled = true)
+
+        r.askAgent("что с окнами")
+        runBlocking { withTimeout(WAIT_MS) { r.controller.routingJobForTest()?.join() } }
+        clearMocks(r.orchestrator, answers = false)
+
+        audible = true
+        r.silence() // audible frame: sets wasAudible and lastSpeakingSeenMs
+        audible = false
+        r.silence() // +100ms: triggers onPlaybackEnd(); still inside 200ms echo grace
+        r.silence() // +200ms: gate opens
+
+        val release = CountDownLatch(1)
+        r.recognizer.holdNextDecode(release)
+        r.utter("закрыты")
+        assertTrue(r.recognizer.decodeEntered.await(WAIT_MS, TimeUnit.MILLISECONDS))
+        now += 3_000L
+        release.countDown()
+        r.sync()
+        runBlocking { withTimeout(WAIT_MS) { r.controller.routingJobForTest()?.join() } }
+
+        val entry = r.journal.entries.value.last()
+        assertEquals(VoiceJournalEntry.Route.REFUSED, entry.route)
+        assertEquals(VoiceRefusal.ECHO, entry.refusal)
+        assertEquals("закрыты", entry.transcript)
+        coVerify(exactly = 0) { r.orchestrator.ask(any(), any(), any()) }
+    }
+
+    @Test fun `C2 one-word command captured 2s after playback end is routed after 3s decode`() {
+        val orchestrator = orchestrator(AgentResult.Answer("Окна закрыты"))
+        val r = rig(orchestrator, ttsEnabled = true)
+
+        r.askAgent("что с окнами")
+        runBlocking { withTimeout(WAIT_MS) { r.controller.routingJobForTest()?.join() } }
+        clearMocks(r.orchestrator, answers = false)
+
+        audible = true
+        r.silence()
+        audible = false
+        r.silence() // triggers onPlaybackEnd()
+        r.silence(20) // 2.0 s after playback end, past the 1.5 s single-word window
+
+        val release = CountDownLatch(1)
+        r.recognizer.holdNextDecode(release)
+        r.utter("закрыты")
+        assertTrue(r.recognizer.decodeEntered.await(WAIT_MS, TimeUnit.MILLISECONDS))
+        now += 3_000L
+        release.countDown()
+        r.sync()
+        runBlocking { withTimeout(WAIT_MS) { r.controller.routingJobForTest()?.join() } }
+
+        val entry = r.journal.entries.value.last()
+        assertEquals(VoiceJournalEntry.Route.AGENT, entry.route)
+        assertTrue(entry.refusal != VoiceRefusal.ECHO)
+        coVerify(exactly = 1) { r.orchestrator.ask("закрыты", any(), any()) }
     }
 
     private companion object {

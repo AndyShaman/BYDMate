@@ -632,9 +632,9 @@ class VoiceControllerAgentFallbackTest {
         verify(exactly = 0) { ttsEngine.startQueue() }
     }
 
-    // Barge-in by name aborts the answer mid-stream. The half-sentence already painted into the
-    // "Агент: …" row belongs to an answer that will never arrive, so it must go.
-    @Test fun `barge-in by name clears the half-streamed answer from the dialog`() {
+    // Hard stop (orb press) aborts the answer mid-stream; with the name barge-in gone nothing
+    // journals the turn as a barge-in.
+    @Test fun `hard stop mid-stream ends the session without a barge-in entry`() {
         val agentOrchestrator = mockk<AgentOrchestrator>()
         val askStarted = java.util.concurrent.CountDownLatch(1)
         coEvery { agentOrchestrator.ask(any(), any(), any()) } coAnswers {
@@ -645,8 +645,11 @@ class VoiceControllerAgentFallbackTest {
         coEvery { agentOrchestrator.noteAction(any()) } returns Unit
 
         val fakeAsr = FakeContinuousAsr()
+        val journal = VoiceJournal()
         val controller = makeController(
-            agentOrchestrator = agentOrchestrator, continuousAsr = fakeAsr,
+            agentOrchestrator = agentOrchestrator,
+            journal = journal,
+            continuousAsr = fakeAsr,
             agentIdentity = { AgentIdentity("Лео", AgentPersona.NAVIGATOR) },
         )
         val shown = AtomicReference<String?>(null)
@@ -659,10 +662,11 @@ class VoiceControllerAgentFallbackTest {
         awaitSubscribed(fakeAsr.events)
         fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("расскажи про маршрут"))
         awaitTrue { shown.get() != null }
-        fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("Лео"))
 
-        awaitTrue { cleared.get() }
-        assertEquals(null, shown.get())
+        controller.onPttPressed()
+
+        awaitTrue { !controller.listening.value && controller.routingJobForTest() == null }
+        assertTrue(journal.entries.value.none { it.refusal == "barge_in" })
     }
 
     private val longAnswer = "Маршрут проходит через центр, дальше по набережной. ".repeat(4)

@@ -204,4 +204,48 @@ class SelfEchoFilterTest {
         val filter = SelfEchoFilter(now = { 0L })
         assertTrue(filter.isEcho("..."))
     }
+
+    // --- Capture-time echo judgement (captureAgeMs) ---
+
+    @Test
+    fun `S1 single word captured within 1_5s of playback end is echo even if decoded 4s later`() {
+        var time = 0L
+        val filter = SelfEchoFilter(now = { time })
+        filter.noteSpoken("Окна закрыты")
+        time = 1_000L
+        filter.onPlaybackEnd()
+        time = 5_000L
+        assertTrue(filter.isEcho("закрыты", captureAgeMs = 3_000L))
+        assertFalse(filter.isEcho("закрыты", captureAgeMs = 0L))
+    }
+
+    @Test
+    fun `S2 phrase captured within 20s TTL is echo even if decoded past TTL`() {
+        var time = 0L
+        val filter = SelfEchoFilter(now = { time })
+        filter.noteSpoken("Окна закрыты")
+        time = 26_000L
+        assertTrue(filter.isEcho("окна закрыты", captureAgeMs = 8_000L))
+        assertFalse(filter.isEcho("окна закрыты", captureAgeMs = 0L))
+    }
+
+    @Test
+    fun `S3 phrase captured before agent spoke it is not echo`() {
+        var time = 10_000L
+        val filter = SelfEchoFilter(now = { time })
+        filter.noteSpoken("Окна закрыты")
+        time = 12_000L
+        assertFalse(filter.isEcho("окна закрыты", captureAgeMs = 3_000L))
+    }
+
+    @Test
+    fun `S4 single word captured before playback ended is not echo`() {
+        var time = 8_000L
+        val filter = SelfEchoFilter(now = { time })
+        filter.noteSpoken("Окна закрыты")
+        time = 10_000L
+        filter.onPlaybackEnd()
+        time = 11_000L
+        assertFalse(filter.isEcho("закрыты", captureAgeMs = 3_000L))
+    }
 }

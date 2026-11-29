@@ -201,7 +201,7 @@ class VoiceControllerEchoFilterTest {
         verify(exactly = 1) { echoFilter.noteSpoken(any()) }
     }
 
-    @Test fun `echo with leading agent name is NOT filtered (name-gated barge-in)`() {
+    @Test fun `echo with leading agent name skips the echo filter`() {
         val echoFilter = SelfEchoFilter()
         val journal = VoiceJournal()
         val fakeContinuousAsr = FakeContinuousAsr()
