@@ -29,6 +29,7 @@ class ServiceStartWorker(
         /**
          * A restart enqueued by onTaskRemoved / onDestroy, and a cold boot, are dropped while the
          * screen is off or the firmware holds its quickboot-off marker (parked reboot / Sentry wake).
+         * USER_PRESENT is dropped on that marker too: a Sentry wake lights the screen of a locked car.
          * Every other source starts as before.
          */
         fun shouldStart(
@@ -37,8 +38,12 @@ class ServiceStartWorker(
             coldBoot: Boolean = false,
             quickBootOff: Boolean = false,
         ): Boolean =
-            (interactive && !quickBootOff) || !(coldBoot || source == AutostartTrace.SOURCE_TASK_REMOVED ||
-                source == AutostartTrace.SOURCE_SERVICE_DESTROYED)
+            !(quickBootOff && source == SOURCE_USER_PRESENT) &&
+                ((interactive && !quickBootOff) || !(coldBoot || source == AutostartTrace.SOURCE_TASK_REMOVED ||
+                    source == AutostartTrace.SOURCE_SERVICE_DESTROYED))
+
+        /** BootReceiver's worker source for ACTION_USER_PRESENT ([AutostartTrace.actionName]). */
+        private const val SOURCE_USER_PRESENT = "USER_PRESENT"
     }
 
     override suspend fun doWork(): Result {

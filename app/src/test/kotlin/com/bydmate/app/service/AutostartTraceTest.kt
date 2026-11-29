@@ -2,6 +2,8 @@ package com.bydmate.app.service
 
 import com.bydmate.app.diagnostics.TraceSanitizer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -75,6 +77,21 @@ class AutostartTraceTest {
         for (action in listOf("android.intent.action.MY_PACKAGE_REPLACED", BootReceiver.ACTION_RECOVER_START, null)) {
             assertEquals("$action", false, AutostartTrace.isColdBoot(action, fromQuickboot = false))
         }
+    }
+
+    // A null-intent restart after a process kill loses the cold_boot extra: on Android 12 it is
+    // guarded like a cold boot, so a parked reboot cannot slip past the guard that way.
+    @Test fun `a sticky restart is a cold boot only on Android 12`() {
+        assertTrue(AutostartTrace.serviceColdBoot(sdk = 32, hasIntent = false, coldBootExtra = false))
+        assertTrue(AutostartTrace.serviceColdBoot(sdk = 31, hasIntent = false, coldBootExtra = false))
+        assertFalse(AutostartTrace.serviceColdBoot(sdk = 29, hasIntent = false, coldBootExtra = false))
+        assertFalse(AutostartTrace.serviceColdBoot(sdk = 33, hasIntent = false, coldBootExtra = false))
+    }
+
+    @Test fun `a start intent is a cold boot only when it carries the cold_boot extra`() {
+        assertTrue(AutostartTrace.serviceColdBoot(sdk = 32, hasIntent = true, coldBootExtra = true))
+        assertFalse(AutostartTrace.serviceColdBoot(sdk = 32, hasIntent = true, coldBootExtra = false))
+        assertFalse(AutostartTrace.serviceColdBoot(sdk = 29, hasIntent = true, coldBootExtra = false))
     }
 
     @Test fun `coldBootGuardApplies is true only on Android 12`() {

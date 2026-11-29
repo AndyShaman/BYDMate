@@ -1,6 +1,5 @@
 package com.bydmate.app.service
 
-import android.app.Service
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -115,14 +114,6 @@ class ColdBootGuardTest {
         assertTrue(guard.onPoll(quickBootOff = true))
     }
 
-    @Test fun `startResult is START_NOT_STICKY while armed and START_STICKY after a non-cold start`() {
-        val guard = ColdBootGuard()
-        guard.onStart(coldBoot = true, first = true, interactive = true, quickBootOff = false)
-        assertEquals(Service.START_NOT_STICKY, guard.startResult())
-
-        guard.onStart(coldBoot = false, first = false, interactive = true)
-        assertEquals(Service.START_STICKY, guard.startResult())
-    }
 
     @Test fun `restartOnDestroy is true unless the guard itself triggered a stop`() {
         val fresh = ColdBootGuard()

@@ -1085,7 +1085,8 @@ class TrackingService : Service(), LocationListener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // n=1 is the command that follows onCreate; later ones hit an already running service.
         val n = ++startCommands
-        val coldBoot = intent?.getBooleanExtra(AutostartTrace.KEY_COLD_BOOT, false) == true
+        val coldBoot = AutostartTrace.serviceColdBoot(
+            android.os.Build.VERSION.SDK_INT, intent != null, intent?.getBooleanExtra(AutostartTrace.KEY_COLD_BOOT, false) == true)
         val quickBootOff = AutostartTrace.isQuickBootOffNow()
         Trace.event(TraceArea.APP, "service-trigger",
             "trigger" to AutostartTrace.startTrigger(intent != null, intent?.getStringExtra(AutostartTrace.EXTRA_TRIGGER)),
@@ -1094,11 +1095,11 @@ class TrackingService : Service(), LocationListener {
         val interactive = (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
         if (coldBootGuard.onStart(coldBoot, first = n == 1, interactive = interactive, quickBootOff = quickBootOff)) {
             stopForColdBoot(if (quickBootOff) "quickboot_off_at_start" else "screen_off_at_start")
-            return coldBootGuard.startResult()
+            return START_NOT_STICKY
         }
         if (coldBootGuard.armed != wasArmed) Trace.event(TraceArea.APP, "cold-boot guard", "armed" to coldBootGuard.armed)
         maybeAttachWidget()
-        return coldBootGuard.startResult()
+        return START_STICKY
     }
 
     /** The head unit rebooted itself on a parked car: give back the wake lock and GPS. */
@@ -1488,8 +1489,11 @@ class TrackingService : Service(), LocationListener {
                         val carKmh = data.speed?.toDouble()
                         if (carKmh != null && carKmh >= ColdBootGuard.DRIVING_KMH) {
                             mainHandler.post { disarmColdBootIfMoving(carKmh, "car") }
-                        } else if (coldBootGuard.onPoll(AutostartTrace.isQuickBootOffNow())) {
-                            mainHandler.post { stopForColdBoot("quickboot_off") }
+                        } else if (AutostartTrace.isQuickBootOffNow()) {
+                            // Decided again on the main thread: a car start may disarm the guard first.
+                            mainHandler.post {
+                                if (coldBootGuard.onPoll(AutostartTrace.isQuickBootOffNow())) stopForColdBoot("quickboot_off")
+                            }
                         }
                     }
                     _lastData.value = data

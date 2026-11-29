@@ -1,7 +1,5 @@
 package com.bydmate.app.service
 
-import android.app.Service
-
 /**
  * Keeps a service started by a cold boot ([AutostartTrace.isColdBoot]) only while the screen is on
  * and the firmware is not in quickboot-off. After reboot,bydcloud on a parked car the screen can
@@ -9,7 +7,7 @@ import android.app.Service
  * until the driver came back (#441, #491, case 197). Any other start (a car wake or the user
  * opening the app) or driving disarms the guard, so a normal drive or a mid-drive head-unit
  * restart is never cut short.
- * [armed] and [stopped] are volatile: written on the main thread (and [onPoll] on the poll thread),
+ * [armed] and [stopped] are volatile: written on the main thread,
  * read from any thread.
  */
 internal class ColdBootGuard {
@@ -53,9 +51,6 @@ internal class ColdBootGuard {
         if (stop) stopped = true
         return stop
     }
-
-    /** START_NOT_STICKY while armed so a null-intent system restart cannot drop the guard. */
-    fun startResult(): Int = if (armed) Service.START_NOT_STICKY else Service.START_STICKY
 
     /** False once this guard triggered a stop, so onDestroy does not schedule a restart. */
     fun restartOnDestroy(): Boolean = !stopped

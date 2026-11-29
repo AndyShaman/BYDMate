@@ -55,9 +55,20 @@ class ServiceStartWorkerGateTest {
         assertFalse(ServiceStartWorker.shouldStart(AutostartTrace.SOURCE_SERVICE_DESTROYED, interactive = true, quickBootOff = true))
     }
 
+    // A Sentry Mode wake turns the screen on and sends USER_PRESENT on a locked car.
+    @Test fun `USER_PRESENT during quickBootOff is skipped with the screen on or off`() {
+        assertFalse(ServiceStartWorker.shouldStart("USER_PRESENT", interactive = true, quickBootOff = true))
+        assertFalse(ServiceStartWorker.shouldStart("USER_PRESENT", interactive = false, quickBootOff = true))
+    }
+
+    @Test fun `USER_PRESENT without quickBootOff starts as before`() {
+        assertTrue(ServiceStartWorker.shouldStart("USER_PRESENT", interactive = true, quickBootOff = false))
+        assertTrue(ServiceStartWorker.shouldStart("USER_PRESENT", interactive = false, quickBootOff = false))
+    }
+
     @Test fun `other sources still start during quickBootOff regardless of screen state`() {
         val others = listOf(
-            "BOOT_COMPLETED", "USER_PRESENT", "MY_PACKAGE_REPLACED",
+            "BOOT_COMPLETED", "MY_PACKAGE_REPLACED",
             "RECOVER_START", BootReceiver.ACTION_RECOVER_START, "something_new", "", null,
         )
         for (source in others) {

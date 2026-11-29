@@ -46,6 +46,14 @@ internal object AutostartTrace {
     /** Cold-boot deferral is enabled only on Android 12 (DiLink 5.0), where quickboot extras were verified. */
     fun coldBootGuardApplies(sdk: Int): Boolean = sdk in ANDROID_12_MIN_SDK..ANDROID_12_MAX_SDK
 
+    /**
+     * Whether the cold-boot guard arms for this start: the cold_boot extra, or on Android 12 a
+     * null-intent sticky restart after a process kill, which carries no extra and could otherwise
+     * leave a parked reboot running unguarded.
+     */
+    fun serviceColdBoot(sdk: Int, hasIntent: Boolean, coldBootExtra: Boolean): Boolean =
+        coldBootExtra || (!hasIntent && coldBootGuardApplies(sdk))
+
     /** True on Android 12 (DiLink 5.0) while the firmware holds its quickboot-off marker. */
     fun isQuickBootOff(sdk: Int, value: String?): Boolean =
         coldBootGuardApplies(sdk) && value == VALUE_QUICKBOOT
