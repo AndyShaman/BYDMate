@@ -775,9 +775,10 @@ class TrackingService : Service(), LocationListener {
         }
 
         // Pre-warm the GigaAM recognizer (Task 5): building it now, off the main thread, means
-        // the first PTT's transcribe() doesn't pay the ~1.3 s cold model-load cost before the
-        // mic starts recording (field defect: first words swallowed). Fire-and-forget, gated on
-        // the voice toggle so we don't load a 153 MiB model for drivers who never enabled voice.
+        // the first PTT's transcribe() doesn't pay the ~1 s cold model-load cost before the mic
+        // starts recording (historically ~1.3 s for v3; field defect: first words swallowed).
+        // Fire-and-forget, gated on the voice toggle so we don't load the model for drivers who
+        // never enabled voice.
         serviceScope.launch(Dispatchers.IO) {
             runCatching {
                 val voiceLang = com.bydmate.app.voice.VoiceLanguage.fromCode(

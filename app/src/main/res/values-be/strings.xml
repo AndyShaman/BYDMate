@@ -1386,6 +1386,7 @@
     <string name="settings_asr_gigaam_title">Распазнаванне маўлення</string>
     <string name="settings_asr_gigaam_ready">Мадэль гатова</string>
     <string name="settings_asr_gigaam_download">Спампаваць (%1$s)</string>
+    <string name="settings_asr_size_mb">%1$d МБ</string>
     <string name="settings_asr_gigaam_delete">Выдаліць мадэль</string>
     <string name="settings_asr_gigaam_download_failed">Не ўдалося спампаваць мадэль</string>
     <string name="settings_asr_gigaam_no_space">Недастаткова месца: патрэбна %1$d МБ, вольна %2$d МБ</string>
@@ -2610,7 +2611,6 @@
     <string name="setup_lang_online_badge">праз інтэрнэт</string>
     <string name="setup_mode_offline_disabled_lang">Для гэтай мовы толькі з інтэрнэтам</string>
     <string name="setup_conn_disabled_online_lang">Для гэтай мовы распазнаванне маўлення працуе праз ключ OpenRouter</string>
-    <string name="setup_asr_desc_en">Мадэль распазнавання англійскага маўлення, %1$d МБ. Спампоўваецца адзін раз.</string>
     <string name="setup_asr_desc_online">Маўленне на гэтай мове распазнаецца ў воблаку праз ключ OpenRouter. Спампуем толькі дэтэктар маўлення, 2 МБ.</string>
     <string name="setup_asr_hint_online">Каб памочнік чуў пачатак і канец фразы.</string>
     <string name="setup_asr_vad_ready">Дэтэктар маўлення гатовы</string>

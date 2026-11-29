@@ -1244,6 +1244,7 @@
     <string name="settings_asr_gigaam_title">Speech recognition</string>
     <string name="settings_asr_gigaam_ready">Model ready</string>
     <string name="settings_asr_gigaam_download">Download (%1$s)</string>
+    <string name="settings_asr_size_mb">%1$d MB</string>
     <string name="settings_asr_gigaam_delete">Delete model</string>
     <string name="settings_asr_gigaam_download_failed">Failed to download the model</string>
     <string name="settings_asr_gigaam_no_space">Not enough space: %1$d MB needed, %2$d MB free</string>
@@ -2458,7 +2459,6 @@
     <string name="setup_lang_online_badge">online</string>
     <string name="setup_mode_offline_disabled_lang">This language works online only</string>
     <string name="setup_conn_disabled_online_lang">Speech recognition for this language uses an OpenRouter key</string>
-    <string name="setup_asr_desc_en">English speech recognition model, %1$d MB. Downloaded once.</string>
     <string name="setup_asr_desc_online">Speech in this language is recognized in the cloud with your OpenRouter key. We will only download the speech detector, 2 MB.</string>
     <string name="setup_asr_hint_online">So the assistant hears when you start and finish speaking.</string>
     <string name="setup_asr_vad_ready">Speech detector is ready</string>

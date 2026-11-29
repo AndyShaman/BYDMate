@@ -29,6 +29,8 @@ class TtsModelManager(
 
     private fun stagingDir(modelDirId: String) = File(context.filesDir, "tts/.staging-$modelDirId")
 
+    private fun backupDir(modelDirId: String) = File(context.filesDir, "tts/$modelDirId.old")
+
     private fun stressStagingDir(modelDirId: String) = File(context.filesDir, "tts/.staging-$modelDirId-stress")
 
     fun modelDirPath(modelDirId: String): String = baseDir(modelDirId).absolutePath
@@ -74,6 +76,7 @@ class TtsModelManager(
         diskMutex.withLock {
             baseDir(modelDirId).deleteRecursively()
             stagingDir(modelDirId).deleteRecursively()
+            backupDir(modelDirId).deleteRecursively()
         }
     }
 
@@ -112,11 +115,8 @@ class TtsModelManager(
                             untarFlatten(tmp, staging)
                             check(isComplete(staging, voice.engine)) { "unpack produced incomplete model dir" }
                             File(staging, REVISION_FILE).writeText(voice.archiveRevision.toString())
-                            // Atomic publish: the final dir only ever appears as a
-                            // fully verified unpack, so a process kill mid-unpack can
-                            // never leave a dir that isReady() accepts.
-                            target.deleteRecursively()
-                            check(staging.renameTo(target)) { "failed to publish staged model" }
+                            // Swap via .old backup so a failed rename keeps the working voice.
+                            publishStaged(staging, target, backupDir(voice.modelDirId))
                         } catch (t: Throwable) {
                             staging.deleteRecursively()
                             throw t
@@ -130,6 +130,19 @@ class TtsModelManager(
                 }
             }.onFailure { if (it is CancellationException) throw it }
         }
+
+    private fun publishStaged(staging: File, target: File, backup: File) {
+        backup.deleteRecursively()
+        val hadTarget = target.exists()
+        if (hadTarget) {
+            check(target.renameTo(backup)) { "failed to move existing model aside" }
+        }
+        if (!staging.renameTo(target)) {
+            if (hadTarget) backup.renameTo(target)
+            error("failed to publish staged model")
+        }
+        backup.deleteRecursively()
+    }
 
     /** Supertonic archives (k2-fsa upstream) ship no stress dictionary; fetches our
      *  stress.tsv release asset into the voice dir so UPPERCASE stress marking works.

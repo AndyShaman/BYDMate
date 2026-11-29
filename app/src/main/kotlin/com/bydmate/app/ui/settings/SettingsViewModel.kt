@@ -1660,7 +1660,9 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     }
 
     fun deleteLanguageAsrModel() {
-        val spec = AsrModelSpec.forLanguage(VoiceLanguage.fromCode(_uiState.value.voiceLanguage)) ?: return
+        val state = _uiState.value
+        val lang = VoiceLanguage.fromCode(state.voiceLanguage)
+        val spec = AsrModelSpec.runnableForLanguage(lang) { it.id in state.asrReady } ?: return
         voiceModelDownloads.deleteAsr(spec)
     }
 
@@ -1740,6 +1742,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             setAgentEnabled(false)
         }
         reconcileVoiceForLanguage(target)
+        viewModelScope.launch(ioDispatcher) { runCatching { continuousAsr.warmUp() } }
     }
 
     private fun reconcileVoiceForLanguage(language: VoiceLanguage) {

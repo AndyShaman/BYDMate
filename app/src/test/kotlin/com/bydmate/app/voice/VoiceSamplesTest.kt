@@ -22,7 +22,7 @@ class VoiceSamplesTest {
         val tasks = ArrayDeque<Runnable>()
         override fun execute(command: Runnable) { tasks.addLast(command) }
         fun drain() { while (tasks.isNotEmpty()) tasks.removeFirst().run() }
-        override fun shutdown() {}
+        override fun shutdown() = Unit
         override fun shutdownNow(): List<Runnable> = emptyList()
         override fun isShutdown(): Boolean = false
         override fun isTerminated(): Boolean = false

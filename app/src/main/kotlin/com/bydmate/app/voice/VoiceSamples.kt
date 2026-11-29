@@ -28,6 +28,9 @@ interface VoiceSamples {
      */
     fun play(source: String, voiceId: String, language: VoiceLanguage = VoiceLanguage.RU): Boolean
 
+    /** Cancels any preview sample still queued or decoding; does not stop [TtsEngine] itself. */
+    fun stop()
+
     companion object {
         private val SAMPLE_SOURCES = setOf(
             TtsRouter.OFFLINE,
@@ -88,6 +91,10 @@ class AssetVoiceSamples(
         ttsEngine.stop()
         executor.execute { decodeAndPlay(afd, source, voiceId, myGen) }
         return true
+    }
+
+    override fun stop() {
+        generation.incrementAndGet()
     }
 
     private fun openAsset(path: String, source: String, voiceId: String): AssetFileDescriptor? =

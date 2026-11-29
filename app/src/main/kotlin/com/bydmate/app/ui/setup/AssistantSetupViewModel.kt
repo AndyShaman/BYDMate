@@ -245,7 +245,7 @@ class AssistantSetupViewModel internal constructor(
 private fun startRecognitionDownload(downloads: VoiceModelDownloads, languageCode: String) {
     val lang = VoiceLanguage.fromCode(languageCode)
     val snap = downloads.state.value
-    val spec = AsrModelSpec.forLanguage(lang)
+    val spec = AsrModelSpec.runnableForLanguage(lang) { it.id in snap.asrReady }
     when {
         spec != null -> if (spec.id !in snap.asrReady) {
             Log.i("AssistantSetupVM", "start asr download spec=${spec.id}")

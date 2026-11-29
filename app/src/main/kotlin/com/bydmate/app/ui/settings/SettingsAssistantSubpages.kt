@@ -310,6 +310,7 @@ internal fun AssistantVoicePage(
         readyVoices = state.ttsReadyVoices,
         downloadProgress = state.ttsDownloadProgress,
         downloadFailed = state.ttsDownloadFailed,
+        openRouterKeySet = state.openRouterApiKey.isNotBlank(),
         minimaxKeySet = state.minimaxKeySet,
         onSelectGender = viewModel::setAgentGender,
         onSelectOffline = viewModel::chooseOfflineVoice,
@@ -610,7 +611,9 @@ internal fun AssistantMorePage(
     AssistantBackRow(onBack = onBack)
     SectionHeader(text = stringResource(R.string.settings_assistant_more_title))
 
-    val asrSpec = AsrModelSpec.forLanguage(VoiceLanguage.fromCode(state.voiceLanguage))
+    val asrSpec = AsrModelSpec.runnableForLanguage(VoiceLanguage.fromCode(state.voiceLanguage)) {
+        it.id in state.asrReady
+    }
     if (asrSpec != null) {
         SectionHeader(text = stringResource(R.string.settings_asr_gigaam_title))
         GigaAmModelCard(spec = asrSpec, state = state, viewModel = viewModel)
@@ -670,8 +673,11 @@ private fun GigaAmModelCard(spec: AsrModelSpec, state: SettingsUiState, viewMode
     val phase = state.asrDownloadPhase[spec.id]
     val failed = spec.id in state.asrDownloadFailed
     val shortfall = state.asrSpaceShortfall[spec.id]
-    val title = "GigaAM v4"
-    val sizeLabel = "${spec.sizeMb} MB"
+    val title = when (spec) {
+        AsrModelSpec.GIGAAM_V3_RU -> "GigaAM v3"
+        else -> "GigaAM v4"
+    }
+    val sizeLabel = stringResource(R.string.settings_asr_size_mb, spec.sizeMb)
     Card(
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),

@@ -1372,6 +1372,7 @@
     <string name="settings_asr_gigaam_title">Reconhecimento de fala</string>
     <string name="settings_asr_gigaam_ready">Modelo pronto</string>
     <string name="settings_asr_gigaam_download">Baixar (%1$s)</string>
+    <string name="settings_asr_size_mb">%1$d MB</string>
     <string name="settings_asr_gigaam_delete">Excluir modelo</string>
     <string name="settings_asr_gigaam_download_failed">Falha ao baixar o modelo</string>
     <string name="settings_asr_gigaam_no_space">Espaço insuficiente: %1$d MB necessários, %2$d MB livres</string>
@@ -2461,7 +2462,6 @@
     <string name="setup_lang_online_badge">online</string>
     <string name="setup_mode_offline_disabled_lang">Este idioma funciona apenas com internet</string>
     <string name="setup_conn_disabled_online_lang">O reconhecimento de voz deste idioma funciona através da chave OpenRouter</string>
-    <string name="setup_asr_desc_en">Modelo de reconhecimento de voz em inglês, %1$d MB. Transferido uma vez.</string>
     <string name="setup_asr_desc_online">A voz neste idioma é reconhecida na nuvem com a chave OpenRouter. Só transferimos o detetor de voz, 2 MB.</string>
     <string name="setup_asr_hint_online">Para o assistente detetar quando começa e termina de falar.</string>
     <string name="setup_asr_vad_ready">Detetor de voz pronto</string>

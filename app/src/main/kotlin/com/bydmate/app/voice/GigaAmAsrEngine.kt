@@ -132,7 +132,7 @@ private class NoiseGate {
     }
 }
 
-/** GigaAM v3 Russian nemo-CTC recognizer segmented by a silero VAD, for the continuous voice
+/** GigaAM v3 / v4 nemo-CTC recognizer segmented by a silero VAD, for the continuous voice
  *  session. The recognizer is cached across sessions (see cachedRecognizer below) since
  *  constructing it loads the model from disk; the VAD stays per-collection, created and
  *  released in transcribe()'s finally block, so neither cancellation nor a second collect can
@@ -166,10 +166,11 @@ internal class GigaAmAsrEngine @Suppress("LongParameterList") constructor(
         (if (cloudDecode != null) modelManager.isVadReady() && cloudReady() else modelManager.isReady()) &&
             loadGuard?.isTripped() != true
 
-    // Cached across sessions: creating the recognizer loads the 153 MiB GigaAM model from disk
-    // (~1.3 s on the 780G) — paying that on every PTT press delayed both the music duck and the
-    // first listened words (field defect APK 337). The VAD stays per-collection: it is cheap and
-    // stateful, so a fresh instance per session is the safe reset.
+    // Cached across sessions: creating the recognizer loads the GigaAM model from disk (about a
+    // second on the head unit; historically ~1.3 s for v3 on the 780G, field defect APK 337) —
+    // paying that on every PTT press delayed both the music duck and the first listened words.
+    // The VAD stays per-collection: it is cheap and stateful, so a fresh instance per session
+    // is the safe reset.
     @Volatile private var cachedRecognizer: RecognizerHandle? = null
 
     // warmVad only: one VAD built ahead and not used yet (PR #261, DiLink 3.0 ATTO 3: building it
@@ -188,10 +189,11 @@ internal class GigaAmAsrEngine @Suppress("LongParameterList") constructor(
 
     override fun requiresWarmBeforeListening(): Boolean = warmVad
 
-    /** Pre-builds the cached recognizer (~1.3 s cold load of the 153 MiB model) so the first
-     *  PTT's transcribe() starts the mic immediately instead of after model load (field defect:
-     *  first words swallowed on the first session after app start). With [warmVad] also the
-     *  spare VAD. In cloud mode only the spare VAD is built (no offline recognizer). */
+    /** Pre-builds the cached recognizer (about a second cold load on the head unit; historically
+     *  ~1.3 s for v3) so the first PTT's transcribe() starts the mic immediately instead of after
+     *  model load (field defect: first words swallowed on the first session after app start).
+     *  With [warmVad] also the spare VAD. In cloud mode only the spare VAD is built (no offline
+     *  recognizer). */
     @Synchronized
     override fun warmUp() {
         if (!isReady()) return
@@ -213,7 +215,7 @@ internal class GigaAmAsrEngine @Suppress("LongParameterList") constructor(
 
     /** Single synchronized build point for the shared recognizer: warmUp() and transcribe()
      *  both funnel through here, so a background warm-up racing a PTT session can never each
-     *  load the 153 MiB model and orphan the loser's handle. */
+     *  load the GigaAM model and orphan the loser's handle. */
     @Synchronized
     private fun obtainRecognizer(): RecognizerHandle =
         cachedRecognizer ?: run {

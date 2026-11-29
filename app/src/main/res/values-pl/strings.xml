@@ -1386,6 +1386,7 @@
     <string name="settings_asr_gigaam_title">Rozpoznawanie mowy</string>
     <string name="settings_asr_gigaam_ready">Model gotowy</string>
     <string name="settings_asr_gigaam_download">Pobierz (%1$s)</string>
+    <string name="settings_asr_size_mb">%1$d MB</string>
     <string name="settings_asr_gigaam_delete">Usuń model</string>
     <string name="settings_asr_gigaam_download_failed">Nie udało się pobrać modelu</string>
     <string name="settings_asr_gigaam_no_space">Za mało miejsca: potrzeba %1$d MB, wolne %2$d MB</string>
@@ -2610,7 +2611,6 @@
     <string name="setup_lang_online_badge">przez internet</string>
     <string name="setup_mode_offline_disabled_lang">Ten język działa tylko z internetem</string>
     <string name="setup_conn_disabled_online_lang">Rozpoznawanie mowy dla tego języka wymaga klucza OpenRouter</string>
-    <string name="setup_asr_desc_en">Model rozpoznawania mowy angielskiej, %1$d MB. Pobierany raz.</string>
     <string name="setup_asr_desc_online">Mowa w tym języku jest rozpoznawana w chmurze przez klucz OpenRouter. Pobierzemy tylko detektor mowy, 2 MB.</string>
     <string name="setup_asr_hint_online">Aby asystent słyszał początek i koniec wypowiedzi.</string>
     <string name="setup_asr_vad_ready">Detektor mowy gotowy</string>

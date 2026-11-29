@@ -1351,6 +1351,7 @@
     <string name="settings_asr_gigaam_title">语音识别</string>
     <string name="settings_asr_gigaam_ready">模型已就绪</string>
     <string name="settings_asr_gigaam_download">下载（%1$s）</string>
+    <string name="settings_asr_size_mb">%1$d MB</string>
     <string name="settings_asr_gigaam_delete">删除模型</string>
     <string name="settings_asr_gigaam_download_failed">模型下载失败</string>
     <string name="settings_asr_gigaam_no_space">空间不足：需要 %1$d MB，可用 %2$d MB</string>
@@ -2559,7 +2560,6 @@
     <string name="setup_lang_online_badge">需联网</string>
     <string name="setup_mode_offline_disabled_lang">此语言仅支持联网使用</string>
     <string name="setup_conn_disabled_online_lang">此语言的语音识别需要通过 OpenRouter 密钥运行</string>
-    <string name="setup_asr_desc_en">英语语音识别模型，%1$d MB。只需下载一次。</string>
     <string name="setup_asr_desc_online">此语言的语音通过 OpenRouter 密钥在云端识别。只需下载语音检测器，2 MB。</string>
     <string name="setup_asr_hint_online">让助手识别说话的开始和结束。</string>
     <string name="setup_asr_vad_ready">语音检测器已就绪</string>

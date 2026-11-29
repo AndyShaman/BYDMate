@@ -267,6 +267,7 @@ class SettingsViewModelTest {
         asrManager = asrManager,
     )
 
+    @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod") // test rig: one default per collaborator
     private fun buildViewModel(
         updateChecker: UpdateChecker? = null,
         ttsModelManager: com.bydmate.app.voice.TtsModelManager? = null,

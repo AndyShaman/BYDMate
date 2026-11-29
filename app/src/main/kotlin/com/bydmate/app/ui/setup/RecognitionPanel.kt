@@ -40,13 +40,8 @@ fun LanguageRecognitionPanel(
     settingsVm: SettingsViewModel,
     modifier: Modifier = Modifier,
 ) {
-    val spec = AsrModelSpec.forLanguage(language)
+    val spec = AsrModelSpec.runnableForLanguage(language) { it.id in settings.asrReady }
     if (spec != null) {
-        val description = if (language == VoiceLanguage.EN) {
-            stringResource(R.string.setup_asr_desc_en, spec.sizeMb)
-        } else {
-            stringResource(R.string.setup_asr_desc)
-        }
         RecognitionPanel(
             ready = spec.id in settings.asrReady,
             downloadProgress = settings.asrDownloadProgress[spec.id] ?: -1,
@@ -54,8 +49,8 @@ fun LanguageRecognitionPanel(
             downloadFailed = spec.id in settings.asrDownloadFailed,
             spaceShortfall = settings.asrSpaceShortfall[spec.id],
             onRetry = { settingsVm.downloadAsrModel(spec) },
+            description = stringResource(R.string.setup_asr_desc),
             modifier = modifier,
-            description = description,
         )
     } else {
         RecognitionPanel(
@@ -65,8 +60,8 @@ fun LanguageRecognitionPanel(
             downloadFailed = settings.vadDownloadFailed,
             spaceShortfall = null,
             onRetry = settingsVm::downloadVad,
-            modifier = modifier,
             description = stringResource(R.string.setup_asr_desc_online),
+            modifier = modifier,
             readySubtitle = stringResource(R.string.setup_asr_vad_ready),
             genericErrorText = stringResource(R.string.setup_asr_vad_failed),
         )
@@ -85,8 +80,8 @@ fun RecognitionPanel(
     downloadFailed: Boolean,
     spaceShortfall: SpaceShortfall?,
     onRetry: () -> Unit,
+    description: String,
     modifier: Modifier = Modifier,
-    description: String = stringResource(R.string.setup_asr_desc),
     readySubtitle: String = stringResource(R.string.settings_asr_gigaam_ready),
     genericErrorText: String = stringResource(R.string.settings_asr_gigaam_download_failed),
 ) {

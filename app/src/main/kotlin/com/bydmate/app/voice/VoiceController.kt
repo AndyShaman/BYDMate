@@ -81,6 +81,13 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         voiceModelDownloads = downloads
     }
 
+    @Volatile private var voiceSamples: VoiceSamples? = null
+
+    @Inject
+    internal fun injectVoiceSamples(samples: VoiceSamples) {
+        voiceSamples = samples
+    }
+
     // Process-lifetime scope (@Singleton): intentionally never cancelled.
     private val scope = CoroutineScope(SupervisorJob())
     private val _state = MutableStateFlow<VoiceUiState>(VoiceUiState.Idle)
@@ -359,6 +366,8 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         // the stress dictionary above: the old voice keeps speaking until the new one lands.
         voiceModelDownloads?.updateOutdatedTts()
         voiceModelDownloads?.migrateRussianAsr()
+        // Cancel any preview sample still queued or decoding before barge-in stops TTS.
+        runCatching { voiceSamples?.stop() }
         // Barge-in: kill any ongoing TTS so it neither talks over the user nor bleeds into capture.
         runCatching { ttsEngine.stop() }
         lastSpeakingSeenMs = 0L

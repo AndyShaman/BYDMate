@@ -61,6 +61,10 @@ class GigaAmModelManager(
      *  deleted together with the files it describes. */
     private fun modelManifest(dir: File = baseDir()) = File(dir, MODEL_MANIFEST)
 
+    /** Marker written inside the model dir after the native recognizer loads it successfully, so
+     *  delete() and a fresh publish drop it automatically. */
+    private fun loadedOkMarker(dir: File = baseDir()) = File(dir, LOADED_OK_MARKER)
+
     private fun vadManifest() = File(context.filesDir, "asr/silero_vad.onnx.sha256")
 
     /** Marker: a tripped load guard once kept files it could not verify (see [markUnverifiedKept]). */
@@ -89,6 +93,15 @@ class GigaAmModelManager(
     fun isVadReady(): Boolean = isVadComplete()
 
     fun isReady(): Boolean = isModelReady() && isVadReady()
+
+    /** True once this model dir has loaded successfully in native sherpa-onnx at least once. */
+    fun hasLoadedOk(): Boolean = loadedOkMarker().isFile
+
+    /** True when any directory for this spec (model, staging, or v2 leftovers for v3) exists on disk. */
+    fun hasFilesOnDisk(): Boolean =
+        baseDir().exists() ||
+            stagingDir().exists() ||
+            (isV3 && (legacyDir().exists() || legacyStagingDir().exists()))
 
     /** Serializes all disk mutations under filesDir/asr/ across every spec manager instance:
      *  a delete can never interleave with download's commit (unpack / rename) sections, and
@@ -212,7 +225,11 @@ class GigaAmModelManager(
                 diskMutex.withLock {
                     if (model) {
                         val dir = baseDir()
-                        if (isModelComplete(dir) && !modelManifest(dir).isFile) writeModelManifest(dir)
+                        if (isModelComplete(dir)) {
+                            if (!modelManifest(dir).isFile) writeModelManifest(dir)
+                            val marker = loadedOkMarker(dir)
+                            if (!marker.isFile) marker.createNewFile()
+                        }
                     } else {
                         if (isVadComplete() && !vadManifest().isFile) {
                             writeManifest(vadManifest(), mapOf(VAD_KEY to sha256(vadFile())))
@@ -482,6 +499,7 @@ class GigaAmModelManager(
         private const val TOKENS_FILE = "tokens.txt"
         private const val VAD_KEY = "silero_vad.onnx"
         private const val MODEL_MANIFEST = "sha256.txt"
+        private const val LOADED_OK_MARKER = ".loaded_ok"
 
         /** Hex SHA-256 of [file], streamed. */
         internal fun sha256(file: File): String {

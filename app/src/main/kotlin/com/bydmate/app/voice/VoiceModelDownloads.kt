@@ -270,9 +270,11 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
     }
 
     /**
-     * Migrates an existing Russian GigaAM v3 install to v4 in the background: v3 keeps running
-     * until v4 finishes downloading, then v3 is deleted (keeping the shared VAD). If v4 is already
-     * ready with leftover v3 on disk, only deletes v3. Silent on failure so v3 keeps working.
+     * Migrates an existing Russian GigaAM v3 install to v4 in the background:
+     * - v4 already ready: deletes leftover v3 files (keeping shared VAD) only once v4 has loaded
+     *   successfully in native code, so a corrupt v4 unpack can still fall back to v3.
+     * - v3 ready and v4 missing: downloads v4 silently and leaves v3 on disk until the next
+     *   session start sees v4 loaded ok.
      */
     fun migrateRussianAsr() {
         synchronized(jobsLock) {
@@ -283,21 +285,26 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
                     val v3 = asrManager(AsrModelSpec.GIGAAM_V3_RU)
                     val v4 = asrManager(AsrModelSpec.GIGAAM_V4_RU_EN)
                     when {
-                        !v3.isModelReady() -> Unit
-                        v4.isReady() -> {
-                            Log.i(TAG, "migrate ru asr: v4 ready, deleting leftover v3")
-                            deleteAsr(AsrModelSpec.GIGAAM_V3_RU)
+                        v4.isReady() -> when {
+                            v4.hasLoadedOk() && v3.hasFilesOnDisk() -> {
+                                Log.i(TAG, "migrate ru asr: v4 loaded ok, deleting leftover v3")
+                                deleteAsr(AsrModelSpec.GIGAAM_V3_RU)
+                            }
+                            v3.hasFilesOnDisk() ->
+                                Log.i(TAG, "migrate ru asr: v4 ready but not loaded ok yet, keeping v3")
+                            else ->
+                                Log.d(TAG, "migrate ru asr: v4 ready, no v3 on disk")
                         }
                         v3.isReady() -> {
                             Log.i(TAG, "migrate ru asr: start v3 -> v4")
                             startAsrDownload(AsrModelSpec.GIGAAM_V4_RU_EN, recordFailure = false).join()
                             if (v4.isReady()) {
-                                Log.i(TAG, "migrate ru asr: ok, deleting v3")
-                                deleteAsr(AsrModelSpec.GIGAAM_V3_RU)
+                                Log.i(TAG, "migrate ru asr: v4 downloaded, keeping v3 until first load")
                             } else {
                                 Log.w(TAG, "migrate ru asr: failed, keeping v3")
                             }
                         }
+                        else -> Log.d(TAG, "migrate ru asr: skip (neither v3 nor v4 ready)")
                     }
                 } finally {
                     synchronized(jobsLock) { if (migrationJob === me) migrationJob = null }

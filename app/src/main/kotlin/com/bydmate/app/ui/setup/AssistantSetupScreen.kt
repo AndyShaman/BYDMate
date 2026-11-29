@@ -215,6 +215,7 @@ fun AssistantSetupScreen(
                                 readyVoices = settings.ttsReadyVoices,
                                 downloadProgress = settings.ttsDownloadProgress,
                                 downloadFailed = settings.ttsDownloadFailed,
+                                openRouterKeySet = settings.openRouterApiKey.isNotBlank(),
                                 minimaxKeySet = settings.minimaxKeySet,
                                 onSelectGender = settingsVm::setAgentGender,
                                 onSelectOffline = { voiceId ->
