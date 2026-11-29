@@ -455,7 +455,8 @@ Everything chosen in the wizard shows up in **Settings → Assistant**. The "Lan
 - A "Listening" pill indicator appears on the screen. You can drag it anywhere, the position is remembered. The pill shows the last lines: "You:" and "Agent:".
 - Speak in normal phrases. The session stays open: after the agent answers, you can keep talking right away, no need to press the button again.
 - The session ends by itself after 30 seconds of silence, with its own sound cue. There is no limit on how long the conversation runs: while the dialog continues, the agent keeps listening. Short beeps confirm a command was received and signal an error.
-- **Interrupting by name.** If you give the agent a name (the "Agent name" field in Settings), saying that name while it is answering makes it stop and listen again. A name at the start of a phrase is dropped ("Штурман, открой окна" is understood as "открой окна", open the windows). Important: this is not a wake word like Alice's, the agent does not listen to the microphone without a button press. The name is empty by default and interrupting is off.
+- **Agent name.** If you give the agent a name (the "Agent name" field in Settings), a name at the start of a phrase is dropped ("Штурман, открой окна" is understood as "открой окна", open the windows). This is not a wake word like Alice's: the agent does not listen to the microphone without a button press.
+- **Stopping an answer.** Press the wheel button again: the agent goes quiet and the session ends.
 
 ### What the Agent Can Do
 
@@ -612,7 +613,7 @@ For maximum speed, turn off the "Speak agent replies aloud" toggle. There is no 
 
 ### Agent Personality
 
-In Settings you pick one of three response personalities (Navigator by default) and the agent gender (male or female), which shapes the wording and spoken lines. The interrupt name is also set there.
+In Settings you pick one of three response personalities (Navigator by default) and the agent gender (male or female), which shapes the wording and spoken lines. The agent name is also set there.
 
 ### Privacy
 
