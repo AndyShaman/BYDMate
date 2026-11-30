@@ -85,7 +85,10 @@ class TtsModelManager(
             runCatching {
                 val tmp = File(context.cacheDir, "tts-${voice.modelDirId}.tar.bz2")
                 try {
-                    http.newCall(Request.Builder().url(voice.url).build()).execute().use { resp ->
+                    val downloadHttp = http.newBuilder()
+                        .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+                        .build()
+                    downloadHttp.newCall(Request.Builder().url(voice.url).build()).execute().use { resp ->
                         if (!resp.isSuccessful) error("HTTP ${resp.code}")
                         val body = resp.body ?: error("empty response body")
                         val total = body.contentLength()
@@ -97,11 +100,12 @@ class TtsModelManager(
                                     ensureActive()
                                     val n = input.read(buf); if (n < 0) break
                                     out.write(buf, 0, n); read += n
-                                    if (total > 0) onProgress(((read * 100) / total).toInt())
+                                    if (total > 0) onProgress(((read * 90) / total).toInt())
                                 }
                             }
                         }
                     }
+                    onProgress(95)
                     diskMutex.withLock {
                         // Checked under the lock: a delete that cancelled us has
                         // either finished (we bail here) or runs strictly after
@@ -122,6 +126,7 @@ class TtsModelManager(
                             throw t
                         }
                     }
+                    onProgress(100)
                     // Cancelled between commit and return: don't report success —
                     // the serialized delete() removes the dir, state must not flip.
                     ensureActive()

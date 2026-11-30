@@ -183,11 +183,16 @@ private fun LanguageNeedRow(
         }
         LanguageNeed.VOICE -> {
             val voiceId = state.ttsVoice
+            val ttsProgress = state.ttsDownloadProgress[voiceId]
             LanguageNeedCard(
                 text = stringResource(R.string.settings_lang_need_voice),
                 buttonLabel = stringResource(R.string.settings_lang_action_download),
-                progress = state.ttsDownloadProgress[voiceId],
-                phase = null,
+                progress = ttsProgress,
+                phase = if (ttsProgress != null && ttsProgress >= 90) {
+                    GigaAmModelManager.Phase.UNPACK
+                } else {
+                    null
+                },
                 errorText = if (voiceId in state.ttsDownloadFailed) {
                     stringResource(R.string.setup_voice_download_failed)
                 } else {

@@ -228,12 +228,35 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                 didSpeak = true
             }
         }
+        val lang = agentIdentity().language
+        val displayOverlay = localizeOverlay(overlay, lang)
         // Orb dialog: mirror the detailed overlay text into the "Агент: …" row, then arm the clear.
         // Placed here so every announce() terminal (command outcomes + agent Disabled/Error) feeds the
         // orb; the agent Answer branch, which does not call announce(), does the same two calls itself.
-        showAnswerHook(overlay)
-        scheduleClear(overlay, didSpeak)
-        if (done) closeAfterCommand(overlay, didSpeak)
+        showAnswerHook(displayOverlay)
+        scheduleClear(displayOverlay, didSpeak)
+        if (done) closeAfterCommand(displayOverlay, didSpeak)
+    }
+
+    private fun localizeOverlay(overlay: String, lang: VoiceLanguage): String {
+        if (lang == VoiceLanguage.RU) return overlay
+        return when {
+            overlay.startsWith("Услышал: ") && (overlay.endsWith(". Выполнено") || overlay.endsWith(". Выполняю")) -> {
+                val transcript = overlay.removePrefix("Услышал: ").substringBeforeLast(". ")
+                "$transcript — ${lang.done}"
+            }
+            overlay.startsWith("Услышал: ") && ". Отказ: " in overlay -> {
+                val transcript = overlay.removePrefix("Услышал: ").substringBefore(". Отказ: ")
+                val reason = overlay.substringAfter(". Отказ: ")
+                "$transcript — ${lang.failed}: $reason"
+            }
+            overlay.startsWith("Не понял: ") ->
+                "${lang.notUnderstood}: ${overlay.removePrefix("Не понял: ")}"
+            overlay == "Не понял" -> lang.notUnderstood
+            overlay.startsWith("Отказ: ") ->
+                "${lang.failed}: ${overlay.removePrefix("Отказ: ")}"
+            else -> overlay
+        }
     }
 
     /** Everything the agent hands to TTS: the echo filter's memory and the playback-window stamp

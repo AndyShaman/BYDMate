@@ -4,6 +4,7 @@ import android.util.Log
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
 import com.k2fsa.sherpa.onnx.FeatureConfig
+import com.k2fsa.sherpa.onnx.OfflineCanaryModelConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineNemoEncDecCtcModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
@@ -46,12 +47,27 @@ private class RealRecognizerHandle(modelManager: GigaAmModelManager) : Recognize
     private val recognizer = OfflineRecognizer(
         config = OfflineRecognizerConfig(
             featConfig = FeatureConfig(sampleRate = GigaAmAsrEngine.SAMPLE_RATE, featureDim = 80),
-            modelConfig = OfflineModelConfig(
-                nemo = OfflineNemoEncDecCtcModelConfig(model = modelManager.modelPath()),
-                tokens = modelManager.tokensPath(),
-                numThreads = 4,
-                provider = "cpu",
-            ),
+            modelConfig = if (modelManager.isCanary()) {
+                OfflineModelConfig(
+                    canary = OfflineCanaryModelConfig(
+                        encoder = modelManager.encoderPath(),
+                        decoder = modelManager.decoderPath(),
+                        srcLang = "es",
+                        tgtLang = "es",
+                        usePnc = false,
+                    ),
+                    tokens = modelManager.tokensPath(),
+                    numThreads = 4,
+                    provider = "cpu",
+                )
+            } else {
+                OfflineModelConfig(
+                    nemo = OfflineNemoEncDecCtcModelConfig(model = modelManager.modelPath()),
+                    tokens = modelManager.tokensPath(),
+                    numThreads = 4,
+                    provider = "cpu",
+                )
+            },
             decodingMethod = "greedy_search",
         ),
     )
