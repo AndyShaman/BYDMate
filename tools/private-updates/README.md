@@ -7,6 +7,25 @@ later and has no package dependencies. The server listens on
 tailnet HTTPS authority `bobs-mac-mini-openclaw.tail3549c7.ts.net:9444`.
 The APK path and the manifest use the same external origin.
 
+## Mac mini service
+
+Use service ID `bydmate-private-updates` for Mac mini change reservations.
+The `com.bydmate.private-updates` user LaunchAgent runs the server under
+`~/Library/Application Support/BYDMateUpdates/channel`. Releases live in
+the sibling `releases` directory. The LaunchAgent sandbox denies writes to
+the channel and release directories. The publisher runs outside that sandbox
+when a reservation is active.
+
+After a change, fetch `/manifest.json` over the tailnet HTTPS route and
+compare it and the digest-addressed APK with the signed release on the
+MacBook. Tailscale Serve forwards port 9444 to loopback port 8788.
+
+Install a bootstrap APK once to enable this channel. Build it and later
+releases with `-PbydmateUpdateChannel=bydmate-mini` and
+`-PbydmateUpdatePublicKey=<Base64 DER SPKI>`. Keep the installed APK's signer
+and raise the version code for each update. In BYDMate, use **Check for
+updates** in Settings and confirm installation while parked.
+
 ## Stage off the Mini
 
 Use Android SDK Build Tools and a candidate APK signed with the installed
