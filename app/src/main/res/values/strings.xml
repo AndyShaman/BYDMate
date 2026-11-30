@@ -1385,6 +1385,10 @@
     <string name="voice_error_model_missing">Голосовая модель не загружена. Скачайте её в Настройках, раздел Помощник.</string>
     <string name="voice_error_cloud_stt_missing">Для распознавания речи на этом языке нужны ключ OpenRouter и детектор речи. Откройте страницу «Язык» в Настройках, раздел Помощник.</string>
     <string name="voice_block_park_required">Требуется паркинг</string>
+    <string name="agent_not_configured">Помощник не настроен: введите ключ в Настройки → Помощник → Подключение</string>
+    <string name="voice_error_temp_unknown">Не знаю текущую температуру</string>
+    <string name="voice_error_route_failed">Не получилось построить маршрут</string>
+    <string name="voice_error_address_not_found">Адрес «%1$s» не найден. Добавь Место «%1$s» в BYDMate или сохрани точку «%1$s» в навигаторе</string>
 
     <!-- GigaAM v3: free-form Russian speech recognition (offline) -->
     <string name="settings_asr_gigaam_title">Распознавание речи</string>

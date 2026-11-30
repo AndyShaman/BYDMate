@@ -1239,6 +1239,10 @@
     <string name="voice_error_model_missing">Voice model is not downloaded. Get it in Settings, Assistant section.</string>
     <string name="voice_error_cloud_stt_missing">Speech recognition for this language needs an OpenRouter key and the speech detector. Open the Language page in Settings, Assistant section.</string>
     <string name="voice_block_park_required">Park required</string>
+    <string name="agent_not_configured">Assistant not configured: enter a key in Settings → Assistant → Connection</string>
+    <string name="voice_error_temp_unknown">Current temperature is unknown</string>
+    <string name="voice_error_route_failed">Could not build the route</string>
+    <string name="voice_error_address_not_found">Address «%1$s» not found. Add a Place «%1$s» in BYDMate or save «%1$s» in the navigator</string>
 
     <!-- GigaAM v3: free-form Russian speech recognition (offline) -->
     <string name="settings_asr_gigaam_title">Speech recognition</string>

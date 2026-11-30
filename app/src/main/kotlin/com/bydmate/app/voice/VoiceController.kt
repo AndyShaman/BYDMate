@@ -914,7 +914,9 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         val acTemp = gate.vehicleSnapshot()?.acTemp
         if (acTemp == null) {
             earcon.fail()
-            val reason = "Не знаю текущую температуру"
+            val reason = runCatching {
+                context.appLocalizedContext().getString(R.string.voice_error_temp_unknown)
+            }.getOrDefault("Не знаю текущую температуру")
             _state.value = VoiceUiState.Blocked(reason)
             record(nluEntry(transcript, decodeMs, "ac_temp_step=$sign", VoiceJournalEntry.Outcome.BLOCKED)
                 .copy(reason = reason, refusal = VoiceRefusal.gate("ac_temp_unknown")), "NLU blocked (acTemp unknown): transcript=\"$transcript\"")
@@ -950,9 +952,12 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         val failure = route.error?.let { error ->
             Failure(error, when {
                 installedNavigator() == null -> NO_NAVIGATOR
-                route.viaPlace -> "Не получилось построить маршрут"
-                route.addressMissing ->
-                    "Адрес «$name» не найден. Добавь Место «$name» в BYDMate или сохрани точку «$name» в навигаторе"
+                route.viaPlace -> runCatching {
+                    context.appLocalizedContext().getString(R.string.voice_error_route_failed)
+                }.getOrDefault("Не получилось построить маршрут")
+                route.addressMissing -> runCatching {
+                    context.appLocalizedContext().getString(R.string.voice_error_address_not_found, name)
+                }.getOrDefault("Адрес «$name» не найден. Добавь Место «$name» в BYDMate или сохрани точку «$name» в навигаторе")
                 // The action named its own reason (no accessibility, split restore): say that one.
                 else -> null
             })
@@ -1224,12 +1229,19 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                 announce("Голос", "Не понял: «$transcript»", "Не понял")
             }
             is AgentResult.Error -> {
-                earcon.fail(); _state.value = VoiceUiState.Blocked(result.message)
+                val msg = if (result.message == com.bydmate.app.agent.AgentOrchestrator.NOT_CONFIGURED_TEXT) {
+                    runCatching {
+                        context.appLocalizedContext().getString(R.string.agent_not_configured)
+                    }.getOrDefault(result.message)
+                } else {
+                    result.message
+                }
+                earcon.fail(); _state.value = VoiceUiState.Blocked(msg)
                 record(VoiceJournalEntry(transcript = transcript, route = VoiceJournalEntry.Route.AGENT,
-                    detail = withDecodeMs(result.message, decodeMs), outcome = VoiceJournalEntry.Outcome.ERROR,
-                    reason = result.message, refusal = why, asrMs = decodeMs),
-                    "Agent error: ${result.message} transcript=\"$transcript\"")
-                announce("Голос", "Услышал: «$transcript». Отказ: ${result.message}", "Не получилось")
+                    detail = withDecodeMs(msg, decodeMs), outcome = VoiceJournalEntry.Outcome.ERROR,
+                    reason = msg, refusal = why, asrMs = decodeMs),
+                    "Agent error: $msg transcript=\"$transcript\"")
+                announce("Голос", "Услышал: «$transcript». Отказ: $msg", "Не получилось")
             }
         }
     }
