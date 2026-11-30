@@ -238,6 +238,12 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         if (done) closeAfterCommand(displayOverlay, didSpeak)
     }
 
+    private fun localizedString(resId: Int, fallback: String, vararg args: Any): String =
+        runCatching {
+            val ctx = context.appLocalizedContext()
+            if (args.isEmpty()) ctx.getString(resId) else ctx.getString(resId, *args)
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: fallback
+
     private fun localizeOverlay(overlay: String, lang: VoiceLanguage): String {
         if (lang == VoiceLanguage.RU) return overlay
         return when {
@@ -914,9 +920,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         val acTemp = gate.vehicleSnapshot()?.acTemp
         if (acTemp == null) {
             earcon.fail()
-            val reason = runCatching {
-                context.appLocalizedContext().getString(R.string.voice_error_temp_unknown)
-            }.getOrDefault("Не знаю текущую температуру")
+            val reason = localizedString(R.string.voice_error_temp_unknown, "Не знаю текущую температуру")
             _state.value = VoiceUiState.Blocked(reason)
             record(nluEntry(transcript, decodeMs, "ac_temp_step=$sign", VoiceJournalEntry.Outcome.BLOCKED)
                 .copy(reason = reason, refusal = VoiceRefusal.gate("ac_temp_unknown")), "NLU blocked (acTemp unknown): transcript=\"$transcript\"")
@@ -952,12 +956,12 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         val failure = route.error?.let { error ->
             Failure(error, when {
                 installedNavigator() == null -> NO_NAVIGATOR
-                route.viaPlace -> runCatching {
-                    context.appLocalizedContext().getString(R.string.voice_error_route_failed)
-                }.getOrDefault("Не получилось построить маршрут")
-                route.addressMissing -> runCatching {
-                    context.appLocalizedContext().getString(R.string.voice_error_address_not_found, name)
-                }.getOrDefault("Адрес «$name» не найден. Добавь Место «$name» в BYDMate или сохрани точку «$name» в навигаторе")
+                route.viaPlace -> localizedString(R.string.voice_error_route_failed, "Не получилось построить маршрут")
+                route.addressMissing -> localizedString(
+                    R.string.voice_error_address_not_found,
+                    "Адрес «$name» не найден. Добавь Место «$name» в BYDMate или сохрани точку «$name» в навигаторе",
+                    name,
+                )
                 // The action named its own reason (no accessibility, split restore): say that one.
                 else -> null
             })
@@ -1230,9 +1234,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             }
             is AgentResult.Error -> {
                 val msg = if (result.message == com.bydmate.app.agent.AgentOrchestrator.NOT_CONFIGURED_TEXT) {
-                    runCatching {
-                        context.appLocalizedContext().getString(R.string.agent_not_configured)
-                    }.getOrDefault(result.message)
+                    localizedString(R.string.agent_not_configured, result.message)
                 } else {
                     result.message
                 }

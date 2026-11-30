@@ -10,7 +10,7 @@ class VoiceLanguageTest {
     @Test
     fun `entries codes match expected order`() {
         assertEquals(
-            listOf("ru", "en", "pl", "ro", "uk", "kk", "uz", "ar", "de", "tr"),
+            listOf("ru", "en", "es", "pl", "ro", "uk", "kk", "uz", "ar", "de", "tr"),
             VoiceLanguage.entries.map { it.code },
         )
     }
@@ -26,9 +26,9 @@ class VoiceLanguageTest {
     }
 
     @Test
-    fun `offline is true only for RU and EN`() {
+    fun `offline is true only for RU, EN, and ES`() {
         assertEquals(
-            setOf(VoiceLanguage.RU, VoiceLanguage.EN),
+            setOf(VoiceLanguage.RU, VoiceLanguage.EN, VoiceLanguage.ES),
             VoiceLanguage.entries.filter { it.offline }.toSet(),
         )
     }

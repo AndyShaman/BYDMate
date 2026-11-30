@@ -69,7 +69,7 @@ class TtsVoiceCatalogTest {
             assertTrue(v.speaks(VoiceLanguage.RU))
             assertFalse(v.speaks(VoiceLanguage.EN))
         }
-        val expectedSupertonic = setOf("ru", "en", "pl", "ro", "uk", "ar", "de", "tr")
+        val expectedSupertonic = setOf("ru", "en", "es", "pl", "ro", "uk", "ar", "de", "tr")
         listOf("mark", "sofia").forEach { id ->
             val v = TtsVoiceCatalog.byId(id)
             assertEquals(id, expectedSupertonic, v.languages)

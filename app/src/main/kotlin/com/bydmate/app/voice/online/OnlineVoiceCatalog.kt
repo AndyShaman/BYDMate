@@ -32,7 +32,7 @@ object OnlineVoiceCatalog {
 
     private val ALL_LANGUAGES: Set<String> = VoiceLanguage.entries.map { it.code }.toSet()
     private val RU_ONLY: Set<String> = setOf("ru")
-    private val SEED_MULTILINGUAL: Set<String> = setOf("ru", "en", "pl", "ro", "uk", "ar", "de", "tr")
+    private val SEED_MULTILINGUAL: Set<String> = setOf("ru", "en", "es", "pl", "ro", "uk", "ar", "de", "tr")
 
     /** Online sources that expose a per-gender voice list in Settings. */
     val SELECTABLE_SOURCES: List<String> = listOf(GEMINI, SEED)

@@ -123,7 +123,7 @@ class OnlineVoiceCatalogTest {
             OnlineVoiceCatalog.voices(OnlineVoiceCatalog.SEED, TtsGender.FEMALE, VoiceLanguage.RU),
         )
         val nonRuSupported = listOf(
-            VoiceLanguage.EN, VoiceLanguage.PL, VoiceLanguage.RO, VoiceLanguage.UK,
+            VoiceLanguage.EN, VoiceLanguage.ES, VoiceLanguage.PL, VoiceLanguage.RO, VoiceLanguage.UK,
             VoiceLanguage.AR, VoiceLanguage.DE, VoiceLanguage.TR,
         )
         for (lang in nonRuSupported) {

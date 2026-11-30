@@ -25,7 +25,7 @@ class NluParserLanguageTest {
             VoiceLanguage.DE,
             VoiceLanguage.TR,
         )
-        assertEquals(VoiceLanguage.entries.toSet() - setOf(VoiceLanguage.RU, VoiceLanguage.EN), onlineOnly.toSet())
+        assertEquals(VoiceLanguage.entries.toSet() - setOf(VoiceLanguage.RU, VoiceLanguage.EN, VoiceLanguage.ES), onlineOnly.toSet())
 
         for (lang in onlineOnly) {
             NluParser.warmUp(lang)
