@@ -1234,6 +1234,10 @@
     <string name="voice_error_model_missing">El modelo de voz no está descargado. Descárgalo en Ajustes → Asistente.</string>
     <string name="voice_error_cloud_stt_missing">El reconocimiento para este idioma necesita una clave OpenRouter y el detector de voz. Abre Idioma en Ajustes → Asistente.</string>
     <string name="voice_block_park_required">Se requiere Park (P)</string>
+    <string name="agent_not_configured">Asistente sin configurar: introduce una clave en Ajustes → Asistente → Conexión</string>
+    <string name="voice_error_temp_unknown">No conozco la temperatura actual</string>
+    <string name="voice_error_route_failed">No se pudo trazar la ruta</string>
+    <string name="voice_error_address_not_found">Dirección «%1$s» no encontrada. Añade un Lugar «%1$s» en BYDMate o guarda «%1$s» en el navegador</string>
 
     <!-- ASR -->
     <string name="settings_asr_gigaam_title">Reconocimiento de voz</string>
