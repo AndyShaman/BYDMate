@@ -58,11 +58,17 @@ object SetupPresetCodec {
                 }
             if (sectionObj.length() > 0) settingsObj.put(section.jsonKey, sectionObj)
         }
+        val rawName = preset.name.trim().take(MAX_NAME_CHARS)
+        val safeName = if (RuleShareJsonLimits.accepts(rawName)) {
+            rawName
+        } else {
+            rawName.filterNot { it in "{}[]" }.trim()
+        }
         return JSONObject().apply {
             put("format", FORMAT)
             put("version", VERSION)
             put("app_version", appVersion)
-            put("name", preset.name.trim().take(MAX_NAME_CHARS))
+            put("name", safeName)
             put("settings", settingsObj)
         }.toString(2)
     }
@@ -349,10 +355,12 @@ private class SetupPreviewPlanner(
         val enablesDirect = changes[SetupField.CLUSTER_DIRECT_PROJECTION]?.after == SetupValue.Bool(true)
         if (enablesDirect) return true
         if (env.platformizedSplitFirmware) return false
+        val effectiveMirror = ((changes[SetupField.CLUSTER_MIRROR_ENABLED]?.after
+            ?: current[SetupField.CLUSTER_MIRROR_ENABLED]) as? SetupValue.Bool)?.value == true
         val effectiveDirect = env.directProjectionForced ||
             ((changes[SetupField.CLUSTER_DIRECT_PROJECTION]?.after
                 ?: current[SetupField.CLUSTER_DIRECT_PROJECTION]) as? SetupValue.Bool)?.value == true
-        if (effectiveDirect) return false
+        if (effectiveMirror && effectiveDirect) return false
         val wasFreeformSplit = current[SetupField.SPLIT_ENABLED] == SetupValue.Bool(true) &&
             current[SetupField.SPLIT_NATIVE_MODE] != SetupValue.Bool(true)
         val effectiveSplitEnabled = ((changes[SetupField.SPLIT_ENABLED]?.after
@@ -460,15 +468,19 @@ private object SetupPreviewGuards {
         else -> null
     }
 
-    private fun routeNavigatorWarning(nav: String, env: SetupEnvironment): SetupWarning? =
-        if (nav == RouteNavigatorUris.MAPS) {
+    private fun routeNavigatorWarning(nav: String, env: SetupEnvironment): SetupWarning? = when (nav) {
+        RouteNavigatorUris.MAPS ->
             if (NavPackages.YANDEX_MAPS.any { env.isPackageInstalled(it) }) null
             else SetupWarning.MissingPackage(SetupField.SYSTEM_ROUTE_NAVIGATOR, NavPackages.YANDEX_MAPS.first())
-        } else {
+        RouteNavigatorUris.YANDEX ->
+            if (NavPackages.YANDEX_NAVI.any { env.isPackageInstalled(it) }) null
+            else SetupWarning.MissingPackage(SetupField.SYSTEM_ROUTE_NAVIGATOR, RouteNavigatorUris.YANDEX_PACKAGE)
+        else -> {
             val pkg = RouteNavigatorUris.packageOf(nav)
             if (env.isPackageInstalled(pkg)) null
             else SetupWarning.MissingPackage(SetupField.SYSTEM_ROUTE_NAVIGATOR, pkg)
         }
+    }
 
     private fun capabilityWarning(field: SetupField, requested: SetupValue, env: SetupEnvironment): SetupWarning? {
         val enabling = requested == SetupValue.Bool(true)

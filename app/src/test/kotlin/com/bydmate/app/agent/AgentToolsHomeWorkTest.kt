@@ -136,7 +136,7 @@ class AgentToolsHomeWorkTest {
         )
         coEvery { dispatcher.dispatch(any(), any()) } returns DispatchResult(true)
 
-        val homeRoute = tools.routeHomeWork("home", go = true)
+        val homeRoute = tools.routeHomeWork("home", go = true, language = com.bydmate.app.voice.VoiceLanguage.ES)
         assertTrue(homeRoute.viaPlace)
         assertNull(homeRoute.error)
         coVerify { dispatcher.dispatch(match {
@@ -147,8 +147,28 @@ class AgentToolsHomeWorkTest {
         coEvery { places.getAllSnapshot() } returns listOf(
             PlaceEntity(name = "Trabajo", lat = 40.4531, lon = -3.6883, radiusM = 100),
         )
-        val workRoute = tools.routeHomeWork("work", go = false)
+        val workRoute = tools.routeHomeWork("work", go = false, language = com.bydmate.app.voice.VoiceLanguage.ES)
         assertTrue(workRoute.viaPlace)
         assertNull(workRoute.error)
+    }
+
+    @Test fun `routeHomeWork for English prefers Home over Casa and ignores unrelated foreign alias`() = runTest {
+        coEvery { dispatcher.dispatch(any(), any()) } returns DispatchResult(true)
+        coEvery { places.getAllSnapshot() } returns listOf(
+            PlaceEntity(name = "Casa", lat = 40.4168, lon = -3.7038, radiusM = 100),
+            PlaceEntity(name = "Home", lat = 51.5074, lon = -0.1278, radiusM = 100),
+        )
+        val enHome = tools.routeHomeWork("home", go = true, language = com.bydmate.app.voice.VoiceLanguage.EN)
+        assertTrue(enHome.viaPlace)
+        coVerify { dispatcher.dispatch(match {
+            val p = JSONObject(it.payload!!)
+            it.kind == "navigate" && p.getDouble("lat") == 51.5074 && p.getDouble("lon") == -0.1278
+        }, null) }
+
+        coEvery { places.getAllSnapshot() } returns listOf(
+            PlaceEntity(name = "Casa", lat = 40.4168, lon = -3.7038, radiusM = 100),
+        )
+        val enFallback = tools.routeHomeWork("home", go = true, language = com.bydmate.app.voice.VoiceLanguage.EN)
+        assertEquals(false, enFallback.viaPlace)
     }
 }

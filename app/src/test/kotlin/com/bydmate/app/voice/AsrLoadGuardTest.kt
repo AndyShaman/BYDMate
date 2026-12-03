@@ -162,4 +162,17 @@ class AsrLoadGuardTest {
         fresh.reset()
         assertNull(fresh.lastRecognizerSpecId())
     }
+
+    @Test fun `vad-only trip after single interrupted recognizer does not report recognizer tripped`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("asr_load_guard", Context.MODE_PRIVATE)
+        guard.noteLoadBegin(AsrLoadGuard.ARTIFACT_RECOGNIZER, AsrModelSpec.CANARY_ES.id)
+        guard.noteLoadBegin(AsrLoadGuard.ARTIFACT_VAD)
+        guard.noteLoadBegin(AsrLoadGuard.ARTIFACT_VAD)
+
+        val fresh = AsrLoadGuard(prefs)
+        assertTrue(fresh.isTripped())
+        assertFalse(fresh.isRecognizerTripped())
+        assertNull(fresh.lastRecognizerSpecId())
+    }
 }

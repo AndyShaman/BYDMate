@@ -255,10 +255,14 @@ object SetupPresetLabels {
         }
     }
 
+    private const val MAX_LIST_PREVIEW_LABELS = 3
+
     private fun formatStringList(context: Context, values: List<String>): String = when {
         values.isEmpty() -> context.getString(R.string.settings_widget_hide_apps_none)
-        values.size <= 2 -> values.joinToString(", ") { resolvePackageLabel(context, it) }
-        else -> context.getString(R.string.settings_widget_hide_apps_count, values.size)
+        values.size <= MAX_LIST_PREVIEW_LABELS ->
+            values.joinToString(", ") { resolvePackageLabel(context, it) }
+        else -> values.take(MAX_LIST_PREVIEW_LABELS).joinToString(", ") { resolvePackageLabel(context, it) } +
+            " (+${values.size - MAX_LIST_PREVIEW_LABELS})"
     }
 
     private fun formatVoiceLanguageWarning(

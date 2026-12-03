@@ -607,4 +607,20 @@ class SettingsViewModelPresetTest {
             ),
         )
     }
+
+    @Test
+    fun `SetupPresetLabels distinguishes three-app hide_in_apps lists with different packages`() {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val before = SetupPresetLabels.formatValue(
+            ctx,
+            SetupField.WIDGET_HIDE_IN_APPS,
+            SetupValue.StrList(listOf("com.app.a", "com.app.b", "com.app.c")),
+        )
+        val after = SetupPresetLabels.formatValue(
+            ctx,
+            SetupField.WIDGET_HIDE_IN_APPS,
+            SetupValue.StrList(listOf("com.app.a", "com.app.b", "com.app.d")),
+        )
+        assertNotEquals(before, after)
+    }
 }

@@ -76,7 +76,7 @@ class SetupPresetApplier(
         val changes = preview.applicableChanges.associate { it.field to it.after }
         applyRoomSettings(changes, preview.preset.values)
         applyAppAndSystemDirectives(changes)
-        applyClusterPrefsAndControllers(changes)
+        applyClusterPrefsAndControllers(changes, targetInPreset = SetupField.CLUSTER_TARGET_PACKAGE in preview.preset.values)
         applyWidgetSettings(changes)
         applyHudAndBlindSpotSettings(changes)
         applySplitSettings(changes, preview.resolvedSplitPair)
@@ -128,7 +128,10 @@ class SetupPresetApplier(
             ?.let { runtime.setAdbRestoreEnabled(it.value) }
     }
 
-    private fun applyClusterPrefsAndControllers(changes: Map<SetupField, SetupValue>) {
+    private fun applyClusterPrefsAndControllers(
+        changes: Map<SetupField, SetupValue>,
+        targetInPreset: Boolean,
+    ) {
         val mutations = LinkedHashMap<String, Any>()
         for ((field, key) in CLUSTER_PREF_KEYS) {
             val value = changes[field] ?: continue
@@ -147,7 +150,7 @@ class SetupPresetApplier(
         (changes[SetupField.CLUSTER_DIRECT_PROJECTION] as? SetupValue.Bool)
             ?.let { runtime.setClusterDirectProjectionEnabled(it.value) }
         val geometryChanged = CLUSTER_GEOMETRY_FIELDS.any { it in changes }
-        if (geometryChanged && SetupField.CLUSTER_TARGET_PACKAGE !in changes) {
+        if (geometryChanged && !targetInPreset) {
             runtime.reprojectCluster()
         }
     }
@@ -191,8 +194,8 @@ class SetupPresetApplier(
             ?.let { runtime.setSplitEnabled(it.value) }
         if (hasToggle) {
             val nowInUse = runtime.isFreeformSplitInUse()
-            if (wasInUse != nowInUse) {
-                val disablesSplit = changes[SetupField.SPLIT_ENABLED] == SetupValue.Bool(false)
+            val disablesSplit = changes[SetupField.SPLIT_ENABLED] == SetupValue.Bool(false)
+            if (wasInUse != nowInUse && (nowInUse || disablesSplit)) {
                 runtime.syncSplitFreeformFlag(wasInUse, nowInUse, forceDisable = disablesSplit)
             }
         }

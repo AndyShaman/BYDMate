@@ -271,10 +271,13 @@ internal fun ServiceSection(
             clusterPrefs.getBoolean(com.bydmate.app.service.TrackingService.KEY_QUIET_NOTIFICATION, false),
         )
     }
+    var skipNextAdbAttempt by remember { mutableStateOf(false) }
     LaunchedEffect(state.presetApplyEpoch) {
         if (state.presetApplyEpoch > 0) {
             knobPlayPause = clusterPrefs.getBoolean(ClusterProjectionManager.KEY_KNOB_PLAY_PAUSE, false)
-            adbRestoreEnabled = adbRestore.isEnabled()
+            val nextAdb = adbRestore.isEnabled()
+            if (nextAdb && !adbRestoreEnabled) skipNextAdbAttempt = true
+            adbRestoreEnabled = nextAdb
             quietNotification = clusterPrefs.getBoolean(
                 com.bydmate.app.service.TrackingService.KEY_QUIET_NOTIFICATION,
                 false,
@@ -298,7 +301,13 @@ internal fun ServiceSection(
     // own scope, not this composition: leaving the screen used to kill the helper bootstrap that
     // follows a successful restore.
     LaunchedEffect(adbRestoreEnabled) {
-        if (adbRestoreEnabled) adbRestore.requestAttempt("settings")
+        if (adbRestoreEnabled) {
+            if (skipNextAdbAttempt) {
+                skipNextAdbAttempt = false
+            } else {
+                adbRestore.requestAttempt("settings")
+            }
+        }
     }
     // BYD cloud over Wi-Fi (#310), same card. Every step goes through ADB to ourselves.
     val cloudOverWifi = remember { clusterEntryPoint.cloudOverWifiManager() }

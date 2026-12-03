@@ -1165,18 +1165,37 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         val addressMissing: Boolean = false,
     )
 
+    private fun currentVoiceLanguage(): VoiceLanguage = runCatching {
+        VoiceLanguage.fromCode(
+            context.getSharedPreferences("voice", Context.MODE_PRIVATE)
+                .getString(VoiceLanguage.PREF_KEY, null),
+        )
+    }.getOrDefault(VoiceLanguage.RU)
+
     /** The offline phrases «поехали домой» ([go]) and «маршрут домой» (built, not started), and the
      *  same for «на работу» ([shortcut] "home" / "work"): the agent's own route. */
     suspend fun routeHomeWork(shortcut: String, go: Boolean): HomeWorkRoute =
-        navigateHomeWork(requireNotNull(homeWorkTarget(shortcut)) { "unknown shortcut $shortcut" }, NavOptions(go = go))
+        routeHomeWork(shortcut, go, currentVoiceLanguage())
+
+    suspend fun routeHomeWork(shortcut: String, go: Boolean, language: VoiceLanguage): HomeWorkRoute =
+        navigateHomeWork(
+            requireNotNull(homeWorkTarget(shortcut)) { "unknown shortcut $shortcut" },
+            NavOptions(go = go),
+            language,
+        )
 
     // "домой"/"на работу": the BYDMate Place wins (exact coordinates, range assessment works),
     // then the Navigator's own saved Home/Work via its exported shortcut actions.
-    private suspend fun navigateHomeWork(target: HomeWork, opts: NavOptions): HomeWorkRoute {
-        val aliases = VoiceLanguage.entries.mapNotNull { VoiceOverlayText.homeWorkPlaceName(it, target.shortcut) }
+    private suspend fun navigateHomeWork(
+        target: HomeWork,
+        opts: NavOptions,
+        language: VoiceLanguage = currentVoiceLanguage(),
+    ): HomeWorkRoute {
+        val preferredName = VoiceOverlayText.homeWorkPlaceName(language, target.shortcut)
         val allPlaces = runCatchingCancellable { placeRepository.getAllSnapshot() }.getOrNull().orEmpty()
-        val place = allPlaces.firstOrNull { it.name.equals(target.placeName, ignoreCase = true) }
-            ?: allPlaces.firstOrNull { p -> aliases.any { p.name.equals(it, ignoreCase = true) } }
+        val place = preferredName?.let { name ->
+            allPlaces.firstOrNull { it.name.equals(name, ignoreCase = true) }
+        } ?: allPlaces.firstOrNull { it.name.equals(target.placeName, ignoreCase = true) }
         if (place != null) {
             val json = dispatchRoute(place.lat, place.lon, "place", place.name, opts)
             val error = JSONObject(json).optString("error").takeIf(String::isNotEmpty)

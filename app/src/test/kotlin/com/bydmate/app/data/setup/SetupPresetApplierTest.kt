@@ -400,7 +400,7 @@ class SetupPresetApplierTest {
         assertTrue(runtime.events.isEmpty())
     }
 
-    @Test fun `switching split from freeform to native while keeping split enabled calls syncSplitFreeformFlag with forceDisable false`() = runTest {
+    @Test fun `switching split from freeform to native while keeping split enabled does not sync freeform flag`() = runTest {
         val rtNative = FakeSetupPresetRuntime(
             snapshot = mapOf(
                 SetupField.SPLIT_ENABLED to SetupValue.Bool(true),
@@ -415,8 +415,7 @@ class SetupPresetApplierTest {
                 SetupPreset("Native", mapOf(SetupField.SPLIT_NATIVE_MODE to SetupValue.Bool(true))),
             ),
         )
-        assertEquals(listOf(true to false), rtNative.syncSplitFreeformCalls)
-        assertEquals(listOf(false), rtNative.syncSplitFreeformForceCalls)
+        assertTrue(rtNative.syncSplitFreeformCalls.isEmpty())
 
         val rtOff = FakeSetupPresetRuntime(
             snapshot = mapOf(
@@ -434,5 +433,28 @@ class SetupPresetApplierTest {
         )
         assertEquals(listOf(true to false), rtOff.syncSplitFreeformCalls)
         assertEquals(listOf(true), rtOff.syncSplitFreeformForceCalls)
+    }
+
+    @Test fun `skipped cluster target_package still suppresses reprojectCluster when geometry changes`() = runTest {
+        val runtime = FakeSetupPresetRuntime(
+            snapshot = mapOf(
+                SetupField.CLUSTER_TARGET_PACKAGE to SetupValue.Str("com.installed.app"),
+                SetupField.CLUSTER_WIDTH_PCT to SetupValue.IntVal(100),
+            ),
+            env = SetupEnvironment(isPackageInstalled = { it == "com.installed.app" }),
+        )
+        val applier = SetupPresetApplier(runtime)
+        val preview = applier.preview(
+            SetupPreset(
+                name = "MissingTargetAndWidth",
+                values = mapOf(
+                    SetupField.CLUSTER_TARGET_PACKAGE to SetupValue.Str("com.missing.app"),
+                    SetupField.CLUSTER_WIDTH_PCT to SetupValue.IntVal(80),
+                ),
+            ),
+        )
+        assertTrue(SetupField.CLUSTER_TARGET_PACKAGE in preview.skippedFields)
+        applier.apply(preview)
+        assertFalse("reprojectCluster" in runtime.events)
     }
 }

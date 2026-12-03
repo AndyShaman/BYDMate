@@ -515,10 +515,13 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         }
     }
 
+    private var loadSettingsJob: Job? = null
+
     /** Load all settings from the repository on init. */
     private fun loadSettings() {
-        viewModelScope.launch {
-            val capacity = settingsRepository.getString(
+        loadSettingsJob = viewModelScope.launch {
+            try {
+                val capacity = settingsRepository.getString(
                 SettingsRepository.KEY_BATTERY_CAPACITY,
                 SettingsRepository.DEFAULT_BATTERY_CAPACITY
             )
@@ -685,6 +688,11 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                     agentMemoryFacts = driverMemory.facts(),
                     loaded = true,
                 ).withConnections(connections)
+            }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("SettingsViewModel", "loadSettings failed: ${e.message}")
             }
         }
     }
@@ -2055,7 +2063,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
      */
     fun saveConfiguration(parts: Set<BackupPart>) {
         if (parts.isEmpty() || _uiState.value.restoreInProgress || _uiState.value.presetInProgress) return
-        _uiState.update { it.copy(manualBackupParts = parts) }
+        _uiState.update { it.copy(manualBackupParts = parts, restoreInProgress = true) }
         viewModelScope.launch(Dispatchers.IO) {
             _uiState.update { it.copy(configStatus = appStrings.get(R.string.settings_export_in_progress)) }
             try {
@@ -2075,6 +2083,8 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                 _uiState.update {
                     it.copy(configStatus = appStrings.get(R.string.settings_error_with_message, e.message ?: "?"))
                 }
+            } finally {
+                _uiState.update { it.copy(restoreInProgress = false) }
             }
         }
     }
@@ -2331,6 +2341,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             try {
                 val applied = createPresetApplier().apply(preview)
                 loadSettings()
+                loadSettingsJob?.join()
                 _uiState.update {
                     it.copy(
                         autoCheckUpdates = UpdateChecker.isAutoCheckEnabled(appContext),
@@ -2342,7 +2353,8 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                runCatching { loadSettings() }
+                loadSettings()
+                loadSettingsJob?.join()
                 _uiState.update {
                     it.copy(
                         autoCheckUpdates = UpdateChecker.isAutoCheckEnabled(appContext),

@@ -32,7 +32,9 @@ class AsrLoadGuard(private val prefs: SharedPreferences) {
 
     fun isTripped(): Boolean = inherited.values.any { it >= TRIP_THRESHOLD }
 
-    fun lastRecognizerSpecId(): String? = inheritedLastRecognizerSpec
+    fun isRecognizerTripped(): Boolean = (inherited[ARTIFACT_RECOGNIZER] ?: 0) >= TRIP_THRESHOLD
+
+    fun lastRecognizerSpecId(): String? = if (isRecognizerTripped()) inheritedLastRecognizerSpec else null
 
     /** The counters as this process found them at start (for the diagnostic dump). */
     fun inheritedCounts(): Map<String, Int> = inherited

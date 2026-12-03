@@ -180,12 +180,13 @@ private val ES_TENS: Map<String, Int> = mapOf(
 private val ES_SINGLE_FILLERS: Set<String> = setOf("oye", "hola", "gracias", "quiero")
 private val ES_FILLER_SEQUENCES: List<List<String>> = listOf(listOf("por", "favor"))
 
+private val ES_MINUS = Regex("""(?<![\p{L}\p{N}])[-−]\s*(?=\d)""")
+
 private fun esTokens(text: String): List<String> {
     val pre = text
         .replace(EN_DEGREE, " grados ")
         .replace("%", " por ciento ")
-        .replace("+", " mas ")
-        .replace(EN_MINUS, " menos ")
+        .replace(ES_MINUS, " menos ")
     val folded = VoiceText.fold(pre)
         .replace('á', 'a')
         .replace('é', 'e')

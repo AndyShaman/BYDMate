@@ -1,5 +1,6 @@
 package com.bydmate.app.data.setup
 
+import com.bydmate.app.data.automation.RuleShareJsonLimits
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -53,9 +54,10 @@ object SetupPresetFiles {
      * Uses a hidden `.tmp` sibling and renames in one step so partial writes never show up.
      */
     fun writeTo(dir: File, preset: SetupPreset, appVersion: String): File {
-        val bytes = SetupPresetCodec.exportJson(preset, appVersion).toByteArray(Charsets.UTF_8)
-        if (bytes.size > MAX_FILE_BYTES) {
-            throw IOException("Preset exceeds $MAX_FILE_BYTES bytes")
+        val json = SetupPresetCodec.exportJson(preset, appVersion)
+        val bytes = json.toByteArray(Charsets.UTF_8)
+        if (bytes.size > MAX_FILE_BYTES || !RuleShareJsonLimits.accepts(json)) {
+            throw IOException("Preset violates size or JSON limits (${bytes.size} bytes)")
         }
         if (!dir.exists()) dir.mkdirs()
         val file = freeFile(dir, preset.name)

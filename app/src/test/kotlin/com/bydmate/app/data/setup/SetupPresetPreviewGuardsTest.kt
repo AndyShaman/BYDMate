@@ -160,5 +160,36 @@ class SetupPresetPreviewGuardsTest {
             SetupEnvironment(platformizedSplitFirmware = true),
         )
         assertFalse(SetupWarning.RebootMayBeRequired in platformizedPreview.warnings)
+
+        val directForcedButMirrorOff = SetupPresetCodec.preview(
+            preset,
+            current + (SetupField.CLUSTER_MIRROR_ENABLED to SetupValue.Bool(false)),
+            SetupEnvironment(directProjectionForced = true, platformizedSplitFirmware = false),
+        )
+        assertTrue(SetupWarning.RebootMayBeRequired in directForcedButMirrorOff.warnings)
+    }
+
+    @Test fun `exportJson sanitizes deeply nested brackets in preset name so exported json parses back`() {
+        val bracketName = "[".repeat(33) + "]".repeat(33)
+        val preset = SetupPreset(
+            name = bracketName,
+            values = mapOf(SetupField.APP_UNITS to SetupValue.Str("km")),
+        )
+        val json = SetupPresetCodec.exportJson(preset, "4.6.0")
+        val parsed = SetupPresetCodec.parse(json)
+        assertTrue("Expected Ok for bracket-heavy preset name, got $parsed", parsed is SetupPresetParseResult.Ok)
+    }
+
+    @Test fun `preview accepts yandex navigator when only rustore package is installed`() {
+        val preset = SetupPreset("Nav", mapOf(SetupField.SYSTEM_ROUTE_NAVIGATOR to SetupValue.Str("yandex")))
+        val current = mapOf(SetupField.SYSTEM_ROUTE_NAVIGATOR to SetupValue.Str("dgis"))
+        val rustoreEnv = SetupEnvironment(isPackageInstalled = { it == "ru.yandex.yandexnavi.rustore" })
+
+        val preview = SetupPresetCodec.preview(preset, current, rustoreEnv)
+        assertFalse(SetupField.SYSTEM_ROUTE_NAVIGATOR in preview.skippedFields)
+        assertEquals(
+            listOf(SetupChange(SetupField.SYSTEM_ROUTE_NAVIGATOR, SetupValue.Str("dgis"), SetupValue.Str("yandex"))),
+            preview.applicableChanges,
+        )
     }
 }

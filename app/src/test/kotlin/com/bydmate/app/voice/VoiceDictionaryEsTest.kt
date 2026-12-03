@@ -95,6 +95,9 @@ class VoiceDictionaryEsTest {
 
     @Test fun `negative volume and temperature numbers are not parsed as positive values`() {
         assertEquals(ParseResult.Unrecognized, NluParser.parse("pon el volumen a -20", VoiceLanguage.ES))
+        assertEquals(ParseResult.Unrecognized, NluParser.parse("pon el volumen a - 20", VoiceLanguage.ES))
         assertEquals(ParseResult.Unrecognized, NluParser.parse("pon la temperatura a -20", VoiceLanguage.ES))
+        assertEquals(ParseResult.Unrecognized, NluParser.parse("pon la temperatura a - 20", VoiceLanguage.ES))
+        assertEquals(ParseResult.Volume("20"), NluParser.parse("pon el volumen a +20", VoiceLanguage.ES))
     }
 }
