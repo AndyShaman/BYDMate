@@ -76,7 +76,9 @@ class SetupPresetApplier(
         val changes = preview.applicableChanges.associate { it.field to it.after }
         applyRoomSettings(changes, preview.preset.values)
         applyAppAndSystemDirectives(changes)
-        applyClusterPrefsAndControllers(changes, targetInPreset = SetupField.CLUSTER_TARGET_PACKAGE in preview.preset.values)
+        val targetTouched = SetupField.CLUSTER_TARGET_PACKAGE in changes ||
+            SetupField.CLUSTER_TARGET_PACKAGE in preview.skippedFields
+        applyClusterPrefsAndControllers(changes, targetInPreset = targetTouched)
         applyWidgetSettings(changes)
         applyHudAndBlindSpotSettings(changes)
         applySplitSettings(changes, preview.resolvedSplitPair)

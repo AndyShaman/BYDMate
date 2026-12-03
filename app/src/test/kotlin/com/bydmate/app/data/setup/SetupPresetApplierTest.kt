@@ -457,4 +457,27 @@ class SetupPresetApplierTest {
         applier.apply(preview)
         assertFalse("reprojectCluster" in runtime.events)
     }
+
+    @Test fun `unchanged cluster target_package in exported preset still reprojects when geometry changes`() = runTest {
+        val runtime = FakeSetupPresetRuntime(
+            snapshot = mapOf(
+                SetupField.CLUSTER_TARGET_PACKAGE to SetupValue.Str("com.installed.app"),
+                SetupField.CLUSTER_WIDTH_PCT to SetupValue.IntVal(100),
+            ),
+            env = SetupEnvironment(isPackageInstalled = { it == "com.installed.app" }),
+        )
+        val applier = SetupPresetApplier(runtime)
+        val preview = applier.preview(
+            SetupPreset(
+                name = "SameTargetNewWidth",
+                values = mapOf(
+                    SetupField.CLUSTER_TARGET_PACKAGE to SetupValue.Str("com.installed.app"),
+                    SetupField.CLUSTER_WIDTH_PCT to SetupValue.IntVal(80),
+                ),
+            ),
+        )
+        assertFalse(SetupField.CLUSTER_TARGET_PACKAGE in preview.skippedFields)
+        applier.apply(preview)
+        assertTrue("reprojectCluster" in runtime.events)
+    }
 }

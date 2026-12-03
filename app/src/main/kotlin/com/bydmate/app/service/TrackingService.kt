@@ -815,7 +815,7 @@ class TrackingService : Service(), LocationListener {
                     Log.w(TAG, "ASR load guard tripped: $outcome (spec=${recoverySpec?.id ?: "vad"})")
                     Trace.event(TraceArea.VOICE, "asr-guard", "outcome" to outcome.name.lowercase())
                 }
-                val keptMark = selectedManager?.unverifiedKeptBefore() ?: vadManager.vadUnverifiedKeptBefore()
+                val keptMark = (selectedManager?.unverifiedKeptBefore() == true) || vadManager.vadUnverifiedKeptBefore()
                 if (!com.bydmate.app.voice.AsrGuardRecovery.warmUpAtStart(outcome, keptMark)) {
                     Log.i(TAG, "ASR pre-warm skipped: outcome=$outcome kept_mark=$keptMark, loads on the first voice press")
                     return@runCatching
