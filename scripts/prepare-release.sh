@@ -24,6 +24,14 @@ if [ -z "$(printf '%s' "$UNREL" | tr -d '[:space:]')" ]; then
   exit 1
 fi
 
+# --- guard: the hidden Alice / Smart Home feature stays out of public notes ---
+# (v4.7.0 shipped a "канал Алисы" line into the release and announcements)
+PRIVATE='[Кк]анал[а-я]* [Аа]лис|[Аа]лис[а-я]* [Кк]анал|[Уу]мн[а-я]* [Дд]ом|[Aa]lice [Cc]hannel|[Ss]mart ?[Hh]ome|duckdns|bydmate-alice'
+if printf '%s\n' "$UNREL" | grep -nE "$PRIVATE" >&2; then
+  echo "error: [Unreleased] mentions the private Alice / Smart Home feature (lines above) - reword or drop them" >&2
+  exit 1
+fi
+
 # --- gate: the same checks CI runs, so a release never ships what CI rejects ---
 # (main CI runs after the push, i.e. after the APK is already out)
 (cd "$ROOT" && ./gradlew :app:testDebugUnitTest :app:lintDebug :app:detekt --console=plain -q) || {
