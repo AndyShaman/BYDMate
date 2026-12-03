@@ -112,17 +112,18 @@ internal fun starterTemplates(lang: String): List<RuleEntity> {
 internal fun telegramReportTemplates(lang: String): List<RuleEntity> {
     // A local six-language helper: the shared tName above only knows zh/en/ru and falls back to
     // ru for be, en for pl/pt, which ends up in the sent report header (finding #4, 2026-09-27).
-    fun tName(zh: String, en: String, ru: String, be: String, pl: String, pt: String): String = when (lang) {
+    fun tName(zh: String, en: String, ru: String, be: String, pl: String, pt: String, es: String = en): String = when (lang) {
         "zh" -> zh
         "ru" -> ru
         "be" -> be
         "pl" -> pl
         "pt" -> pt
+        "es" -> es
         else -> en
     }
     val reportName = tName(
         "Telegram 报告", "Telegram report", "Отчёт в Telegram",
-        "Справаздача ў Telegram", "Raport w Telegramie", "Relatório no Telegram",
+        "Справаздача ў Telegram", "Raport w Telegramie", "Relatório no Telegram", "Informe en Telegram",
     )
     fun report(vararg fields: ReportField) = ActionDef(
         command = "",
@@ -134,13 +135,13 @@ internal fun telegramReportTemplates(lang: String): List<RuleEntity> {
         RuleEntity(
             name = tName(
                 "车在哪里", "Where the car is", "Где машина",
-                "Дзе машына", "Gdzie jest samochód", "Onde está o carro",
+                "Дзе машына", "Gdzie jest samochód", "Onde está o carro", "Dónde está el coche",
             ),
             enabled = false,
             triggerLogic = "AND",
             triggers = TriggerDef.listToJson(listOf(
                 TriggerDef("Gear", "档位", "==", "1", tName(
-                    "档位 = P", "Gear = P", "Передача = P", "Перадача = P", "Bieg = P", "Marcha = P",
+                    "档位 = P", "Gear = P", "Передача = P", "Перадача = P", "Bieg = P", "Marcha = P", "Marcha = P",
                 ))
             )),
             actions = ActionDef.listToJson(listOf(report(ReportField.LOCATION, ReportField.SOC, ReportField.RANGE))),
@@ -149,14 +150,14 @@ internal fun telegramReportTemplates(lang: String): List<RuleEntity> {
         RuleEntity(
             name = tName(
                 "启动时状态", "Status at start", "Статус при запуске",
-                "Стан пры запуску", "Stan przy uruchomieniu", "Status ao iniciar",
+                "Стан пры запуску", "Stan przy uruchomieniu", "Status ao iniciar", "Estado al iniciar",
             ),
             enabled = false,
             triggerLogic = "AND",
             triggers = TriggerDef.listToJson(listOf(
                 serviceStartTrigger(tName(
                     "BYDMate 启动", "BYDMate startup", "Запуск BYDMate",
-                    "Запуск BYDMate", "Uruchomienie BYDMate", "Inicialização do BYDMate",
+                    "Запуск BYDMate", "Uruchomienie BYDMate", "Inicialização do BYDMate", "Inicio de BYDMate",
                 ))
             )),
             actions = ActionDef.listToJson(listOf(report(ReportField.SOC, ReportField.RANGE, ReportField.TRIP))),

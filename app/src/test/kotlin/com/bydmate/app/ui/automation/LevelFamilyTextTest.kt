@@ -39,7 +39,7 @@ class LevelFamilyTextTest {
     @Test fun `every locale has its own name and tile`() {
         val ru = lc("ru")
         val ruTexts = LevelFamily.entries.map { ru.getString(it.nameRes) to ru.getString(it.tileRes) }
-        for (lang in listOf("be", "en", "pl", "pt", "zh")) {
+        for (lang in listOf("be", "en", "es", "pl", "pt", "zh")) {
             val l = lc(lang)
             LevelFamily.entries.forEachIndexed { i, f ->
                 assertNotEquals("$lang name $f", ruTexts[i].first, l.getString(f.nameRes))
