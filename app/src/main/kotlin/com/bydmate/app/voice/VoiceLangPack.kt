@@ -16,13 +16,23 @@ enum class VoiceLangPack(
         override fun dropFillers(tokens: List<String>): List<String> =
             tokens.filterNot { it in VoiceDictionary.FILLERS }
 
-        override fun split(words: List<String>): List<List<String>> = ruSplit(words)
+        override fun split(words: List<String>): List<List<String>> = splitByJoiners(words, RU_JOINERS)
     },
     EN(VoiceLanguage.EN, "voice/en_commands.txt", "close the sunroof") {
         override fun tokens(text: String): List<String> = enTokens(text)
         override fun digits(tokens: List<String>): List<String> = enDigits(tokens)
-        override fun dropFillers(tokens: List<String>): List<String> = enDropFillers(tokens)
-        override fun split(words: List<String>): List<List<String>> = enSplit(words)
+        override fun dropFillers(tokens: List<String>): List<String> =
+            dropFillers(tokens, EN_SINGLE_FILLERS, EN_FILLER_SEQUENCES)
+
+        override fun split(words: List<String>): List<List<String>> = splitByJoiners(words, EN_JOINERS)
+    },
+    ES(VoiceLanguage.ES, "voice/es_commands.txt", "cierra el techo") {
+        override fun tokens(text: String): List<String> = esTokens(text)
+        override fun digits(tokens: List<String>): List<String> = esDigits(tokens)
+        override fun dropFillers(tokens: List<String>): List<String> =
+            dropFillers(tokens, ES_SINGLE_FILLERS, ES_FILLER_SEQUENCES)
+
+        override fun split(words: List<String>): List<List<String>> = splitByJoiners(words, ES_JOINERS)
     };
 
     abstract fun tokens(text: String): List<String>
@@ -69,13 +79,22 @@ private val EN_FILLER_SEQUENCES: List<List<String>> = listOf(
     listOf("id", "like", "to"),
 )
 
-private fun ruSplit(words: List<String>): List<List<String>> {
+private val RU_JOINERS: List<List<String>> = listOf(listOf("а", "также"), listOf("и"))
+private val EN_JOINERS: List<List<String>> = listOf(listOf("and", "also"), listOf("and", "then"), listOf("and"))
+private val ES_JOINERS: List<List<String>> = listOf(listOf("y", "tambien"), listOf("y"))
+
+private fun splitByJoiners(words: List<String>, joiners: List<List<String>>): List<List<String>> {
     val parts = mutableListOf(mutableListOf<String>())
     var i = 0
     while (i < words.size) {
-        val also = words[i] == "а" && words.getOrNull(i + 1) == "также"
-        if (words[i] == "и" || also) parts.add(mutableListOf()) else parts.last().add(words[i])
-        i += if (also) 2 else 1
+        val joiner = joiners.firstOrNull { matchesAt(words, i, it) }
+        if (joiner != null) {
+            parts.add(mutableListOf())
+            i += joiner.size
+        } else {
+            parts.last().add(words[i])
+            i++
+        }
     }
     return parts
 }
@@ -121,15 +140,19 @@ private fun enSingleDigit(token: String): String? = when (token) {
     else -> (EN_TENS[token] ?: EN_TEENS[token] ?: EN_UNITS[token])?.toString()
 }
 
-private fun enDropFillers(tokens: List<String>): List<String> {
+private fun dropFillers(
+    tokens: List<String>,
+    singleFillers: Set<String>,
+    sequences: List<List<String>>,
+): List<String> {
     val out = ArrayList<String>(tokens.size)
     var i = 0
     while (i < tokens.size) {
-        val seq = EN_FILLER_SEQUENCES.firstOrNull { matchesAt(tokens, i, it) }
+        val seq = sequences.firstOrNull { matchesAt(tokens, i, it) }
         if (seq != null) {
             i += seq.size
         } else {
-            if (tokens[i] !in EN_SINGLE_FILLERS) out.add(tokens[i])
+            if (tokens[i] !in singleFillers) out.add(tokens[i])
             i++
         }
     }
@@ -139,18 +162,59 @@ private fun enDropFillers(tokens: List<String>): List<String> {
 private fun matchesAt(tokens: List<String>, start: Int, seq: List<String>): Boolean =
     start + seq.size <= tokens.size && seq.indices.all { tokens[start + it] == seq[it] }
 
-private fun enSplit(words: List<String>): List<List<String>> {
-    val parts = mutableListOf(mutableListOf<String>())
+private val ES_UNITS: Map<String, Int> = mapOf(
+    "cero" to 0, "uno" to 1, "una" to 1, "un" to 1, "dos" to 2, "tres" to 3,
+    "cuatro" to 4, "cinco" to 5, "seis" to 6, "siete" to 7, "ocho" to 8, "nueve" to 9,
+)
+private val ES_TEENS: Map<String, Int> = mapOf(
+    "diez" to 10, "once" to 11, "doce" to 12, "trece" to 13, "catorce" to 14,
+    "quince" to 15, "dieciseis" to 16, "diecisiete" to 17, "dieciocho" to 18, "diecinueve" to 19,
+    "veinte" to 20, "veintiuno" to 21, "veintiun" to 21, "veintidos" to 22, "veintitres" to 23,
+    "veinticuatro" to 24, "veinticinco" to 25, "veintiseis" to 26,
+    "veintisiete" to 27, "veintiocho" to 28, "veintinueve" to 29,
+)
+private val ES_TENS: Map<String, Int> = mapOf(
+    "treinta" to 30, "cuarenta" to 40, "cincuenta" to 50,
+    "sesenta" to 60, "setenta" to 70, "ochenta" to 80, "noventa" to 90,
+)
+private val ES_SINGLE_FILLERS: Set<String> = setOf("oye", "hola", "gracias", "quiero")
+private val ES_FILLER_SEQUENCES: List<List<String>> = listOf(listOf("por", "favor"))
+
+private fun esTokens(text: String): List<String> {
+    val pre = text
+        .replace(EN_DEGREE, " grados ")
+        .replace("%", " por ciento ")
+    val folded = VoiceText.fold(pre)
+        .replace('á', 'a')
+        .replace('é', 'e')
+        .replace('í', 'i')
+        .replace('ó', 'o')
+        .replace('ú', 'u')
+        .replace('ü', 'u')
+        .replace('ñ', 'n')
+    return folded.split(' ').filter { it.isNotEmpty() }
+}
+
+private fun esDigits(tokens: List<String>): List<String> {
+    val out = ArrayList<String>(tokens.size)
     var i = 0
-    while (i < words.size) {
-        if (words[i] == "and") {
-            parts.add(mutableListOf())
-            val next = words.getOrNull(i + 1)
-            i += if (next == "also" || next == "then") 2 else 1
+    while (i < tokens.size) {
+        val t = tokens[i]
+        val tens = ES_TENS[t]
+        val unitIdx = if (tokens.getOrNull(i + 1) == "y") i + 2 else i + 1
+        val unit = if (tens != null) tokens.getOrNull(unitIdx)?.let(ES_UNITS::get) else null
+        if (tens != null && unit != null && unit > 0) {
+            out.add((tens + unit).toString())
+            i = unitIdx + 1
         } else {
-            parts.last().add(words[i])
+            out.add(esSingleDigit(t, prev = out.lastOrNull()) ?: t)
             i++
         }
     }
-    return parts
+    return out
+}
+
+private fun esSingleDigit(token: String, prev: String?): String? = when {
+    token == "cien" || (token == "ciento" && prev != "por") -> "100"
+    else -> (ES_TENS[token] ?: ES_TEENS[token] ?: ES_UNITS[token])?.toString()
 }

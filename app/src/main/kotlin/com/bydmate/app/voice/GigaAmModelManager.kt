@@ -18,6 +18,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 
 /** Downloads and unpacks a GigaAM ASR model described by [spec] (sherpa-onnx nemo-ctc archive:
  *  model.int8.onnx + tokens.txt under one top-level dir) plus the shared standalone silero VAD
@@ -76,15 +77,26 @@ class GigaAmModelManager(
     /** Marker for VAD-only recovery (online languages with no offline recognition model). */
     private fun vadUnverifiedMarker() = File(context.filesDir, "asr/.unverified_kept-vad")
 
-    fun modelPath(): String = File(baseDir(), "model.int8.onnx").absolutePath
+    fun modelPath(): String = File(baseDir(), MODEL_FILE).absolutePath
 
-    fun tokensPath(): String = File(baseDir(), "tokens.txt").absolutePath
+    fun encoderPath(): String = File(baseDir(), ENCODER_FILE).absolutePath
+
+    fun decoderPath(): String = File(baseDir(), DECODER_FILE).absolutePath
+
+    fun tokensPath(): String = File(baseDir(), TOKENS_FILE).absolutePath
+
+    fun isCanary(): Boolean = spec.isCanary
 
     fun vadPath(): String = vadFile().absolutePath
 
+    private fun requiredModelFiles(): List<String> =
+        if (spec.isCanary) listOf(ENCODER_FILE, DECODER_FILE, TOKENS_FILE)
+        else listOf(MODEL_FILE, TOKENS_FILE)
+
     private fun isModelComplete(dir: File): Boolean =
-        File(dir, "model.int8.onnx").let { it.isFile && it.length() > 0 } &&
-            File(dir, "tokens.txt").let { it.isFile && it.length() > 0 }
+        requiredModelFiles().all { name ->
+            File(dir, name).let { it.isFile && it.length() > 0 }
+        }
 
     private fun isVadComplete(): Boolean = vadFile().let { it.isFile && it.length() > 0 }
 
@@ -152,11 +164,10 @@ class GigaAmModelManager(
             val dir = baseDir()
             val expected = readManifest(modelManifest(dir)) +
                 (readManifest(vadManifest())[VAD_KEY]?.let { mapOf(VAD_KEY to it) } ?: emptyMap())
-            val files = mapOf(
-                MODEL_FILE to File(dir, MODEL_FILE),
-                TOKENS_FILE to File(dir, TOKENS_FILE),
-                VAD_KEY to vadFile(),
-            )
+            val files = buildMap {
+                for (name in requiredModelFiles()) put(name, File(dir, name))
+                put(VAD_KEY, vadFile())
+            }
             var unknown = false
             for ((key, file) in files) {
                 val want = expected[key]
@@ -246,10 +257,8 @@ class GigaAmModelManager(
     }
 
     private fun writeModelManifest(dir: File) {
-        writeManifest(modelManifest(dir), mapOf(
-            MODEL_FILE to sha256(File(dir, MODEL_FILE)),
-            TOKENS_FILE to sha256(File(dir, TOKENS_FILE)),
-        ))
+        val hashes = requiredModelFiles().associateWith { sha256(File(dir, it)) }
+        writeManifest(modelManifest(dir), hashes)
     }
 
     /** Written beside, fsynced, then renamed: a power cut leaves either no manifest or a whole one. */
@@ -407,7 +416,10 @@ class GigaAmModelManager(
     }
 
     private suspend fun downloadToFile(url: String, dest: File, onProgress: (Int) -> Unit) {
-        http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+        val downloadHttp = http.newBuilder()
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build()
+        downloadHttp.newCall(Request.Builder().url(url).build()).execute().use { resp ->
             if (!resp.isSuccessful) error("HTTP ${resp.code}")
             val body = resp.body ?: error("empty response body")
             val total = body.contentLength()
@@ -496,6 +508,8 @@ class GigaAmModelManager(
     companion object {
         private val sharedDiskMutex = Mutex()
         private const val MODEL_FILE = "model.int8.onnx"
+        private const val ENCODER_FILE = "encoder.int8.onnx"
+        private const val DECODER_FILE = "decoder.int8.onnx"
         private const val TOKENS_FILE = "tokens.txt"
         private const val VAD_KEY = "silero_vad.onnx"
         private const val MODEL_MANIFEST = "sha256.txt"

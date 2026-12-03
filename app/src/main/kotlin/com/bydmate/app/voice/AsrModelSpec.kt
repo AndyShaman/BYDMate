@@ -1,7 +1,7 @@
 package com.bydmate.app.voice
 
 /**
- * On-device speech-recognition model descriptor (sherpa-onnx nemo-ctc archive).
+ * On-device speech-recognition model descriptor (sherpa-onnx nemo-ctc or Canary archive).
  * Each spec unpacks into `filesDir/asr/<dirName>` and shares `filesDir/asr/silero_vad.onnx`.
  */
 @Suppress("LongParameterList")
@@ -13,6 +13,7 @@ data class AsrModelSpec(
     val archiveSha256: String?,
     val sizeMb: Int,
     val requiredFreeBytes: Long,
+    val isCanary: Boolean = false,
 ) {
     companion object {
         val GIGAAM_V3_RU = AsrModelSpec(
@@ -36,11 +37,24 @@ data class AsrModelSpec(
             requiredFreeBytes = 450L * 1024 * 1024,
         )
 
-        val ALL: List<AsrModelSpec> = listOf(GIGAAM_V3_RU, GIGAAM_V4_RU_EN)
+        val CANARY_ES = AsrModelSpec(
+            id = "canary-es",
+            dirName = "canary-es",
+            url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" +
+                "sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8.tar.bz2",
+            archiveBytes = 153_692_328L,
+            archiveSha256 = "7a38ed8b13f014ad632b09ff8d22e0c6f1359dd046af9235d281dfae841b9ab9",
+            sizeMb = 147,
+            requiredFreeBytes = 380L * 1024 * 1024,
+            isCanary = true,
+        )
+
+        val ALL: List<AsrModelSpec> = listOf(GIGAAM_V3_RU, GIGAAM_V4_RU_EN, CANARY_ES)
 
         /** Target recognition model for [language], or null when [language] uses cloud transcription. */
         fun forLanguage(language: VoiceLanguage): AsrModelSpec? = when (language) {
             VoiceLanguage.RU, VoiceLanguage.EN -> GIGAAM_V4_RU_EN
+            VoiceLanguage.ES -> CANARY_ES
             else -> null
         }
 

@@ -1,0 +1,233 @@
+# BYDMate built-in voice commands, Spanish (normalized without accents).
+
+# ---- Verbs ---------------------------------------------------------------------------------
+
+rule open: abre|abrir|baja|bajar
+rule close: cierra|cerrar|sube|subir
+rule open_lid: abre|abrir
+rule close_lid: cierra|cerrar
+rule ajar: entreabre|entreabrir
+rule air: ventila|ventilar
+rule set: pon|poner|ajusta|ajustar|fija|fijar
+rule on: enciende|encender|activa|activar|prende|prender|pon|poner
+rule off: apaga|apagar|desactiva|desactivar
+
+# ---- Openings / shares ---------------------------------------------------------------------
+
+rule full: por completo|del todo|al maximo|completamente
+rule half: a la mitad|a medias|hasta la mitad
+rule little: un poco|un poquito|ligeramente|para ventilar
+rule prep: a|al|en
+rule pct_word: por ciento|porciento
+list frac: un tercio|un cuarto => 通风 ; tres cuartos => 半开
+list pct1: 10..49 => 通风 ; 50..99 => 半开 ; 100 => 打开100
+list pcts: 10..49 => 通风 ; 50..99 => 半开 ; 100 => 全开
+list set1: 0 => 打开0 ; 10..49 => 通风 ; 50..99 => 半开 ; 100 => 打开100
+list sets: 0 => 关闭 ; 10..49 => 通风 ; 50..99 => 半开 ; 100 => 全开
+list roof_pct: 7..49 => 天窗通风 ; 50..99 => 天窗打开50 ; 100 => 天窗打开100
+list roof_frac: un tercio|un cuarto => 天窗通风 ; tres cuartos => 天窗打开50
+
+# ---- Windows -------------------------------------------------------------------------------
+
+rule okno: ventana|ventanilla|vidrio|cristal
+list win: [la] <okno>|[el] <okno>|mi <okno>|[la|el] <okno> del conductor|[la|el] <okno> del piloto
+        |[la|el] <okno> delantero izquierdo|[la|el] <okno> delantera izquierda => 主驾 ;
+    [la|el] <okno> del pasajero|[la|el] <okno> del copiloto
+        |[la|el] <okno> delantero derecho|[la|el] <okno> delantera derecha => 副驾 ;
+    [la|el] <okno> izquierdo|[la|el] <okno> izquierda|[la|el] <okno> trasero izquierdo|[la|el] <okno> trasera izquierda => 后左 ;
+    [la|el] <okno> derecho|[la|el] <okno> derecha|[la|el] <okno> trasero derecho|[la|el] <okno> trasera derecha => 后右
+list wins: [todas] [las] ventanas|[todos] [los] vidrios|[todos] [los] cristales => 车窗 ;
+    [las] ventanas delanteras|[los] vidrios delanteros => 前排车窗 ;
+    [las] ventanas traseras|[los] vidrios traseros => 后排车窗
+
+<open> {win} [<full>] => {win}打开100
+<open> {wins} [<full>] => {wins}全开
+<close> {win} [<full>] => {win}打开0
+<close> {wins} [<full>] => {wins}关闭
+
+(<open>|<close>|<ajar>|<set>) {win} <half> => {win}半开
+(<open>|<close>|<ajar>|<set>) {wins} <half> => {wins}半开
+
+<ajar> {win} [<little>] => {win}通风
+<open> {win} <little> => {win}通风
+<air> {win} => {win}通风
+<ajar> {wins} [<little>] => {wins}通风
+<open> {wins} <little> => {wins}通风
+<air> {wins} => {wins}通风
+<air> ([la] cabina|[el] interior) => 车窗通风
+solo [<on>] modo ventilacion => 车窗通风 + 天窗通风
+solo <off> modo ventilacion => 车窗关闭 + 天窗打开0
+
+<open> {win} [<prep>] {pct1} [<pct_word>] => {win}{pct1}
+<set> {win} <prep> {set1} [<pct_word>] => {win}{set1}
+<open> {win} [a] {frac} => {win}{frac}
+<open> {wins} [<prep>] {pcts} [<pct_word>] => {wins}{pcts}
+<set> {wins} <prep> {sets} [<pct_word>] => {wins}{sets}
+<open> {wins} [a] {frac} => {wins}{frac}
+
+rule all_wins: [todas] [las] ventanas|[todos] [los] vidrios
+list kept: [la] del conductor|mi ventana|[la] delantera izquierda => 副驾,后左,后右 ;
+    [la] del pasajero|[la] del copiloto|[la] delantera derecha => 主驾,后左,后右 ;
+    [la] trasera izquierda => 主驾,副驾,后右 ;
+    [la] trasera derecha => 主驾,副驾,后左 ;
+    [las] traseras => 主驾,副驾 ;
+    [las] delanteras => 后左,后右
+<open> <all_wins> menos {kept} => {kept}打开100
+<close> <all_wins> menos {kept} => {kept}打开0
+<ajar> <all_wins> menos {kept} => {kept}通风
+
+# ---- Sunroof and shade ---------------------------------------------------------------------
+
+rule roof: [el] techo [solar|panoramico]|[el] quemacocos
+<open_lid> <roof> [<full>] => 天窗打开100
+<close_lid> <roof> [<full>] => 天窗打开0
+(<open_lid>|<close_lid>|<ajar>|<set>) <roof> <half> => 天窗打开50
+<ajar> <roof> [<little>] => 天窗通风
+<open_lid> <roof> <little> => 天窗通风
+<air> <roof> => 天窗通风
+<open_lid> <roof> [<prep>] {roof_pct} [<pct_word>] => {roof_pct}
+<open_lid> <roof> [a] {roof_frac} => {roof_frac}
+<open_lid> [la] cortinilla [del techo] => 遮阳帘打开
+<close_lid> [la] cortinilla [del techo] => 遮阳帘关闭
+
+<open_lid> <all_wins> y <roof> => 车窗全开 + 天窗打开100
+<open_lid> <roof> y <all_wins> => 天窗打开100 + 车窗全开
+<close_lid> <all_wins> y <roof> => 车窗关闭 + 天窗打开0
+<close_lid> <roof> y <all_wins> => 天窗打开0 + 车窗关闭
+<close_lid> <roof> y [la] cortinilla => 天窗打开0 + 遮阳帘关闭
+
+# ---- Seats ---------------------------------------------------------------------------------
+
+rule heat: calefaccion [de|del]
+rule blow: ventilacion [de|del]
+rule seat1: asiento
+rule seats: asientos
+list seat: [el] <seat1>|[el] <seat1> del conductor|mi <seat1>|[el] <seat1> izquierdo => 主驾 ;
+    [el] <seat1> del pasajero|[el] <seat1> del copiloto|[el] <seat1> derecho => 副驾 ;
+    [los] [dos] <seats>|[todos] [los] <seats>|[los] <seats> delanteros => 主驾,副驾
+list lvl: [al|en] [nivel] 1|[al|en] minimo => 1 ;
+    [al|en] [nivel] 2 => 2 ;
+    [al|en] [nivel] 3|[al|en] maximo => 3
+
+<on> [la] <heat> {seat} => {seat}座椅加热1档
+<on> [la] <heat> {seat} {lvl} => {seat}座椅加热{lvl}档
+<off> [la] <heat> {seat} => {seat}座椅加热关闭
+
+<on> [la] <blow> {seat} => {seat}座椅通风1档
+<on> [la] <blow> {seat} {lvl} => {seat}座椅通风{lvl}档
+<off> [la] <blow> {seat} => {seat}座椅通风关闭
+
+# ---- Steering wheel and mirrors ------------------------------------------------------------
+
+rule wheel: volante|timon
+<on> [la] calefaccion del <wheel> => 方向盘加热
+<off> [la] calefaccion del <wheel> => 关闭方向盘加热
+<on> [la] calefaccion del <wheel> y [los] asientos => 方向盘加热 + 主驾座椅加热1档 + 副驾座椅加热1档
+
+rule mirrors: [los] espejos [retrovisores]
+<on> [la] calefaccion de <mirrors> => 后视镜加热
+<off> [la] calefaccion de <mirrors> => 关闭后视镜加热
+
+# ---- Climate -------------------------------------------------------------------------------
+
+rule ac: [el] clima|[el] aire [acondicionado]
+<on> <ac> => 自动空调
+<on> clima automatico => 自动空调 + 空调自动
+<off> <ac> => 关闭空调
+<on> [la] ventilacion [de la cabina] => 打开空调通风
+<on> [la] recirculacion => 内循环
+<off> [la] recirculacion => 外循环
+<on> [el] desempanador [delantero] => 吹前挡
+<off> [el] desempanador [delantero] => 关闭吹前挡
+
+list airflow: [a] [la] cara => 吹面 ;
+    [a] [la] cara y pies => 吹面吹脚 ;
+    [a] [los] pies => 吹脚 ;
+    [a] [los] pies y parabrisas => 吹脚除霜 ;
+    [al] parabrisas => 除霜
+<set> [el] aire {airflow} => {airflow}
+
+range temp: 16..33
+rule deg: grado|grados
+<set> [la] temperatura [a|en] {temp} [<deg>] => 设置温度{temp}
+solo temperatura [a|en] {temp} [<deg>] => 设置温度{temp}
+solo {temp} <deg> => 设置温度{temp}
+
+hazlo mas calido|sube la temperatura => TEMP +1
+solo mas calor|tengo frio|hace frio => TEMP +1
+hazlo mas frio|baja la temperatura => TEMP -1
+solo mas frio|tengo calor|hace calor => TEMP -1
+
+range fan: 1..7
+rule fan_obj: [el] ventilador|[la] velocidad del ventilador
+list fan_lvl: al maximo => 7 ; al minimo => 1
+<set> <fan_obj> [a|en] {fan} => 风量{fan}
+<set> <fan_obj> {fan_lvl} => 风量{fan_lvl}
+
+# ---- Media volume --------------------------------------------------------------------------
+
+range vol: 0..100
+sube [el] volumen|mas alto|mas fuerte => VOL +1
+baja [el] volumen|mas bajo => VOL -1
+silencia [el] (sonido|audio|volumen)|<off> [el] sonido => VOL mute
+<on> [el] sonido|quita el silencio => VOL unmute
+<set> [el] volumen [a|en] {vol} [<pct_word>] => VOL {vol}
+
+# ---- Navigation ----------------------------------------------------------------------------
+
+list home_work: a casa => home ; al trabajo => work
+(vamos|navega|ir) {home_work} => NAVIGATE {home_work}
+(ruta|traza ruta) {home_work} => ROUTE {home_work}
+(<open_lid>|<on>) [el] navegador => OPEN_NAVIGATOR
+
+# ---- Locks and trunk -----------------------------------------------------------------------
+
+(cierra|bloquea) [el] (carro|coche|auto)|bloquea [las] puertas => 车门上锁
+(abre|desbloquea) [el] (carro|coche|auto)|desbloquea [las] puertas => 车门解锁
+<open_lid> [el|la] (maletero|cajuela) [trasero|trasera] => 开后备箱
+<close_lid> [el|la] (maletero|cajuela) [trasero|trasera] => 关后备箱
+<open_lid> [el|la] (maletero|cajuela) delantero => 前备箱打开
+<close_lid> [el|la] (maletero|cajuela) delantero => 前备箱关闭
+
+# ---- Spoiler -------------------------------------------------------------------------------
+
+(sube|abre|levanta) [el] aleron => 打开尾翼
+(baja|cierra|oculta) [el] aleron => 关闭尾翼
+<set> [el] aleron en automatico => 尾翼自动模式
+<on> modo automatico del aleron => 尾翼自动模式
+
+# ---- Lights --------------------------------------------------------------------------------
+
+rule ambient: [la] luz ambiental|[las] luces ambientales
+<on> <ambient> => 氛围灯打开
+<off> <ambient> => 氛围灯关闭
+<on> [la] luz [interior|de cabina] => 打开车内灯
+<off> [la] luz [interior|de cabina] => 关闭车内灯
+<on> [las] luces diurnas => 打开日行灯
+<off> [las] luces diurnas => 关闭日行灯
+
+# ---- HUD -----------------------------------------------------------------------------------
+
+<on> [el] hud => 打开抬头显示
+<off> [el] hud => 关闭抬头显示
+
+# ---- Drive mode ----------------------------------------------------------------------------
+
+list drive: modo eco => ECO模式 ;
+    modo normal => 普通模式 ;
+    modo sport|modo deportivo => 运动模式 ;
+    modo nieve => 雪地模式 ;
+    modo arena => 沙地模式 ;
+    modo barro|modo lodo => 泥地模式 ;
+    modo montana => 山地模式 ;
+    modo inteligente => 智能模式
+(<on>|<set>) {drive} => {drive}
+solo {drive} => {drive}
+
+# ---- Questions -----------------------------------------------------------------------------
+
+solo que temperatura hace afuera|temperatura exterior => ASK outside_temp
+solo que temperatura hace adentro|temperatura interior|temperatura de cabina => ASK cabin_temp
+solo cual es (la carga|[el] nivel de bateria|[el] porcentaje de bateria)|nivel de bateria|porcentaje de bateria => ASK soc
+solo cuanta autonomia queda|cual es la autonomia => ASK range
+solo a que temperatura esta el clima|temperatura del clima => ASK ac_temp

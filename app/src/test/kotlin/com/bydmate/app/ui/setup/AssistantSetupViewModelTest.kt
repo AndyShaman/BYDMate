@@ -107,6 +107,17 @@ class AssistantSetupViewModelTest {
         asrManager = asrManager,
     )
 
+    private fun asrRouting(
+        v3: GigaAmModelManager,
+        v4: GigaAmModelManager,
+    ): (AsrModelSpec) -> GigaAmModelManager = { spec ->
+        when (spec) {
+            AsrModelSpec.GIGAAM_V4_RU_EN -> v4
+            AsrModelSpec.GIGAAM_V3_RU -> v3
+            else -> mockk(relaxed = true)
+        }
+    }
+
     private fun TestScope.buildViewModel(
         downloads: VoiceModelDownloads = buildDownloads(),
         journal: VoiceJournal = VoiceJournal(file = null),
@@ -440,7 +451,7 @@ class AssistantSetupViewModelTest {
         }
         val downloads = buildDownloads(
             gigaAm = v3Missing,
-            asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Missing else v3Missing },
+            asrManager = asrRouting(v3 = v3Missing, v4 = v4Missing),
         )
         val vm = buildViewModel(downloads = downloads)
         vm.attach(FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "offline", ttsVoice = "irina")))
@@ -470,7 +481,7 @@ class AssistantSetupViewModelTest {
         val vmReady = buildViewModel(
             downloads = buildDownloads(
                 gigaAm = v3Ready,
-                asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Ready else v3Ready },
+                asrManager = asrRouting(v3 = v3Ready, v4 = v4Ready),
             ),
         )
         vmReady.attach(FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "offline", ttsVoice = "irina")))
@@ -501,7 +512,7 @@ class AssistantSetupViewModelTest {
             }
             val downloads = buildDownloads(
                 gigaAm = v3Ready,
-                asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Missing else v3Ready },
+                asrManager = asrRouting(v3 = v3Ready, v4 = v4Missing),
             )
             val vm = buildViewModel(downloads = downloads)
             vm.attach(FakeSettingsPort(SettingsUiState(loaded = true, ttsSource = "offline", ttsVoice = "irina")))
@@ -1001,7 +1012,7 @@ class AssistantSetupViewModelTest {
             }
             val downloadsMissing = buildDownloads(
                 gigaAm = v3Missing,
-                asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Missing else v3Missing },
+                asrManager = asrRouting(v3 = v3Missing, v4 = v4Missing),
             )
             val vmMissing = buildViewModel(downloads = downloadsMissing)
             vmMissing.attach(
@@ -1026,7 +1037,7 @@ class AssistantSetupViewModelTest {
             }
             val downloadsReady = buildDownloads(
                 gigaAm = v3Ready,
-                asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Ready else v3Ready },
+                asrManager = asrRouting(v3 = v3Ready, v4 = v4Ready),
             )
             val vmReady = buildViewModel(downloads = downloadsReady)
             vmReady.attach(
@@ -1054,7 +1065,7 @@ class AssistantSetupViewModelTest {
             val v4Unused = mockk<GigaAmModelManager>(relaxed = true)
             val downloadsMissingVad = buildDownloads(
                 gigaAm = v3MissingVad,
-                asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Unused else v3MissingVad },
+                asrManager = asrRouting(v3 = v3MissingVad, v4 = v4Unused),
             )
             val vmMissingVad = buildViewModel(downloads = downloadsMissingVad)
             vmMissingVad.attach(
@@ -1082,7 +1093,7 @@ class AssistantSetupViewModelTest {
             val v4ReadyUnused = mockk<GigaAmModelManager>(relaxed = true)
             val downloadsReadyVad = buildDownloads(
                 gigaAm = v3ReadyVad,
-                asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4ReadyUnused else v3ReadyVad },
+                asrManager = asrRouting(v3 = v3ReadyVad, v4 = v4ReadyUnused),
             )
             val vmReadyVad = buildViewModel(downloads = downloadsReadyVad)
             vmReadyVad.attach(

@@ -39,7 +39,7 @@ data class TtsVoice(
  *  archive, and 2 speakers (mark, sofia) of the Supertonic archive. */
 object TtsVoiceCatalog {
     private val SUPERTONIC_LANGUAGES: Set<String> =
-        setOf("ru", "en", "pl", "ro", "uk", "ar", "de", "tr")
+        setOf("ru", "en", "es", "pl", "ro", "uk", "ar", "de", "tr")
 
     private const val VITS_MULTI_URL =
         "https://github.com/AndyShaman/BYDMate/releases/download/tts-voices-v1/vits-ru-multi.tar.bz2"

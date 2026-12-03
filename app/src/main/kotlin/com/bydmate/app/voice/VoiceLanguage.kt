@@ -41,6 +41,18 @@ enum class VoiceLanguage(
         testPhrase = "What is the battery charge?",
         previewPhrase = "Battery at seventy-two percent, range about three hundred ten kilometers. Turning on the steering wheel heater.",
     ),
+    ES(
+        code = "es",
+        nativeName = "Español",
+        promptName = "Spanish",
+        offline = true,
+        supertonicLang = "es",
+        done = "Listo",
+        failed = "No funcionó",
+        notUnderstood = "No entendí",
+        testPhrase = "¿Cuál es el nivel de batería?",
+        previewPhrase = "La batería está al setenta y dos por ciento, autonomía de unos trescientos diez kilómetros. Encendiendo la calefacción del volante.",
+    ),
     PL(
         code = "pl",
         nativeName = "Polski",

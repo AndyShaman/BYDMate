@@ -3274,7 +3274,11 @@ class SettingsViewModelTest {
                 buildVoiceModelDownloads(
                     gigaAm = v3,
                     asrManager = { spec ->
-                        if (spec == com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN) v4 else v3
+                        when (spec) {
+                            com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN -> v4
+                            com.bydmate.app.voice.AsrModelSpec.GIGAAM_V3_RU -> v3
+                            else -> mockk(relaxed = true)
+                        }
                     },
                 ),
             )

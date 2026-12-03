@@ -14,6 +14,7 @@ import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import java.io.BufferedInputStream
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 /** Downloads and unpacks a TTS voice archive, selected by [TtsVoice.modelDirId]
  *  (several voices can share one archive/dir -- see [TtsVoiceEngine.VITS_MULTI]).
@@ -85,7 +86,10 @@ class TtsModelManager(
             runCatching {
                 val tmp = File(context.cacheDir, "tts-${voice.modelDirId}.tar.bz2")
                 try {
-                    http.newCall(Request.Builder().url(voice.url).build()).execute().use { resp ->
+                    val downloadHttp = http.newBuilder()
+                        .readTimeout(60, TimeUnit.SECONDS)
+                        .build()
+                    downloadHttp.newCall(Request.Builder().url(voice.url).build()).execute().use { resp ->
                         if (!resp.isSuccessful) error("HTTP ${resp.code}")
                         val body = resp.body ?: error("empty response body")
                         val total = body.contentLength()
