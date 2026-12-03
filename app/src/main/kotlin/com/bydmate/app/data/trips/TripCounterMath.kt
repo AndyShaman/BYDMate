@@ -62,7 +62,7 @@ object TripCounterMath {
     }
 
     /** Minimum unlanded live distance (km) before the live trip's temperature joins the counter mean. */
-    private const val MIN_LIVE_TEMP_KM = 0.1
+    private const val MIN_LIVE_TEMP_KM = 0.1 - 1e-6
 
     /** Mean outside temperature across a counter's recorded trips plus an unlanded live trip. */
     private fun counterAvgTemp(

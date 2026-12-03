@@ -1612,7 +1612,7 @@
     <string name="tech_hint_cells">Celda más débil, más fuerte y diferencia entre ellas. Hasta 20–30 mV es normal.</string>
     <string name="tech_hint_motors">Temperatura de motores eléctricos e inversores. En uso normal hasta 60–80°C. Por debajo de 30°C el inversor muestra guion.</string>
     <string name="tech_hint_compressor">Consumo en vatios del compresor de A/C y bomba de calor.</string>
-    <string name="tech_hint_tyres">Presión y temperatura de cada rueda desde los sensores. Sube 0.2–0.3 bar al rodar en caliente.</string>
+    <string name="tech_hint_tyres">Presión y temperatura de cada rueda desde los sensores. Sube 0.2–0.3 bar al rodar en caliente, es normal. Si una rueda está notablemente más baja que las demás, comprueba si pierde aire.</string>
     <string name="tech_order_hint">Mantén pulsada una tarjeta para cambiar el orden</string>
     <string name="trips_temp_chip">Temperatura</string>
     <string name="trips_temp_title">Consumo y temperatura</string>

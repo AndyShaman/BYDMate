@@ -434,9 +434,9 @@ class TripCounterMathTest {
         )
         assertEquals(5.0, landedOnly.avgTempC!!, 0.001)
 
-        // Second leg in the same session after DRIVE->ACC landed the first (kmLive = 2.0 >= 0.1) DOES include its temp.
+        // Second leg in the same session after DRIVE->ACC landed the first (including 5.1 - 5.0 = 0.09999999999999964 km).
         val secondLeg = TripCounterMath.compute(
-            stats.copy(landedSessionKm = 5.0), reset(ts = 5_000L), liveKm = 7.0, liveKwh = 1.4,
+            stats.copy(landedSessionKm = 5.0), reset(ts = 5_000L), liveKm = 5.1, liveKwh = 1.1,
             sessionStartedAt = 10_000L, liveWholeSession = true, nowMs = 30_000L, tariff = 0.2,
             liveAvgTempC = 17.0,
         )
