@@ -591,7 +591,7 @@ object ClusterProjectionManager {
      */
     fun armSplitRebootHintIfNeeded(context: Context, splitEnabled: Boolean) {
         if (!splitEnabled) return
-        if (isDirectProjectionEnabled(context)) return
+        if (effectiveDirect(context)) return
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_SPLIT_FREEFORM_REBOOT_PENDING, true).apply()
     }

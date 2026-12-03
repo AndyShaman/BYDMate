@@ -299,4 +299,25 @@ class ClusterProjectionAlignTest {
         assertFalse(prefs().getBoolean(ClusterProjectionManager.KEY_MIRROR_ENABLED, true))
         assertEquals(emptyList<Int>(), written)
     }
+
+    @Test
+    fun `turning projection off on forced car then enabling split arms split reboot hint`() {
+        prefs().edit()
+            .putBoolean("cluster_direct_forced", true)
+            .putBoolean(ClusterProjectionManager.KEY_DIRECT_PROJECTION, true)
+            .putBoolean(ClusterProjectionManager.KEY_MIRROR_ENABLED, true)
+            .commit()
+        val bootstrap = mockk<HelperBootstrap>()
+        coEvery { bootstrap.ensureRunning() } returns true
+
+        ClusterProjectionManager.setMirrorEnabled(context, false, helper, bootstrap)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(0), written)
+
+        ClusterProjectionManager.armSplitRebootHintIfNeeded(context, splitEnabled = true)
+        assertTrue(
+            "Split reboot hint must be armed after forced projection released the freeform flag",
+            prefs().getBoolean(ClusterProjectionManager.KEY_SPLIT_FREEFORM_REBOOT_PENDING, false),
+        )
+    }
 }

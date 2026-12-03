@@ -678,7 +678,7 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
 
     suspend fun dispatch(action: ActionDef, data: DiParsData?): DispatchResult = try {
         when (action.kind) {
-            "param" -> dispatchParam(action, data)
+            "param" -> dispatchParam(action)
             "notification", "notification_silent", "notification_sound" -> showNotification(action)
             "app_launch" -> launchApp(action)
             "app_close" -> closeApp(action)
@@ -1127,12 +1127,18 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
 
     // --- param (native autoservice via VehicleApi) ---
 
-    private suspend fun dispatchParam(action: ActionDef, data: DiParsData?): DispatchResult {
-        val blockReason = if (isSpeedGated(action.command)) {
-            speedOnlyBlockReason(action.command, gateSpeed(action.command))
-        } else {
-            safetyBlockReason(action.command, data)
-        }
+    /**
+     * Full safety gate for a raw vehicle [command] on any path that writes through [vehicleApi]
+     * (rule steps, manual editor test, Alice remote polling). Speed-gated commands read the
+     * speed fresh from the car right now (never a cached poll snapshot) and fail closed when
+     * the read fails or times out.
+     */
+    suspend fun gateCommand(command: String): BlockReason? =
+        if (isSpeedGated(command)) speedOnlyBlockReason(command, gateSpeed(command))
+        else speedOnlyBlockReason(command, null)
+
+    private suspend fun dispatchParam(action: ActionDef): DispatchResult {
+        val blockReason = gateCommand(action.command)
         if (blockReason != null) {
             Log.w(TAG, "Blocked '${action.command}': $blockReason")
             return DispatchResult(false, blockReason.toText(context))

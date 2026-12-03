@@ -30,7 +30,7 @@ class SplitHowToHintTest {
         return ctx.appLocalizedContext()
     }
 
-    private val locales = listOf("ru", "en", "be", "pl", "pt", "zh")
+    private val locales = listOf("ru", "en", "be", "es", "pl", "pt", "zh")
 
     @Test fun `hint is one non-blank sentence in every locale`() {
         for (lang in locales) {

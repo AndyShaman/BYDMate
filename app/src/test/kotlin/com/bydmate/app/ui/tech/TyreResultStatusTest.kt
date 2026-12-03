@@ -41,7 +41,7 @@ class TyreResultStatusTest {
 
     @Test fun `D6 the text exists in every language and is not the not-written one`() {
         assertEquals("Не проверено, прочитайте блок", get("ru", R.string.tyre_status_unverified))
-        for (l in listOf("ru", "en", "be", "pl", "pt", "zh")) {
+        for (l in listOf("ru", "en", "be", "es", "pl", "pt", "zh")) {
             val text = get(l, R.string.tyre_status_unverified)
             assertTrue(l, text.isNotBlank())
             assertNotEquals(l, get(l, R.string.tyre_status_not_written), text)

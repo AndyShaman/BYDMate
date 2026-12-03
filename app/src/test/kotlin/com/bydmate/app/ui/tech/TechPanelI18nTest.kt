@@ -73,10 +73,10 @@ class TechPanelI18nTest {
         )
         for (id in ids) {
             val ru = get("ru", id)
-            for (l in listOf("ru", "be", "en", "pl", "pt", "zh")) {
+            for (l in listOf("ru", "be", "en", "es", "pl", "pt", "zh")) {
                 assertFalse("em dash in $l", get(l, id).contains("\u2014"))
             }
-            for (l in listOf("be", "en", "pl", "pt", "zh")) {
+            for (l in listOf("be", "en", "es", "pl", "pt", "zh")) {
                 assertFalse("not translated to $l", get(l, id) == ru)
             }
         }

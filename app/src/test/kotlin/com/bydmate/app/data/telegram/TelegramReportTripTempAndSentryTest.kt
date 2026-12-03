@@ -5,6 +5,7 @@ import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.data.automation.ActionDispatcher
 import com.bydmate.app.data.backup.TelegramBackupSink
+import com.bydmate.app.data.local.LocalePreferences
 import com.bydmate.app.data.local.dao.TripCounterStats
 import com.bydmate.app.data.local.dao.TripDao
 import com.bydmate.app.data.local.entity.TripEntity
@@ -17,6 +18,7 @@ import com.bydmate.app.data.trips.TripResetState
 import com.bydmate.app.domain.cost.CostCalculator
 import com.bydmate.app.service.TrackingService
 import com.bydmate.app.util.AppStrings
+import com.bydmate.app.util.appLocalizedContext
 import com.bydmate.app.util.localizedContext
 import io.mockk.coEvery
 import io.mockk.every
@@ -86,8 +88,10 @@ class TelegramReportTripTempAndSentryTest {
     }
 
     @Test
-    fun `sentry renders on and off lines in car block across all 7 locales and skips when null`() {
+    fun `sentry renders distinct localized on and off lines in car block across all 7 locales and skips when null`() {
         val data = diParsData(soc = 64)
+        val onLines = mutableMapOf<String, String>()
+        val offLines = mutableMapOf<String, String>()
         for (lang in allLocales) {
             val onReport = TelegramReportBuilder.build(
                 "BYDMate", "", setOf(ReportField.SOC, ReportField.SENTRY),
@@ -99,25 +103,22 @@ class TelegramReportTripTempAndSentryTest {
                 ReportInputs(data, null, null, null, null, null, sentryEnabled = false),
                 lang, strings(lang), now,
             )
-            assertTrue("$lang on: ${onReport.text}", onReport.text.lines().any { it.startsWith("🛡️ ") })
-            assertTrue("$lang off: ${offReport.text}", offReport.text.lines().any { it.startsWith("🛡️ ") })
-            assertFalse("$lang on != off", onReport.text == offReport.text)
+            val onLine = onReport.text.lines().single { it.startsWith("🛡️ ") }
+            val offLine = offReport.text.lines().single { it.startsWith("🛡️ ") }
+            assertFalse("$lang on != off", onLine == offLine)
+            onLines[lang] = onLine
+            offLines[lang] = offLine
             assertTrue(ReportField.SENTRY in onReport.taken)
             assertTrue(ReportField.SENTRY in offReport.taken)
         }
+        assertEquals("all 7 locales have distinct sentry-on translations: $onLines", allLocales.size, onLines.values.toSet().size)
+        assertEquals("all 7 locales have distinct sentry-off translations: $offLines", allLocales.size, offLines.values.toSet().size)
 
-        val ruOn = TelegramReportBuilder.build(
-            "BYDMate", "", setOf(ReportField.SOC, ReportField.SENTRY),
-            ReportInputs(data, null, null, null, null, null, sentryEnabled = true),
-            "ru", strings("ru"), now,
-        )
-        assertTrue(ruOn.text, ruOn.text.lines().contains("🛡️ Режим охраны: включён"))
-        val ruOff = TelegramReportBuilder.build(
-            "BYDMate", "", setOf(ReportField.SOC, ReportField.SENTRY),
-            ReportInputs(data, null, null, null, null, null, sentryEnabled = false),
-            "ru", strings("ru"), now,
-        )
-        assertTrue(ruOff.text, ruOff.text.lines().contains("🛡️ Режим охраны: выключен"))
+        // Verify Spanish resolves via LocalePreferences + appLocalizedContext as in the live UI.
+        LocalePreferences(ctx).setLanguage("es")
+        assertEquals("Modo centinela: activado", ctx.appLocalizedContext().getString(com.bydmate.app.R.string.tg_report_sentry_on))
+        assertEquals("🛡️ Режим охраны: включён", onLines["ru"])
+        assertEquals("🛡️ Режим охраны: выключен", offLines["ru"])
 
         val absent = TelegramReportBuilder.build(
             "BYDMate", "", setOf(ReportField.SOC, ReportField.SENTRY),
@@ -183,14 +184,15 @@ class TelegramReportTripTempAndSentryTest {
         assertTrue("TRIP 1 carries avg temp: ${blocks[1]}", blocks[1].lines().contains("${em}Средняя температура +12°"))
         assertFalse("TRIP 2 omits avg temp: ${blocks[2]}", blocks[2].contains("Средняя температура"))
 
-        for (lang in allLocales) {
-            val report = TelegramReportBuilder.build(
+        val tempLines = allLocales.associateWith { lang ->
+            TelegramReportBuilder.build(
                 "BYDMate", "", setOf(ReportField.TRIP1),
                 ReportInputs(diParsData(), null, null, null, null, null, trip1 = c1),
                 lang, strings(lang), now,
-            )
-            assertTrue("$lang: ${report.text}", report.text.contains("+12°"))
+            ).text.lines().last()
         }
+        assertEquals("all 7 locales have distinct avg-temp translations: $tempLines", allLocales.size, tempLines.values.toSet().size)
+        tempLines.forEach { (lang, line) -> assertTrue("$lang: $line", line.contains("+12°")) }
     }
 
     @Test
@@ -233,6 +235,10 @@ class TelegramReportTripTempAndSentryTest {
         assertNull(first.sentryEnabled)
         assertEquals(7.0, first.liveTrip!!.avgTempC!!, 0.001)
         assertEquals(9.0, first.trip1!!.avgTempC!!, 0.001)
+
+        // A stale open session in LastSessionRepository with a different startTs must NOT leak into a newer session.
+        sessionFlow("_sessionStartedAt").value = now - 60_000L
+        assertEquals(10.0, reporter.inputs().liveTrip!!.avgTempC!!, 0.001)
 
         // Sentry = 1 -> true; Sentry = 0 -> false; Sentry = 2 (unexpected) -> null.
         Settings.Global.putInt(ctx.contentResolver, ActionDispatcher.SENTRY_SETTING_KEY, 1)

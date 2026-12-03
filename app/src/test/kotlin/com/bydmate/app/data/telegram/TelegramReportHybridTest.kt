@@ -107,7 +107,7 @@ class TelegramReportHybridTest {
     }
 
     @Test fun `every interface language builds the hybrid lines`() {
-        for (lang in listOf("ru", "be", "en", "zh", "pl", "pt")) {
+        for (lang in listOf("ru", "be", "en", "es", "zh", "pl", "pt")) {
             val text = build(
                 ReportInputs(hybridData, null, null, null, null, null, trip1 = counter, hybrid = true,
                     trip1Fuel = FuelTotals(7.6, 420.0)),

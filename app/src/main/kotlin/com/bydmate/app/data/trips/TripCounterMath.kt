@@ -61,6 +61,9 @@ object TripCounterMath {
         else -> null
     }
 
+    /** Minimum unlanded live distance (km) before the live trip's temperature joins the counter mean. */
+    private const val MIN_LIVE_TEMP_KM = 0.1
+
     /** Mean outside temperature across a counter's recorded trips plus an unlanded live trip. */
     private fun counterAvgTemp(
         stats: TripCounterStats,
@@ -70,7 +73,7 @@ object TripCounterMath {
     ): Double? {
         val roomSum = if (excludeStraddling) stats.tempSum - stats.straddlingTempSum else stats.tempSum
         val roomCount = if (excludeStraddling) (stats.tempCount - stats.straddlingTempCount).coerceAtLeast(0) else stats.tempCount
-        val includeLive = liveAvgTempC != null && kmLive > 0.0 && stats.landedSessionKm <= 0.0
+        val includeLive = liveAvgTempC != null && kmLive >= MIN_LIVE_TEMP_KM
         val totalSum = roomSum + if (includeLive) liveAvgTempC!! else 0.0
         val totalCount = roomCount + if (includeLive) 1 else 0
         return if (totalCount > 0) totalSum / totalCount else null

@@ -148,7 +148,7 @@
     <!-- Car system section -->
     <string name="settings_car_system_header">Sistema del coche</string>
     <string name="settings_car_language_title">Idioma de la interfaz del coche</string>
-    <string name="settings_car_language_desc">Solo para firmware UI7. El botón abre el diálogo oculto de fábrica de BYD con la lista completa de idiomas. Nota: con ruso seleccionado, el aparcamiento automático deja de funcionar en algunos coches.</string>
+    <string name="settings_car_language_desc">Solo para firmware UI7. El botón abre el diálogo oculto de fábrica de BYD con la lista completa de idiomas. Para cambiar a ruso: elige \"Русский язык\" y luego OK. Para volver: el mismo botón, \"English\", OK. Nota: con ruso seleccionado, el aparcamiento automático deja de funcionar en algunos coches. Si usas aparcamiento automático, deja inglés.</string>
     <string name="settings_car_language_button">Abrir selector de idioma</string>
     <string name="settings_car_language_unavailable">El diálogo de idioma no está disponible en este firmware</string>
     <string name="settings_section_places_title">Lugares</string>
@@ -211,7 +211,7 @@
     <string name="settings_abrp_token_label">Token de datos en vivo de ABRP</string>
     <string name="settings_abrp_save_button">Guardar ABRP</string>
     <string name="settings_abrp_location_label">Enviar coordenadas a ABRP</string>
-    <string name="settings_abrp_location_description">Para seguir el coche en ABRP desde el teléfono cuando ABRP no está abierto en el coche. Desactivado por defecto.</string>
+    <string name="settings_abrp_location_description">Para un caso poco común: seguir el coche en ABRP desde el teléfono cuando ABRP no está abierto en el coche. Si ABRP está abierto en el coche, toma el GPS por sí mismo y con este ajuste el marcador del coche empieza a saltar en el mapa. Desactivado por defecto.</string>
     <string name="settings_webhook_section_header">Webhook - telemetría</string>
     <string name="settings_webhook_label">Datos en vivo -> tu propio servidor</string>
     <string name="settings_webhook_description">El mismo JSON que va a ABRP se envía por POST a tu URL: cada 1 s conduciendo, cada 8 s cargando, cada 30 s aparcado. Las coordenadas no se envían por defecto.</string>
@@ -252,9 +252,9 @@
     <string name="orb_agent">Asistente:</string>
     <string name="settings_voice_native_assistant_header">Asistente de voz nativo de BYD</string>
     <string name="settings_voice_disable_native_label">Desactivar asistente de voz integrado</string>
-    <string name="settings_voice_disable_native_description">Oculta el asistente nativo de BYD para que no interrumpa. Reversible: desactiva el interruptor y reinicia la pantalla. Antes de desinstalar BYDMate, desactívalo.</string>
+    <string name="settings_voice_disable_native_description">Oculta el asistente nativo de BYD para que no interrumpa. La app Shortcuts (comandos rápidos) desaparece con él, es parte del asistente. Reversible: desactiva el interruptor y reinicia la pantalla, ambos vuelven. Antes de desinstalar BYDMate, desactiva este interruptor o el asistente integrado seguirá apagado.</string>
     <string name="settings_voice_disable_native_confirm_title">¿Desactivar el asistente integrado?</string>
-    <string name="settings_voice_disable_native_confirm_body">Se desactivará el asistente de BYD en el sistema del coche. Antes de desinstalar BYDMate, desactiva este interruptor o el asistente seguirá apagado.</string>
+    <string name="settings_voice_disable_native_confirm_body">Se desactivará el asistente integrado de BYD en el sistema del coche. La app Shortcuts (comandos rápidos) desaparece con él. Antes de desinstalar BYDMate, desactiva este interruptor o el asistente integrado seguirá apagado. Si ya desinstalaste la app: instala BYDMate de nuevo, desactiva el interruptor y reinicia la pantalla.</string>
     <string name="settings_voice_disable_native_confirm_button">Desactivar</string>
     <string name="settings_voice_native_assistant_reboot_note">Surte efecto tras reiniciar la unidad principal.</string>
     <string name="settings_widget_opacity_label">Opacidad</string>
@@ -913,7 +913,7 @@
     <string name="settings_fid_dump_button">Guardar catálogo fid</string>
     <string name="settings_fid_dump_desc">Nombres y valores de constantes SDK. Solo identificadores técnicos: sin VIN, ubicación ni datos personales</string>
     <string name="settings_hud_check_title">Comprobación de HUD</string>
-    <string name="settings_hud_check_desc">Un minuto y medio de indicaciones de prueba en el parabrisas. El coche debe estar detenido, sin ruta activa. Inicia primero la grabación de logs.</string>
+    <string name="settings_hud_check_desc">Un minuto y medio de indicaciones de prueba en el parabrisas. El coche debe estar detenido, sin ruta activa. Inicia primero la grabación de logs. El parabrisas muestra los números 111, 222, 333 y 444 uno tras otro. Al final la app pregunta qué viste y elige el método sola. Todo desaparece al terminar la prueba.</string>
     <string name="settings_hud_check_button">Iniciar</string>
     <string name="settings_hud_check_preparing">Preparando la comprobación</string>
     <string name="settings_hud_check_step">Paso %1$d de %2$d, mira al parabrisas</string>
@@ -1425,7 +1425,7 @@
     <string name="settings_blindspot_max_show_off">sin límite</string>
     <string name="settings_blindspot_max_show_value">%d s</string>
     <string name="settings_blindspot_pip_width_title">Ancho de ventana</string>
-    <string name="settings_blindspot_pip_width_desc">Ancho de la ventana en pantalla principal en % del ancho</string>
+    <string name="settings_blindspot_pip_width_desc" formatted="false">Ancho de la ventana en pantalla principal en % del ancho</string>
     <string name="settings_blindspot_rotate_title">Ventana vertical</string>
     <string name="settings_blindspot_rotate_desc">La imagen gira 90°, la ventana queda vertical como un espejo</string>
     <string name="settings_blindspot_position_title">Posición de ventana</string>
@@ -1661,7 +1661,7 @@
     <string name="automation_share_button">Compartir</string>
     <string name="automation_view_list">Lista</string>
     <string name="automation_view_grid">Cuadrícula</string>
-    <string name="automation_share_note">Teléfonos, contactos y enlaces a tus lugares se eliminan del archivo. Los textos de notificación y peticiones al asistente se conservan, revísalos antes de enviar.</string>
+    <string name="automation_share_note">Teléfonos, contactos y enlaces a tus lugares se eliminan del archivo. Los enlaces pierden su usuario, contraseña y parámetros que parezcan claves; revisa la dirección antes de enviar. Los textos de notificación y frases, peticiones al asistente y puntos de ruta se conservan, revísalos también.</string>
     <string name="automation_share_error">No se pudo guardar el archivo: %1$s</string>
     <string name="automation_test_run_button">Prueba</string>
     <string name="automation_test_run_hint">Ejecuta cada acción ahora como si se cumpliera la condición</string>
@@ -1846,8 +1846,8 @@
     <string name="tg_report_field_trip_time_desc">Cuándo empezó y terminó el viaje</string>
     <string name="tg_report_field_trip_kwh_desc">kWh usados en el viaje</string>
     <string name="tg_report_field_trip_cost_desc">Coste del viaje según tu tarifa</string>
-    <string name="tg_report_field_trip1_desc">Contador TRIP 1 del Panel</string>
-    <string name="tg_report_field_trip2_desc">Contador TRIP 2 del Panel</string>
+    <string name="tg_report_field_trip1_desc">Contador TRIP 1 del Panel: kilómetros, tiempo de conducción y consumo</string>
+    <string name="tg_report_field_trip2_desc">Contador TRIP 2 del Panel: kilómetros, tiempo de conducción y consumo</string>
     <string name="tg_report_field_temps_desc">Exterior y cabina</string>
     <string name="tg_report_field_battery_temp_desc">Media de la batería</string>
     <string name="tg_report_field_openings_desc">Puertas, ventanas, techo, maletero, capó</string>
@@ -2025,7 +2025,7 @@
     <string name="tech_card_car_state">Estado del coche</string>
     <string name="tech_card_diagnostics">Diagnóstico</string>
     <string name="tech_dtc_scan">Escanear</string>
-    <string name="tech_hint_diagnostics">Avisos del cuadro: lo que muestra el coche. Si no aparece “Próximo servicio”, el recordatorio está desactivado en ajustes del coche.</string>
+    <string name="tech_hint_diagnostics">Avisos del cuadro: lo que muestra el coche. Si no aparece “Próximo servicio”, el recordatorio está desactivado en el coche. Para activarlo: ajustes del coche → Vehicle → Maintenance → Maintenance Interval o Maintenance Mileage.</string>
     <string name="tech_label_dash_warnings">Avisos del cuadro</string>
     <string name="tech_value_none">ninguno</string>
     <string name="tech_label_service">Próximo servicio</string>
@@ -2119,7 +2119,7 @@
     <string name="tech_dtc_erase_title_all">¿Borrar los fallos de todos los módulos?</string>
     <string name="tech_dtc_erase_title_block">¿Borrar fallos: %1$s?</string>
     <string name="tech_dtc_erase_text_all">Los módulos olvidarán los fallos antiguos. Un fallo actual volverá al instante si la causa persiste. Si vas al taller, envía antes los códigos a Telegram o haz una foto.</string>
-    <string name="tech_dtc_erase_text_block">Un módulo borra todos sus códigos juntos. Un fallo actual volverá si la causa persiste. Si vas al taller, guarda antes los códigos.</string>
+    <string name="tech_dtc_erase_text_block">Un módulo borra todos sus códigos juntos. Un fallo actual volverá al instante si la causa persiste. Si vas al taller, envía antes los códigos a Telegram o haz una foto de la pantalla.</string>
     <string name="tech_dtc_erase_warning">Función experimental. Al borrar fallos actúas bajo tu propia responsabilidad.</string>
     <string name="tech_dtc_erase_confirm">Borrar</string>
     <string name="tech_dtc_erasing">Borrando: %1$d de %2$d…</string>
@@ -2227,7 +2227,7 @@
     <string name="tyre_now_in_block">En la unidad ahora</string>
     <string name="tyre_hd_new_id">Nuevo ID de sensor</string>
     <string name="tyre_hd_experimental">Función experimental</string>
-    <string name="tyre_exp_text">La app escribirá los IDs de sensores en la unidad de neumáticos del coche. Probado solo en Leopard 3.</string>
+    <string name="tyre_exp_text">La app escribirá los IDs de sensores en la unidad de neumáticos del coche. Probado solo en Leopard 3. Si algo sale mal, la presión puede mostrarse en la rueda equivocada o no mostrarse hasta corregir los IDs.</string>
     <string name="tyre_exp_log">Cada paso se guarda en el log: si algo falla, envía el log al desarrollador.</string>
     <string name="tyre_exp_agree">Entiendo que la función es experimental y grabo bajo mi responsabilidad</string>
     <string name="tyre_hd_check">Comprobar una vez más</string>

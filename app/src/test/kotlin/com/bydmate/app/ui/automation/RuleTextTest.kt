@@ -159,7 +159,7 @@ class RuleTextTest {
             "en" to "Gear is P and speed below 5 km/h",
             "zh" to "档位为P且车速小于5 km/h",
         )
-        for (lang in listOf("ru", "en", "be", "pl", "pt", "zh")) {
+        for (lang in listOf("ru", "en", "be", "es", "pl", "pt", "zh")) {
             LocalePreferences(ctx).setLanguage(lang)
             val text = rulePhrase(rule, ctx, now).text(ctx)
             assertFalse("$lang: $text", text.contains("==") || text.contains("<"))
@@ -264,6 +264,7 @@ class RuleTextTest {
         val on = ActionDef("screen", "x", "screen", "1")
         val labels = mapOf(
             "en" to ("Center screen: off" to "Center screen: on"),
+            "es" to ("Pantalla central: apagar" to "Pantalla central: encender"),
             "be" to ("Цэнтральны экран: выключыць" to "Цэнтральны экран: уключыць"),
             "pl" to ("Ekran centralny: wyłącz" to "Ekran centralny: włącz"),
             "pt" to ("Tela central: desligar" to "Tela central: ligar"),

@@ -272,7 +272,7 @@ class TelegramReportBuilderTest {
             val link = build(fields = setOf(ReportField.LOCATION), lang = lang).text.lines().last()
             assertTrue(link, link.startsWith("📍 <a href=\"https://yandex.ru/maps/?pt=27.560000,53.900000&amp;z=16&amp;l=map\">"))
         }
-        for (lang in listOf("en", "pl", "pt", "zh")) {
+        for (lang in listOf("en", "es", "pl", "pt", "zh")) {
             val link = build(fields = setOf(ReportField.LOCATION), lang = lang).text.lines().last()
             assertTrue(link, link.startsWith("📍 <a href=\"https://www.google.com/maps/search/?api=1&amp;query=53.900000,27.560000\">"))
         }
@@ -285,7 +285,7 @@ class TelegramReportBuilderTest {
     }
 
     @Test fun `every interface language builds the whole report`() {
-        for (lang in listOf("ru", "be", "en", "pl", "pt", "zh")) {
+        for (lang in listOf("ru", "be", "en", "es", "pl", "pt", "zh")) {
             val report = build(
                 lang = lang,
                 inputs = inputs(live = LiveTrip(23.4, 3.79, now - 34 * 60_000L), trip1 = counter1, trip2 = counter2),
@@ -322,7 +322,7 @@ class TelegramReportBuilderTest {
     private val odometer: ReportField get() = ReportField.fromId("odometer")!!
 
     @Test fun `the odometer has its own label and description in every interface language`() {
-        val langs = listOf("ru", "be", "en", "pl", "pt", "zh")
+        val langs = listOf("ru", "be", "en", "es", "pl", "pt", "zh")
         val labels = langs.map { ctx.localizedContext(it).getString(odometer.labelRes) }
         val descs = langs.map { ctx.localizedContext(it).getString(odometer.descRes) }
         assertEquals("Пробег", labels.first())
@@ -375,7 +375,7 @@ class TelegramReportBuilderTest {
     // --- the dashboard counters TRIP 1 and TRIP 2 ---
 
     @Test fun `the counters have their own description in every interface language`() {
-        val langs = listOf("ru", "be", "en", "pl", "pt", "zh")
+        val langs = listOf("ru", "be", "en", "es", "pl", "pt", "zh")
         for (field in listOf(ReportField.TRIP1, ReportField.TRIP2)) {
             val descs = langs.map { ctx.localizedContext(it).getString(field.descRes) }
             assertEquals("each language has its own description: $descs", langs.size, descs.toSet().size)
@@ -454,7 +454,7 @@ class TelegramReportBuilderTest {
     // --- the point under the report ---
 
     @Test fun `the point comes back from the report's own map link in every language, late mark or not`() {
-        for (lang in listOf("ru", "be", "en", "pl", "pt", "zh")) {
+        for (lang in listOf("ru", "be", "en", "es", "pl", "pt", "zh")) {
             for ((lat, lon) in listOf(53.9 to 27.56, -22.906847 to -43.172897)) {
                 val text = build(fields = setOf(ReportField.SOC, ReportField.LOCATION), inputs = inputs(location = lat to lon), lang = lang).text
                 assertEquals(lang, MapPoint(lat, lon), TelegramReportBuilder.mapPoint(text))
@@ -486,7 +486,7 @@ class TelegramReportBuilderTest {
     }
 
     @Test fun `power-off header has date and time placeholder in every language`() {
-        for (lang in listOf("ru", "be", "en", "pl", "pt", "zh")) {
+        for (lang in listOf("ru", "be", "en", "es", "pl", "pt", "zh")) {
             val header = TelegramReportBuilder.powerOffHeader(strings(lang), now)
             assertTrue("$lang: $header", header.contains(dayOf(now)))
             assertTrue("$lang: $header", header.contains(TelegramReportBuilder.TIME_PLACEHOLDER))
@@ -508,7 +508,7 @@ class TelegramReportBuilderTest {
         val fields = tripFields.toSet()
         assertEquals(fields, ReportField.parseCsv(ReportField.toCsv(fields)))
         assertEquals(fields, ReportField.fromJson(ReportField.toJson(fields)))
-        val langs = listOf("ru", "be", "en", "pl", "pt", "zh")
+        val langs = listOf("ru", "be", "en", "es", "pl", "pt", "zh")
         for (f in tripFields) {
             val labels = langs.map { ctx.localizedContext(it).getString(f.labelRes) }
             val descs = langs.map { ctx.localizedContext(it).getString(f.descRes) }

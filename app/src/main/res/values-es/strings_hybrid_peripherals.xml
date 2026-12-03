@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tg_report_range_hybrid">autonomía %1$s en batería, %2$s en combustible</string>
+    <string name="tg_report_range_hybrid_ev">autonomía %1$s en batería</string>
+    <string name="tg_report_range_hybrid_fuel">autonomía %1$s en combustible</string>
+    <string name="tg_report_fuel_period">Combustible: %1$.1f L, media de %2$.1f L/100 km</string>
+    <string name="tg_report_trip_fuel">Combustible: %1$.1f L</string>
+</resources>

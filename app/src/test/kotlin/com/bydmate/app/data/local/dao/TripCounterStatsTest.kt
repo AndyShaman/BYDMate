@@ -114,8 +114,8 @@ class TripCounterStatsTest {
         val dao = db.tripDao()
         // Before `from`: excluded.
         dao.insert(TripEntity(startTs = 1_000L, endTs = 2_000L, distanceKm = 15.0, exteriorTemp = 25, exteriorTempEnd = 25, source = "energydata"))
-        // Straddling with both ends: mean = (0 + 10) / 2 = 5.0.
-        dao.insert(TripEntity(startTs = 4_000L, endTs = 6_000L, distanceKm = 10.0, exteriorTemp = 0, exteriorTempEnd = 10, source = "energydata"))
+        // Straddling with odd sum (1 + 10) / 2.0 = 5.5 (catches integer division bug).
+        dao.insert(TripEntity(startTs = 4_000L, endTs = 6_000L, distanceKm = 10.0, exteriorTemp = 1, exteriorTempEnd = 10, source = "energydata"))
         // Post-`from` with start only: 14.0.
         dao.insert(TripEntity(startTs = 7_000L, endTs = 8_000L, distanceKm = 20.0, exteriorTemp = 14, exteriorTempEnd = null, source = "energydata"))
         // Post-`from` with end only: -4.0.
@@ -126,9 +126,9 @@ class TripCounterStatsTest {
         dao.insert(TripEntity(startTs = 13_000L, endTs = 14_000L, distanceKm = 0.0, exteriorTemp = 30, exteriorTempEnd = 30, source = "energydata"))
 
         val stats = dao.observeCounterStats(5_000L, Long.MAX_VALUE).first()
-        assertEquals(15.0, stats.tempSum, 0.001)           // 5.0 + 14.0 + (-4.0)
+        assertEquals(15.5, stats.tempSum, 0.001)           // 5.5 + 14.0 + (-4.0)
         assertEquals(3, stats.tempCount)
-        assertEquals(5.0, stats.straddlingTempSum, 0.001)
+        assertEquals(5.5, stats.straddlingTempSum, 0.001)
         assertEquals(1, stats.straddlingTempCount)
     }
 }

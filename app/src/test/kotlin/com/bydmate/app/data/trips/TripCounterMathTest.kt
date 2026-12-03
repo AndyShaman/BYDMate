@@ -426,13 +426,21 @@ class TripCounterMathTest {
         )
         assertEquals(8.0, withLive.avgTempC!!, 0.001) // (15 + 17) / 4
 
-        // Already-landed session (landedSessionKm > 0) does not double-count liveAvgTempC.
-        val landed = TripCounterMath.compute(
+        // Already-landed leg with no new unlanded distance (kmLive = 0.0) does not double-count liveAvgTempC.
+        val landedOnly = TripCounterMath.compute(
+            stats.copy(landedSessionKm = 5.0), reset(ts = 5_000L), liveKm = 5.0, liveKwh = 1.0,
+            sessionStartedAt = 10_000L, liveWholeSession = true, nowMs = 30_000L, tariff = 0.2,
+            liveAvgTempC = 17.0,
+        )
+        assertEquals(5.0, landedOnly.avgTempC!!, 0.001)
+
+        // Second leg in the same session after DRIVE->ACC landed the first (kmLive = 2.0 >= 0.1) DOES include its temp.
+        val secondLeg = TripCounterMath.compute(
             stats.copy(landedSessionKm = 5.0), reset(ts = 5_000L), liveKm = 7.0, liveKwh = 1.4,
             sessionStartedAt = 10_000L, liveWholeSession = true, nowMs = 30_000L, tariff = 0.2,
             liveAvgTempC = 17.0,
         )
-        assertEquals(5.0, landed.avgTempC!!, 0.001)
+        assertEquals(8.0, secondLeg.avgTempC!!, 0.001) // (15 + 17) / 4
 
         // No recorded temps and no moving live trip -> null.
         val empty = TripCounterMath.compute(emptyStats, reset(ts = 5_000L), 0.0, 0.0, 10_000L, true, 30_000L, 0.2, liveAvgTempC = 18.0)

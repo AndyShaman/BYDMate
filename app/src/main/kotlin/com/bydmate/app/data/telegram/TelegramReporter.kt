@@ -475,23 +475,39 @@ class TelegramReporter @Inject constructor(
 
     private fun newId(): String = UUID.randomUUID().toString().take(8)
 
+    /** Live session fields captured together at the start of [liveInputs] so suspend calls never mix two sessions. */
+    private data class LiveSessionSnapshot(
+        val startedAt: Long?,
+        val km: Double?,
+        val kwh: Double?,
+        val wholeSession: Boolean,
+        val avgTempC: Double?,
+    )
+
     /** The trip under way only when its counters cover the whole session, else the last recorded trip. */
     private suspend fun liveInputs(): ReportInputs {
         val data = TrackingService.lastData.value
         val location = TrackingService.lastLocation.value
         val startedAt = TrackingService.sessionStartedAt.value
-        val km = TrackingService.tripDistanceKm.value
-        val openTemps = lastSessionRepository?.openSessionTemps()
-        val liveAvgTemp = TripCounterMath.tripExteriorAvg(openTemps?.first, data?.exteriorTemp ?: openTemps?.second)
-        val live = if (startedAt != null && km != null && TrackingService.liveWholeSession.value) {
-            LiveTrip(km, TrackingService.tripKwhConsumed.value, startedAt, liveAvgTemp)
+        val openTemps = startedAt?.let { lastSessionRepository?.openSessionTemps(it) }
+        val session = LiveSessionSnapshot(
+            startedAt = startedAt,
+            km = TrackingService.tripDistanceKm.value,
+            kwh = TrackingService.tripKwhConsumed.value,
+            wholeSession = TrackingService.liveWholeSession.value,
+            avgTempC = if (startedAt != null) {
+                TripCounterMath.tripExteriorAvg(openTemps?.first, data?.exteriorTemp ?: openTemps?.second)
+            } else null,
+        )
+        val live = if (session.startedAt != null && session.km != null && session.wholeSession) {
+            LiveTrip(session.km, session.kwh, session.startedAt, session.avgTempC)
         } else null
         val lastTrip = tripDao.getRecent(RECENT_TRIPS).first().firstOrNull { (it.distanceKm ?: 0.0) > 0.0 }
         tripCounterResets.load()
-        val tariff = costCalculator.tripRateAt(startedAt ?: clock())
+        val tariff = costCalculator.tripRateAt(session.startedAt ?: clock())
         val hybrid = vehicleKindMonitor?.kind?.value == VehicleKind.HYBRID
-        val trip1 = tripCounter(1, tariff, liveAvgTemp)
-        val trip2 = tripCounter(2, tariff, liveAvgTemp)
+        val trip1 = tripCounter(1, tariff, session)
+        val trip2 = tripCounter(2, tariff, session)
         return ReportInputs(
             data = data,
             rangeKm = TrackingService.lastRangeKm.value,
@@ -537,13 +553,12 @@ class TelegramReporter @Inject constructor(
     }
 
     /** TRIP [n] as the dashboard shows it now (DashboardViewModel.collectTripCounter, read once). */
-    private suspend fun tripCounter(n: Int, tariff: Double, liveAvgTempC: Double?): TripCounterUi? {
+    private suspend fun tripCounter(n: Int, tariff: Double, session: LiveSessionSnapshot): TripCounterUi? {
         val reset = tripCounterResets.state(n).value ?: return null
-        val sessionStart = TrackingService.sessionStartedAt.value
-        val stats = tripDao.observeCounterStats(reset.resetTs, sessionStart ?: Long.MAX_VALUE).first()
+        val stats = tripDao.observeCounterStats(reset.resetTs, session.startedAt ?: Long.MAX_VALUE).first()
         return TripCounterMath.compute(
-            stats, reset, TrackingService.tripDistanceKm.value, TrackingService.tripKwhConsumed.value,
-            sessionStart, TrackingService.liveWholeSession.value, clock(), tariff, liveAvgTempC,
+            stats, reset, session.km, session.kwh,
+            session.startedAt, session.wholeSession, clock(), tariff, session.avgTempC,
         )
     }
 }

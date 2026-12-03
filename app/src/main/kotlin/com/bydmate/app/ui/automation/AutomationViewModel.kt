@@ -317,10 +317,9 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
      */
     private fun executeCommandNow(command: String) {
         viewModelScope.launch {
-            // Manual test button bypasses ActionDispatcher.dispatch, so apply the full
-            // speed gate explicitly (windows, sunroof, frunk, unlock and terrain modes all
-            // fail closed on unknown speed).
-            val block = ActionDispatcher.speedOnlyBlockReason(command, liveSnapshot()?.speed)
+            // Manual test button bypasses ActionDispatcher.dispatch, so run the exact same
+            // fresh-speed safety gate (never trusts a stale poll snapshot; fails closed).
+            val block = actionDispatcher.gateCommand(command)
             if (block != null) {
                 Toast.makeText(context, block.toText(context), Toast.LENGTH_SHORT).show()
                 return@launch
