@@ -20,6 +20,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -127,5 +128,27 @@ class AgentToolsHomeWorkTest {
             val p = JSONObject(it.payload!!)
             p.has("lat") && !p.has("shortcut")
         }, null) }
+    }
+
+    @Test fun `routeHomeWork matches localized Casa and Trabajo places`() = runTest {
+        coEvery { places.getAllSnapshot() } returns listOf(
+            PlaceEntity(name = "Casa", lat = 40.4168, lon = -3.7038, radiusM = 100),
+        )
+        coEvery { dispatcher.dispatch(any(), any()) } returns DispatchResult(true)
+
+        val homeRoute = tools.routeHomeWork("home", go = true)
+        assertTrue(homeRoute.viaPlace)
+        assertNull(homeRoute.error)
+        coVerify { dispatcher.dispatch(match {
+            val p = JSONObject(it.payload!!)
+            it.kind == "navigate" && p.getDouble("lat") == 40.4168 && p.getDouble("lon") == -3.7038
+        }, null) }
+
+        coEvery { places.getAllSnapshot() } returns listOf(
+            PlaceEntity(name = "Trabajo", lat = 40.4531, lon = -3.6883, radiusM = 100),
+        )
+        val workRoute = tools.routeHomeWork("work", go = false)
+        assertTrue(workRoute.viaPlace)
+        assertNull(workRoute.error)
     }
 }

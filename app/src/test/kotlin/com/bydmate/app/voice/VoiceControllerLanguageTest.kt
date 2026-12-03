@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.fail
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicReference
@@ -243,6 +244,41 @@ class VoiceControllerLanguageTest {
                 VoiceLanguage.DE,
                 "hallo",
                 VoiceOverlayText.agentNotConfigured(VoiceLanguage.DE),
+            )
+        }
+    }
+
+    @Test fun `spanish route home address missing uses localized Casa name without Cyrillic`() {
+        val (r, agentTools) = navRig(VoiceLanguage.ES, navigatorInstalled = true)
+        coEvery { agentTools.routeHomeWork("home", false) } returns AgentTools.HomeWorkRoute(
+            error = "адрес не найден",
+            viaPlace = false,
+            placeName = "Дом",
+            json = """{"error":"адрес не найден"}""",
+            addressMissing = true,
+        )
+        val phrase = "ruta a casa"
+        r.say(phrase)
+        awaitTrue {
+            r.shown.get() == VoiceOverlayText.refused(
+                VoiceLanguage.ES,
+                phrase,
+                VoiceOverlayText.addressNotFound(VoiceLanguage.ES, "Casa"),
+            )
+        }
+        assertFalse(Regex("[\\u0400-\\u04FF]").containsMatchIn(r.shown.get().orEmpty()))
+    }
+
+    @Test fun `english relative temp with unknown acTemp keeps Russian journal reason and shows English overlay`() {
+        val r = rig(diParsData(acTemp = null), language = VoiceLanguage.EN)
+        val entry = r.say("warmer")
+
+        assertEquals("Не знаю текущую температуру", entry.reason)
+        awaitTrue {
+            r.shown.get() == VoiceOverlayText.refused(
+                VoiceLanguage.EN,
+                "warmer",
+                VoiceOverlayText.tempUnknown(VoiceLanguage.EN),
             )
         }
     }

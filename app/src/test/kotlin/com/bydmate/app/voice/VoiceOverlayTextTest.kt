@@ -4,6 +4,7 @@ import com.bydmate.app.agent.AgentOrchestrator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -128,6 +129,60 @@ class VoiceOverlayTextTest {
                 "HTTP 503",
                 VoiceOverlayText.localizeKnownError(lang, "HTTP 503"),
             )
+        }
+    }
+
+    private val latinAndArabicLanguages = setOf(
+        VoiceLanguage.EN, VoiceLanguage.ES, VoiceLanguage.PL, VoiceLanguage.RO,
+        VoiceLanguage.UZ, VoiceLanguage.AR, VoiceLanguage.DE, VoiceLanguage.TR,
+    )
+    private val cyrillicPattern = Regex("[\\u0400-\\u04FF]")
+
+    @Test
+    fun `localizeKnownError translates all built-in AgentOrchestrator errors for every non-Russian language`() {
+        val rawErrors = listOf(
+            AgentOrchestrator.NO_CONNECTION_TEXT,
+            AgentOrchestrator.EMPTY_REPLY_TEXT,
+            AgentOrchestrator.LOOP_TEXT,
+            AgentOrchestrator.TOO_MANY_TOOL_ROUNDS_TEXT,
+        )
+        for (raw in rawErrors) {
+            assertEquals(raw, VoiceOverlayText.localizeKnownError(VoiceLanguage.RU, raw))
+            for (lang in VoiceLanguage.entries.filter { it != VoiceLanguage.RU }) {
+                val localized = VoiceOverlayText.localizeKnownError(lang, raw)
+                assertTrue("$lang localized error is blank for $raw", localized.isNotBlank())
+                assertNotEquals("$lang localized error still RU: $raw", raw, localized)
+                if (lang in latinAndArabicLanguages) {
+                    assertFalse(
+                        "$lang localized error contains Cyrillic: $localized",
+                        cyrillicPattern.containsMatchIn(localized),
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `homeWorkPlaceName returns localized names for home and work across all languages`() {
+        assertEquals("Дом", VoiceOverlayText.homeWorkPlaceName(VoiceLanguage.RU, "home"))
+        assertEquals("Работа", VoiceOverlayText.homeWorkPlaceName(VoiceLanguage.RU, "work"))
+        assertEquals("Home", VoiceOverlayText.homeWorkPlaceName(VoiceLanguage.EN, "home"))
+        assertEquals("Work", VoiceOverlayText.homeWorkPlaceName(VoiceLanguage.EN, "work"))
+        assertEquals("Casa", VoiceOverlayText.homeWorkPlaceName(VoiceLanguage.ES, "home"))
+        assertEquals("Trabajo", VoiceOverlayText.homeWorkPlaceName(VoiceLanguage.ES, "work"))
+        assertNull(VoiceOverlayText.homeWorkPlaceName(VoiceLanguage.EN, "other"))
+
+        for (lang in VoiceLanguage.entries) {
+            for (shortcut in listOf("home", "work")) {
+                val name = VoiceOverlayText.homeWorkPlaceName(lang, shortcut)
+                assertTrue("$lang $shortcut is null or blank", !name.isNullOrBlank())
+                if (lang in latinAndArabicLanguages) {
+                    assertFalse(
+                        "$lang $shortcut contains Cyrillic: $name",
+                        cyrillicPattern.containsMatchIn(name!!),
+                    )
+                }
+            }
         }
     }
 }
