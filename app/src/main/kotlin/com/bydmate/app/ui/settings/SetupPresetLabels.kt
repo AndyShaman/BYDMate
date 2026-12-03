@@ -195,6 +195,8 @@ object SetupPresetLabels {
         )
         SetupWarning.OverlayPermissionRequired ->
             context.getString(R.string.settings_preset_warn_overlay_permission)
+        SetupWarning.BlindSpotPermissionRequired ->
+            context.getString(R.string.settings_preset_warn_blind_spot_permission)
         SetupWarning.AdbRestoreUnsupported ->
             context.getString(R.string.settings_preset_warn_adb_restore_unsupported)
         SetupWarning.DirectProjectionForced ->

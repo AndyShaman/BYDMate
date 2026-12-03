@@ -1,8 +1,11 @@
 package com.bydmate.app.data.setup
 
+import android.Manifest
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import com.bydmate.app.camera.BlindSpotPreferences
 import com.bydmate.app.cluster.CENTER_OFFSET_PCT
 import com.bydmate.app.cluster.ClusterProjectionManager
@@ -30,12 +33,16 @@ import com.bydmate.app.voice.AgentPersona
 import com.bydmate.app.voice.TtsEngine
 import com.bydmate.app.voice.TtsGender
 import com.bydmate.app.voice.TtsModelManager
+import com.bydmate.app.voice.TtsVoice
 import com.bydmate.app.voice.TtsVoiceCatalog
 import com.bydmate.app.voice.TtsVoiceEngine
 import com.bydmate.app.voice.VoiceLanguage
 import com.bydmate.app.voice.online.OnlineVoiceCatalog
 import com.bydmate.app.voice.online.TtsRouter
 import com.bydmate.app.voice.online.effectiveTtsSource
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -56,10 +63,12 @@ class AndroidSetupPresetRuntime(
     private val ttsEngine: TtsEngine,
     private val widgetPreferences: WidgetPreferences = WidgetPreferences(context.applicationContext),
     private val blindSpotPreferences: BlindSpotPreferences = BlindSpotPreferences(context.applicationContext),
+    private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+    private val readyTtsVoicesProvider: (() -> Set<String>)? = null,
     private val onAppLanguageChanged: (String) -> Unit = {},
     private val onFontScaleChanged: (Float) -> Unit = {},
-    private val onVoiceLanguageChanged: (String) -> Unit = {},
-    private val onAgentGenderChanged: (String) -> Unit = {},
+    private val onVoiceLanguageChanged: (suspend (String) -> Unit)? = null,
+    private val onAgentGenderChanged: ((String) -> Unit)? = null,
 ) : SetupPresetRuntime {
 
     private val appContext: Context = context.applicationContext
@@ -91,6 +100,7 @@ class AndroidSetupPresetRuntime(
         val agentEnabled = cachedAgentEnabled
         val hasOpenRouterKey = cachedHasOpenRouterKey
         val agentOnForLanguage = voice.getBoolean(PREF_AGENT_ON_FOR_LANGUAGE, false)
+        val currentLang = VoiceLanguage.fromCode(voice.getString(VoiceLanguage.PREF_KEY, null))
         val gender = if (voice.getString(SetupPresetApplier.KEY_AGENT_GENDER, DEFAULT_GENDER) == "f") {
             TtsGender.FEMALE
         } else {
@@ -100,17 +110,25 @@ class AndroidSetupPresetRuntime(
             ?: TtsModelManager.DEFAULT_VOICE_ID
         val rawSource = voice.getString(KEY_TTS_SOURCE, TtsRouter.OFFLINE) ?: TtsRouter.OFFLINE
         val currentSource = if (rawSource == LEGACY_OPENAI_SOURCE) TtsRouter.OFFLINE else rawSource
-        val readyVoices = scanReadyTtsVoices(appContext)
+        val readyVoices = readyTtsVoicesProvider?.invoke() ?: scanReadyTtsVoices(appContext)
 
         return SetupEnvironment(
             isPackageInstalled = { pkg -> appContext.packageManager.getLaunchIntentForPackage(pkg) != null },
             canDrawOverlays = Settings.canDrawOverlays(appContext),
+            hasCameraPermission = ContextCompat.checkSelfPermission(
+                appContext,
+                Manifest.permission.CAMERA,
+            ) == PackageManager.PERMISSION_GRANTED,
             adbRestoreSupported = adbRestoreManager.isSupported(),
             directProjectionForced = ClusterProjectionManager.isDirectForced(appContext),
             platformizedSplitFirmware = Split37Engine.isPlatformizedFirmware(),
             voiceLanguageTogglesAgent = { code ->
-                val target = VoiceLanguage.fromCode(code)
-                (!target.offline && !agentEnabled) || (target.offline && agentOnForLanguage && agentEnabled)
+                shouldWarnAgentToggle(
+                    currentLang = currentLang,
+                    targetLang = VoiceLanguage.fromCode(code),
+                    agentEnabled = agentEnabled,
+                    agentOnForLanguage = agentOnForLanguage,
+                )
             },
             voiceLanguageSwitchesVoice = { code ->
                 willSwitchVoiceForLanguage(
@@ -129,7 +147,7 @@ class AndroidSetupPresetRuntime(
         settingsRepository.setStrings(values)
     }
 
-    override fun applyAppLanguage(lang: String) {
+    override suspend fun applyAppLanguage(lang: String) = withContext(mainDispatcher) {
         applyRuntimeAppLanguage(appContext, localePreferences, lang)
         onAppLanguageChanged(lang)
     }
@@ -192,7 +210,7 @@ class AndroidSetupPresetRuntime(
         }
     }
 
-    override fun setWidgetAttached(enabled: Boolean) {
+    override suspend fun setWidgetAttached(enabled: Boolean) = withContext(mainDispatcher) {
         widgetPreferences.setEnabled(enabled)
         if (enabled) WidgetController.attach(appContext, WIDGET_REASON)
         else WidgetController.detach(WIDGET_REASON)
@@ -252,14 +270,14 @@ class AndroidSetupPresetRuntime(
         splitPreferences.setFeatureEnabled(enabled)
     }
 
-    override fun syncSplitFreeformFlag(wasInUse: Boolean, nowInUse: Boolean) {
+    override fun syncSplitFreeformFlag(wasInUse: Boolean, nowInUse: Boolean, forceDisable: Boolean) {
         if (nowInUse) ClusterProjectionManager.armSplitRebootHintIfNeeded(appContext, true)
         else ClusterProjectionManager.clearSplitRebootHint(appContext)
         ClusterProjectionManager.realignFreeformFlag(
             appContext,
             helperClient,
             helperBootstrap,
-            force = wasInUse && !nowInUse,
+            force = forceDisable && wasInUse && !nowInUse,
         )
     }
 
@@ -272,14 +290,20 @@ class AndroidSetupPresetRuntime(
         writeSharedPrefs(voicePrefs, mutations)
     }
 
-    override fun applyVoiceLanguage(code: String) {
-        voicePrefs.edit().putString(VoiceLanguage.PREF_KEY, code).apply()
-        onVoiceLanguageChanged(code)
+    override suspend fun applyVoiceLanguage(code: String) = withContext(mainDispatcher) {
+        if (onVoiceLanguageChanged != null) {
+            onVoiceLanguageChanged.invoke(code)
+        } else {
+            voicePrefs.edit().putString(VoiceLanguage.PREF_KEY, code).apply()
+        }
     }
 
-    override fun applyAgentGender(gender: String) {
-        voicePrefs.edit().putString(SetupPresetApplier.KEY_AGENT_GENDER, gender).apply()
-        onAgentGenderChanged(gender)
+    override suspend fun applyAgentGender(gender: String) = withContext(mainDispatcher) {
+        if (onAgentGenderChanged != null) {
+            onAgentGenderChanged.invoke(gender)
+        } else {
+            voicePrefs.edit().putString(SetupPresetApplier.KEY_AGENT_GENDER, gender).apply()
+        }
     }
 
     override fun reloadTtsEngine() {
@@ -448,20 +472,15 @@ class AndroidSetupPresetRuntime(
         hasOpenRouterKey: Boolean,
     ): Boolean {
         val currentVoice = TtsVoiceCatalog.byId(currentVoiceId)
-        val effectiveVoice = if (currentVoice.speaks(target)) {
-            currentVoice
-        } else {
-            val speaking = TtsVoiceCatalog.byGender(gender, target)
-            speaking.firstOrNull { it.id in readyVoices } ?: speaking.firstOrNull() ?: currentVoice
-        }
-        val effectiveSource = effectiveTtsSource(currentSource, gender, target)
-        val nextSource = if (effectiveSource != TtsRouter.OFFLINE) {
-            effectiveSource
-        } else {
-            val offlineUsable = effectiveVoice.speaks(target) && effectiveVoice.id in readyVoices
-            if (!offlineUsable && hasOpenRouterKey) OnlineVoiceCatalog.GEMINI else effectiveSource
-        }
-        return effectiveVoice.id != currentVoice.id || nextSource != currentSource
+        val (nextVoice, nextSource) = resolveVoiceForLanguage(
+            target = target,
+            gender = gender,
+            currentVoice = currentVoice,
+            currentSource = currentSource,
+            readyVoices = readyVoices,
+            hasOpenRouterKey = hasOpenRouterKey,
+        )
+        return nextVoice.id != currentVoice.id || nextSource != currentSource
     }
 
     /** Same on-disk layout check as TtsModelManager.isReady without requiring an OkHttpClient. */
@@ -494,5 +513,39 @@ class AndroidSetupPresetRuntime(
         private const val PREF_AGENT_ON_FOR_LANGUAGE = "agent_on_for_language"
         private const val WIDGET_REASON = "setup_preset"
         private const val ADB_RESTORE_TRIGGER = "preset"
+
+        internal fun shouldWarnAgentToggle(
+            currentLang: VoiceLanguage,
+            targetLang: VoiceLanguage,
+            agentEnabled: Boolean,
+            agentOnForLanguage: Boolean,
+        ): Boolean = (!targetLang.offline && (currentLang.offline || !agentEnabled)) ||
+            (targetLang.offline && agentOnForLanguage && agentEnabled)
+
+        /** Single voice-reconciliation policy shared by preset preview and [com.bydmate.app.ui.settings.SettingsViewModel]. */
+        @Suppress("LongParameterList") // pure voice reconciliation policy across language, gender, and readiness
+        internal fun resolveVoiceForLanguage(
+            target: VoiceLanguage,
+            gender: TtsGender,
+            currentVoice: TtsVoice,
+            currentSource: String,
+            readyVoices: Set<String>,
+            hasOpenRouterKey: Boolean,
+        ): Pair<TtsVoice, String> {
+            val nextVoice = if (currentVoice.speaks(target)) {
+                currentVoice
+            } else {
+                val speaking = TtsVoiceCatalog.byGender(gender, target)
+                speaking.firstOrNull { it.id in readyVoices } ?: speaking.firstOrNull() ?: currentVoice
+            }
+            val effectiveSource = effectiveTtsSource(currentSource, gender, target)
+            val nextSource = if (effectiveSource != TtsRouter.OFFLINE) {
+                effectiveSource
+            } else {
+                val offlineUsable = nextVoice.speaks(target) && nextVoice.id in readyVoices
+                if (!offlineUsable && hasOpenRouterKey) OnlineVoiceCatalog.GEMINI else effectiveSource
+            }
+            return nextVoice to nextSource
+        }
     }
 }

@@ -53,11 +53,15 @@ object SetupPresetFiles {
      * Uses a hidden `.tmp` sibling and renames in one step so partial writes never show up.
      */
     fun writeTo(dir: File, preset: SetupPreset, appVersion: String): File {
+        val bytes = SetupPresetCodec.exportJson(preset, appVersion).toByteArray(Charsets.UTF_8)
+        if (bytes.size > MAX_FILE_BYTES) {
+            throw IOException("Preset exceeds $MAX_FILE_BYTES bytes")
+        }
         if (!dir.exists()) dir.mkdirs()
         val file = freeFile(dir, preset.name)
         val tmp = File(dir, ".${file.name}.tmp")
         try {
-            tmp.writeText(SetupPresetCodec.exportJson(preset, appVersion), Charsets.UTF_8)
+            tmp.writeBytes(bytes)
             if (!tmp.renameTo(file)) throw IOException("cannot rename ${tmp.name} to ${file.name}")
         } finally {
             tmp.delete()

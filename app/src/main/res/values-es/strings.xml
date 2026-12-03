@@ -2493,6 +2493,7 @@
     <string name="settings_preset_warn_missing_package">«%1$s»: la app %2$s no está instalada — omitido</string>
     <string name="settings_preset_warn_incompatible">«%1$s»: el valor es incompatible con los ajustes actuales — omitido</string>
     <string name="settings_preset_warn_overlay_permission">Se omitió activar el widget: falta el permiso para mostrarse sobre otras apps</string>
+    <string name="settings_preset_warn_blind_spot_permission">Cámara de punto ciego omitida: se requieren permisos de cámara y superposición</string>
     <string name="settings_preset_warn_adb_restore_unsupported">La restauración de ADB tras reiniciar no es compatible con esta versión de Android — omitido</string>
     <string name="settings_preset_warn_direct_projection_forced">El modo de proyección en el cuadro es fijo en este coche — omitido</string>
     <string name="settings_preset_warn_reboot_required">Es posible que debas reiniciar el sistema multimedia para algunos cambios de proyección o pantalla dividida</string>

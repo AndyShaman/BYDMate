@@ -2660,6 +2660,7 @@
     <string name="settings_preset_warn_missing_package">«%1$s»: праграма %2$s не ўсталявана — прапушчана</string>
     <string name="settings_preset_warn_incompatible">«%1$s»: значэнне несумяшчальнае з бягучымі наладамі — прапушчана</string>
     <string name="settings_preset_warn_overlay_permission">Уключэнне віджэта прапушчана: няма дазволу на адлюстраванне паверх іншых вокнаў</string>
+    <string name="settings_preset_warn_blind_spot_permission">Камера сляпых зон прапушчана: патрэбны дазволы на камеру і паказ паверх вокнаў</string>
     <string name="settings_preset_warn_adb_restore_unsupported">Аднаўленне ADB пасля перазагрузкі недаступна на гэтай версіі Android — прапушчана</string>
     <string name="settings_preset_warn_direct_projection_forced">Рэжым вываду на прыборку зафіксаваны на гэтай машыне — прапушчана</string>
     <string name="settings_preset_warn_reboot_required">Для часткі налад праекцыі або падзелу экрана можа спатрэбіцца перазагрузка мультымедыя</string>

@@ -2508,6 +2508,7 @@
     <string name="settings_preset_warn_missing_package">\"%1$s\": app %2$s is not installed — skipped</string>
     <string name="settings_preset_warn_incompatible">\"%1$s\": value is incompatible with current settings — skipped</string>
     <string name="settings_preset_warn_overlay_permission">Enabling the floating widget was skipped: overlay permission is not granted</string>
+    <string name="settings_preset_warn_blind_spot_permission">Blind-spot camera skipped: camera and overlay permissions are required</string>
     <string name="settings_preset_warn_adb_restore_unsupported">ADB restore after reboot is not supported on this Android version — skipped</string>
     <string name="settings_preset_warn_direct_projection_forced">Cluster projection mode is fixed on this car — skipped</string>
     <string name="settings_preset_warn_reboot_required">A head-unit reboot may be required for some projection or split-screen changes</string>

@@ -2660,6 +2660,7 @@
     <string name="settings_preset_warn_missing_package">„%1$s”: aplikacja %2$s nie jest zainstalowana — pominięto</string>
     <string name="settings_preset_warn_incompatible">„%1$s”: wartość jest niezgodna z bieżącymi ustawieniami — pominięto</string>
     <string name="settings_preset_warn_overlay_permission">Pominięto włączenie widżetu: brak uprawnienia do wyświetlania nad innymi oknami</string>
+    <string name="settings_preset_warn_blind_spot_permission">Kamera martwego pola pominięta: wymagane uprawnienia kamery i nakładki</string>
     <string name="settings_preset_warn_adb_restore_unsupported">Przywracanie ADB po restarcie nie jest obsługiwane w tej wersji Androida — pominięto</string>
     <string name="settings_preset_warn_direct_projection_forced">Tryb projekcji na zegary jest stały w tym samochodzie — pominięto</string>
     <string name="settings_preset_warn_reboot_required">Dla części ustawień projekcji lub podziału ekranu może być wymagany restart multimediów</string>

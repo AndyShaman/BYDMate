@@ -134,7 +134,6 @@ internal fun ServiceSection(
     state.presetPreview?.let { preview ->
         PresetPreviewDialog(
             preview = preview,
-            busy = state.presetInProgress,
             onApply = { viewModel.applySetupPreset() },
             onDismiss = { viewModel.dismissPresetPreview() },
         )
@@ -198,7 +197,7 @@ internal fun ServiceSection(
             confirmLabel = stringResource(R.string.settings_config_restore_confirm_ok),
             confirmColor = SocRed,
             warning = stringResource(R.string.settings_config_restore_warning),
-            busy = state.restoreInProgress,
+            busy = state.restoreInProgress || state.presetInProgress,
             onConfirm = { viewModel.restoreConfig(choice.file, it) },
             onDismiss = { viewModel.dismissRestoreChoice() },
         )
@@ -212,7 +211,7 @@ internal fun ServiceSection(
             confirmLabel = stringResource(R.string.settings_config_save_button),
             confirmColor = PrimaryColor,
             warning = null,
-            busy = state.restoreInProgress,
+            busy = state.restoreInProgress || state.presetInProgress,
             onConfirm = {
                 showSaveDialog = false
                 viewModel.saveConfiguration(it)
@@ -556,7 +555,7 @@ internal fun ServiceSection(
                 buttonLabel = stringResource(R.string.settings_config_save_button),
                 onClick = { showSaveDialog = true },
                 style = SettingButtonStyle.Primary,
-                enabled = !state.restoreInProgress,
+                enabled = !state.restoreInProgress && !state.presetInProgress,
             )
             SettingDivider()
             SettingActionRow(
@@ -564,7 +563,7 @@ internal fun ServiceSection(
                 description = stringResource(R.string.settings_config_restore_desc),
                 buttonLabel = stringResource(R.string.settings_config_restore_pick_button),
                 onClick = { viewModel.openRestorePicker() },
-                enabled = !state.restoreInProgress,
+                enabled = !state.restoreInProgress && !state.presetInProgress,
             )
             if (state.configStatus != null) {
                 SettingHint(

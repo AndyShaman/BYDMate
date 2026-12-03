@@ -13,6 +13,7 @@ import com.bydmate.app.data.charging.ChargeConnector
 import com.bydmate.app.data.local.LocalePreferences
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.hud.HudController
+import com.bydmate.app.navdata.NavPackages
 import com.bydmate.app.split.SplitPair
 import com.bydmate.app.split.SplitPreferencesImpl
 import com.bydmate.app.split.SplitSide
@@ -46,15 +47,14 @@ object SetupPresetCodec {
 
     /** Pretty-printed JSON document for [preset] stamped with [appVersion]. */
     fun exportJson(preset: SetupPreset, appVersion: String): String {
-        val currency = (preset.values[SetupField.APP_CURRENCY] as? SetupValue.Str)?.value
-        val omitCustomCurrency = currency != null && currency != SettingsRepository.CUSTOM_CURRENCY_CODE
+        val sanitized = SetupExportSanitizer.sanitize(preset.values)
         val settingsObj = JSONObject()
         for (section in SetupSection.entries) {
             val sectionObj = JSONObject()
             SetupField.entries
-                .filter { it.section == section && !(omitCustomCurrency && it == SetupField.APP_CURRENCY_CUSTOM) }
+                .filter { it.section == section }
                 .forEach { field ->
-                    preset.values[field]?.let { putJsonValue(sectionObj, field, it) }
+                    sanitized[field]?.let { putJsonValue(sectionObj, field, it) }
                 }
             if (sectionObj.length() > 0) settingsObj.put(section.jsonKey, sectionObj)
         }
@@ -295,40 +295,19 @@ private class SetupPreviewPlanner(
     }
 
     private fun evaluateSingleField(field: SetupField, requested: SetupValue) {
-        when (field) {
-            SetupField.WIDGET_HIDE_IN_APPS -> {
-                val (installed, missing) = (requested as SetupValue.StrList).values
-                    .distinct()
-                    .sorted()
-                    .partition { env.isPackageInstalled(it) }
-                missing.forEach { warnings.add(SetupWarning.MissingPackage(field, it)) }
+        if (field == SetupField.WIDGET_HIDE_IN_APPS) {
+            val rawList = (requested as SetupValue.StrList).values.distinct().sorted()
+            val (installed, missing) = rawList.partition { env.isPackageInstalled(it) }
+            missing.forEach { warnings.add(SetupWarning.MissingPackage(field, it)) }
+            if (rawList.isNotEmpty() && installed.isEmpty()) {
+                skipped.add(field)
+            } else {
                 diff(field, SetupValue.StrList(installed))
             }
-            SetupField.WIDGET_LEFT_TAP_APP_PKG, SetupField.CLUSTER_TARGET_PACKAGE -> {
-                val pkg = (requested as SetupValue.Str).value
-                if (!env.isPackageInstalled(pkg)) skip(field, SetupWarning.MissingPackage(field, pkg))
-                else diff(field, requested)
-            }
-            SetupField.WIDGET_ENABLED -> {
-                if (requested == SetupValue.Bool(true) && !env.canDrawOverlays) {
-                    skip(field, SetupWarning.OverlayPermissionRequired)
-                } else {
-                    diff(field, requested)
-                }
-            }
-            SetupField.SYSTEM_ADB_RESTORE_ENABLED -> {
-                if (requested == SetupValue.Bool(true) && !env.adbRestoreSupported) {
-                    skip(field, SetupWarning.AdbRestoreUnsupported)
-                } else {
-                    diff(field, requested)
-                }
-            }
-            SetupField.CLUSTER_DIRECT_PROJECTION -> {
-                if (env.directProjectionForced) skip(field, SetupWarning.DirectProjectionForced)
-                else diff(field, requested)
-            }
-            else -> diff(field, requested)
+            return
         }
+        val warning = SetupPreviewGuards.skipWarning(field, requested, env)
+        if (warning != null) skip(field, warning) else diff(field, requested)
     }
 
     private fun applyBlindSpotImpliedOff() {
@@ -349,15 +328,7 @@ private class SetupPreviewPlanner(
     }
 
     private fun appendPostWarnings() {
-        val enablesDirect = changes[SetupField.CLUSTER_DIRECT_PROJECTION]?.after == SetupValue.Bool(true)
-        val enablesSplit = changes[SetupField.SPLIT_ENABLED]?.after == SetupValue.Bool(true)
-        val effectiveNative = ((changes[SetupField.SPLIT_NATIVE_MODE]?.after
-            ?: current[SetupField.SPLIT_NATIVE_MODE]) as? SetupValue.Bool)?.value == true
-        val effectiveDirect = env.directProjectionForced ||
-            ((changes[SetupField.CLUSTER_DIRECT_PROJECTION]?.after
-                ?: current[SetupField.CLUSTER_DIRECT_PROJECTION]) as? SetupValue.Bool)?.value == true
-        val splitUsesFreeform = enablesSplit && !effectiveNative && !env.platformizedSplitFirmware
-        if (enablesDirect || (splitUsesFreeform && !effectiveDirect)) {
+        if (needsRebootWarning()) {
             warnings.add(SetupWarning.RebootMayBeRequired)
         }
         val voiceLangChange = changes[SetupField.ASSISTANT_VOICE_LANGUAGE]
@@ -374,6 +345,24 @@ private class SetupPreviewPlanner(
         }
     }
 
+    private fun needsRebootWarning(): Boolean {
+        val enablesDirect = changes[SetupField.CLUSTER_DIRECT_PROJECTION]?.after == SetupValue.Bool(true)
+        if (enablesDirect) return true
+        if (env.platformizedSplitFirmware) return false
+        val effectiveDirect = env.directProjectionForced ||
+            ((changes[SetupField.CLUSTER_DIRECT_PROJECTION]?.after
+                ?: current[SetupField.CLUSTER_DIRECT_PROJECTION]) as? SetupValue.Bool)?.value == true
+        if (effectiveDirect) return false
+        val wasFreeformSplit = current[SetupField.SPLIT_ENABLED] == SetupValue.Bool(true) &&
+            current[SetupField.SPLIT_NATIVE_MODE] != SetupValue.Bool(true)
+        val effectiveSplitEnabled = ((changes[SetupField.SPLIT_ENABLED]?.after
+            ?: current[SetupField.SPLIT_ENABLED]) as? SetupValue.Bool)?.value == true
+        val effectiveNative = ((changes[SetupField.SPLIT_NATIVE_MODE]?.after
+            ?: current[SetupField.SPLIT_NATIVE_MODE]) as? SetupValue.Bool)?.value == true
+        val nowFreeformSplit = effectiveSplitEnabled && !effectiveNative
+        return !wasFreeformSplit && nowFreeformSplit
+    }
+
     companion object {
         private val SPLIT_PAIR_FIELDS = listOf(
             SetupField.SPLIT_WIDE_PKG,
@@ -385,6 +374,119 @@ private class SetupPreviewPlanner(
             SetupField.BATTERY_CONSUMPTION_GOOD,
             SetupField.BATTERY_CONSUMPTION_BAD,
         )
+    }
+}
+
+private object SetupExportSanitizer {
+    fun sanitize(values: Map<SetupField, SetupValue>): Map<SetupField, SetupValue> {
+        val out = LinkedHashMap<SetupField, SetupValue>()
+        for (field in SetupField.entries) {
+            val raw = values[field] ?: continue
+            if (field == SetupField.WIDGET_HIDE_IN_APPS) {
+                if (raw is SetupValue.StrList) {
+                    val cleaned = raw.values
+                        .filter { SetupFieldValidators.PACKAGE_REGEX.matches(it) }
+                        .distinct()
+                        .sorted()
+                        .take(SetupPresetCodec.MAX_HIDE_IN_APPS)
+                    out[field] = SetupValue.StrList(cleaned)
+                }
+            } else {
+                SetupFieldValidators.parse(field, toJsonRaw(raw))?.let { out[field] = it }
+            }
+        }
+        sanitizeConsumptionAndCurrency(values, out)
+        sanitizeSplitAndBlindSpot(out)
+        return out
+    }
+
+    private fun sanitizeConsumptionAndCurrency(
+        rawValues: Map<SetupField, SetupValue>,
+        out: MutableMap<SetupField, SetupValue>,
+    ) {
+        val good = (out[SetupField.BATTERY_CONSUMPTION_GOOD] as? SetupValue.FloatVal)?.value
+        val bad = (out[SetupField.BATTERY_CONSUMPTION_BAD] as? SetupValue.FloatVal)?.value
+        val invalidGood = SetupField.BATTERY_CONSUMPTION_GOOD in rawValues && good == null
+        val invalidBad = SetupField.BATTERY_CONSUMPTION_BAD in rawValues && bad == null
+        val inverted = good != null && bad != null && good >= bad
+        if (invalidGood || invalidBad || inverted) {
+            out.remove(SetupField.BATTERY_CONSUMPTION_GOOD)
+            out.remove(SetupField.BATTERY_CONSUMPTION_BAD)
+        }
+        val currency = (out[SetupField.APP_CURRENCY] as? SetupValue.Str)?.value
+        if (currency == SettingsRepository.CUSTOM_CURRENCY_CODE) {
+            if (SetupField.APP_CURRENCY_CUSTOM !in out) out.remove(SetupField.APP_CURRENCY)
+        } else {
+            out.remove(SetupField.APP_CURRENCY_CUSTOM)
+        }
+    }
+
+    private fun sanitizeSplitAndBlindSpot(out: MutableMap<SetupField, SetupValue>) {
+        val wide = (out[SetupField.SPLIT_WIDE_PKG] as? SetupValue.Str)?.value
+        val narrow = (out[SetupField.SPLIT_NARROW_PKG] as? SetupValue.Str)?.value
+        if (wide != null && narrow != null && wide == narrow) {
+            out.remove(SetupField.SPLIT_WIDE_PKG)
+            out.remove(SetupField.SPLIT_NARROW_PKG)
+        }
+        val bothMain = (out[SetupField.BLIND_SPOT_BOTH_ON_MAIN] as? SetupValue.Bool)?.value == true
+        val bothCluster = (out[SetupField.BLIND_SPOT_BOTH_ON_CLUSTER] as? SetupValue.Bool)?.value == true
+        if (bothMain && bothCluster) {
+            out.remove(SetupField.BLIND_SPOT_BOTH_ON_MAIN)
+            out.remove(SetupField.BLIND_SPOT_BOTH_ON_CLUSTER)
+        }
+    }
+
+    private fun toJsonRaw(value: SetupValue): Any = when (value) {
+        is SetupValue.Bool -> value.value
+        is SetupValue.IntVal -> value.value
+        is SetupValue.FloatVal -> if (value.value.isFinite()) value.value.toString().toDouble() else Double.NaN
+        is SetupValue.Str -> value.value
+        is SetupValue.StrList -> JSONArray(value.values)
+    }
+}
+
+private object SetupPreviewGuards {
+    fun skipWarning(field: SetupField, requested: SetupValue, env: SetupEnvironment): SetupWarning? = when (field) {
+        SetupField.WIDGET_LEFT_TAP_APP_PKG, SetupField.CLUSTER_TARGET_PACKAGE -> {
+            val pkg = (requested as SetupValue.Str).value
+            if (!env.isPackageInstalled(pkg)) SetupWarning.MissingPackage(field, pkg) else null
+        }
+        SetupField.SYSTEM_ROUTE_NAVIGATOR -> routeNavigatorWarning((requested as SetupValue.Str).value, env)
+        SetupField.WIDGET_ENABLED,
+        SetupField.BLIND_SPOT_ENABLED,
+        SetupField.SYSTEM_ADB_RESTORE_ENABLED,
+        SetupField.CLUSTER_DIRECT_PROJECTION,
+        -> capabilityWarning(field, requested, env)
+        else -> null
+    }
+
+    private fun routeNavigatorWarning(nav: String, env: SetupEnvironment): SetupWarning? =
+        if (nav == RouteNavigatorUris.MAPS) {
+            if (NavPackages.YANDEX_MAPS.any { env.isPackageInstalled(it) }) null
+            else SetupWarning.MissingPackage(SetupField.SYSTEM_ROUTE_NAVIGATOR, NavPackages.YANDEX_MAPS.first())
+        } else {
+            val pkg = RouteNavigatorUris.packageOf(nav)
+            if (env.isPackageInstalled(pkg)) null
+            else SetupWarning.MissingPackage(SetupField.SYSTEM_ROUTE_NAVIGATOR, pkg)
+        }
+
+    private fun capabilityWarning(field: SetupField, requested: SetupValue, env: SetupEnvironment): SetupWarning? {
+        val enabling = requested == SetupValue.Bool(true)
+        return when (field) {
+            SetupField.WIDGET_ENABLED ->
+                if (enabling && !env.canDrawOverlays) SetupWarning.OverlayPermissionRequired else null
+            SetupField.BLIND_SPOT_ENABLED ->
+                if (enabling && (!env.hasCameraPermission || !env.canDrawOverlays)) {
+                    SetupWarning.BlindSpotPermissionRequired
+                } else {
+                    null
+                }
+            SetupField.SYSTEM_ADB_RESTORE_ENABLED ->
+                if (enabling && !env.adbRestoreSupported) SetupWarning.AdbRestoreUnsupported else null
+            SetupField.CLUSTER_DIRECT_PROJECTION ->
+                if (env.directProjectionForced) SetupWarning.DirectProjectionForced else null
+            else -> null
+        }
     }
 }
 
@@ -400,7 +502,7 @@ private object SetupFieldValidators {
     private const val TTS_LIVELINESS_MIN = 0
     private const val TTS_LIVELINESS_MAX = 100
 
-    private val PACKAGE_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+$")
+    val PACKAGE_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+$")
 
     private val boolParser: (Any?) -> SetupValue? = { (it as? Boolean)?.let(SetupValue::Bool) }
     private val pkgParser: (Any?) -> SetupValue? = { raw ->

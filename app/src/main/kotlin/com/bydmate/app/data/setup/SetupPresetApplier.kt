@@ -16,7 +16,7 @@ interface SetupPresetRuntime {
     fun readEnvironment(): SetupEnvironment
 
     suspend fun writeRoomSettings(values: Map<String, String>)
-    fun applyAppLanguage(lang: String)
+    suspend fun applyAppLanguage(lang: String)
     fun applyFontScale(scale: Float)
     fun applyAutoCheckUpdates(enabled: Boolean)
 
@@ -28,7 +28,7 @@ interface SetupPresetRuntime {
     fun enableStarControl()
 
     fun writeWidgetPrefs(mutations: Map<SetupField, SetupValue>, leftTapLabel: String?)
-    fun setWidgetAttached(enabled: Boolean)
+    suspend fun setWidgetAttached(enabled: Boolean)
 
     fun setHudSpeedSign(enabled: Boolean)
     fun setHudMode(mode: Int)
@@ -41,13 +41,13 @@ interface SetupPresetRuntime {
     fun saveSplitMenuPair(pair: SplitPair)
     fun setSplitNativeMode(enabled: Boolean)
     fun setSplitEnabled(enabled: Boolean)
-    fun syncSplitFreeformFlag(wasInUse: Boolean, nowInUse: Boolean)
+    fun syncSplitFreeformFlag(wasInUse: Boolean, nowInUse: Boolean, forceDisable: Boolean)
 
     fun setAdbRestoreEnabled(enabled: Boolean)
 
     fun writeVoicePrefs(mutations: Map<String, Any>)
-    fun applyVoiceLanguage(code: String)
-    fun applyAgentGender(gender: String)
+    suspend fun applyVoiceLanguage(code: String)
+    suspend fun applyAgentGender(gender: String)
     fun reloadTtsEngine()
 }
 
@@ -117,7 +117,7 @@ class SetupPresetApplier(
         if (room.isNotEmpty()) runtime.writeRoomSettings(room)
     }
 
-    private fun applyAppAndSystemDirectives(changes: Map<SetupField, SetupValue>) {
+    private suspend fun applyAppAndSystemDirectives(changes: Map<SetupField, SetupValue>) {
         (changes[SetupField.APP_LANGUAGE] as? SetupValue.Str)
             ?.let { runtime.applyAppLanguage(it.value) }
         (changes[SetupField.APP_FONT_SCALE] as? SetupValue.FloatVal)
@@ -152,7 +152,7 @@ class SetupPresetApplier(
         }
     }
 
-    private fun applyWidgetSettings(changes: Map<SetupField, SetupValue>) {
+    private suspend fun applyWidgetSettings(changes: Map<SetupField, SetupValue>) {
         val mutations = changes.filterKeys {
             it.section == SetupSection.WIDGET && it != SetupField.WIDGET_ENABLED
         }
@@ -191,11 +191,14 @@ class SetupPresetApplier(
             ?.let { runtime.setSplitEnabled(it.value) }
         if (hasToggle) {
             val nowInUse = runtime.isFreeformSplitInUse()
-            if (wasInUse != nowInUse) runtime.syncSplitFreeformFlag(wasInUse, nowInUse)
+            if (wasInUse != nowInUse) {
+                val disablesSplit = changes[SetupField.SPLIT_ENABLED] == SetupValue.Bool(false)
+                runtime.syncSplitFreeformFlag(wasInUse, nowInUse, forceDisable = disablesSplit)
+            }
         }
     }
 
-    private fun applyAssistantSettings(changes: Map<SetupField, SetupValue>) {
+    private suspend fun applyAssistantSettings(changes: Map<SetupField, SetupValue>) {
         val voice = LinkedHashMap<String, Any>()
         for ((field, key) in VOICE_PREF_KEYS) {
             val value = changes[field] ?: continue

@@ -140,6 +140,7 @@ sealed class SetupWarning {
     data class MissingPackage(val field: SetupField, val packageName: String) : SetupWarning()
     data class IncompatibleWithCurrentState(val field: SetupField) : SetupWarning()
     object OverlayPermissionRequired : SetupWarning()
+    object BlindSpotPermissionRequired : SetupWarning()
     object AdbRestoreUnsupported : SetupWarning()
     object DirectProjectionForced : SetupWarning()
     object RebootMayBeRequired : SetupWarning()
@@ -156,6 +157,7 @@ sealed class SetupWarning {
 data class SetupEnvironment(
     val isPackageInstalled: (String) -> Boolean = { true },
     val canDrawOverlays: Boolean = true,
+    val hasCameraPermission: Boolean = true,
     val adbRestoreSupported: Boolean = true,
     val directProjectionForced: Boolean = false,
     val platformizedSplitFirmware: Boolean = false,

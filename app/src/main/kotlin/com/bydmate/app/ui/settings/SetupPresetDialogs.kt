@@ -208,7 +208,6 @@ internal fun PresetPickerDialog(
 @Composable
 internal fun PresetPreviewDialog(
     preview: SetupPreview,
-    busy: Boolean,
     onApply: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -222,7 +221,7 @@ internal fun PresetPreviewDialog(
     val title = preview.preset.name.ifBlank {
         stringResource(R.string.settings_preset_preview_title_fallback)
     }
-    val canApply = preview.applicableChanges.isNotEmpty() && !busy
+    val canApply = preview.applicableChanges.isNotEmpty()
 
     AppAlertDialog(
         onDismissRequest = onDismiss,
@@ -315,7 +314,7 @@ internal fun PresetPreviewDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) {
+            TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.settings_cancel_button), color = TextSecondary)
             }
         },

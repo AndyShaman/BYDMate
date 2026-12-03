@@ -2609,6 +2609,7 @@
     <string name="settings_preset_warn_missing_package">“%1$s”：未安装应用 %2$s，已跳过</string>
     <string name="settings_preset_warn_incompatible">“%1$s”：取值与当前设置不兼容，已跳过</string>
     <string name="settings_preset_warn_overlay_permission">已跳过启用悬浮组件：缺少悬浮窗权限</string>
+    <string name="settings_preset_warn_blind_spot_permission">已跳过盲区摄像头：需要相机和悬浮窗权限</string>
     <string name="settings_preset_warn_adb_restore_unsupported">当前 Android 版本不支持重启后恢复 ADB，已跳过</string>
     <string name="settings_preset_warn_direct_projection_forced">此车型的仪表投屏模式已固定，已跳过</string>
     <string name="settings_preset_warn_reboot_required">部分投屏或分屏设置可能需要重启车机后生效</string>

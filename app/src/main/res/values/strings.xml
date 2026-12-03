@@ -2676,6 +2676,7 @@
     <string name="settings_preset_warn_missing_package">«%1$s»: приложение %2$s не установлено — пропущено</string>
     <string name="settings_preset_warn_incompatible">«%1$s»: значение несовместимо с текущими настройками — пропущено</string>
     <string name="settings_preset_warn_overlay_permission">Включение виджета пропущено: нет разрешения на отображение поверх других окон</string>
+    <string name="settings_preset_warn_blind_spot_permission">Камера слепых зон пропущена: нужны разрешения на камеру и показ поверх окон</string>
     <string name="settings_preset_warn_adb_restore_unsupported">Восстановление ADB после перезагрузки недоступно на этой версии Android — пропущено</string>
     <string name="settings_preset_warn_direct_projection_forced">Режим вывода на приборку зафиксирован на этой машине — пропущено</string>
     <string name="settings_preset_warn_reboot_required">Для части настроек проекции или разделения экрана может потребоваться перезагрузка мультимедиа</string>
