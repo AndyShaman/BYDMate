@@ -299,7 +299,7 @@
     <string name="settings_autostart_not_recorded">Аўтазапуск: не зафіксаваны</string>
     <string name="settings_autostart_open_button">Наладка аўтазапуску</string>
     <string name="settings_update_check_toggle_label">Правяраць абнаўленні</string>
-    <string name="settings_update_check_toggle_description">Праз 30 секунд пасля запуску правяраць GitHub і прапаноўваць абнавіцца</string>
+    <string name="settings_update_check_toggle_description">Пры запуску правяраць GitHub і прапаноўваць абнавіцца</string>
     <string name="settings_update_check_button">Праверыць абнаўленні зараз</string>
 
     <!-- Settings: Update dialog -->

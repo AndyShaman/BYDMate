@@ -197,7 +197,7 @@
     <string name="settings_autostart_not_recorded">自启动：未记录</string>
     <string name="settings_autostart_open_button">自启动设置</string>
     <string name="settings_update_check_toggle_label">检查更新</string>
-    <string name="settings_update_check_toggle_description">启动 30 秒后检查 GitHub 并提示更新</string>
+    <string name="settings_update_check_toggle_description">启动时检查 GitHub 并提示更新</string>
     <string name="settings_update_check_button">立即检查更新</string>
 
     <!-- Settings: Update dialog -->

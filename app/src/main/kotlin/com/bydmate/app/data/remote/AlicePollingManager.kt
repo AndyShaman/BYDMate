@@ -78,7 +78,7 @@ class AlicePollingManager @Inject constructor(
 
     val isRunning: Boolean get() = pollingJob?.isActive == true
 
-    private suspend fun poll() {
+    internal suspend fun poll() {
         val endpoint = settingsRepository.getString(SettingsRepository.KEY_ALICE_ENDPOINT, "")
         val apiKey = settingsRepository.getString(SettingsRepository.KEY_ALICE_API_KEY, "")
         if (endpoint.isBlank() || apiKey.isBlank()) return
@@ -118,12 +118,13 @@ class AlicePollingManager @Inject constructor(
             val id = cmd.getString("id")
             val command = cmd.getString("command")
             Log.i(TAG, "Executing: '$command' (id=$id)")
-            // Alice bypasses ActionDispatcher (raw vehicleApi), so the door-unlock
-            // speed gate is applied here explicitly. Ack anyway so VPS won't retry.
+            // Alice bypasses ActionDispatcher (raw vehicleApi), so the full speed-gate
+            // policy (windows, sunroof, frunk, unlock, terrain modes, forbidden patterns)
+            // is applied here explicitly. Ack anyway so VPS won't retry.
             // Log-only path — the BlockReason is never shown to a user, so it is not localized.
-            val unlockBlock = ActionDispatcher.unlockGateBlockReason(command, latestData?.speed)
-            if (unlockBlock != null) {
-                Log.w(TAG, "Blocked: '$command' → $unlockBlock")
+            val block = ActionDispatcher.speedOnlyBlockReason(command, latestData?.speed)
+            if (block != null) {
+                Log.w(TAG, "Blocked: '$command' → $block")
                 ackIds.add(id)
                 continue
             }

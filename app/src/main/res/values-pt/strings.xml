@@ -281,7 +281,7 @@
     <string name="settings_autostart_not_recorded">Inicialização automática: não registrada</string>
     <string name="settings_autostart_open_button">Configuração de inicialização automática</string>
     <string name="settings_update_check_toggle_label">Verificar atualizações</string>
-    <string name="settings_update_check_toggle_description">Verificar no GitHub 30 segundos após a inicialização e sugerir atualização</string>
+    <string name="settings_update_check_toggle_description">Verificar no GitHub ao iniciar e sugerir atualização</string>
     <string name="settings_update_check_button">Verificar atualizações agora</string>
     <string name="settings_update_dialog_title">Atualizações</string>
     <string name="settings_update_current_version">Versão atual: v%1$s</string>

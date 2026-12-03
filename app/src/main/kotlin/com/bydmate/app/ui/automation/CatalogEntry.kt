@@ -14,7 +14,7 @@ internal class CatalogEntry(val label: String, @StringRes val categoryRes: Int, 
 internal val CATALOG_SECTIONS = listOf(
     R.string.auto_cat_windows, R.string.auto_cat_climate, R.string.auto_cat_seats, R.string.auto_cat_sunroof,
     R.string.auto_cat_locks, R.string.auto_cat_body, R.string.auto_cat_light, R.string.auto_cat_mirrors,
-    R.string.auto_cat_drive_mode, R.string.auto_cat_fridge,
+    R.string.auto_cat_drive_mode, R.string.auto_cat_fridge, R.string.auto_cat_energy,
 )
 
 /**

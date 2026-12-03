@@ -387,13 +387,9 @@ internal fun DisplaySection() {
         checked = enabled,
         onCheckedChange = {
             enabled = it
-            prefs.edit().putBoolean(ClusterProjectionManager.KEY_MIRROR_ENABLED, it).apply()
-            // Turning the switch on self-enables our a11y key filter via the daemon, so star
-            // control works on a clean install with no ADB (DiLink has no a11y settings UI).
-            if (it) {
-                ClusterProjectionManager.enableStarControl(
-                    entryPoint.helperClient(), entryPoint.helperBootstrap())
-            }
+            if (!it && directForced) rebootPending = false
+            ClusterProjectionManager.setMirrorEnabled(
+                context, it, entryPoint.helperClient(), entryPoint.helperBootstrap())
         },
     ) {
         // Auto power-on toggle: when enabled, ClusterProjectionManager wakes the cluster compositor

@@ -283,7 +283,7 @@
     <string name="settings_autostart_not_recorded">Inicio automático: no registrado</string>
     <string name="settings_autostart_open_button">Ajuste de inicio automático</string>
     <string name="settings_update_check_toggle_label">Buscar actualizaciones</string>
-    <string name="settings_update_check_toggle_description">Comprobar GitHub 30 s tras iniciar y sugerir actualizar</string>
+    <string name="settings_update_check_toggle_description">Comprobar GitHub al iniciar y sugerir actualizar</string>
     <string name="settings_update_check_button">Buscar actualizaciones ahora</string>
     <string name="settings_update_dialog_title">Actualizaciones</string>
     <string name="settings_update_current_version">Versión actual: v%1$s</string>

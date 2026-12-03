@@ -299,7 +299,7 @@
     <string name="settings_autostart_not_recorded">Autostart: nie odnotowany</string>
     <string name="settings_autostart_open_button">Ustawienia autostartu</string>
     <string name="settings_update_check_toggle_label">Sprawdzaj aktualizacje</string>
-    <string name="settings_update_check_toggle_description">30 sekund po starcie sprawdzaj GitHub i proponuj aktualizację</string>
+    <string name="settings_update_check_toggle_description">Po starcie sprawdzaj GitHub i proponuj aktualizację</string>
     <string name="settings_update_check_button">Sprawdź aktualizacje teraz</string>
 
     <!-- Settings: Update dialog -->

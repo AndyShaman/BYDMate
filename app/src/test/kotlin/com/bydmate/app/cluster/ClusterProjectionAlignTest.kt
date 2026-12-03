@@ -223,4 +223,80 @@ class ClusterProjectionAlignTest {
 
         assertEquals(listOf(0), written)
     }
+
+    // --- Extended-only cars: turning projection OFF releases enable_freeform_support ---
+
+    @Test
+    fun `align writes 0 when direct is forced and projection is turned off`() = runTest {
+        prefs().edit()
+            .putBoolean("cluster_direct_forced", true)
+            .putBoolean(ClusterProjectionManager.KEY_DIRECT_PROJECTION, true)
+            .putBoolean(ClusterProjectionManager.KEY_MIRROR_ENABLED, false)
+            .commit()
+
+        assertTrue(ClusterProjectionManager.alignFreeformFlag(context, helper))
+        assertEquals(listOf(0), written)
+    }
+
+    @Test
+    fun `align keeps 1 when direct is forced, projection is off, and split is active`() = runTest {
+        prefs().edit()
+            .putBoolean("cluster_direct_forced", true)
+            .putBoolean(ClusterProjectionManager.KEY_MIRROR_ENABLED, false)
+            .commit()
+        ClusterProjectionManager.splitPreferences = FakeSplitPrefsForAlign(featureEnabled = true)
+
+        assertTrue(ClusterProjectionManager.alignFreeformFlag(context, helper))
+        assertEquals(listOf(1), written)
+    }
+
+    @Test
+    fun `boot realign writes 0 when direct is forced and projection is off without transport choice`() {
+        prefs().edit()
+            .putBoolean("cluster_direct_forced", true)
+            .putBoolean(ClusterProjectionManager.KEY_MIRROR_ENABLED, false)
+            .commit()
+        val bootstrap = mockk<HelperBootstrap>()
+        coEvery { bootstrap.ensureRunning() } returns true
+
+        ClusterProjectionManager.realignFreeformFlag(context, helper, bootstrap, force = false)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(listOf(0), written)
+    }
+
+    @Test
+    fun `setMirrorEnabled off on forced car clears reboot pending and writes 0`() {
+        prefs().edit()
+            .putBoolean("cluster_direct_forced", true)
+            .putBoolean(ClusterProjectionManager.KEY_MIRROR_ENABLED, true)
+            .putBoolean(ClusterProjectionManager.KEY_FREEFORM_REBOOT_PENDING, true)
+            .commit()
+        val bootstrap = mockk<HelperBootstrap>()
+        coEvery { bootstrap.ensureRunning() } returns true
+
+        ClusterProjectionManager.setMirrorEnabled(context, false, helper, bootstrap)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertFalse(prefs().getBoolean(ClusterProjectionManager.KEY_MIRROR_ENABLED, true))
+        assertFalse(prefs().getBoolean(ClusterProjectionManager.KEY_FREEFORM_REBOOT_PENDING, true))
+        assertEquals(listOf(0), written)
+    }
+
+    @Test
+    fun `setMirrorEnabled off on non-forced car does not write freeform flag`() {
+        prefs().edit()
+            .putBoolean("cluster_direct_forced", false)
+            .putBoolean(ClusterProjectionManager.KEY_DIRECT_PROJECTION, true)
+            .putBoolean(ClusterProjectionManager.KEY_MIRROR_ENABLED, true)
+            .commit()
+        val bootstrap = mockk<HelperBootstrap>()
+        coEvery { bootstrap.ensureRunning() } returns true
+
+        ClusterProjectionManager.setMirrorEnabled(context, false, helper, bootstrap)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertFalse(prefs().getBoolean(ClusterProjectionManager.KEY_MIRROR_ENABLED, true))
+        assertEquals(emptyList<Int>(), written)
+    }
 }

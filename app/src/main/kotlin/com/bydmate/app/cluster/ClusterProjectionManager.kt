@@ -608,6 +608,27 @@ object ClusterProjectionManager {
     }
 
     /**
+     * Persists the main cluster-projection switch. Enabling self-enables the a11y key filter so
+     * star control works without ADB; on an Extended-only car (#194, no transport chip to switch
+     * back to factory), toggling projection off also clears any pending reboot hint and restores
+     * Settings.Global enable_freeform_support (unless split still needs it), and toggling back on
+     * re-aligns it.
+     */
+    fun setMirrorEnabled(
+        context: Context, enabled: Boolean, helper: HelperClient, bootstrap: HelperBootstrap,
+    ) {
+        val appContext = context.applicationContext
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val forced = readDirectForced(appContext)
+        val edit = prefs.edit().putBoolean(KEY_MIRROR_ENABLED, enabled)
+        if (!enabled && forced) edit.putBoolean(KEY_FREEFORM_REBOOT_PENDING, false)
+        edit.apply()
+        if (!enabled && forced) SplitFreeformVerdict.clearSeenMarker(prefs)
+        if (enabled) enableStarControl(helper, bootstrap)
+        if (forced) realignFreeformFlag(appContext, helper, bootstrap, force = true)
+    }
+
+    /**
      * Persists the projection transport and immediately aligns Settings.Global
      * enable_freeform_support with it (1 = direct, 0 = VD/factory). The flag is read once at
      * boot, so the system-side effect lands on the next DiLink reboot; the projection pipeline
@@ -841,15 +862,21 @@ object ClusterProjectionManager {
 
     /**
      * The transport the projection will actually use: the user's choice, or direct regardless of
-     * it when this car has no other option (#194). Every writer of enable_freeform_support asks
-     * THIS, not the raw preference — otherwise the boot-time realignment would put the flag back
-     * to 0 on a DiLink 4.0 whose owner picked "factory", and the next ignition cycle would have no
-     * freeform to place the window with. [hasTransportChoice] deliberately keeps reading the raw
-     * preference: the marker is a property of the car, not a user decision (the settings row shows
-     * it as a fact, not as a selected chip).
+     * it when this car has no other option (#194) — unless the driver turned the main projection
+     * switch off, which on an Extended-only car is the only way to release enable_freeform_support.
+     * Every writer of enable_freeform_support asks THIS, not the raw preference — otherwise the
+     * boot-time realignment would put the flag back to 0 on a DiLink 4.0 whose owner picked
+     * "factory", and the next ignition cycle would have no freeform to place the window with.
+     * [hasTransportChoice] deliberately keeps reading the raw preference: the marker is a property
+     * of the car, not a user decision (the settings row shows it as a fact, not as a selected chip).
      */
-    private fun effectiveDirect(context: Context): Boolean =
-        readDirectEnabled(context) || readDirectForced(context)
+    private fun effectiveDirect(context: Context): Boolean {
+        if (readDirectForced(context)) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            return prefs.getBoolean(KEY_MIRROR_ENABLED, true)
+        }
+        return readDirectEnabled(context)
+    }
 
     /** Records whether this car's cluster display is app-uid visible; see [KEY_DIRECT_FORCED]. */
     private fun setDirectForced(context: Context, forced: Boolean) {
@@ -1221,10 +1248,13 @@ object ClusterProjectionManager {
             val splitInUse = splitPreferences.isFreeformSplitInUse()
             // Skip drivers with no explicit transport choice — their flag may be owned by a
             // third-party app, and for a split user SplitSessionManager writes 1 at the split
-            // start. This is what every released version did (the split state never reached
-            // this code), so it stays: only a driver with a transport choice is realigned.
-            // [force] bypasses this guard for explicit user toggle actions.
-            if (!force && !hasTransportChoice(appContext)) return@launch
+            // start. An Extended-only car (#194) with projection turned off is included so boot
+            // realignment heals a toggle-off write that missed the daemon. [force] bypasses this
+            // guard for explicit user toggle actions.
+            val forcedOff = readDirectForced(appContext) &&
+                !appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .getBoolean(KEY_MIRROR_ENABLED, true)
+            if (!force && !hasTransportChoice(appContext) && !forcedOff) return@launch
             // When direct is chosen (and split is off), the flag is already 1 from project().
             // Only VD/factory transport and the split consumer need this boot-time realignment.
             if (!force && effectiveDirect(appContext) && !splitInUse) return@launch

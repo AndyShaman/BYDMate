@@ -283,7 +283,7 @@
     <string name="settings_autostart_not_recorded">Autostart: not recorded</string>
     <string name="settings_autostart_open_button">Autostart setting</string>
     <string name="settings_update_check_toggle_label">Check for updates</string>
-    <string name="settings_update_check_toggle_description">Check GitHub 30 seconds after startup and suggest updating</string>
+    <string name="settings_update_check_toggle_description">Check GitHub on startup and suggest updating</string>
     <string name="settings_update_check_button">Check for updates now</string>
     <string name="settings_update_dialog_title">Updates</string>
     <string name="settings_update_current_version">Current version: v%1$s</string>

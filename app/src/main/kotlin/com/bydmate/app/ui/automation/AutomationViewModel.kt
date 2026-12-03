@@ -300,7 +300,7 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
     fun executeNow(action: ActionDef) {
         if (action.kind == "toggle") {
             viewModelScope.launch {
-                val result = actionDispatcher.dispatch(action, TrackingService.lastData.value)
+                val result = actionDispatcher.dispatch(action, liveSnapshot())
                 val lc = context.appLocalizedContext()
                 val msg = if (result.success) lc.getString(R.string.auto_msg_dispatch_sent)
                           else result.reason ?: lc.getString(R.string.auto_msg_unavailable)
@@ -317,9 +317,10 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
      */
     private fun executeCommandNow(command: String) {
         viewModelScope.launch {
-            // Manual test button bypasses ActionDispatcher.dispatch, so apply the
-            // same safety gates explicitly (frunk/unlock fail closed on unknown speed).
-            val block = ActionDispatcher.safetyBlockReason(command, TrackingService.lastData.value)
+            // Manual test button bypasses ActionDispatcher.dispatch, so apply the full
+            // speed gate explicitly (windows, sunroof, frunk, unlock and terrain modes all
+            // fail closed on unknown speed).
+            val block = ActionDispatcher.speedOnlyBlockReason(command, liveSnapshot()?.speed)
             if (block != null) {
                 Toast.makeText(context, block.toText(context), Toast.LENGTH_SHORT).show()
                 return@launch
