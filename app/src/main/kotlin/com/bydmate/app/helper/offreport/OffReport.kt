@@ -52,10 +52,11 @@ import java.util.concurrent.TimeUnit
  * chat the user armed moments before).
  *
  * ONE loop on ONE sender thread ([send], [drain]) sends everything: the burst of a fresh power-off
- * first, then a pending pass when an arm asked for one. So an event is never sent twice by two
- * actors, and a fresh power-off never waits for an older report's backoff. [arm] only stores the
- * report and returns: the listener registration, its retries and the priming reads run on the
- * daemon's worker thread. A power fid whose registration failed is retried every
+ * first (sending any older pending reports ahead of it, oldest first, within the 8 s window),
+ * then a pending pass when an arm asked for one. So an event is never sent twice by two actors,
+ * and a fresh power-off neither waits for an older report's backoff nor overtakes it (#413). [arm]
+ * only stores the report and returns: the listener registration, its retries and the priming reads
+ * run on the daemon's worker thread. A power fid whose registration failed is retried every
  * [REGISTER_RETRY_MS] for the daemon's life.
  *
  * Separate from the push registry and the recorder: their listeners come and go with the app and
@@ -298,7 +299,7 @@ internal object OffReport {
                 epochReason
             } else {
                 hold(report)
-                fresh.addLast(Burst(report, request.token, atElapsed, taken.epoch))
+                fresh.addLast(Burst(report, request.token, request.lateMark, atElapsed, taken.epoch))
                 null
             }
         }
@@ -312,8 +313,14 @@ internal object OffReport {
     /** A report the power-off took: what it was armed with, when, and under which epoch. */
     private class Taken(val request: ArmRequest, val offAt: Long, val epoch: Long)
 
-    /** A power-off's own burst: its event, the bot armed at the take, the power-off on [monoClock]. */
-    private class Burst(val report: PendingReport, val token: String, val offElapsed: Long, val epoch: Long)
+    /** A power-off's own burst: its event, the bot and late mark armed at the take, the power-off on [monoClock]. */
+    private class Burst(
+        val report: PendingReport,
+        val token: String,
+        val lateMark: String,
+        val offElapsed: Long,
+        val epoch: Long,
+    )
 
     /** Caller holds [lock]: into the pending set unless there already, the oldest past the cap out. */
     private fun hold(report: PendingReport) {
@@ -381,35 +388,64 @@ internal object OffReport {
     /**
      * Under [lock], immediately before the sender is called: the epoch [taken] still holds, the
      * event is still pending (not delivered by the other path meanwhile) and its chat is the armed
-     * one. [burstToken] is the power-off's own bot; null = a pending pass, which sends with the bot
-     * armed now and gives way to a fresh power-off.
+     * one. [burst] is the power-off's own delivery (its bot, with [Burst.lateMark] for older
+     * pending reports ahead of it); null = a pending pass, which sends with the bot armed now and
+     * gives way to a fresh power-off.
      */
-    private fun gate(report: PendingReport, taken: Long, burstToken: String?): Gate = synchronized(lock) {
-        val burst = burstToken != null
+    private fun gate(report: PendingReport, taken: Long, burst: Burst? = null): Gate = synchronized(lock) {
         when {
-            !burst && fresh.isNotEmpty() -> Gate.Skip(DROP_YIELD, drop = false).also { passWanted = true }
-            epoch != taken -> Gate.Skip(epochReason, drop = burst)
+            burst == null && fresh.isNotEmpty() -> Gate.Skip(DROP_YIELD, drop = false).also { passWanted = true }
+            epoch != taken -> Gate.Skip(epochReason, drop = burst != null)
             !events.containsKey(report.key) -> Gate.Skip(DROP_GONE, drop = false)
             report.chatId != recipient -> Gate.Skip(DROP_CHAT, drop = true)
-            burstToken != null -> Gate.Go(burstToken, "")
+            burst != null -> Gate.Go(burst.token, if (report.key == burst.report.key) "" else burst.lateMark)
             else -> armed?.request?.let { Gate.Go(it.token, it.lateMark) } ?: Gate.Skip(DROP_UNARMED, drop = false)
         }
     }
 
     /**
-     * Sender thread: the burst, each attempt only past [gate]; the event goes once it was sent,
-     * refused, or its epoch moved on, and is left alone when the pending pass delivered it first.
+     * Sender thread: the burst, oldest pending reports first up to [burst]'s own report within the
+     * same power-off window; each attempt runs past [gate] so disarmed or already-delivered events
+     * leave without blocking the rest.
      */
     private fun sendAtPowerOff(burst: Burst) {
-        val report = burst.report
+        val onDisk = if (dropReason(burst.epoch) == null) pending.list() else emptyList()
+        val queue = synchronized(lock) {
+            if (epoch != burst.epoch) {
+                remember(
+                    OffReportOutcome(
+                        burst.report.id,
+                        OffReportState.FAILED,
+                        powerOffMs = burst.report.powerOffMs,
+                        rc = epochReason,
+                    ),
+                )
+                return
+            }
+            onDisk.forEach(::hold)
+            events.values
+                .filter { it.key != burst.report.key && it.powerOffMs <= burst.report.powerOffMs }
+                .sortedBy { it.powerOffMs } + burst.report
+        }
+        for (item in queue) if (!sendBurstItem(item, burst)) return
+        synchronized(lock) {
+            if (events.isEmpty()) {
+                passBackoffMs = 0L
+                passNotBefore = 0L
+            }
+        }
+    }
+
+    /** One item of a power-off burst; false stops the burst after a transient failure or deadline. */
+    private fun sendBurstItem(report: PendingReport, burst: Burst): Boolean {
         var gone = false
         val result = OffReportRetry.run(
             offAt = burst.offElapsed,
             clock = monoClock,
             sleep = sleep,
             attempt = { connectMs, readMs ->
-                when (val go = gate(report, burst.epoch, burst.token)) {
-                    is Gate.Go -> sender(go.token, report.chatId, report.text, connectMs, readMs)
+                when (val go = gate(report, burst.epoch, burst)) {
+                    is Gate.Go -> sender(go.token, report.chatId, withLateMark(report, go.lateMark), connectMs, readMs)
                     is Gate.Skip -> {
                         gone = go.reason == DROP_GONE
                         AttemptResult(go.reason, AttemptResult.Verdict.STOP)
@@ -420,7 +456,7 @@ internal object OffReport {
         )
         if (gone) {
             Log.i(TAG, "offreport: burst skipped id=${report.id} reason=$DROP_GONE")
-            return
+            return true
         }
         val outcome = OffReportOutcome(
             id = report.id,
@@ -430,7 +466,19 @@ internal object OffReport {
             attempts = result.attempts,
             rc = result.rc,
         )
-        synchronized(lock) { remember(outcome) }
+        synchronized(lock) {
+            remember(outcome)
+            if (!result.sent && !result.refused && report.key != burst.report.key) {
+                remember(
+                    OffReportOutcome(
+                        burst.report.id,
+                        OffReportState.FAILED,
+                        powerOffMs = burst.report.powerOffMs,
+                        rc = result.rc,
+                    ),
+                )
+            }
+        }
         when {
             result.sent -> forget(report)
             result.refused -> {
@@ -439,9 +487,33 @@ internal object OffReport {
             }
         }
         Log.i(TAG, "offreport: ${if (result.sent) "sent" else "failed"} id=${report.id} attempts=${result.attempts}")
-        if (result.sent) {
-            sendPoint(report, burst.token, burst.epoch, OffReportRetry.CONNECT_TIMEOUT_MS.toInt(), OffReportRetry.READ_TIMEOUT_MS.toInt())
+        if (result.sent) sendBurstPoint(report, burst)
+        return result.sent || result.refused
+    }
+
+    private fun sendBurstPoint(report: PendingReport, burst: Burst) {
+        if (report.key == burst.report.key) {
+            sendPoint(
+                report,
+                burst.token,
+                burst.epoch,
+                OffReportRetry.CONNECT_TIMEOUT_MS.toInt(),
+                OffReportRetry.READ_TIMEOUT_MS.toInt(),
+            )
+            return
         }
+        val left = burst.offElapsed + OffReportRetry.DEADLINE_MS - monoClock() - OffReportRetry.MIN_ATTEMPT_MS
+        if (left < OffReportRetry.MIN_ATTEMPT_MS) {
+            Log.i(TAG, "offreport: location skipped id=${report.id} reason=deadline")
+            return
+        }
+        sendPoint(
+            report,
+            burst.token,
+            burst.epoch,
+            minOf(OffReportRetry.CONNECT_TIMEOUT_MS, left).toInt(),
+            minOf(OffReportRetry.READ_TIMEOUT_MS, left).toInt(),
+        )
     }
 
     /**
@@ -470,7 +542,7 @@ internal object OffReport {
 
     /** One event of a pending pass taken under epoch [taken]; false ends the pass. */
     private fun deliverOne(report: PendingReport, taken: Long): Boolean {
-        val go = when (val gate = gate(report, taken, burstToken = null)) {
+        val go = when (val gate = gate(report, taken)) {
             is Gate.Go -> gate
             is Gate.Skip -> {
                 if (gate.drop) {

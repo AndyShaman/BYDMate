@@ -178,4 +178,20 @@ class OffReportPointTest {
         assertEquals(1, sent.size)
         assertTrue(points.isEmpty())
     }
+
+    @Test fun `an older report with a place sends its point before the fresh report`() {
+        answers = { noNet }
+        powerOff("a1")
+        push(2)
+        wall += 60_000L
+        arm("b1") // its pass meets no network: backoff
+        answers = { ok }
+        val order = mutableListOf<String>()
+        onSend = { order += "text" }
+        onPoint = { order += "point" }
+        push(0)
+        assertEquals(listOf("text", "point", "text", "point"), order)
+        assertEquals(2, points.size)
+        assertEquals(0, pending.count())
+    }
 }

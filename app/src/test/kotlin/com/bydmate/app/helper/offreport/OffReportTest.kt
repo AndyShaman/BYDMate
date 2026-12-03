@@ -690,18 +690,6 @@ class OffReportTest {
         assertTrue(pending.list().isEmpty())
     }
 
-    @Test fun `a fresh power-off goes out at once while an older report backs off`() {
-        answers = { noNet }
-        cycle("a1")
-        push(level, 2)
-        arm("b1") // its pass meets no network: backoff
-        val before = sent.size
-        answers = { ok }
-        push(level, 0)
-        assertEquals(listOf("<b>off at ${TelegramReportBuilder.formatTime(wall)}</b>"), sent.drop(before).map { it.text })
-        assertEquals(listOf("a1"), pending.list().map { it.id })
-    }
-
     @Test fun `a disarm that cannot delete a pending file is not confirmed`() {
         answers = { noNet }
         cycle("a1")
