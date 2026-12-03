@@ -202,4 +202,48 @@ class VoiceControllerLanguageTest {
             r.tts.speak("Адрес «Дом» не найден. Добавь Место «Дом» в BYDMate или сохрани точку «Дом» в навигаторе")
         }
     }
+
+    @Test fun `english offline command done shows English overlay without Russian prefix`() {
+        val r = rig(diParsData(soc = 72), language = VoiceLanguage.EN)
+        r.say("close the sunroof")
+        awaitTrue { r.shown.get() == VoiceOverlayText.done(VoiceLanguage.EN, "close the sunroof") }
+    }
+
+    @Test fun `spanish offline command done and question answer show Spanish overlay`() {
+        val r = rig(diParsData(soc = 72), language = VoiceLanguage.ES)
+        r.say("cierra el techo")
+        awaitTrue { r.shown.get() == VoiceOverlayText.done(VoiceLanguage.ES, "cierra el techo") }
+
+        val q = rig(diParsData(soc = 72), language = VoiceLanguage.ES)
+        q.say("cuál es la carga")
+        awaitTrue { q.shown.get() == "La batería está al 72 por ciento." }
+    }
+
+    @Test fun `english open navigator missing shows localized overlay without Cyrillic`() {
+        val (r, _) = navRig(VoiceLanguage.EN, navigatorInstalled = false)
+        r.say("open the navigator")
+        awaitTrue {
+            r.shown.get() == VoiceOverlayText.refused(
+                VoiceLanguage.EN,
+                "open the navigator",
+                VoiceOverlayText.noNavigator(VoiceLanguage.EN),
+            )
+        }
+    }
+
+    @Test fun `german agent not configured error shows German overlay without Russian text`() {
+        val r = rig(
+            diParsData(soc = 72),
+            language = VoiceLanguage.DE,
+            agentResult = AgentResult.Error(AgentOrchestrator.NOT_CONFIGURED_TEXT),
+        )
+        r.say("hallo")
+        awaitTrue {
+            r.shown.get() == VoiceOverlayText.refused(
+                VoiceLanguage.DE,
+                "hallo",
+                VoiceOverlayText.agentNotConfigured(VoiceLanguage.DE),
+            )
+        }
+    }
 }
