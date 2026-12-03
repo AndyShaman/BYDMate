@@ -2630,4 +2630,40 @@
     <string name="settings_lang_action_download">Pobierz</string>
     <string name="settings_lang_ready">Wszystko gotowe dla tego języka</string>
     <string name="settings_agent_locked_desc">Dla tego języka asystent działa tylko z internetem</string>
+
+    <!-- Setup presets (bydmate_setup_*.json) -->
+    <string name="settings_preset_header">Preset ustawień</string>
+    <string name="settings_preset_save_title">Zapisz preset</string>
+    <string name="settings_preset_save_desc">Plik bydmate_setup_*.json w Pobranych: tylko ustawienia, bez kluczy, miejsc i przejazdów</string>
+    <string name="settings_preset_apply_title">Zastosuj preset</string>
+    <string name="settings_preset_apply_desc">Wybierz plik bydmate_setup_*.json z Pobranych i sprawdź zmiany przed zastosowaniem</string>
+    <string name="settings_preset_apply_button">Wybierz plik</string>
+    <string name="settings_preset_applied">Zastosowano preset: zaktualizowano ustawień — %1$d</string>
+    <string name="settings_preset_name_title">Zapisz preset</string>
+    <string name="settings_preset_name_label">Nazwa presetu</string>
+    <string name="settings_preset_save_note">Plik zawiera wyłącznie ustawienia aplikacji. Klucze API, tokeny, miejsca, taryfy i historia przejazdów nie są eksportowane.</string>
+    <string name="settings_preset_saved_title">Zapisano preset</string>
+    <string name="settings_preset_saved_file">Zapisano w Pobranych: %1$s</string>
+    <string name="settings_preset_pick_title">Wybierz preset</string>
+    <string name="settings_preset_pick_empty">Brak plików bydmate_setup_*.json w folderze Pobrane</string>
+    <string name="settings_preset_error_too_large">Plik jest za duży: preset ustawień nie może przekraczać 64 KB</string>
+    <string name="settings_preset_error_invalid">Nie udało się wczytać presetu: plik jest uszkodzony lub ma nieprawidłowy format</string>
+    <string name="settings_preset_error_newer_version">Ten preset utworzono w nowszej wersji BYDMate. Zaktualizuj aplikację</string>
+    <string name="settings_preset_preview_title_fallback">Zastosuj preset</string>
+    <string name="settings_preset_preview_summary">Zmieni się ustawień: %1$d (bez zmian: %2$d)</string>
+    <string name="settings_preset_preview_nothing">Wszystkie ustawienia z tego presetu już zgadzają się z obecnymi lub zostały pominięte.</string>
+    <string name="settings_preset_preview_warnings_title">Zwróć uwagę</string>
+    <string name="settings_preset_preview_apply_button">Zastosuj</string>
+    <string name="settings_preset_field_split_narrow_side">Strona wąskiej części (1/3)</string>
+    <string name="settings_preset_field_agent_gender">Płeć głosu</string>
+    <string name="settings_preset_warn_missing_package">„%1$s”: aplikacja %2$s nie jest zainstalowana — pominięto</string>
+    <string name="settings_preset_warn_incompatible">„%1$s”: wartość jest niezgodna z bieżącymi ustawieniami — pominięto</string>
+    <string name="settings_preset_warn_overlay_permission">Pominięto włączenie widżetu: brak uprawnienia do wyświetlania nad innymi oknami</string>
+    <string name="settings_preset_warn_adb_restore_unsupported">Przywracanie ADB po restarcie nie jest obsługiwane w tej wersji Androida — pominięto</string>
+    <string name="settings_preset_warn_direct_projection_forced">Tryb projekcji na zegary jest stały w tym samochodzie — pominięto</string>
+    <string name="settings_preset_warn_reboot_required">Dla części ustawień projekcji lub podziału ekranu może być wymagany restart multimediów</string>
+    <string name="settings_preset_warn_voice_lang_agent_and_voice">Język asystenta „%1$s” przełączy tryb agenta i dobierze odpowiedni głos</string>
+    <string name="settings_preset_warn_voice_lang_agent">Język asystenta „%1$s” zmieni tryb pracy agenta głosowego</string>
+    <string name="settings_preset_warn_voice_lang_voice">Język asystenta „%1$s” dobierze odpowiedni głos lektora</string>
+    <string name="settings_preset_warn_unknown_keys">Pominięto nieznanych parametrów: %1$d (prawdopodobnie z innej wersji aplikacji)</string>
 </resources>

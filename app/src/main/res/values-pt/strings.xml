@@ -2481,4 +2481,40 @@
     <string name="settings_lang_action_download">Transferir</string>
     <string name="settings_lang_ready">Tudo pronto para este idioma</string>
     <string name="settings_agent_locked_desc">Para este idioma o assistente funciona apenas com internet</string>
+
+    <!-- Setup presets (bydmate_setup_*.json) -->
+    <string name="settings_preset_header">Predefinição de definições</string>
+    <string name="settings_preset_save_title">Guardar predefinição</string>
+    <string name="settings_preset_save_desc">Ficheiro bydmate_setup_*.json em Transferências: apenas definições, sem chaves, locais ou viagens</string>
+    <string name="settings_preset_apply_title">Aplicar predefinição</string>
+    <string name="settings_preset_apply_desc">Escolha um ficheiro bydmate_setup_*.json em Transferências e reveja as alterações antes de aplicar</string>
+    <string name="settings_preset_apply_button">Escolher ficheiro</string>
+    <string name="settings_preset_applied">Predefinição aplicada: %1$d definições atualizadas</string>
+    <string name="settings_preset_name_title">Guardar predefinição</string>
+    <string name="settings_preset_name_label">Nome da predefinição</string>
+    <string name="settings_preset_save_note">Apenas as definições da aplicação são incluídas. Chaves API, tokens, locais, tarifas e histórico de viagens nunca são exportados.</string>
+    <string name="settings_preset_saved_title">Predefinição guardada</string>
+    <string name="settings_preset_saved_file">Guardado em Transferências: %1$s</string>
+    <string name="settings_preset_pick_title">Escolher predefinição</string>
+    <string name="settings_preset_pick_empty">Nenhum ficheiro bydmate_setup_*.json encontrado em Transferências</string>
+    <string name="settings_preset_error_too_large">Ficheiro demasiado grande: uma predefinição não pode exceder 64 KB</string>
+    <string name="settings_preset_error_invalid">Não foi possível ler a predefinição: o ficheiro está corrompido ou tem formato inválido</string>
+    <string name="settings_preset_error_newer_version">Esta predefinição foi criada numa versão mais recente do BYDMate. Atualize a aplicação</string>
+    <string name="settings_preset_preview_title_fallback">Aplicar predefinição</string>
+    <string name="settings_preset_preview_summary">Definições a alterar: %1$d (sem alterações: %2$d)</string>
+    <string name="settings_preset_preview_nothing">Todas as definições desta predefinição já correspondem às atuais ou foram ignoradas.</string>
+    <string name="settings_preset_preview_warnings_title">Atenção</string>
+    <string name="settings_preset_preview_apply_button">Aplicar</string>
+    <string name="settings_preset_field_split_narrow_side">Lado do painel estreito (1/3)</string>
+    <string name="settings_preset_field_agent_gender">Género da voz</string>
+    <string name="settings_preset_warn_missing_package">«%1$s»: a app %2$s não está instalada — ignorado</string>
+    <string name="settings_preset_warn_incompatible">«%1$s»: valor incompatível com as definições atuais — ignorado</string>
+    <string name="settings_preset_warn_overlay_permission">Ativação do widget ignorada: falta permissão para sobrepor outras janelas</string>
+    <string name="settings_preset_warn_adb_restore_unsupported">O restauro de ADB após reinício não é suportado nesta versão do Android — ignorado</string>
+    <string name="settings_preset_warn_direct_projection_forced">O modo de projeção no painel é fixo neste carro — ignorado</string>
+    <string name="settings_preset_warn_reboot_required">Pode ser necessário reiniciar o sistema multimédia para algumas alterações de projeção ou ecrã dividido</string>
+    <string name="settings_preset_warn_voice_lang_agent_and_voice">O idioma do assistente «%1$s» irá alternar o modo do agente e escolher uma voz adequada</string>
+    <string name="settings_preset_warn_voice_lang_agent">O idioma do assistente «%1$s» irá alterar o modo do agente de voz</string>
+    <string name="settings_preset_warn_voice_lang_voice">O idioma do assistente «%1$s» irá escolher uma voz adequada</string>
+    <string name="settings_preset_warn_unknown_keys">Parâmetros desconhecidos ignorados: %1$d (possivelmente de outra versão da app)</string>
 </resources>

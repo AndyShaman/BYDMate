@@ -2630,4 +2630,40 @@
     <string name="settings_lang_action_download">Спампаваць</string>
     <string name="settings_lang_ready">Усё гатова для гэтай мовы</string>
     <string name="settings_agent_locked_desc">Для гэтай мовы памочнік працуе толькі з інтэрнэтам</string>
+
+    <!-- Setup presets (bydmate_setup_*.json) -->
+    <string name="settings_preset_header">Прэсет налад</string>
+    <string name="settings_preset_save_title">Захаваць прэсет</string>
+    <string name="settings_preset_save_desc">Файл bydmate_setup_*.json у Спампоўках: толькі налады, без ключоў, месцаў і паездак</string>
+    <string name="settings_preset_apply_title">Ужыць прэсет</string>
+    <string name="settings_preset_apply_desc">Абярыце файл bydmate_setup_*.json са Спамповак і праверце змены перад ужываннем</string>
+    <string name="settings_preset_apply_button">Выбраць файл</string>
+    <string name="settings_preset_applied">Прэсет ужыты: абноўлена налад — %1$d</string>
+    <string name="settings_preset_name_title">Захаваць прэсет</string>
+    <string name="settings_preset_name_label">Назва прэсета</string>
+    <string name="settings_preset_save_note">У файл трапяць толькі налады праграмы. API-ключы, токены, месцы, тарыфы і гісторыя паездак не ўключаюцца.</string>
+    <string name="settings_preset_saved_title">Прэсет захаваны</string>
+    <string name="settings_preset_saved_file">Файл захаваны ў Спампоўках: %1$s</string>
+    <string name="settings_preset_pick_title">Абярыце прэсет</string>
+    <string name="settings_preset_pick_empty">У папцы Спампоўкі няма файлаў bydmate_setup_*.json</string>
+    <string name="settings_preset_error_too_large">Файл занадта вялікі: прэсет налад не можа перавышаць 64 КБ</string>
+    <string name="settings_preset_error_invalid">Не ўдалося прачытаць прэсет: файл пашкоджаны або мае няправільны фармат</string>
+    <string name="settings_preset_error_newer_version">Гэты прэсет створаны ў больш новай версіі BYDMate. Абнавіце праграму</string>
+    <string name="settings_preset_preview_title_fallback">Ужыць прэсет</string>
+    <string name="settings_preset_preview_summary">Зменіцца налад: %1$d (без змен: %2$d)</string>
+    <string name="settings_preset_preview_nothing">Усе налады з гэтага прэсета ўжо супадаюць з бягучымі або прапушчаны.</string>
+    <string name="settings_preset_preview_warnings_title">Звярніце ўвагу</string>
+    <string name="settings_preset_preview_apply_button">Ужыць</string>
+    <string name="settings_preset_field_split_narrow_side">Бок вузкай часткі (1/3)</string>
+    <string name="settings_preset_field_agent_gender">Пол голасу</string>
+    <string name="settings_preset_warn_missing_package">«%1$s»: праграма %2$s не ўсталявана — прапушчана</string>
+    <string name="settings_preset_warn_incompatible">«%1$s»: значэнне несумяшчальнае з бягучымі наладамі — прапушчана</string>
+    <string name="settings_preset_warn_overlay_permission">Уключэнне віджэта прапушчана: няма дазволу на адлюстраванне паверх іншых вокнаў</string>
+    <string name="settings_preset_warn_adb_restore_unsupported">Аднаўленне ADB пасля перазагрузкі недаступна на гэтай версіі Android — прапушчана</string>
+    <string name="settings_preset_warn_direct_projection_forced">Рэжым вываду на прыборку зафіксаваны на гэтай машыне — прапушчана</string>
+    <string name="settings_preset_warn_reboot_required">Для часткі налад праекцыі або падзелу экрана можа спатрэбіцца перазагрузка мультымедыя</string>
+    <string name="settings_preset_warn_voice_lang_agent_and_voice">Мова памочніка «%1$s» пераключыць рэжым агента і падбярэ прыдатны голас</string>
+    <string name="settings_preset_warn_voice_lang_agent">Мова памочніка «%1$s» зменіць рэжым працы галасавога агента</string>
+    <string name="settings_preset_warn_voice_lang_voice">Мова памочніка «%1$s» падбярэ прыдатны голас агучкі</string>
+    <string name="settings_preset_warn_unknown_keys">Прапушчана незнаёмых параметраў: %1$d (магчыма, з іншай версіі праграмы)</string>
 </resources>

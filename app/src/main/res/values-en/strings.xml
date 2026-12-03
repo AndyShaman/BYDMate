@@ -2478,4 +2478,40 @@
     <string name="settings_lang_action_download">Download</string>
     <string name="settings_lang_ready">Everything is ready for this language</string>
     <string name="settings_agent_locked_desc">For this language the assistant works online only</string>
+
+    <!-- Setup presets (bydmate_setup_*.json) -->
+    <string name="settings_preset_header">Settings preset</string>
+    <string name="settings_preset_save_title">Save preset</string>
+    <string name="settings_preset_save_desc">bydmate_setup_*.json file in Downloads: settings only, no keys, places, or trips</string>
+    <string name="settings_preset_apply_title">Apply preset</string>
+    <string name="settings_preset_apply_desc">Pick a bydmate_setup_*.json file from Downloads and review changes before applying</string>
+    <string name="settings_preset_apply_button">Choose file</string>
+    <string name="settings_preset_applied">Preset applied: %1$d settings updated</string>
+    <string name="settings_preset_name_title">Save preset</string>
+    <string name="settings_preset_name_label">Preset name</string>
+    <string name="settings_preset_save_note">Only app settings are included. API keys, tokens, places, tariffs, and trip history are never exported.</string>
+    <string name="settings_preset_saved_title">Preset saved</string>
+    <string name="settings_preset_saved_file">Saved to Downloads: %1$s</string>
+    <string name="settings_preset_pick_title">Choose preset</string>
+    <string name="settings_preset_pick_empty">No bydmate_setup_*.json files found in Downloads</string>
+    <string name="settings_preset_error_too_large">File is too large: a settings preset cannot exceed 64 KB</string>
+    <string name="settings_preset_error_invalid">Could not read preset: file is corrupted or has an invalid format</string>
+    <string name="settings_preset_error_newer_version">This preset was created in a newer version of BYDMate. Please update the app</string>
+    <string name="settings_preset_preview_title_fallback">Apply preset</string>
+    <string name="settings_preset_preview_summary">Settings to change: %1$d (unchanged: %2$d)</string>
+    <string name="settings_preset_preview_nothing">All settings in this preset already match your current configuration or were skipped.</string>
+    <string name="settings_preset_preview_warnings_title">Please note</string>
+    <string name="settings_preset_preview_apply_button">Apply</string>
+    <string name="settings_preset_field_split_narrow_side">Narrow pane side (1/3)</string>
+    <string name="settings_preset_field_agent_gender">Voice gender</string>
+    <string name="settings_preset_warn_missing_package">\"%1$s\": app %2$s is not installed — skipped</string>
+    <string name="settings_preset_warn_incompatible">\"%1$s\": value is incompatible with current settings — skipped</string>
+    <string name="settings_preset_warn_overlay_permission">Enabling the floating widget was skipped: overlay permission is not granted</string>
+    <string name="settings_preset_warn_adb_restore_unsupported">ADB restore after reboot is not supported on this Android version — skipped</string>
+    <string name="settings_preset_warn_direct_projection_forced">Cluster projection mode is fixed on this car — skipped</string>
+    <string name="settings_preset_warn_reboot_required">A head-unit reboot may be required for some projection or split-screen changes</string>
+    <string name="settings_preset_warn_voice_lang_agent_and_voice">Assistant language \"%1$s\" will toggle the voice agent mode and select a matching voice</string>
+    <string name="settings_preset_warn_voice_lang_agent">Assistant language \"%1$s\" will change the voice agent mode</string>
+    <string name="settings_preset_warn_voice_lang_voice">Assistant language \"%1$s\" will select a matching TTS voice</string>
+    <string name="settings_preset_warn_unknown_keys">Skipped unknown parameters: %1$d (possibly from another app version)</string>
 </resources>

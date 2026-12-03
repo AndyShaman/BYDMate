@@ -16,6 +16,7 @@ import com.bydmate.app.agent.AgentResult
 import com.bydmate.app.agent.CheckStatus
 import com.bydmate.app.agent.LlmConnectionCheck
 import com.bydmate.app.agent.LlmConnectionResolver
+import com.bydmate.app.cluster.ClusterEntryPoint
 import com.bydmate.app.data.backup.AutoBackupPeriod
 import com.bydmate.app.data.backup.AutoBackupRunner
 import com.bydmate.app.data.backup.AutoBackupScheduler
@@ -26,6 +27,12 @@ import com.bydmate.app.data.backup.TelegramBackupSink
 import com.bydmate.app.data.backup.TelegramChat
 import com.bydmate.app.data.backup.TelegramError
 import com.bydmate.app.data.backup.TelegramSinkException
+import com.bydmate.app.data.setup.AndroidSetupPresetRuntime
+import com.bydmate.app.data.setup.SetupPresetApplier
+import com.bydmate.app.data.setup.SetupPresetCodec
+import com.bydmate.app.data.setup.SetupPresetFiles
+import com.bydmate.app.data.setup.SetupPresetParseResult
+import com.bydmate.app.data.setup.SetupPreview
 import com.bydmate.app.data.telegram.ReportField
 import com.bydmate.app.data.local.HistoryImporter
 import com.bydmate.app.data.local.LocalePreferences
@@ -51,6 +58,7 @@ import com.bydmate.app.util.AppStrings
 import com.bydmate.app.util.appLocalizedContext
 import com.bydmate.app.R
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -203,6 +211,14 @@ data class SettingsUiState(
     val savedBackup: SavedBackup? = null,
     /** Parts the manual save offers checked: the last choice (#238). */
     val manualBackupParts: Set<BackupPart> = BackupPart.DEFAULT,
+    // Setup presets (bydmate_setup_*.json)
+    val presetStatus: String? = null,
+    val presetInProgress: Boolean = false,
+    val savedPresetFile: File? = null,
+    val presetCandidates: List<File>? = null,
+    val presetPickError: String? = null,
+    val presetPreview: SetupPreview? = null,
+    val presetApplyEpoch: Int = 0,
     // Automatic backup (#237)
     val autoBackupPeriod: AutoBackupPeriod = AutoBackupPeriod.OFF,
     val autoBackupParts: Set<BackupPart> = BackupPart.DEFAULT,
@@ -2142,6 +2158,180 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
 
     fun dismissExportedBackup() {
         _uiState.update { it.copy(savedBackup = null) }
+    }
+
+    // -------------------------------------------------------------------------
+    // Setup presets (bydmate_setup_*.json)
+    // -------------------------------------------------------------------------
+
+    private var presetScanJob: Job? = null
+
+    // Test seams: tests swap applier/directory so export, scan, preview, and apply stay hermetic.
+    internal var presetApplierFactory: (() -> SetupPresetApplier)? = null
+    internal var presetDownloadDir: File =
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+
+    private fun createPresetApplier(): SetupPresetApplier {
+        presetApplierFactory?.let { return it() }
+        val entryPoint = EntryPointAccessors.fromApplication(appContext, ClusterEntryPoint::class.java)
+        return SetupPresetApplier(
+            AndroidSetupPresetRuntime(
+                context = appContext,
+                settingsRepository = settingsRepository,
+                localePreferences = localePreferences,
+                hudController = entryPoint.hudController(),
+                splitPreferences = splitPreferences,
+                adbRestoreManager = entryPoint.adbRestoreManager(),
+                helperClient = helperClient,
+                helperBootstrap = helperBootstrap,
+                ttsEngine = ttsEngine,
+                onAppLanguageChanged = { lang -> _appLanguage.value = lang },
+                onFontScaleChanged = { scale -> _fontScale.value = scale },
+                onVoiceLanguageChanged = { code -> setVoiceLanguage(code) },
+                onAgentGenderChanged = { gender -> setAgentGender(gender) },
+            ),
+        )
+    }
+
+    fun saveSetupPreset(name: String) {
+        if (_uiState.value.presetInProgress) return
+        _uiState.update { it.copy(presetInProgress = true, presetStatus = null) }
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                val preset = createPresetApplier().exportCurrent(name.trim())
+                val file = SetupPresetFiles.writeTo(presetDownloadDir, preset, getVersion())
+                _uiState.update { it.copy(savedPresetFile = file, presetInProgress = false) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        presetStatus = appStrings.get(R.string.settings_error_with_message, e.message ?: "?"),
+                        presetInProgress = false,
+                    )
+                }
+            }
+        }
+    }
+
+    fun shareExportedPreset() {
+        val file = _uiState.value.savedPresetFile ?: return
+        _uiState.update { it.copy(savedPresetFile = null) }
+        try {
+            shareFile(file, "application/json")
+        } catch (e: Exception) {
+            _uiState.update {
+                it.copy(presetStatus = appStrings.get(R.string.settings_error_with_message, e.message ?: "?"))
+            }
+        }
+    }
+
+    fun dismissExportedPreset() {
+        _uiState.update { it.copy(savedPresetFile = null) }
+    }
+
+    fun openPresetPicker() {
+        if (presetScanJob?.isActive == true) return
+        presetScanJob = viewModelScope.launch(ioDispatcher) {
+            val files = SetupPresetFiles.listPresetFiles(presetDownloadDir)
+            ensureActive()
+            _uiState.update { it.copy(presetCandidates = files, presetPickError = null) }
+        }
+    }
+
+    fun closePresetPicker() {
+        presetScanJob?.cancel()
+        _uiState.update { it.copy(presetCandidates = null, presetPickError = null) }
+    }
+
+    fun pickPresetFile(file: File) {
+        viewModelScope.launch(ioDispatcher) {
+            val text = try {
+                SetupPresetFiles.readLimited(file)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(presetPickError = appStrings.get(R.string.settings_error_with_message, e.message ?: "?"))
+                }
+                return@launch
+            }
+            if (text == null) {
+                _uiState.update {
+                    it.copy(presetPickError = appStrings.get(R.string.settings_preset_error_too_large))
+                }
+                return@launch
+            }
+            handlePresetText(text)
+        }
+    }
+
+    private suspend fun handlePresetText(text: String) {
+        when (val parsed = SetupPresetCodec.parse(text)) {
+            SetupPresetParseResult.Invalid -> {
+                _uiState.update {
+                    it.copy(presetPickError = appStrings.get(R.string.settings_preset_error_invalid))
+                }
+            }
+            SetupPresetParseResult.NewerVersion -> {
+                _uiState.update {
+                    it.copy(presetPickError = appStrings.get(R.string.settings_preset_error_newer_version))
+                }
+            }
+            is SetupPresetParseResult.Ok -> {
+                val preview = try {
+                    createPresetApplier().preview(parsed.preset)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _uiState.update {
+                        it.copy(
+                            presetPickError = appStrings.get(
+                                R.string.settings_error_with_message,
+                                e.message ?: "?",
+                            ),
+                        )
+                    }
+                    return
+                }
+                _uiState.update {
+                    it.copy(presetCandidates = null, presetPickError = null, presetPreview = preview)
+                }
+            }
+        }
+    }
+
+    fun dismissPresetPreview() {
+        _uiState.update { it.copy(presetPreview = null) }
+    }
+
+    fun applySetupPreset() {
+        if (_uiState.value.presetInProgress) return
+        val preview = _uiState.value.presetPreview ?: return
+        _uiState.update { it.copy(presetPreview = null, presetInProgress = true, presetStatus = null) }
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                val applied = createPresetApplier().apply(preview)
+                loadSettings()
+                _uiState.update {
+                    it.copy(
+                        autoCheckUpdates = UpdateChecker.isAutoCheckEnabled(appContext),
+                        presetInProgress = false,
+                        presetApplyEpoch = it.presetApplyEpoch + 1,
+                        presetStatus = appStrings.get(R.string.settings_preset_applied, applied),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        presetInProgress = false,
+                        presetStatus = appStrings.get(R.string.settings_error_with_message, e.message ?: "?"),
+                    )
+                }
+            }
+        }
     }
 
     /** Standard ACTION_SEND share sheet for a file in Download (or the app's external files). */
