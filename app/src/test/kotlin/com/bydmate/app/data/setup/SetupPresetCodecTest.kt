@@ -13,6 +13,7 @@ import org.junit.Test
 
 class SetupPresetCodecTest {
 
+    @Suppress("LongMethod") // flat fixture table covering all 60 allowlisted setup fields
     private fun full60Values(): Map<SetupField, SetupValue> = mapOf(
         SetupField.APP_LANGUAGE to SetupValue.Str("ru"),
         SetupField.APP_FONT_SCALE to SetupValue.FloatVal(1.15f),
@@ -599,7 +600,7 @@ class SetupPresetCodecTest {
         assertFalse(SetupWarning.RebootMayBeRequired in platformizedPreview.warnings)
     }
 
-    @Test fun `preview skips partial consumption_good when >= current consumption_bad`() {
+    @Test fun `preview skips partial consumption_good when at least current consumption_bad`() {
         val preset = SetupPreset("Bat", mapOf(SetupField.BATTERY_CONSUMPTION_GOOD to SetupValue.FloatVal(35f)))
         val current = mapOf(
             SetupField.BATTERY_CONSUMPTION_GOOD to SetupValue.FloatVal(20f),

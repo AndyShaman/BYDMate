@@ -15,8 +15,8 @@ class SetupPresetApplierTest {
     private class FakeSetupPresetRuntime(
         var snapshot: Map<SetupField, SetupValue> = emptyMap(),
         var env: SetupEnvironment = SetupEnvironment(),
-        var splitEnabled: Boolean = false,
-        var splitNativeMode: Boolean = false,
+        private var splitEnabled: Boolean = false,
+        private var splitNativeMode: Boolean = false,
         var platformizedSplit: Boolean = false,
     ) : SetupPresetRuntime {
 
