@@ -3,11 +3,13 @@ package com.bydmate.app.data.setup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 
 class SetupPresetFilesTest {
 
@@ -116,5 +118,21 @@ class SetupPresetFilesTest {
             listOf(tgPreset.absolutePath, sharedPreset.absolutePath, rootPreset.absolutePath),
             listed.map { it.absolutePath },
         )
+    }
+
+    @Test fun `writeTo rejects serialized preset exceeding MAX_FILE_BYTES without leaving a file behind`() {
+        val dir = tmp.newFolder("Oversized")
+        val longSegment = "a".repeat(1200)
+        val packages = (1..64).map { "com.example.$longSegment.p$it" }
+        val preset = SetupPreset(
+            name = "Oversized",
+            values = mapOf(SetupField.WIDGET_HIDE_IN_APPS to SetupValue.StrList(packages)),
+        )
+        assertTrue(SetupPresetCodec.exportJson(preset, "4.6.0").toByteArray(Charsets.UTF_8).size > SetupPresetFiles.MAX_FILE_BYTES)
+
+        assertThrows(IOException::class.java) {
+            SetupPresetFiles.writeTo(dir, preset, "4.6.0")
+        }
+        assertTrue(dir.listFiles().orEmpty().isEmpty())
     }
 }

@@ -27,6 +27,7 @@ class SetupPresetApplierTest {
         val blindSpotPrefsCalls: MutableList<Map<SetupField, SetupValue>> = mutableListOf()
         val splitMenuPairCalls: MutableList<SplitPair> = mutableListOf()
         val syncSplitFreeformCalls: MutableList<Pair<Boolean, Boolean>> = mutableListOf()
+        val syncSplitFreeformForceCalls: MutableList<Boolean> = mutableListOf()
         val voicePrefsCalls: MutableList<Map<String, Any>> = mutableListOf()
         var readSnapshotCount: Int = 0
 
@@ -42,7 +43,7 @@ class SetupPresetApplierTest {
             roomSettingsCalls.add(values)
         }
 
-        override fun applyAppLanguage(lang: String) {
+        override suspend fun applyAppLanguage(lang: String) {
             events.add("applyAppLanguage:$lang")
         }
 
@@ -82,7 +83,7 @@ class SetupPresetApplierTest {
             widgetPrefsCalls.add(mutations to leftTapLabel)
         }
 
-        override fun setWidgetAttached(enabled: Boolean) {
+        override suspend fun setWidgetAttached(enabled: Boolean) {
             events.add("setWidgetAttached:$enabled")
         }
 
@@ -125,9 +126,10 @@ class SetupPresetApplierTest {
             events.add("setSplitEnabled:$enabled")
         }
 
-        override fun syncSplitFreeformFlag(wasInUse: Boolean, nowInUse: Boolean) {
-            events.add("syncSplitFreeformFlag:$wasInUse->$nowInUse")
+        override fun syncSplitFreeformFlag(wasInUse: Boolean, nowInUse: Boolean, forceDisable: Boolean) {
+            events.add("syncSplitFreeformFlag:$wasInUse->$nowInUse:$forceDisable")
             syncSplitFreeformCalls.add(wasInUse to nowInUse)
+            syncSplitFreeformForceCalls.add(forceDisable)
         }
 
         override fun setAdbRestoreEnabled(enabled: Boolean) {
@@ -139,11 +141,11 @@ class SetupPresetApplierTest {
             voicePrefsCalls.add(mutations)
         }
 
-        override fun applyVoiceLanguage(code: String) {
+        override suspend fun applyVoiceLanguage(code: String) {
             events.add("applyVoiceLanguage:$code")
         }
 
-        override fun applyAgentGender(gender: String) {
+        override suspend fun applyAgentGender(gender: String) {
             events.add("applyAgentGender:$gender")
         }
 
@@ -396,5 +398,41 @@ class SetupPresetApplierTest {
         val applied = applier.apply(preview)
         assertEquals(0, applied)
         assertTrue(runtime.events.isEmpty())
+    }
+
+    @Test fun `switching split from freeform to native while keeping split enabled calls syncSplitFreeformFlag with forceDisable false`() = runTest {
+        val rtNative = FakeSetupPresetRuntime(
+            snapshot = mapOf(
+                SetupField.SPLIT_ENABLED to SetupValue.Bool(true),
+                SetupField.SPLIT_NATIVE_MODE to SetupValue.Bool(false),
+            ),
+            splitEnabled = true,
+            splitNativeMode = false,
+        )
+        val applierNative = SetupPresetApplier(rtNative)
+        applierNative.apply(
+            applierNative.preview(
+                SetupPreset("Native", mapOf(SetupField.SPLIT_NATIVE_MODE to SetupValue.Bool(true))),
+            ),
+        )
+        assertEquals(listOf(true to false), rtNative.syncSplitFreeformCalls)
+        assertEquals(listOf(false), rtNative.syncSplitFreeformForceCalls)
+
+        val rtOff = FakeSetupPresetRuntime(
+            snapshot = mapOf(
+                SetupField.SPLIT_ENABLED to SetupValue.Bool(true),
+                SetupField.SPLIT_NATIVE_MODE to SetupValue.Bool(false),
+            ),
+            splitEnabled = true,
+            splitNativeMode = false,
+        )
+        val applierOff = SetupPresetApplier(rtOff)
+        applierOff.apply(
+            applierOff.preview(
+                SetupPreset("SplitOff", mapOf(SetupField.SPLIT_ENABLED to SetupValue.Bool(false))),
+            ),
+        )
+        assertEquals(listOf(true to false), rtOff.syncSplitFreeformCalls)
+        assertEquals(listOf(true), rtOff.syncSplitFreeformForceCalls)
     }
 }

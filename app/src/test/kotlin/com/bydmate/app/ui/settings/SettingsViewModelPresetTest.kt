@@ -5,11 +5,14 @@ import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.agent.LlmConnectionCheck
 import com.bydmate.app.agent.LlmConnectionResolver
 import com.bydmate.app.data.autoservice.AdbVerdictMonitor
+import com.bydmate.app.data.backup.BackupManager
+import com.bydmate.app.data.backup.BackupPart
 import com.bydmate.app.data.local.LocalePreferences
 import com.bydmate.app.data.local.dao.FakeSettingsDao
 import com.bydmate.app.data.nativestack.VehicleKindMonitor
 import com.bydmate.app.data.remote.OpenRouterClient
 import com.bydmate.app.data.repository.SettingsRepository
+import com.bydmate.app.data.setup.AndroidSetupPresetRuntime
 import com.bydmate.app.data.setup.SetupEnvironment
 import com.bydmate.app.data.setup.SetupField
 import com.bydmate.app.data.setup.SetupPreset
@@ -27,9 +30,12 @@ import com.bydmate.app.service.UpdateChecker
 import com.bydmate.app.split.SplitPair
 import com.bydmate.app.util.AppStrings
 import com.bydmate.app.voice.RuStressMarker
+import com.bydmate.app.voice.VoiceLanguage
 import com.bydmate.app.voice.VoiceModelDownloads
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -86,14 +92,21 @@ class SettingsViewModelPresetTest {
     ) : SetupPresetRuntime {
         val events: MutableList<String> = mutableListOf()
         val roomSettingsCalls: MutableList<Map<String, String>> = mutableListOf()
+        var readSnapshotGate: CompletableDeferred<Unit>? = null
+        var writeRoomSettingsGate: CompletableDeferred<Unit>? = null
+        var setWidgetAttachedError: Throwable? = null
 
-        override suspend fun readSnapshot(): Map<SetupField, SetupValue> = snapshot
+        override suspend fun readSnapshot(): Map<SetupField, SetupValue> {
+            readSnapshotGate?.await()
+            return snapshot
+        }
         override fun readEnvironment(): SetupEnvironment = env
         override suspend fun writeRoomSettings(values: Map<String, String>) {
             events.add("writeRoomSettings")
             roomSettingsCalls.add(values)
+            writeRoomSettingsGate?.await()
         }
-        override fun applyAppLanguage(lang: String) { events.add("applyAppLanguage:$lang") }
+        override suspend fun applyAppLanguage(lang: String) { events.add("applyAppLanguage:$lang") }
         override fun applyFontScale(scale: Float) { events.add("applyFontScale:$scale") }
         override fun applyAutoCheckUpdates(enabled: Boolean) { events.add("applyAutoCheckUpdates:$enabled") }
         override fun writeClusterPrefs(mutations: Map<String, Any>) { events.add("writeClusterPrefs") }
@@ -107,7 +120,10 @@ class SettingsViewModelPresetTest {
         override fun writeWidgetPrefs(mutations: Map<SetupField, SetupValue>, leftTapLabel: String?) {
             events.add("writeWidgetPrefs")
         }
-        override fun setWidgetAttached(enabled: Boolean) { events.add("setWidgetAttached:$enabled") }
+        override suspend fun setWidgetAttached(enabled: Boolean) {
+            events.add("setWidgetAttached:$enabled")
+            setWidgetAttachedError?.let { throw it }
+        }
         override fun setHudSpeedSign(enabled: Boolean) { events.add("setHudSpeedSign:$enabled") }
         override fun setHudMode(mode: Int) { events.add("setHudMode:$mode") }
         override fun setHudEnabled(enabled: Boolean) { events.add("setHudEnabled:$enabled") }
@@ -123,17 +139,17 @@ class SettingsViewModelPresetTest {
             splitEnabled = enabled
             events.add("setSplitEnabled:$enabled")
         }
-        override fun syncSplitFreeformFlag(wasInUse: Boolean, nowInUse: Boolean) {
-            events.add("syncSplitFreeformFlag:$wasInUse->$nowInUse")
+        override fun syncSplitFreeformFlag(wasInUse: Boolean, nowInUse: Boolean, forceDisable: Boolean) {
+            events.add("syncSplitFreeformFlag:$wasInUse->$nowInUse:$forceDisable")
         }
         override fun setAdbRestoreEnabled(enabled: Boolean) { events.add("setAdbRestoreEnabled:$enabled") }
         override fun writeVoicePrefs(mutations: Map<String, Any>) { events.add("writeVoicePrefs") }
-        override fun applyVoiceLanguage(code: String) { events.add("applyVoiceLanguage:$code") }
-        override fun applyAgentGender(gender: String) { events.add("applyAgentGender:$gender") }
+        override suspend fun applyVoiceLanguage(code: String) { events.add("applyVoiceLanguage:$code") }
+        override suspend fun applyAgentGender(gender: String) { events.add("applyAgentGender:$gender") }
         override fun reloadTtsEngine() { events.add("reloadTtsEngine") }
     }
 
-    private fun buildViewModel(): SettingsViewModel {
+    private fun buildViewModel(backupManager: BackupManager = mockk(relaxed = true)): SettingsViewModel {
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val settingsRepo = SettingsRepository(FakeSettingsDao(), mockk<LocalePreferences>(relaxed = true))
         val openRouterClient: OpenRouterClient = mockk(relaxed = true)
@@ -158,7 +174,7 @@ class SettingsViewModelPresetTest {
             historyImporter = mockk(relaxed = true),
             insightsManager = mockk(relaxed = true),
             localePreferences = LocalePreferences(ctx),
-            backupManager = mockk(relaxed = true),
+            backupManager = backupManager,
             voiceModelDownloads = voiceModelDownloads,
             continuousAsr = mockk(relaxed = true),
             ttsEngine = mockk(relaxed = true),
@@ -394,6 +410,7 @@ class SettingsViewModelPresetTest {
             SetupWarning.MissingPackage(SetupField.CLUSTER_TARGET_PACKAGE, "com.example.nav"),
             SetupWarning.IncompatibleWithCurrentState(SetupField.BATTERY_CONSUMPTION_GOOD),
             SetupWarning.OverlayPermissionRequired,
+            SetupWarning.BlindSpotPermissionRequired,
             SetupWarning.AdbRestoreUnsupported,
             SetupWarning.DirectProjectionForced,
             SetupWarning.RebootMayBeRequired,
@@ -406,5 +423,188 @@ class SettingsViewModelPresetTest {
                 SetupPresetLabels.formatWarning(ctx, warning).isNotBlank(),
             )
         }
+    }
+
+    @Test
+    fun `applySetupPreset still bumps presetApplyEpoch and clears presetInProgress when apply throws partway through`() = runTest {
+        val downloadDir = tmp.newFolder("Download")
+        val presetFile = File(downloadDir, "bydmate_setup_partial.json").apply {
+            writeText(
+                SetupPresetCodec.exportJson(
+                    SetupPreset(
+                        name = "Partial",
+                        values = mapOf(
+                            SetupField.APP_UNITS to SetupValue.Str("miles"),
+                            SetupField.WIDGET_ENABLED to SetupValue.Bool(true),
+                        ),
+                    ),
+                    "4.6.0",
+                ),
+            )
+        }
+        val fakeRuntime = FakeSetupPresetRuntime(
+            snapshot = mapOf(
+                SetupField.APP_UNITS to SetupValue.Str("km"),
+                SetupField.WIDGET_ENABLED to SetupValue.Bool(false),
+            ),
+        ).apply { setWidgetAttachedError = IllegalStateException("boom") }
+        val vm = buildViewModel().apply {
+            ioDispatcher = testDispatcher
+            presetDownloadDir = downloadDir
+            presetApplierFactory = { SetupPresetApplier(fakeRuntime) }
+        }
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.pickPresetFile(presetFile)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertNotNull(vm.uiState.value.presetPreview)
+
+        val epochBefore = vm.uiState.value.presetApplyEpoch
+        vm.applySetupPreset()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(1, fakeRuntime.roomSettingsCalls.size)
+        assertFalse(vm.uiState.value.presetInProgress)
+        assertFalse(vm.uiState.value.presetStatus.isNullOrBlank())
+        assertTrue(vm.uiState.value.presetStatus!!.contains("boom"))
+        assertEquals(epochBefore + 1, vm.uiState.value.presetApplyEpoch)
+    }
+
+    @Test
+    fun `closePresetPicker cancels an in-flight pickPresetFile so preview does not reopen`() = runTest {
+        val downloadDir = tmp.newFolder("Download")
+        val validFile = File(downloadDir, "bydmate_setup_miles.json").apply {
+            writeText(
+                SetupPresetCodec.exportJson(
+                    SetupPreset(name = "Miles", values = mapOf(SetupField.APP_UNITS to SetupValue.Str("miles"))),
+                    "4.6.0",
+                ),
+            )
+        }
+        val gate = CompletableDeferred<Unit>()
+        val fakeRuntime = FakeSetupPresetRuntime(
+            snapshot = mapOf(SetupField.APP_UNITS to SetupValue.Str("km")),
+        ).apply { readSnapshotGate = gate }
+        val vm = buildViewModel().apply {
+            ioDispatcher = testDispatcher
+            presetDownloadDir = downloadDir
+            presetApplierFactory = { SetupPresetApplier(fakeRuntime) }
+        }
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.openPresetPicker()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertNotNull(vm.uiState.value.presetCandidates)
+
+        vm.pickPresetFile(validFile)
+        testDispatcher.scheduler.runCurrent()
+        vm.closePresetPicker()
+        gate.complete(Unit)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertNull(vm.uiState.value.presetPreview)
+        assertNull(vm.uiState.value.presetCandidates)
+    }
+
+    @Test
+    fun `restoreConfig and openRestorePicker are blocked while presetInProgress is true`() = runTest {
+        val downloadDir = tmp.newFolder("Download")
+        val presetFile = File(downloadDir, "bydmate_setup_miles.json").apply {
+            writeText(
+                SetupPresetCodec.exportJson(
+                    SetupPreset(name = "Miles", values = mapOf(SetupField.APP_UNITS to SetupValue.Str("miles"))),
+                    "4.6.0",
+                ),
+            )
+        }
+        val applyGate = CompletableDeferred<Unit>()
+        val fakeRuntime = FakeSetupPresetRuntime(
+            snapshot = mapOf(SetupField.APP_UNITS to SetupValue.Str("km")),
+        ).apply { writeRoomSettingsGate = applyGate }
+        val backupManager: BackupManager = mockk(relaxed = true)
+        val vm = buildViewModel(backupManager = backupManager).apply {
+            ioDispatcher = testDispatcher
+            presetDownloadDir = downloadDir
+            presetApplierFactory = { SetupPresetApplier(fakeRuntime) }
+        }
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.pickPresetFile(presetFile)
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.applySetupPreset()
+        testDispatcher.scheduler.runCurrent()
+        assertTrue(vm.uiState.value.presetInProgress)
+
+        vm.openRestorePicker()
+        vm.restoreConfig(File(downloadDir, "bydmate_backup_1.zip"), setOf(BackupPart.SETTINGS))
+        applyGate.complete(Unit)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertNull(vm.uiState.value.restoreCandidates)
+        assertFalse(vm.uiState.value.restoreInProgress)
+        verify(exactly = 0) { backupManager.listBackups() }
+        verify(exactly = 0) { backupManager.restore(any(), any()) }
+    }
+
+    @Test
+    fun `applySetupPreset openPresetPicker and saveSetupPreset are blocked while restoreInProgress is true`() = runTest {
+        val downloadDir = tmp.newFolder("Download")
+        val presetFile = File(downloadDir, "bydmate_setup_miles.json").apply {
+            writeText(
+                SetupPresetCodec.exportJson(
+                    SetupPreset(name = "Miles", values = mapOf(SetupField.APP_UNITS to SetupValue.Str("miles"))),
+                    "4.6.0",
+                ),
+            )
+        }
+        val fakeRuntime = FakeSetupPresetRuntime(
+            snapshot = mapOf(SetupField.APP_UNITS to SetupValue.Str("km")),
+        )
+        val backupManager: BackupManager = mockk(relaxed = true) {
+            every { restore(any(), any()) } throws IllegalStateException("stop")
+        }
+        val vm = buildViewModel(backupManager = backupManager).apply {
+            ioDispatcher = testDispatcher
+            presetDownloadDir = downloadDir
+            presetApplierFactory = { SetupPresetApplier(fakeRuntime) }
+        }
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.pickPresetFile(presetFile)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertNotNull(vm.uiState.value.presetPreview)
+
+        vm.restoreConfig(File(downloadDir, "bydmate_backup_1.zip"), setOf(BackupPart.SETTINGS))
+        assertTrue(vm.uiState.value.restoreInProgress)
+
+        vm.applySetupPreset()
+        vm.openPresetPicker()
+        vm.saveSetupPreset("Blocked")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(fakeRuntime.roomSettingsCalls.isEmpty())
+        assertNotNull(vm.uiState.value.presetPreview)
+        assertNull(vm.uiState.value.presetCandidates)
+        assertNull(vm.uiState.value.savedPresetFile)
+    }
+
+    @Test
+    fun `voice language switch from offline to online-only warns about agent lock even when agent is already enabled`() {
+        assertTrue(
+            AndroidSetupPresetRuntime.shouldWarnAgentToggle(
+                currentLang = VoiceLanguage.RU,
+                targetLang = VoiceLanguage.DE,
+                agentEnabled = true,
+                agentOnForLanguage = false,
+            ),
+        )
+        assertFalse(
+            AndroidSetupPresetRuntime.shouldWarnAgentToggle(
+                currentLang = VoiceLanguage.RU,
+                targetLang = VoiceLanguage.EN,
+                agentEnabled = true,
+                agentOnForLanguage = false,
+            ),
+        )
     }
 }
