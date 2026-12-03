@@ -284,14 +284,14 @@ class AgentOrchestrator @Inject constructor(
             val reply = backend
                 .chat(systemMessages + messages, toolSchemas, onDelta)
                 .getOrElse {
-                    val message = (it as? LlmError)?.userMessage ?: "Нет связи с сервером, скажи простую команду"
+                    val message = (it as? LlmError)?.userMessage ?: NO_CONNECTION_TEXT
                     tracer.replyFailed(message)
                     return AgentResult.Error(message)
                 }
             tracer.reply(reply)
             if (reply.toolCalls.isEmpty()) {
                 val answer = finalAnswer(reply)
-                if (answer.isEmpty()) return AgentResult.Error("Пустой ответ модели")
+                if (answer.isEmpty()) return AgentResult.Error(EMPTY_REPLY_TEXT)
                 if (speak != null) chunker?.flush()?.let(speak)
                 messages += AgentMessage.Assistant(answer)
                 onTerminal()
@@ -335,7 +335,7 @@ class AgentOrchestrator @Inject constructor(
                             messages += AgentMessage.Tool(rest.id, LOOP_ERROR)
                         }
                         onTerminal()
-                        return AgentResult.Error("Модель зациклилась, попробуй переформулировать")
+                        return AgentResult.Error(LOOP_TEXT)
                     }
                     continue
                 }
@@ -365,7 +365,7 @@ class AgentOrchestrator @Inject constructor(
             }
         }
         onTerminal()
-        return AgentResult.Error("Слишком длинная цепочка инструментов")
+        return AgentResult.Error(TOO_MANY_TOOL_ROUNDS_TEXT)
     }
 
     private fun canSkipSecondRound(
@@ -425,6 +425,10 @@ class AgentOrchestrator @Inject constructor(
         /** Shown when the agent has no address, key or model; also LlmAgentBackend's error. */
         internal const val NOT_CONFIGURED_TEXT =
             "Помощник не настроен: введите ключ в Настройки → Помощник → Подключение"
+        internal const val NO_CONNECTION_TEXT = "Нет связи с сервером, скажи простую команду"
+        internal const val EMPTY_REPLY_TEXT = "Пустой ответ модели"
+        internal const val LOOP_TEXT = "Модель зациклилась, попробуй переформулировать"
+        internal const val TOO_MANY_TOOL_ROUNDS_TEXT = "Слишком длинная цепочка инструментов"
         private const val SESSION_TTL_MS = 300_000L
         private const val FOLLOW_UP_WINDOW_MS = 60_000L
         private const val MAX_ITERATIONS = 8

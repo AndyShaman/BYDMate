@@ -86,7 +86,7 @@ fun PostRestoreDialog(viewModel: PostRestoreViewModel) {
                             ) { permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
                             PostRestoreItem.AsrModel -> DownloadRow(
                                 stringResource(R.string.post_restore_asr),
-                                stringResource(R.string.post_restore_download_asr),
+                                stringResource(R.string.post_restore_download_asr, viewModel.asrDownloadMb()),
                                 asr,
                                 asr.shortfall?.let {
                                     stringResource(R.string.settings_asr_gigaam_no_space, it.requiredMb, it.availableMb)

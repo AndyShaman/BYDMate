@@ -901,7 +901,10 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             val reason = VoiceOverlayText.tempUnknown(lang)
             _state.value = VoiceUiState.Blocked(reason)
             record(nluEntry(transcript, decodeMs, "ac_temp_step=$sign", VoiceJournalEntry.Outcome.BLOCKED)
-                .copy(reason = reason, refusal = VoiceRefusal.gate("ac_temp_unknown")), "NLU blocked (acTemp unknown): transcript=\"$transcript\"")
+                .copy(
+                    reason = VoiceOverlayText.tempUnknown(VoiceLanguage.RU),
+                    refusal = VoiceRefusal.gate("ac_temp_unknown"),
+                ), "NLU blocked (acTemp unknown): transcript=\"$transcript\"")
             announce(VoiceOverlayText.refused(lang, transcript, reason), "Не получилось")
             return
         }
@@ -936,7 +939,9 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             Failure(error, when {
                 installedNavigator() == null -> VoiceOverlayText.noNavigator(lang)
                 route.viaPlace -> VoiceOverlayText.routeFailed(lang)
-                route.addressMissing -> VoiceOverlayText.addressNotFound(lang, name)
+                route.addressMissing -> VoiceOverlayText.addressNotFound(
+                    lang, VoiceOverlayText.homeWorkPlaceName(lang, shortcut) ?: name,
+                )
                 // The action named its own reason (no accessibility, split restore): say that one.
                 else -> null
             })

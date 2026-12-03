@@ -1643,7 +1643,7 @@
     <string name="post_restore_tts">Voz para respuestas: %1$s</string>
     <string name="post_restore_reboot">Reinicia la unidad principal para desactivar el asistente integrado</string>
     <string name="post_restore_allow">Permitir</string>
-    <string name="post_restore_download_asr">Descargar 153 MB</string>
+    <string name="post_restore_download_asr">Descargar %1$d MB</string>
     <string name="post_restore_download">Descargar</string>
     <string name="post_restore_close">Cerrar</string>
     <string name="notif_channel_tracking_name">Seguimiento BYDMate</string>
@@ -2390,6 +2390,7 @@
     <string name="tts_seed_voice_cs902">CS902</string>
     <string name="tts_seed_voice_natasha">Natasha</string>
     <string name="setup_asr_desc">Modelo de reconocimiento de voz en ruso e inglés, 153 MB. Se descarga una vez.</string>
+    <string name="setup_asr_desc_es">Modelo de reconocimiento de voz en español Canary 180M, 147 MB. Se descarga una vez.</string>
     <string name="setup_asr_background_hint">Puedes continuar: la descarga termina en segundo plano.</string>
     <string name="setup_asr_done">Listo</string>
     <string name="setup_asr_retry">Reintentar</string>

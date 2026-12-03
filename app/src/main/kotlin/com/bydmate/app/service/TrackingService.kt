@@ -799,13 +799,16 @@ class TrackingService : Service(), LocationListener {
                     val journal = getSharedPreferences(
                         com.bydmate.app.voice.AsrGuardRecovery.PREFS_NAME, Context.MODE_PRIVATE,
                     )
-                    val recovery = if (selectedManager != null) {
-                        com.bydmate.app.voice.AsrGuardRecovery(asrLoadGuard, selectedManager, journal)
+                    val recoverySpec = asrLoadGuard.lastRecognizerSpecId()
+                        ?.let(com.bydmate.app.voice.AsrModelSpec::byId) ?: spec
+                    val recoveryManager = recoverySpec?.let { asrModels.manager(it) }
+                    val recovery = if (recoveryManager != null) {
+                        com.bydmate.app.voice.AsrGuardRecovery(asrLoadGuard, recoveryManager, journal)
                     } else {
                         com.bydmate.app.voice.AsrGuardRecovery.vadOnly(asrLoadGuard, vadManager, journal)
                     }
                     outcome = recovery.run()
-                    Log.w(TAG, "ASR load guard tripped: $outcome (spec=${spec?.id ?: "cloud"})")
+                    Log.w(TAG, "ASR load guard tripped: $outcome (spec=${recoverySpec?.id ?: "cloud"})")
                     Trace.event(TraceArea.VOICE, "asr-guard", "outcome" to outcome.name.lowercase())
                 }
                 val keptMark = selectedManager?.unverifiedKeptBefore() ?: vadManager.vadUnverifiedKeptBefore()

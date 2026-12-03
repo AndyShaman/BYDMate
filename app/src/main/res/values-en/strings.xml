@@ -1656,7 +1656,7 @@
     <string name="post_restore_tts">Voice for replies: %1$s</string>
     <string name="post_restore_reboot">Restart the head unit so that disabling the built-in assistant takes effect</string>
     <string name="post_restore_allow">Allow</string>
-    <string name="post_restore_download_asr">Download 153 MB</string>
+    <string name="post_restore_download_asr">Download %1$d MB</string>
     <string name="post_restore_download">Download</string>
     <string name="post_restore_close">Close</string>
     <string name="notif_channel_tracking_name">BYDMate Tracking</string>
@@ -2405,6 +2405,7 @@
     <string name="tts_seed_voice_cs902">CS902</string>
     <string name="tts_seed_voice_natasha">Natasha</string>
     <string name="setup_asr_desc">Russian and English speech recognition model, 153 MB. Downloaded once.</string>
+    <string name="setup_asr_desc_es">Spanish speech recognition model Canary 180M, 147 MB. Downloaded once.</string>
     <string name="setup_asr_background_hint">You can continue: the download finishes in the background.</string>
     <string name="setup_asr_done">Ready</string>
     <string name="setup_asr_retry">Retry</string>

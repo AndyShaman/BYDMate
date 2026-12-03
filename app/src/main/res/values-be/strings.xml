@@ -1798,7 +1798,7 @@
     <string name="post_restore_tts">Голас агучвання: %1$s</string>
     <string name="post_restore_reboot">Перазагрузіце магнітолу, каб адключэнне штатнага асістэнта ўступіла ў сілу</string>
     <string name="post_restore_allow">Дазволіць</string>
-    <string name="post_restore_download_asr">Спампаваць 153 МБ</string>
+    <string name="post_restore_download_asr">Спампаваць %1$d МБ</string>
     <string name="post_restore_download">Спампаваць</string>
     <string name="post_restore_close">Закрыць</string>
     <string name="notif_channel_tracking_name">BYDMate: улік паездак</string>
@@ -2557,6 +2557,7 @@
     <string name="tts_seed_voice_cs902">CS902</string>
     <string name="tts_seed_voice_natasha">Наташа</string>
     <string name="setup_asr_desc">Мадэль распазнавання рускай і англійскай мовы, 153 МБ. Спампоўваецца адзін раз.</string>
+    <string name="setup_asr_desc_es">Мадэль распазнавання іспанскай мовы Canary 180M, 147 МБ. Спампоўваецца адзін раз.</string>
     <string name="setup_asr_background_hint">Можна ісці далей: спампоўванне працягнецца само.</string>
     <string name="setup_asr_done">Гатова</string>
     <string name="setup_asr_retry">Паўтарыць</string>

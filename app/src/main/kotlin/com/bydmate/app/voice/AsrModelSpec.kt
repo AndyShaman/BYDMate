@@ -51,6 +51,8 @@ data class AsrModelSpec(
 
         val ALL: List<AsrModelSpec> = listOf(GIGAAM_V3_RU, GIGAAM_V4_RU_EN, CANARY_ES)
 
+        fun byId(id: String?): AsrModelSpec? = ALL.firstOrNull { it.id == id }
+
         /** Target recognition model for [language], or null when [language] uses cloud transcription. */
         fun forLanguage(language: VoiceLanguage): AsrModelSpec? = when (language) {
             VoiceLanguage.RU, VoiceLanguage.EN -> GIGAAM_V4_RU_EN

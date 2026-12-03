@@ -184,6 +184,8 @@ private fun esTokens(text: String): List<String> {
     val pre = text
         .replace(EN_DEGREE, " grados ")
         .replace("%", " por ciento ")
+        .replace("+", " mas ")
+        .replace(EN_MINUS, " menos ")
     val folded = VoiceText.fold(pre)
         .replace('á', 'a')
         .replace('é', 'e')

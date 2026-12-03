@@ -1798,7 +1798,7 @@
     <string name="post_restore_tts">Głos odpowiedzi: %1$s</string>
     <string name="post_restore_reboot">Uruchom ponownie radio, aby wyłączenie wbudowanego asystenta zaczęło działać</string>
     <string name="post_restore_allow">Zezwól</string>
-    <string name="post_restore_download_asr">Pobierz 153 MB</string>
+    <string name="post_restore_download_asr">Pobierz %1$d MB</string>
     <string name="post_restore_download">Pobierz</string>
     <string name="post_restore_close">Zamknij</string>
     <string name="notif_channel_tracking_name">BYDMate: rejestr tras</string>
@@ -2557,6 +2557,7 @@
     <string name="tts_seed_voice_cs902">CS902</string>
     <string name="tts_seed_voice_natasha">Natasza</string>
     <string name="setup_asr_desc">Model rozpoznawania mowy rosyjskiej i angielskiej, 153 MB. Pobierany raz.</string>
+    <string name="setup_asr_desc_es">Model rozpoznawania mowy hiszpańskiej Canary 180M, 147 MB. Pobierany raz.</string>
     <string name="setup_asr_background_hint">Możesz przejść dalej: pobieranie dokończy się w tle.</string>
     <string name="setup_asr_done">Gotowe</string>
     <string name="setup_asr_retry">Ponów</string>

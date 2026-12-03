@@ -64,6 +64,8 @@ import com.bydmate.app.ui.automation.TRIGGER_PARAMS
 import com.bydmate.app.ui.automation.TriggerParamOption
 import com.bydmate.app.ui.automation.localizedEnumLabel
 import com.bydmate.app.voice.VoiceGate
+import com.bydmate.app.voice.VoiceLanguage
+import com.bydmate.app.voice.VoiceOverlayText
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -1171,8 +1173,10 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
     // "домой"/"на работу": the BYDMate Place wins (exact coordinates, range assessment works),
     // then the Navigator's own saved Home/Work via its exported shortcut actions.
     private suspend fun navigateHomeWork(target: HomeWork, opts: NavOptions): HomeWorkRoute {
-        val place = runCatchingCancellable { placeRepository.getAllSnapshot() }
-            .getOrNull()?.firstOrNull { it.name.equals(target.placeName, ignoreCase = true) }
+        val aliases = VoiceLanguage.entries.mapNotNull { VoiceOverlayText.homeWorkPlaceName(it, target.shortcut) }
+        val allPlaces = runCatchingCancellable { placeRepository.getAllSnapshot() }.getOrNull().orEmpty()
+        val place = allPlaces.firstOrNull { it.name.equals(target.placeName, ignoreCase = true) }
+            ?: allPlaces.firstOrNull { p -> aliases.any { p.name.equals(it, ignoreCase = true) } }
         if (place != null) {
             val json = dispatchRoute(place.lat, place.lon, "place", place.name, opts)
             val error = JSONObject(json).optString("error").takeIf(String::isNotEmpty)

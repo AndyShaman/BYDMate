@@ -238,7 +238,10 @@ internal class GigaAmAsrEngine @Suppress("LongParameterList") constructor(
             // Bracket the native load with the crash-loop guard: a corrupt model aborts
             // the process inside recognizerFactory() (SIGABRT from JNI), so only the
             // begin mark survives — that asymmetry is how the next start detects it.
-            loadGuard?.noteLoadBegin(AsrLoadGuard.ARTIFACT_RECOGNIZER)
+            loadGuard?.noteLoadBegin(
+                AsrLoadGuard.ARTIFACT_RECOGNIZER,
+                modelManager.spec.id.takeIf { it.isNotBlank() },
+            )
             val handle = recognizerFactory()
             loadGuard?.noteLoadSuccess(AsrLoadGuard.ARTIFACT_RECOGNIZER)
             recordIntegrity(model = true)
