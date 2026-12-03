@@ -51,7 +51,13 @@ class VoiceModelDownloadsTest {
         tts = tts,
         gigaAm = v3Manager,
         continuousAsr = continuousAsr,
-        asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Manager else v3Manager },
+        asrManager = { spec ->
+            when (spec) {
+                AsrModelSpec.GIGAAM_V4_RU_EN -> v4Manager
+                AsrModelSpec.GIGAAM_V3_RU -> v3Manager
+                else -> mockk(relaxed = true)
+            }
+        },
     )
 
     @Test
@@ -653,7 +659,13 @@ class VoiceModelDownloadsTest {
 
         val holder = buildHolder(
             gigaAm = v3Manager,
-            asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Manager else v3Manager },
+            asrManager = { spec ->
+                when (spec) {
+                    AsrModelSpec.GIGAAM_V4_RU_EN -> v4Manager
+                    AsrModelSpec.GIGAAM_V3_RU -> v3Manager
+                    else -> mockk(relaxed = true)
+                }
+            },
         )
         advanceUntilIdle()
         assertFalse("gigaam-v4-ru-en" in holder.state.value.asrReady)
@@ -664,6 +676,45 @@ class VoiceModelDownloadsTest {
         coVerify(exactly = 1) { v4Manager.download(any()) }
         coVerify(exactly = 0) { v3Manager.download(any()) }
         assertTrue("gigaam-v4-ru-en" in holder.state.value.asrReady)
+        assertFalse(AsrModelSpec.GIGAAM_V3_RU.id in holder.state.value.asrReady)
+    }
+
+    @Test
+    fun `downloadAsr for Spanish uses canary manager only and reports canary-es in asrReady`() = runTest {
+        val v3Manager = mockk<GigaAmModelManager>(relaxed = true)
+        val v4Manager = mockk<GigaAmModelManager>(relaxed = true)
+        val canaryManager = mockk<GigaAmModelManager>(relaxed = true)
+        var canaryReady = false
+        every { canaryManager.spec } returns AsrModelSpec.CANARY_ES
+        every { canaryManager.isModelReady() } answers { canaryReady }
+        every { canaryManager.isReady() } answers { canaryReady }
+        coEvery { canaryManager.download(any()) } coAnswers {
+            canaryReady = true
+            Result.success(Unit)
+        }
+
+        val holder = buildHolder(
+            gigaAm = v3Manager,
+            asrManager = { spec ->
+                when (spec) {
+                    AsrModelSpec.GIGAAM_V3_RU -> v3Manager
+                    AsrModelSpec.GIGAAM_V4_RU_EN -> v4Manager
+                    AsrModelSpec.CANARY_ES -> canaryManager
+                    else -> mockk(relaxed = true)
+                }
+            },
+        )
+        advanceUntilIdle()
+        assertFalse(AsrModelSpec.CANARY_ES.id in holder.state.value.asrReady)
+
+        holder.downloadAsr(AsrModelSpec.CANARY_ES)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { canaryManager.download(any()) }
+        coVerify(exactly = 0) { v4Manager.download(any()) }
+        coVerify(exactly = 0) { v3Manager.download(any()) }
+        assertTrue(AsrModelSpec.CANARY_ES.id in holder.state.value.asrReady)
+        assertFalse(AsrModelSpec.GIGAAM_V4_RU_EN.id in holder.state.value.asrReady)
         assertFalse(AsrModelSpec.GIGAAM_V3_RU.id in holder.state.value.asrReady)
     }
 
@@ -687,7 +738,13 @@ class VoiceModelDownloadsTest {
 
         val holder = buildHolder(
             gigaAm = v3Manager,
-            asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Manager else v3Manager },
+            asrManager = { spec ->
+                when (spec) {
+                    AsrModelSpec.GIGAAM_V4_RU_EN -> v4Manager
+                    AsrModelSpec.GIGAAM_V3_RU -> v3Manager
+                    else -> mockk(relaxed = true)
+                }
+            },
         )
         advanceUntilIdle()
         assertTrue(holder.state.value.asrReady.isEmpty())
@@ -722,7 +779,13 @@ class VoiceModelDownloadsTest {
 
         val holder = buildHolder(
             gigaAm = v3Manager,
-            asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Manager else v3Manager },
+            asrManager = { spec ->
+                when (spec) {
+                    AsrModelSpec.GIGAAM_V4_RU_EN -> v4Manager
+                    AsrModelSpec.GIGAAM_V3_RU -> v3Manager
+                    else -> mockk(relaxed = true)
+                }
+            },
         )
         advanceUntilIdle()
         assertTrue(holder.state.value.asrReady.isEmpty())
@@ -763,7 +826,13 @@ class VoiceModelDownloadsTest {
 
         val holder = buildHolder(
             gigaAm = v3Manager,
-            asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Manager else v3Manager },
+            asrManager = { spec ->
+                when (spec) {
+                    AsrModelSpec.GIGAAM_V4_RU_EN -> v4Manager
+                    AsrModelSpec.GIGAAM_V3_RU -> v3Manager
+                    else -> mockk(relaxed = true)
+                }
+            },
         )
         advanceUntilIdle()
         assertTrue(AsrModelSpec.GIGAAM_V3_RU.id in holder.state.value.asrReady)
@@ -785,12 +854,8 @@ class VoiceModelDownloadsTest {
         coVerify(exactly = 0) { v3Manager.delete() }
         coVerify(exactly = 0) { v3Manager.deleteVad() }
         coVerify(exactly = 0) { v4Manager.deleteVad() }
-        val state = holder.state.value
-        assertEquals(
-            setOf(AsrModelSpec.GIGAAM_V3_RU.id, AsrModelSpec.GIGAAM_V4_RU_EN.id),
-            state.asrReady,
-        )
-        assertTrue(state.vadReady)
+        assertEquals(setOf(AsrModelSpec.GIGAAM_V3_RU.id, AsrModelSpec.GIGAAM_V4_RU_EN.id), holder.state.value.asrReady)
+        assertTrue(holder.state.value.vadReady)
     }
 
     @Test
@@ -810,7 +875,13 @@ class VoiceModelDownloadsTest {
 
         val holder = buildHolder(
             gigaAm = v3Manager,
-            asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Manager else v3Manager },
+            asrManager = { spec ->
+                when (spec) {
+                    AsrModelSpec.GIGAAM_V4_RU_EN -> v4Manager
+                    AsrModelSpec.GIGAAM_V3_RU -> v3Manager
+                    else -> mockk(relaxed = true)
+                }
+            },
         )
         advanceUntilIdle()
 
@@ -838,7 +909,13 @@ class VoiceModelDownloadsTest {
 
         val holder = buildHolder(
             gigaAm = v3Manager,
-            asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Manager else v3Manager },
+            asrManager = { spec ->
+                when (spec) {
+                    AsrModelSpec.GIGAAM_V4_RU_EN -> v4Manager
+                    AsrModelSpec.GIGAAM_V3_RU -> v3Manager
+                    else -> mockk(relaxed = true)
+                }
+            },
         )
         advanceUntilIdle()
 
@@ -867,7 +944,13 @@ class VoiceModelDownloadsTest {
 
         val holder = buildHolder(
             gigaAm = v3Manager,
-            asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Manager else v3Manager },
+            asrManager = { spec ->
+                when (spec) {
+                    AsrModelSpec.GIGAAM_V4_RU_EN -> v4Manager
+                    AsrModelSpec.GIGAAM_V3_RU -> v3Manager
+                    else -> mockk(relaxed = true)
+                }
+            },
         )
         advanceUntilIdle()
 
@@ -901,7 +984,13 @@ class VoiceModelDownloadsTest {
 
         val holder = buildHolder(
             gigaAm = v3Manager,
-            asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Manager else v3Manager },
+            asrManager = { spec ->
+                when (spec) {
+                    AsrModelSpec.GIGAAM_V4_RU_EN -> v4Manager
+                    AsrModelSpec.GIGAAM_V3_RU -> v3Manager
+                    else -> mockk(relaxed = true)
+                }
+            },
         )
         advanceUntilIdle()
 
@@ -936,7 +1025,13 @@ class VoiceModelDownloadsTest {
 
         val holder = buildHolder(
             gigaAm = v3Manager,
-            asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Manager else v3Manager },
+            asrManager = { spec ->
+                when (spec) {
+                    AsrModelSpec.GIGAAM_V4_RU_EN -> v4Manager
+                    AsrModelSpec.GIGAAM_V3_RU -> v3Manager
+                    else -> mockk(relaxed = true)
+                }
+            },
         )
         advanceUntilIdle()
 
@@ -968,7 +1063,13 @@ class VoiceModelDownloadsTest {
 
         val holder = buildHolder(
             gigaAm = v3Manager,
-            asrManager = { spec -> if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4Manager else v3Manager },
+            asrManager = { spec ->
+                when (spec) {
+                    AsrModelSpec.GIGAAM_V4_RU_EN -> v4Manager
+                    AsrModelSpec.GIGAAM_V3_RU -> v3Manager
+                    else -> mockk(relaxed = true)
+                }
+            },
         )
         advanceUntilIdle()
 

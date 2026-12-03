@@ -6,16 +6,19 @@ import org.junit.Test
 
 class VoiceLangPackTest {
 
-    @Test fun of_resolves_ru_and_en_only_and_exposes_resources() {
+    @Test fun of_resolves_ru_en_es_only_and_exposes_resources() {
         assertEquals(VoiceLangPack.RU, VoiceLangPack.of(VoiceLanguage.RU))
         assertEquals(VoiceLangPack.EN, VoiceLangPack.of(VoiceLanguage.EN))
+        assertEquals(VoiceLangPack.ES, VoiceLangPack.of(VoiceLanguage.ES))
         assertEquals(VoiceLanguage.RU, VoiceLangPack.RU.language)
         assertEquals(VoiceLanguage.EN, VoiceLangPack.EN.language)
+        assertEquals(VoiceLanguage.ES, VoiceLangPack.ES.language)
         assertEquals("voice/ru_commands.txt", VoiceLangPack.RU.resource)
         assertEquals("voice/en_commands.txt", VoiceLangPack.EN.resource)
+        assertEquals("voice/es_commands.txt", VoiceLangPack.ES.resource)
 
         for (lang in VoiceLanguage.entries) {
-            if (lang != VoiceLanguage.RU && lang != VoiceLanguage.EN) {
+            if (lang != VoiceLanguage.RU && lang != VoiceLanguage.EN && lang != VoiceLanguage.ES) {
                 assertNull("expected null pack for $lang", VoiceLangPack.of(lang))
             }
         }
@@ -111,5 +114,20 @@ class VoiceLangPackTest {
         assertEquals(expected, VoiceLangPack.EN.split(VoiceLangPack.EN.words("open window and close sunroof")))
         assertEquals(expected, VoiceLangPack.EN.split(VoiceLangPack.EN.words("open window and also close sunroof")))
         assertEquals(expected, VoiceLangPack.EN.split(VoiceLangPack.EN.words("open window and then close sunroof")))
+    }
+
+    @Test fun es_words_and_split_handle_accents_fillers_numbers_and_compounds() {
+        assertEquals(
+            listOf("abre", "la", "ventana", "a", "25", "por", "ciento"),
+            VoiceLangPack.ES.words("Por favor, abre la ventana a veinticinco por ciento"),
+        )
+        assertEquals(
+            listOf("pon", "la", "temperatura", "en", "32", "grados"),
+            VoiceLangPack.ES.words("Oye, pon la temperatura en treinta y dos grados"),
+        )
+        assertEquals(
+            listOf(listOf("abre", "la", "ventana"), listOf("cierra", "el", "techo")),
+            VoiceLangPack.ES.split(VoiceLangPack.ES.words("abre la ventana y cierra el techo")),
+        )
     }
 }

@@ -10,8 +10,13 @@ class NluParserLanguageTest {
         assertEquals(ParseResult.Command("天窗打开0"), NluParser.parse("закрой люк", VoiceLanguage.RU))
         assertEquals(NluParser.parse("закрой люк"), NluParser.parse("закрой люк", VoiceLanguage.RU))
         assertEquals(ParseResult.Command("天窗打开0"), NluParser.parse("close the sunroof", VoiceLanguage.EN))
+        assertEquals(ParseResult.Command("天窗打开0"), NluParser.parse("cierra el techo", VoiceLanguage.ES))
         assertEquals(ParseResult.Unrecognized, NluParser.parse("close the sunroof", VoiceLanguage.RU))
         assertEquals(ParseResult.Unrecognized, NluParser.parse("закрой люк", VoiceLanguage.EN))
+        assertEquals(ParseResult.Unrecognized, NluParser.parse("cierra el techo", VoiceLanguage.RU))
+        assertEquals(ParseResult.Unrecognized, NluParser.parse("cierra el techo", VoiceLanguage.EN))
+        assertEquals(ParseResult.Unrecognized, NluParser.parse("закрой люк", VoiceLanguage.ES))
+        assertEquals(ParseResult.Unrecognized, NluParser.parse("close the sunroof", VoiceLanguage.ES))
     }
 
     @Test fun online_only_languages_return_unrecognized_and_warm_up_safely() {
@@ -25,7 +30,10 @@ class NluParserLanguageTest {
             VoiceLanguage.DE,
             VoiceLanguage.TR,
         )
-        assertEquals(VoiceLanguage.entries.toSet() - setOf(VoiceLanguage.RU, VoiceLanguage.EN), onlineOnly.toSet())
+        assertEquals(
+            VoiceLanguage.entries.toSet() - setOf(VoiceLanguage.RU, VoiceLanguage.EN, VoiceLanguage.ES),
+            onlineOnly.toSet(),
+        )
 
         for (lang in onlineOnly) {
             NluParser.warmUp(lang)

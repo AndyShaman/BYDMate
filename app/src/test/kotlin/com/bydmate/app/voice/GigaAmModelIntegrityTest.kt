@@ -19,11 +19,14 @@ class GigaAmModelIntegrityTest {
 
     @get:Rule val tmp = TemporaryFolder()
 
-    private fun manager(filesDir: File): GigaAmModelManager {
+    private fun manager(
+        filesDir: File,
+        spec: AsrModelSpec = AsrModelSpec.GIGAAM_V3_RU,
+    ): GigaAmModelManager {
         val ctx = mockk<Context>()
         every { ctx.filesDir } returns filesDir
         every { ctx.cacheDir } returns filesDir
-        return GigaAmModelManager(ctx, OkHttpClient(), usableSpace = { Long.MAX_VALUE })
+        return GigaAmModelManager(ctx, OkHttpClient(), usableSpace = { Long.MAX_VALUE }, spec = spec)
     }
 
     /** The files as an install from before the hashes has them: no sha256 records. */
@@ -116,5 +119,30 @@ class GigaAmModelIntegrityTest {
     @Test fun `sha256 is the standard digest`() {
         val f = tmp.newFile("abc.txt").apply { writeText("abc") }
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", GigaAmModelManager.sha256(f))
+    }
+
+    @Test fun `canary spec requires encoder, decoder, tokens, and vad for readiness and integrity`() = runBlocking {
+        val filesDir = tmp.newFolder("canary")
+        val modelDir = File(filesDir, "asr/canary-es").apply { mkdirs() }
+        File(modelDir, "encoder.int8.onnx").writeText("encoder-bytes")
+        File(modelDir, "tokens.txt").writeText("tokens")
+        File(filesDir, "asr/silero_vad.onnx").writeText("vad-bytes")
+
+        val m = manager(filesDir, AsrModelSpec.CANARY_ES)
+        assertTrue(m.isCanary())
+        assertFalse(manager(filesDir).isCanary())
+        assertEquals(File(modelDir, "encoder.int8.onnx").absolutePath, m.encoderPath())
+        assertEquals(File(modelDir, "decoder.int8.onnx").absolutePath, m.decoderPath())
+        assertFalse(m.isReady())
+        assertEquals(Integrity.CORRUPT, m.verifyIntegrity())
+
+        File(modelDir, "decoder.int8.onnx").writeText("decoder-bytes")
+        m.recordIntegrityIfMissing(model = true)
+        m.recordIntegrityIfMissing(model = false)
+        assertTrue(m.isReady())
+        assertEquals(Integrity.INTACT, m.verifyIntegrity())
+
+        File(modelDir, "decoder.int8.onnx").writeText("decoder-bytez")
+        assertEquals(Integrity.CORRUPT, m.verifyIntegrity())
     }
 }

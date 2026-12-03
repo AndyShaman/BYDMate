@@ -107,6 +107,28 @@ class VehicleQuestionTest {
         assertNull(VehicleQuestion.RANGE.answer(diParsData(soc = 65), null, VoiceLanguage.EN))
     }
 
+    @Test fun `spanish answers match exact singular, plural, minus, and null rules`() {
+        assertEquals("La temperatura exterior es de 5 grados.", VehicleQuestion.OUTSIDE_TEMP.answer(diParsData(exteriorTemp = 5), null, VoiceLanguage.ES))
+        assertEquals("La temperatura exterior es de menos 3 grados.", VehicleQuestion.OUTSIDE_TEMP.answer(diParsData(exteriorTemp = -3), null, VoiceLanguage.ES))
+        assertEquals("La temperatura exterior es de 1 grado.", VehicleQuestion.OUTSIDE_TEMP.answer(diParsData(exteriorTemp = 1), null, VoiceLanguage.ES))
+        assertEquals("La temperatura interior es de 22 grados.", VehicleQuestion.CABIN_TEMP.answer(diParsData(insideTemp = 22), null, VoiceLanguage.ES))
+        assertEquals("La batería está al 72 por ciento.", VehicleQuestion.SOC.answer(diParsData(soc = 72), null, VoiceLanguage.ES))
+        assertEquals("La batería está al 1 por ciento.", VehicleQuestion.SOC.answer(diParsData(soc = 1), null, VoiceLanguage.ES))
+        assertEquals("La autonomía es de 310 kilómetros.", VehicleQuestion.RANGE.answer(diParsData(soc = 65), 310.4, VoiceLanguage.ES))
+        assertEquals("La autonomía es de 1 kilómetro.", VehicleQuestion.RANGE.answer(diParsData(soc = 65), 1.0, VoiceLanguage.ES))
+        assertEquals("El clima está en 22 grados.", VehicleQuestion.AC_TEMP.answer(diParsData(acTemp = 22), null, VoiceLanguage.ES))
+
+        val empty = diParsData()
+        VehicleQuestion.entries.forEach { q ->
+            assertNull("$q without a snapshot (ES)", q.answer(null, null, VoiceLanguage.ES))
+            assertNull("$q with nothing read (ES)", q.answer(empty, null, VoiceLanguage.ES))
+        }
+        assertNull(VehicleQuestion.SOC.answer(diParsData(soc = 0), null, VoiceLanguage.ES))
+        assertNull(VehicleQuestion.SOC.answer(diParsData(soc = 101), null, VoiceLanguage.ES))
+        assertNull(VehicleQuestion.AC_TEMP.answer(diParsData(acTemp = 0), null, VoiceLanguage.ES))
+        assertNull(VehicleQuestion.RANGE.answer(diParsData(soc = 65), null, VoiceLanguage.ES))
+    }
+
     @Test fun `explicit RU language keeps default russian answers unchanged`() {
         val readings = listOf(
             null to null,

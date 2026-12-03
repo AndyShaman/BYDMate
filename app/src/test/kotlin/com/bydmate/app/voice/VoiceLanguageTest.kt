@@ -10,7 +10,7 @@ class VoiceLanguageTest {
     @Test
     fun `entries codes match expected order`() {
         assertEquals(
-            listOf("ru", "en", "pl", "ro", "uk", "kk", "uz", "ar", "de", "tr"),
+            listOf("ru", "en", "es", "pl", "ro", "uk", "kk", "uz", "ar", "de", "tr"),
             VoiceLanguage.entries.map { it.code },
         )
     }
@@ -18,6 +18,7 @@ class VoiceLanguageTest {
     @Test
     fun `fromCode resolves known codes and falls back to RU, PREF_KEY matches`() {
         assertEquals(VoiceLanguage.EN, VoiceLanguage.fromCode("en"))
+        assertEquals(VoiceLanguage.ES, VoiceLanguage.fromCode("es"))
         assertEquals(VoiceLanguage.TR, VoiceLanguage.fromCode("tr"))
         assertEquals(VoiceLanguage.RU, VoiceLanguage.fromCode(null))
         assertEquals(VoiceLanguage.RU, VoiceLanguage.fromCode(""))
@@ -26,9 +27,9 @@ class VoiceLanguageTest {
     }
 
     @Test
-    fun `offline is true only for RU and EN`() {
+    fun `offline is true only for RU, EN, and ES`() {
         assertEquals(
-            setOf(VoiceLanguage.RU, VoiceLanguage.EN),
+            setOf(VoiceLanguage.RU, VoiceLanguage.EN, VoiceLanguage.ES),
             VoiceLanguage.entries.filter { it.offline }.toSet(),
         )
     }
@@ -76,6 +77,15 @@ class VoiceLanguageTest {
 
         assertEquals("English", VoiceLanguage.EN.nativeName)
         assertEquals("English", VoiceLanguage.EN.promptName)
+
+        assertEquals("es", VoiceLanguage.ES.code)
+        assertEquals("Español", VoiceLanguage.ES.nativeName)
+        assertEquals("Spanish", VoiceLanguage.ES.promptName)
+        assertTrue(VoiceLanguage.ES.offline)
+        assertEquals("es", VoiceLanguage.ES.supertonicLang)
+        assertEquals("Listo", VoiceLanguage.ES.done)
+        assertEquals("No funcionó", VoiceLanguage.ES.failed)
+        assertEquals("No entendí", VoiceLanguage.ES.notUnderstood)
     }
 
     @Test
