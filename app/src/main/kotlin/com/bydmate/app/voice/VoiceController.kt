@@ -204,7 +204,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
 
     /** Speak a short phrase for every session outcome (not only agent answers).
      *  Overlay text stays detailed; the spoken phrase is terse for the road. */
-    private suspend fun announce(title: String, overlay: String, spoken: String, done: Boolean = false) {
+    private suspend fun announce(overlay: String, spoken: String, done: Boolean = false) {
         // Hard stop gate: never start a new announcement after the orb went off — the callers'
         // runCatching wrappers swallow the cancellation that would otherwise stop this path.
         // coroutineContext.isActive is the per-turn mark: a cancelled routing turn stays
@@ -322,7 +322,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             )
             busy.set(false)
             scheduleIdleReset()
-            scope.launch { announce("Голос", msg, spoken) }
+            scope.launch { announce(msg, spoken) }
         }
     }
 
@@ -538,7 +538,10 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                                         detail = withDecodeMs(ev.text, decodeMs), outcome = VoiceJournalEntry.Outcome.ERROR,
                                         reason = t.message, refusal = VoiceRefusal.INTERNAL_ERROR, asrMs = decodeMs),
                                         "Continuous session utterance failed: decodeMs=$decodeMs ${t.message}")
-                                    announce("Голос", "Отказ: ${t.message ?: "внутренняя ошибка"}", "Ошибка")
+                                    val lang = agentIdentity().language
+                                    val reason = t.message?.let { VoiceOverlayText.localizeKnownError(lang, it) }
+                                        ?: VoiceOverlayText.internalError(lang)
+                                    announce(VoiceOverlayText.error(lang, reason), "Ошибка")
                                 } finally {
                                     routingJob = null
                                     processingUtterance = false
@@ -567,7 +570,10 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                 record(VoiceJournalEntry(transcript = "", route = VoiceJournalEntry.Route.REFUSED, detail = "",
                     outcome = VoiceJournalEntry.Outcome.ERROR, reason = t.message, refusal = VoiceRefusal.ASR_FAILED),
                     "Continuous session failed: ${t.message}")
-                announce("Голос", "Отказ: ${t.message ?: "внутренняя ошибка"}", "Ошибка")
+                val lang = agentIdentity().language
+                val reason = t.message?.let { VoiceOverlayText.localizeKnownError(lang, it) }
+                    ?: VoiceOverlayText.internalError(lang)
+                announce(VoiceOverlayText.error(lang, reason), "Ошибка")
             } finally {
                 routingJob?.cancel()
                 routingJob = null
@@ -847,7 +853,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             _state.value = VoiceUiState.Blocked(reason)
             record(nluEntry(transcript, decodeMs, label, VoiceJournalEntry.Outcome.BLOCKED)
                 .copy(reason = reason, refusal = VoiceRefusal.gate("speed_unknown")), "NLU blocked (speed unknown): cmd=$cmdLog transcript=\"$transcript\"")
-            announce("Голос", "Услышал: «$transcript». Отказ: $reason", "Не получилось")
+            announce(VoiceOverlayText.refused(agentIdentity().language, transcript, reason), "Не получилось")
             return
         }
         // The live snapshot is passed through so ActionDispatcher's safety gates
@@ -872,7 +878,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             _state.value = VoiceUiState.Done(transcript)
             record(nluEntry(transcript, decodeMs, label, VoiceJournalEntry.Outcome.OK),
                 "NLU dispatched: cmd=$cmdLog transcript=\"$transcript\"")
-            announce("Голос", "Услышал: «$transcript». Выполнено", "Готово", done = true)
+            announce(VoiceOverlayText.done(agentIdentity().language, transcript), "Готово", done = true)
             // Fire-and-forget: the note must never make the voice announce path wait on the
             // agent's mutex, which may be held by a concurrent ask().
             scope.launch { runCatching { agentOrchestrator.noteAction(transcript) } }
@@ -881,7 +887,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             _state.value = VoiceUiState.Blocked(failReason)
             record(nluEntry(transcript, decodeMs, label, VoiceJournalEntry.Outcome.BLOCKED)
                 .copy(reason = failReason, refusal = VoiceRefusal.DISPATCH_FAILED), "NLU blocked: cmd=$cmdLog transcript=\"$transcript\" reason=$failReason")
-            announce("Голос", "Услышал: «$transcript». Отказ: $failReason", "Не получилось")
+            announce(VoiceOverlayText.refused(agentIdentity().language, transcript, failReason), "Не получилось")
         }
     }
 
@@ -891,11 +897,12 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         val acTemp = gate.vehicleSnapshot()?.acTemp
         if (acTemp == null) {
             earcon.fail()
-            val reason = "Не знаю текущую температуру"
+            val lang = agentIdentity().language
+            val reason = VoiceOverlayText.tempUnknown(lang)
             _state.value = VoiceUiState.Blocked(reason)
             record(nluEntry(transcript, decodeMs, "ac_temp_step=$sign", VoiceJournalEntry.Outcome.BLOCKED)
                 .copy(reason = reason, refusal = VoiceRefusal.gate("ac_temp_unknown")), "NLU blocked (acTemp unknown): transcript=\"$transcript\"")
-            announce("Голос", "Услышал: «$transcript». Отказ: $reason", "Не получилось")
+            announce(VoiceOverlayText.refused(lang, transcript, reason), "Не получилось")
             return
         }
         val target = (acTemp + sign).coerceIn(16, 33)
@@ -924,12 +931,12 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
     private suspend fun dispatchHomeWork(shortcut: String, go: Boolean, transcript: String, decodeMs: Long) {
         val route = agentTools.routeHomeWork(shortcut, go)
         val name = route.placeName
+        val lang = agentIdentity().language
         val failure = route.error?.let { error ->
             Failure(error, when {
-                installedNavigator() == null -> NO_NAVIGATOR
-                route.viaPlace -> "Не получилось построить маршрут"
-                route.addressMissing ->
-                    "Адрес «$name» не найден. Добавь Место «$name» в BYDMate или сохрани точку «$name» в навигаторе"
+                installedNavigator() == null -> VoiceOverlayText.noNavigator(lang)
+                route.viaPlace -> VoiceOverlayText.routeFailed(lang)
+                route.addressMissing -> VoiceOverlayText.addressNotFound(lang, name)
                 // The action named its own reason (no accessibility, split restore): say that one.
                 else -> null
             })
@@ -944,7 +951,8 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         val pkg = installedNavigator()
         if (pkg == null) {
             report("app_launch=navigator", "cmd=app_launch package=none",
-                Failure("no navigator package installed", NO_NAVIGATOR), transcript, decodeMs)
+                Failure("no navigator package installed", VoiceOverlayText.noNavigator(agentIdentity().language)),
+                transcript, decodeMs)
             return
         }
         dispatchMedia(ActionDef(command = "", displayName = "Запуск навигатора", kind = "app_launch",
@@ -972,12 +980,13 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
     /** Reports a dictionary action like any command; [label] is its journal command, [what]
      *  names it in the log line, [failure] is null when it ran. */
     private suspend fun report(label: String, what: String, failure: Failure?, transcript: String, decodeMs: Long) {
+        val lang = agentIdentity().language
         if (failure == null) {
             earcon.ok()
             _state.value = VoiceUiState.Done(transcript)
             record(nluEntry(transcript, decodeMs, label, VoiceJournalEntry.Outcome.OK),
                 "NLU dispatched: $what transcript=\"$transcript\"")
-            announce("Голос", "Услышал: «$transcript». Выполнено", "Готово", done = true)
+            announce(VoiceOverlayText.done(lang, transcript), "Готово", done = true)
             scope.launch { runCatching { agentOrchestrator.noteAction(transcript) } }
         } else {
             val shown = failure.plain ?: failure.reason
@@ -986,12 +995,12 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             record(nluEntry(transcript, decodeMs, label, VoiceJournalEntry.Outcome.BLOCKED)
                 .copy(reason = failure.reason, refusal = VoiceRefusal.DISPATCH_FAILED),
                 "NLU blocked: $what transcript=\"$transcript\" reason=${failure.reason}")
-            val spoken = if (agentIdentity().language == VoiceLanguage.RU) {
+            val spoken = if (lang == VoiceLanguage.RU) {
                 failure.plain ?: "Не получилось"
             } else {
                 "Не получилось"
             }
-            announce("Голос", "Услышал: «$transcript». Отказ: $shown", spoken)
+            announce(VoiceOverlayText.refused(lang, transcript, shown), spoken)
         }
     }
 
@@ -1002,10 +1011,11 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         _state.value = VoiceUiState.Done(transcript)
         record(nluEntry(transcript, decodeMs, res.label, VoiceJournalEntry.Outcome.OK).copy(answer = res.text),
             "NLU answered: cmd=${res.label} answer=\"${res.text}\" transcript=\"$transcript\"")
-        announce("Голос", res.text, res.text, done = true)
+        announce(res.text, res.text, done = true)
     }
 
     private suspend fun fireAutomation(match: VoiceAutomationMatch, transcript: String, decodeMs: Long) {
+        val lang = agentIdentity().language
         val ruleId = match.ruleId
         fun entry(outcome: VoiceJournalEntry.Outcome, reason: String? = null, refusal: String? = null) =
             VoiceJournalEntry(transcript = transcript, route = VoiceJournalEntry.Route.AUTOMATION,
@@ -1019,14 +1029,14 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                 earcon.ok(); _state.value = VoiceUiState.Done(transcript)
                 record(entry(VoiceJournalEntry.Outcome.OK),
                     "NLU automation fired: ruleId=$ruleId transcript=\"$transcript\"")
-                announce("Голос", "Услышал: «$transcript». Выполняю", "Выполняю", done = true)
+                announce(VoiceOverlayText.running(lang, transcript), "Выполняю", done = true)
                 scope.launch { runCatching { agentOrchestrator.noteAction(transcript) } }
             }
             VoiceFireResult.Confirming -> {
                 earcon.ok(); _state.value = VoiceUiState.Done(transcript)
                 record(entry(VoiceJournalEntry.Outcome.OK),
                     "NLU automation confirming: ruleId=$ruleId transcript=\"$transcript\"")
-                announce("Голос", "Услышал: «$transcript». Выполнено", "Готово", done = true)
+                announce(VoiceOverlayText.done(lang, transcript), "Готово", done = true)
                 scope.launch { runCatching { agentOrchestrator.noteAction(transcript) } }
             }
             VoiceFireResult.ParkRequired -> {
@@ -1036,21 +1046,21 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                 earcon.fail(); _state.value = VoiceUiState.Blocked(reason)
                 record(entry(VoiceJournalEntry.Outcome.BLOCKED, reason, VoiceRefusal.gate("park_required")),
                     "NLU automation blocked (park required): ruleId=$ruleId transcript=\"$transcript\"")
-                announce("Голос", "Услышал: «$transcript». Отказ: $reason", "Не получилось")
+                announce(VoiceOverlayText.refused(lang, transcript, reason), "Не получилось")
             }
             VoiceFireResult.SpeedUnknown -> {
                 val reason = ActionDispatcher.BlockReason.SpeedUnknown.toText(context)
                 earcon.fail(); _state.value = VoiceUiState.Blocked(reason)
                 record(entry(VoiceJournalEntry.Outcome.BLOCKED, reason, VoiceRefusal.gate("speed_unknown")),
                     "NLU automation blocked (speed unknown): ruleId=$ruleId transcript=\"$transcript\"")
-                announce("Голос", "Услышал: «$transcript». Отказ: $reason", "Не получилось")
+                announce(VoiceOverlayText.refused(lang, transcript, reason), "Не получилось")
             }
             VoiceFireResult.NotFound -> {
                 earcon.fail(); _state.value = VoiceUiState.NotUnderstood(transcript)
                 record(entry(VoiceJournalEntry.Outcome.NOT_UNDERSTOOD, refusal = VoiceRefusal.RULE_NOT_FOUND),
                     "NLU automation rule not found: ruleId=$ruleId transcript=\"$transcript\"")
                 if (transcript.isNotBlank()) {
-                    announce("Голос", "Не понял: «$transcript»", "Не понял")
+                    announce(VoiceOverlayText.notUnderstood(lang, transcript), "Не понял")
                 }
             }
         }
@@ -1068,7 +1078,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             record(VoiceJournalEntry(transcript = transcript, route = VoiceJournalEntry.Route.REFUSED,
                 detail = withDecodeMs(transcript, decodeMs), outcome = VoiceJournalEntry.Outcome.NOT_UNDERSTOOD,
                 refusal = VoiceRefusal.ASR_EMPTY, asrMs = decodeMs), "Agent skipped: blank transcript")
-            announce("Голос", "Не понял", "Не понял")
+            announce(VoiceOverlayText.notUnderstoodBlank(agentIdentity().language), "Не понял")
             return
         }
         val queue = if (gate.ttsEnabled()) runCatching { ttsEngine.startQueue() }.getOrNull() else null
@@ -1198,15 +1208,17 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                 record(VoiceJournalEntry(transcript = transcript, route = VoiceJournalEntry.Route.REFUSED,
                     detail = withDecodeMs(transcript, decodeMs), outcome = VoiceJournalEntry.Outcome.NOT_UNDERSTOOD,
                     refusal = why, asrMs = decodeMs), "Agent disabled: transcript=\"$transcript\"")
-                announce("Голос", "Не понял: «$transcript»", "Не понял")
+                announce(VoiceOverlayText.notUnderstood(agentIdentity().language, transcript), "Не понял")
             }
             is AgentResult.Error -> {
-                earcon.fail(); _state.value = VoiceUiState.Blocked(result.message)
+                val lang = agentIdentity().language
+                val reason = VoiceOverlayText.localizeKnownError(lang, result.message)
+                earcon.fail(); _state.value = VoiceUiState.Blocked(reason)
                 record(VoiceJournalEntry(transcript = transcript, route = VoiceJournalEntry.Route.AGENT,
                     detail = withDecodeMs(result.message, decodeMs), outcome = VoiceJournalEntry.Outcome.ERROR,
                     reason = result.message, refusal = why, asrMs = decodeMs),
                     "Agent error: ${result.message} transcript=\"$transcript\"")
-                announce("Голос", "Услышал: «$transcript». Отказ: ${result.message}", "Не получилось")
+                announce(VoiceOverlayText.refused(lang, transcript, reason), "Не получилось")
             }
         }
     }
@@ -1293,7 +1305,6 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
 
         // Session-stop reason of the play_music close; a new phrase never cancels that one.
         private const val REASON_PLAY_MUSIC = "play_music"
-        private const val NO_NAVIGATOR = "Навигатор не установлен"
 
         // Playback window grace period after our own audio was last audible (or enqueued): the
         // tail of the agent's voice can still reach the mic (see lastSpeakingSeenMs). Not measured
