@@ -1946,6 +1946,7 @@
     <string name="tg_report_field_openings">Што адчынена</string>
     <string name="tg_report_field_tires">Ціск у шынах</string>
     <string name="tg_report_field_battery_counter">Лічыльнік энергіі батарэі</string>
+    <string name="tg_report_field_sentry">Рэжым аховы</string>
     <string name="tg_report_header_off">BYDMate: машына выключана %1$s у %2$s</string>
     <string name="tg_report_map_link">Адкрыць на карце</string>
     <string name="tg_report_soc">зарад %1$s</string>
@@ -1960,6 +1961,7 @@
     <string name="tg_report_trip_km_whole">%1$d км</string>
     <string name="tg_report_odometer">Прабег %1$,d км</string>
     <string name="tg_report_trip_consumption">Расход %1$.1f кВт·г/100 км</string>
+    <string name="tg_report_trip_avg_temp">Сярэдняя тэмпература %1$+d°</string>
     <string name="tg_report_trip_time">Час з %1$s да %2$s</string>
     <string name="tg_report_trip_energy">Энергія %1$.1f кВт·г</string>
     <string name="tg_report_trip_cost">Кошт %1$.2f %2$s</string>
@@ -1979,6 +1981,8 @@
     <string name="tg_report_open_hood">капот</string>
     <string name="tg_report_tires">Шыны: %1$s бар</string>
     <string name="tg_report_battery_counter">Лічыльнік энергіі батарэі %1$.1f кВт·г</string>
+    <string name="tg_report_sentry_on">Рэжым аховы: уключаны</string>
+    <string name="tg_report_sentry_off">Рэжым аховы: выключаны</string>
     <string name="tg_report_tire_fl">ПЛ %1$s</string>
     <string name="tg_report_tire_fr">ПП %1$s</string>
     <string name="tg_report_tire_rl">ЗЛ %1$s</string>
@@ -2005,6 +2009,7 @@
     <string name="tg_report_field_openings_desc">Дзверы, вокны, люк, багажнік, капот</string>
     <string name="tg_report_field_tires_desc">Усе чатыры колы</string>
     <string name="tg_report_field_battery_counter_desc">Колькі кВт·г прайшло праз батарэю за ўвесь час</string>
+    <string name="tg_report_field_sentry_desc">Ці ўключаны ахоўны рэжым</string>
     <string name="settings_tg_report_off_title">Справаздача пры выключэнні машыны</string>
     <string name="settings_tg_report_off_hint">Справаздача ідзе ў першыя секунды пасля выключэння праз мабільны інтэрнэт машыны. Калі сувязі няма, яна прыйдзе пры наступным уключэнні.</string>
     <string name="settings_tg_report_off_no_bot">Спачатку падключыце Telegram-бот вышэй.</string>

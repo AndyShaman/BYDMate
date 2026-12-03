@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bydmate.app.data.local.entity.TripEntity
 import com.bydmate.app.data.repository.TripRepository
+import com.bydmate.app.data.trips.TripCounterMath
 import com.bydmate.app.domain.trips.TripTemperatureStats
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,15 +62,7 @@ class TripTemperatureViewModel @Inject constructor(
          * Outside temperature of a drive: the mean of the two ends, or whichever end is known.
          * Trips recorded before the app collected temperature have neither and drop out.
          */
-        fun tripTemperature(trip: TripEntity): Double? {
-            val start = trip.exteriorTemp
-            val end = trip.exteriorTempEnd
-            return when {
-                start != null && end != null -> (start + end) / 2.0
-                start != null -> start.toDouble()
-                end != null -> end.toDouble()
-                else -> null
-            }
-        }
+        fun tripTemperature(trip: TripEntity): Double? =
+            TripCounterMath.tripExteriorAvg(trip.exteriorTemp, trip.exteriorTempEnd)
     }
 }

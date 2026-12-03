@@ -1910,6 +1910,7 @@
     <string name="tg_report_field_openings">未关闭项</string>
     <string name="tg_report_field_tires">胎压</string>
     <string name="tg_report_field_battery_counter">电池电量计数</string>
+    <string name="tg_report_field_sentry">哨兵模式</string>
     <string name="tg_report_header_off">BYDMate：车辆于 %1$s %2$s 熄火</string>
     <string name="tg_report_map_link">在地图上打开</string>
     <string name="tg_report_soc">电量 %1$s</string>
@@ -1924,6 +1925,7 @@
     <string name="tg_report_trip_km_whole">%1$d 公里</string>
     <string name="tg_report_odometer">总里程 %1$,d 公里</string>
     <string name="tg_report_trip_consumption">能耗 %1$.1f kWh/100 公里</string>
+    <string name="tg_report_trip_avg_temp">平均气温 %1$+d°</string>
     <string name="tg_report_trip_time">时间 %1$s 至 %2$s</string>
     <string name="tg_report_trip_energy">电量 %1$.1f kWh</string>
     <string name="tg_report_trip_cost">费用 %1$.2f %2$s</string>
@@ -1943,6 +1945,8 @@
     <string name="tg_report_open_hood">引擎盖</string>
     <string name="tg_report_tires">胎压：%1$s bar</string>
     <string name="tg_report_battery_counter">电池电量计数 %1$.1f kWh</string>
+    <string name="tg_report_sentry_on">哨兵模式：已开启</string>
+    <string name="tg_report_sentry_off">哨兵模式：已关闭</string>
     <string name="tg_report_tire_fl">左前 %1$s</string>
     <string name="tg_report_tire_fr">右前 %1$s</string>
     <string name="tg_report_tire_rl">左后 %1$s</string>
@@ -1969,6 +1973,7 @@
     <string name="tg_report_field_openings_desc">车门、车窗、天窗、后备箱、引擎盖</string>
     <string name="tg_report_field_tires_desc">全部四个车轮</string>
     <string name="tg_report_field_battery_counter_desc">电池累计消耗的 kWh</string>
+    <string name="tg_report_field_sentry_desc">哨兵模式开启或关闭状态</string>
     <string name="settings_tg_report_off_title">熄火时发送报告</string>
     <string name="settings_tg_report_off_hint">熄火后的最初几秒内通过车辆的移动网络发送报告。如果没有网络，报告会在下次启动时送达。</string>
     <string name="settings_tg_report_off_no_bot">请先在上方连接 Telegram 机器人。</string>

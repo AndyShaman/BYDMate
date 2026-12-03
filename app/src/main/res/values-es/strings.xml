@@ -1791,6 +1791,7 @@
     <string name="tg_report_field_openings">Qué está abierto</string>
     <string name="tg_report_field_tires">Presión de neumáticos</string>
     <string name="tg_report_field_battery_counter">Contador de energía</string>
+    <string name="tg_report_field_sentry">Modo centinela</string>
     <string name="tg_report_header_off">BYDMate: coche apagado el %1$s a las %2$s</string>
     <string name="tg_report_map_link">Abrir en el mapa</string>
     <string name="tg_report_soc">carga %1$s</string>
@@ -1805,6 +1806,7 @@
     <string name="tg_report_trip_km_whole">%1$d km</string>
     <string name="tg_report_odometer">Odómetro %1$,d km</string>
     <string name="tg_report_trip_consumption">Consumo %1$.1f kWh/100 km</string>
+    <string name="tg_report_trip_avg_temp">Temperatura media %1$+d°</string>
     <string name="tg_report_trip_time">Hora %1$s a %2$s</string>
     <string name="tg_report_trip_energy">Energía %1$.1f kWh</string>
     <string name="tg_report_trip_cost">Coste %1$.2f %2$s</string>
@@ -1824,6 +1826,8 @@
     <string name="tg_report_open_hood">capó</string>
     <string name="tg_report_tires">Neumáticos: %1$s bar</string>
     <string name="tg_report_battery_counter">Contador de energía %1$.1f kWh</string>
+    <string name="tg_report_sentry_on">Modo centinela: activado</string>
+    <string name="tg_report_sentry_off">Modo centinela: desactivado</string>
     <string name="tg_report_tire_fl">DI %1$s</string>
     <string name="tg_report_tire_fr">DD %1$s</string>
     <string name="tg_report_tire_rl">TI %1$s</string>
@@ -1849,6 +1853,7 @@
     <string name="tg_report_field_openings_desc">Puertas, ventanas, techo, maletero, capó</string>
     <string name="tg_report_field_tires_desc">Las cuatro ruedas</string>
     <string name="tg_report_field_battery_counter_desc">kWh acumulados por la batería</string>
+    <string name="tg_report_field_sentry_desc">Si el modo centinela está activado o no</string>
     <string name="settings_tg_report_off_title">Informe al apagar el coche</string>
     <string name="settings_tg_report_off_hint">Se envía al apagar el coche por datos móviles. Si no hay red, se envía al encenderlo.</string>
     <string name="settings_tg_report_off_no_bot">Conecta primero el bot de Telegram arriba.</string>

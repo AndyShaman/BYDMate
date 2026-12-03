@@ -57,9 +57,10 @@ class TelegramReportBuilderTest {
         tariff: Double? = null,
         currency: String = "",
         hybrid: Boolean = false,
+        sentryEnabled: Boolean? = null,
     ) = ReportInputs(
         data, rangeKm, location?.first, location?.second, live, last, trip1, trip2,
-        hybrid = hybrid, tripTariff = tariff, currencySymbol = currency,
+        hybrid = hybrid, tripTariff = tariff, currencySymbol = currency, sentryEnabled = sentryEnabled,
     )
 
     /** A dashboard counter reset [daysAgo] days before [now]. */
@@ -88,7 +89,7 @@ class TelegramReportBuilderTest {
     }
 
     @Test fun `every item present gives the approved layout with the map link last`() {
-        val report = build(inputs = inputs(data = fullData.copy(totalElecConsumption = 12_345.6), live = LiveTrip(23.4, 3.79, now - 34 * 60_000L), trip1 = counter1, trip2 = counter2, tariff = 0.30, currency = "BYN"))
+        val report = build(inputs = inputs(data = fullData.copy(totalElecConsumption = 12_345.6), live = LiveTrip(23.4, 3.79, now - 34 * 60_000L), trip1 = counter1, trip2 = counter2, tariff = 0.30, currency = "BYN", sentryEnabled = true))
         assertEquals(
             listOf(
                 "<b>BYDMate: Где машина</b>",
@@ -99,6 +100,7 @@ class TelegramReportBuilderTest {
                 "🌡 Батарея +23° (от +21° до +25°)",
                 "🛞 Шины: ПЛ 2,4 · ПП 2,4 · ЗЛ 2,3 · ЗП 2,4 бар",
                 "⚡ Счётчик энергии батареи 12345,6 кВт·ч",
+                "🛡️ Режим охраны: включён",
                 "",
                 "🚗 <b>Поездка</b>",
                 "${em}23 км за 34 мин",
@@ -167,7 +169,7 @@ class TelegramReportBuilderTest {
                 ReportField.LOCATION, ReportField.RANGE, ReportField.ODOMETER, ReportField.TRIP,
                 ReportField.TRIP_TIME, ReportField.TRIP_KWH, ReportField.TRIP_COST,
                 ReportField.TRIP1, ReportField.TRIP2, ReportField.TEMPS, ReportField.BATTERY_TEMP,
-                ReportField.OPENINGS, ReportField.TIRES, ReportField.BATTERY_COUNTER,
+                ReportField.OPENINGS, ReportField.TIRES, ReportField.BATTERY_COUNTER, ReportField.SENTRY,
             ),
             report.skipped,
         )

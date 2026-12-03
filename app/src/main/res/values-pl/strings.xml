@@ -1946,6 +1946,7 @@
     <string name="tg_report_field_openings">Co jest otwarte</string>
     <string name="tg_report_field_tires">Ciśnienie w oponach</string>
     <string name="tg_report_field_battery_counter">Licznik energii baterii</string>
+    <string name="tg_report_field_sentry">Tryb ochrony</string>
     <string name="tg_report_header_off">BYDMate: samochód wyłączony %1$s o %2$s</string>
     <string name="tg_report_map_link">Otwórz na mapie</string>
     <string name="tg_report_soc">naładowanie %1$s</string>
@@ -1960,6 +1961,7 @@
     <string name="tg_report_trip_km_whole">%1$d km</string>
     <string name="tg_report_odometer">Przebieg %1$,d km</string>
     <string name="tg_report_trip_consumption">Zużycie %1$.1f kWh/100 km</string>
+    <string name="tg_report_trip_avg_temp">Średnia temperatura %1$+d°</string>
     <string name="tg_report_trip_time">Czas od %1$s do %2$s</string>
     <string name="tg_report_trip_energy">Energia %1$.1f kWh</string>
     <string name="tg_report_trip_cost">Koszt %1$.2f %2$s</string>
@@ -1979,6 +1981,8 @@
     <string name="tg_report_open_hood">maska</string>
     <string name="tg_report_tires">Opony: %1$s bar</string>
     <string name="tg_report_battery_counter">Licznik energii baterii %1$.1f kWh</string>
+    <string name="tg_report_sentry_on">Tryb ochrony: włączony</string>
+    <string name="tg_report_sentry_off">Tryb ochrony: wyłączony</string>
     <string name="tg_report_tire_fl">LP %1$s</string>
     <string name="tg_report_tire_fr">PP %1$s</string>
     <string name="tg_report_tire_rl">LT %1$s</string>
@@ -2005,6 +2009,7 @@
     <string name="tg_report_field_openings_desc">Drzwi, okna, szyberdach, bagażnik, maska</string>
     <string name="tg_report_field_tires_desc">Wszystkie cztery koła</string>
     <string name="tg_report_field_battery_counter_desc">Łączne kWh przez baterię od nowości</string>
+    <string name="tg_report_field_sentry_desc">Czy tryb ochrony jest włączony</string>
     <string name="settings_tg_report_off_title">Raport po wyłączeniu samochodu</string>
     <string name="settings_tg_report_off_hint">Raport jest wysyłany w pierwszych sekundach po wyłączeniu, przez mobilny internet samochodu. Jeśli nie ma połączenia, przyjdzie przy następnym włączeniu.</string>
     <string name="settings_tg_report_off_no_bot">Najpierw połącz bota Telegram powyżej.</string>

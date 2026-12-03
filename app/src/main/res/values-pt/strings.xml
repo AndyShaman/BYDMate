@@ -1802,6 +1802,7 @@
     <string name="tg_report_field_openings">O que está aberto</string>
     <string name="tg_report_field_tires">Pressão dos pneus</string>
     <string name="tg_report_field_battery_counter">Contador de energia da bateria</string>
+    <string name="tg_report_field_sentry">Modo sentinela</string>
     <string name="tg_report_header_off">BYDMate: carro desligado em %1$s às %2$s</string>
     <string name="tg_report_map_link">Abrir no mapa</string>
     <string name="tg_report_soc">carga %1$s</string>
@@ -1816,6 +1817,7 @@
     <string name="tg_report_trip_km_whole">%1$d km</string>
     <string name="tg_report_odometer">Hodômetro %1$,d km</string>
     <string name="tg_report_trip_consumption">Consumo %1$.1f kWh/100 km</string>
+    <string name="tg_report_trip_avg_temp">Temperatura média %1$+d°</string>
     <string name="tg_report_trip_time">Horário das %1$s às %2$s</string>
     <string name="tg_report_trip_energy">Energia %1$.1f kWh</string>
     <string name="tg_report_trip_cost">Custo %1$.2f %2$s</string>
@@ -1835,6 +1837,8 @@
     <string name="tg_report_open_hood">capô</string>
     <string name="tg_report_tires">Pneus: %1$s bar</string>
     <string name="tg_report_battery_counter">Contador de energia da bateria %1$.1f kWh</string>
+    <string name="tg_report_sentry_on">Modo sentinela: ligado</string>
+    <string name="tg_report_sentry_off">Modo sentinela: desligado</string>
     <string name="tg_report_tire_fl">DE %1$s</string>
     <string name="tg_report_tire_fr">DD %1$s</string>
     <string name="tg_report_tire_rl">TE %1$s</string>
@@ -1861,6 +1865,7 @@
     <string name="tg_report_field_openings_desc">Portas, janelas, teto solar, porta-malas, capô</string>
     <string name="tg_report_field_tires_desc">As quatro rodas</string>
     <string name="tg_report_field_battery_counter_desc">Total de kWh pela bateria desde novo</string>
+    <string name="tg_report_field_sentry_desc">Se o modo sentinela está ligado ou desligado</string>
     <string name="settings_tg_report_off_title">Relatório ao desligar o carro</string>
     <string name="settings_tg_report_off_hint">O relatório é enviado nos primeiros segundos após desligar, pela internet móvel do carro. Se não houver conexão, ele chega na próxima vez que o carro for ligado.</string>
     <string name="settings_tg_report_off_no_bot">Primeiro conecte o bot do Telegram acima.</string>

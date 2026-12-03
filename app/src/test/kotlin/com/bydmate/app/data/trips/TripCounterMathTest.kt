@@ -398,4 +398,44 @@ class TripCounterMathTest {
         assertEquals(0.0, ui.km, 0.001)
         assertEquals(0, ui.tripCount)
     }
+
+    @Test fun avgTempC_averages_recorded_trips_respects_excludeStraddling_and_unlanded_live() {
+        val stats = TripCounterStats(
+            totalKm = 40.0, totalKwh = 8.0, totalCost = 1.6,
+            drivingKwh = 8.0, idleKwh = 0.0, tripCount = 3, drivingMs = 3_600_000L,
+            straddlingKm = 10.0, straddlingKwh = 2.0, straddlingMs = 900_000L, straddlingTripCount = 1,
+            landedSessionKm = 0.0, landedSessionKwh = 0.0, landedSessionMs = 0L,
+            tempSum = 15.0, tempCount = 3, straddlingTempSum = 5.0, straddlingTempCount = 1,
+        )
+        // Normal reset: mean across all 3 recorded trips = 15 / 3 = 5.0.
+        val normal = TripCounterMath.compute(stats, reset(ts = 5_000L), null, null, null, false, 30_000L, 0.2)
+        assertEquals(5.0, normal.avgTempC!!, 0.001)
+
+        // excludeStraddling drops the straddling trip's temp: (15 - 5) / (3 - 1) = 5.0 -> test distinct straddling value:
+        val asymmetric = stats.copy(tempSum = 24.0, tempCount = 3, straddlingTempSum = 0.0, straddlingTempCount = 1)
+        val excluded = TripCounterMath.compute(
+            asymmetric, reset(ts = 5_000L, excludeStraddling = true), null, null, null, false, 30_000L, 0.2,
+        )
+        assertEquals(12.0, excluded.avgTempC!!, 0.001)
+
+        // Active unlanded live trip (kmLive > 0, landedSessionKm == 0) adds its avg temp to the counter mean.
+        val withLive = TripCounterMath.compute(
+            stats, reset(ts = 5_000L), liveKm = 5.0, liveKwh = 1.0,
+            sessionStartedAt = 10_000L, liveWholeSession = true, nowMs = 30_000L, tariff = 0.2,
+            liveAvgTempC = 17.0,
+        )
+        assertEquals(8.0, withLive.avgTempC!!, 0.001) // (15 + 17) / 4
+
+        // Already-landed session (landedSessionKm > 0) does not double-count liveAvgTempC.
+        val landed = TripCounterMath.compute(
+            stats.copy(landedSessionKm = 5.0), reset(ts = 5_000L), liveKm = 7.0, liveKwh = 1.4,
+            sessionStartedAt = 10_000L, liveWholeSession = true, nowMs = 30_000L, tariff = 0.2,
+            liveAvgTempC = 17.0,
+        )
+        assertEquals(5.0, landed.avgTempC!!, 0.001)
+
+        // No recorded temps and no moving live trip -> null.
+        val empty = TripCounterMath.compute(emptyStats, reset(ts = 5_000L), 0.0, 0.0, 10_000L, true, 30_000L, 0.2, liveAvgTempC = 18.0)
+        assertEquals(null, empty.avgTempC)
+    }
 }

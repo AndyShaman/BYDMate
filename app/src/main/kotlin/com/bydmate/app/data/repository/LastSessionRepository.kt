@@ -120,6 +120,11 @@ class LastSessionRepository @Inject constructor(
         )
     }
 
+    /** Start and latest recorded outside temperatures of the open session, or null when none. */
+    fun openSessionTemps(): Pair<Int?, Int?>? = synchronized(lock) {
+        pending?.let { it.startExteriorTemp to it.endExteriorTemp }
+    }
+
     fun onSessionEnd(soc: Int?, ts: Long, exteriorTemp: Int?) = synchronized(lock) {
         val p = pending
         val startTs = p?.startTs

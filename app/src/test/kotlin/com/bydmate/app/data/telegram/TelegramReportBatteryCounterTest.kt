@@ -46,8 +46,8 @@ class TelegramReportBatteryCounterTest {
             "location", "soc", "range", "odometer", "trip", "trip_time", "trip_kwh", "trip_cost",
             "trip1", "trip2", "temps", "battery_temp", "openings", "tires",
         )
-        assertEquals(existingIds + "battery_counter", ReportField.entries.map { it.id })
-        val existingFields = ReportField.entries.filter { it != ReportField.BATTERY_COUNTER }.toSet()
+        assertEquals(existingIds + listOf("battery_counter", "sentry"), ReportField.entries.map { it.id })
+        val existingFields = ReportField.entries.filter { it != ReportField.BATTERY_COUNTER && it != ReportField.SENTRY }.toSet()
         assertEquals(existingIds.joinToString(","), ReportField.toCsv(existingFields))
         assertEquals("soc,battery_counter", ReportField.toCsv(setOf(ReportField.SOC, ReportField.BATTERY_COUNTER)))
     }

@@ -1,14 +1,17 @@
 package com.bydmate.app.data.telegram
 
 import android.content.Context
+import android.provider.Settings
 import android.util.Log
 import com.bydmate.app.R
+import com.bydmate.app.data.automation.ActionDispatcher
 import com.bydmate.app.data.backup.TelegramBackupSink
 import com.bydmate.app.data.backup.TelegramSinkException
 import com.bydmate.app.data.backup.TgBackupConfig
 import com.bydmate.app.data.local.dao.TripDao
 import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.data.nativestack.VehicleKindMonitor
+import com.bydmate.app.data.repository.LastSessionRepository
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.data.trips.TripCounterMath
 import com.bydmate.app.data.trips.TripCounterResets
@@ -78,6 +81,7 @@ class TelegramReporter @Inject constructor(
     private val offState: PowerOffArmState,
     private val costCalculator: CostCalculator,
     private val vehicleKindMonitor: VehicleKindMonitor? = null,
+    private val lastSessionRepository: LastSessionRepository? = null,
 ) {
     companion object {
         private const val TAG = "TgReport"
@@ -473,20 +477,23 @@ class TelegramReporter @Inject constructor(
 
     /** The trip under way only when its counters cover the whole session, else the last recorded trip. */
     private suspend fun liveInputs(): ReportInputs {
+        val data = TrackingService.lastData.value
         val location = TrackingService.lastLocation.value
         val startedAt = TrackingService.sessionStartedAt.value
         val km = TrackingService.tripDistanceKm.value
+        val openTemps = lastSessionRepository?.openSessionTemps()
+        val liveAvgTemp = TripCounterMath.tripExteriorAvg(openTemps?.first, data?.exteriorTemp ?: openTemps?.second)
         val live = if (startedAt != null && km != null && TrackingService.liveWholeSession.value) {
-            LiveTrip(km, TrackingService.tripKwhConsumed.value, startedAt)
+            LiveTrip(km, TrackingService.tripKwhConsumed.value, startedAt, liveAvgTemp)
         } else null
         val lastTrip = tripDao.getRecent(RECENT_TRIPS).first().firstOrNull { (it.distanceKm ?: 0.0) > 0.0 }
         tripCounterResets.load()
         val tariff = costCalculator.tripRateAt(startedAt ?: clock())
         val hybrid = vehicleKindMonitor?.kind?.value == VehicleKind.HYBRID
-        val trip1 = tripCounter(1, tariff)
-        val trip2 = tripCounter(2, tariff)
+        val trip1 = tripCounter(1, tariff, liveAvgTemp)
+        val trip2 = tripCounter(2, tariff, liveAvgTemp)
         return ReportInputs(
-            data = TrackingService.lastData.value,
+            data = data,
             rangeKm = TrackingService.lastRangeKm.value,
             latitude = location?.latitude,
             longitude = location?.longitude,
@@ -499,8 +506,18 @@ class TelegramReporter @Inject constructor(
             trip2Fuel = if (hybrid) counterFuel(2, trip2) else null,
             tripTariff = tariff,
             currencySymbol = settings.getCurrencySymbol(),
+            sentryEnabled = readSentryEnabled(),
         )
     }
+
+    /** Reads BYD's sentry master switch directly from Settings.Global; null when absent or unexpected. */
+    private fun readSentryEnabled(): Boolean? = runCatching {
+        when (Settings.Global.getInt(context.contentResolver, ActionDispatcher.SENTRY_SETTING_KEY)) {
+            1 -> true
+            0 -> false
+            else -> null
+        }
+    }.getOrNull()
 
     /**
      * Litres of the trips started since TRIP [n]'s reset that know their litres, over the km of those
@@ -520,13 +537,13 @@ class TelegramReporter @Inject constructor(
     }
 
     /** TRIP [n] as the dashboard shows it now (DashboardViewModel.collectTripCounter, read once). */
-    private suspend fun tripCounter(n: Int, tariff: Double): TripCounterUi? {
+    private suspend fun tripCounter(n: Int, tariff: Double, liveAvgTempC: Double?): TripCounterUi? {
         val reset = tripCounterResets.state(n).value ?: return null
         val sessionStart = TrackingService.sessionStartedAt.value
         val stats = tripDao.observeCounterStats(reset.resetTs, sessionStart ?: Long.MAX_VALUE).first()
         return TripCounterMath.compute(
             stats, reset, TrackingService.tripDistanceKm.value, TrackingService.tripKwhConsumed.value,
-            sessionStart, TrackingService.liveWholeSession.value, clock(), tariff,
+            sessionStart, TrackingService.liveWholeSession.value, clock(), tariff, liveAvgTempC,
         )
     }
 }

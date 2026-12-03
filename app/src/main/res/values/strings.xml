@@ -1961,6 +1961,7 @@
     <string name="tg_report_field_openings">Что открыто</string>
     <string name="tg_report_field_tires">Давление в шинах</string>
     <string name="tg_report_field_battery_counter">Счётчик энергии батареи</string>
+    <string name="tg_report_field_sentry">Режим охраны</string>
     <string name="tg_report_header_off">BYDMate: машина выключена %1$s в %2$s</string>
     <string name="tg_report_map_link">Открыть на карте</string>
     <string name="tg_report_soc">заряд %1$s</string>
@@ -1975,6 +1976,7 @@
     <string name="tg_report_trip_km_whole">%1$d км</string>
     <string name="tg_report_odometer">Пробег %1$,d км</string>
     <string name="tg_report_trip_consumption">Расход %1$.1f кВт·ч/100 км</string>
+    <string name="tg_report_trip_avg_temp">Средняя температура %1$+d°</string>
     <string name="tg_report_trip_time">Время с %1$s до %2$s</string>
     <string name="tg_report_trip_energy">Энергия %1$.1f кВт·ч</string>
     <string name="tg_report_trip_cost">Стоимость %1$.2f %2$s</string>
@@ -1994,6 +1996,8 @@
     <string name="tg_report_open_hood">капот</string>
     <string name="tg_report_tires">Шины: %1$s бар</string>
     <string name="tg_report_battery_counter">Счётчик энергии батареи %1$.1f кВт·ч</string>
+    <string name="tg_report_sentry_on">Режим охраны: включён</string>
+    <string name="tg_report_sentry_off">Режим охраны: выключен</string>
     <string name="tg_report_tire_fl">ПЛ %1$s</string>
     <string name="tg_report_tire_fr">ПП %1$s</string>
     <string name="tg_report_tire_rl">ЗЛ %1$s</string>
@@ -2020,6 +2024,7 @@
     <string name="tg_report_field_openings_desc">Двери, окна, люк, багажник, капот</string>
     <string name="tg_report_field_tires_desc">Все четыре колеса</string>
     <string name="tg_report_field_battery_counter_desc">Сколько кВт·ч прошло через батарею за всё время</string>
+    <string name="tg_report_field_sentry_desc">Включён ли охранный режим</string>
     <string name="settings_tg_report_off_title">Отчёт при выключении машины</string>
     <string name="settings_tg_report_off_hint">Отчёт уходит в первые секунды после выключения через мобильный интернет машины. Если связи нет, он придёт при следующем включении.</string>
     <string name="settings_tg_report_off_no_bot">Сначала подключите Telegram-бот выше.</string>

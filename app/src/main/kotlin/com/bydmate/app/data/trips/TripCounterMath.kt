@@ -26,6 +26,7 @@ data class TripCounterUi(
     val tripCount: Int,
     val drivingMs: Long,
     val resetTs: Long,
+    val avgTempC: Double? = null,
 )
 
 object TripCounterMath {
@@ -52,6 +53,30 @@ object TripCounterMath {
      *  is made -- the correction cannot bite into later trips. Live kWh includes the
      *  running session's standing drain (BMS lifetime counter), so it is attributed
      *  to the driving bucket. */
+    /** Mean outside temperature of a drive from its start/end readings, or whichever end is known. */
+    fun tripExteriorAvg(start: Int?, end: Int?): Double? = when {
+        start != null && end != null -> (start + end) / 2.0
+        start != null -> start.toDouble()
+        end != null -> end.toDouble()
+        else -> null
+    }
+
+    /** Mean outside temperature across a counter's recorded trips plus an unlanded live trip. */
+    private fun counterAvgTemp(
+        stats: TripCounterStats,
+        excludeStraddling: Boolean,
+        kmLive: Double,
+        liveAvgTempC: Double?,
+    ): Double? {
+        val roomSum = if (excludeStraddling) stats.tempSum - stats.straddlingTempSum else stats.tempSum
+        val roomCount = if (excludeStraddling) (stats.tempCount - stats.straddlingTempCount).coerceAtLeast(0) else stats.tempCount
+        val includeLive = liveAvgTempC != null && kmLive > 0.0 && stats.landedSessionKm <= 0.0
+        val totalSum = roomSum + if (includeLive) liveAvgTempC!! else 0.0
+        val totalCount = roomCount + if (includeLive) 1 else 0
+        return if (totalCount > 0) totalSum / totalCount else null
+    }
+
+    @Suppress("LongParameterList", "CyclomaticComplexMethod") // pure counter aggregator with live/straddling/temp inputs
     fun compute(
         stats: TripCounterStats,
         reset: TripResetState,
@@ -61,6 +86,7 @@ object TripCounterMath {
         liveWholeSession: Boolean,
         nowMs: Long,
         tariff: Double,
+        liveAvgTempC: Double? = null,
     ): TripCounterUi {
         val straddling = sessionStartedAt != null && sessionStartedAt < reset.resetTs
         // Live km/kWh are counted only when the baseline covers the whole session.
@@ -102,6 +128,7 @@ object TripCounterMath {
             else stats.tripCount,
             drivingMs = (stats.drivingMs - msSub).coerceAtLeast(0L) + liveMsContrib,
             resetTs = reset.resetTs,
+            avgTempC = counterAvgTemp(stats, reset.excludeStraddling, kmLive, liveAvgTempC),
         )
     }
 }

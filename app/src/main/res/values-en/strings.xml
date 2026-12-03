@@ -1804,6 +1804,7 @@
     <string name="tg_report_field_openings">What is open</string>
     <string name="tg_report_field_tires">Tire pressure</string>
     <string name="tg_report_field_battery_counter">Battery energy counter</string>
+    <string name="tg_report_field_sentry">Sentry mode</string>
     <string name="tg_report_header_off">BYDMate: car turned off on %1$s at %2$s</string>
     <string name="tg_report_map_link">Open on the map</string>
     <string name="tg_report_soc">charge %1$s</string>
@@ -1818,6 +1819,7 @@
     <string name="tg_report_trip_km_whole">%1$d km</string>
     <string name="tg_report_odometer">Odometer %1$,d km</string>
     <string name="tg_report_trip_consumption">Consumption %1$.1f kWh/100 km</string>
+    <string name="tg_report_trip_avg_temp">Average temperature %1$+d°</string>
     <string name="tg_report_trip_time">Time %1$s to %2$s</string>
     <string name="tg_report_trip_energy">Energy %1$.1f kWh</string>
     <string name="tg_report_trip_cost">Cost %1$.2f %2$s</string>
@@ -1837,6 +1839,8 @@
     <string name="tg_report_open_hood">hood</string>
     <string name="tg_report_tires">Tires: %1$s bar</string>
     <string name="tg_report_battery_counter">Battery energy counter %1$.1f kWh</string>
+    <string name="tg_report_sentry_on">Sentry mode: on</string>
+    <string name="tg_report_sentry_off">Sentry mode: off</string>
     <string name="tg_report_tire_fl">FL %1$s</string>
     <string name="tg_report_tire_fr">FR %1$s</string>
     <string name="tg_report_tire_rl">RL %1$s</string>
@@ -1863,6 +1867,7 @@
     <string name="tg_report_field_openings_desc">Doors, windows, sunroof, trunk, hood</string>
     <string name="tg_report_field_tires_desc">All four wheels</string>
     <string name="tg_report_field_battery_counter_desc">Lifetime kWh through the battery</string>
+    <string name="tg_report_field_sentry_desc">Whether sentry mode is on or off</string>
     <string name="settings_tg_report_off_title">Report when the car is turned off</string>
     <string name="settings_tg_report_off_hint">The report goes out in the first seconds after the car is turned off, over the car\'s mobile internet. If there is no connection, it arrives the next time the car is turned on.</string>
     <string name="settings_tg_report_off_no_bot">Connect the Telegram bot above first.</string>
