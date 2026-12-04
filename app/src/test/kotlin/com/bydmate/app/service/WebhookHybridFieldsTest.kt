@@ -73,6 +73,21 @@ class WebhookHybridFieldsTest {
     }
 
     @Test
+    fun `the 12 V battery voltage goes out as aux_voltage in volts`() {
+        val out = WebhookHybridFields.addTo(JSONObject().put("soc", 64), diParsData(soc = 64).copy(voltage12v = 14.000000953))
+
+        assertEquals(14.0, out.getDouble("aux_voltage"), 1e-9)
+    }
+
+    @Test
+    fun `an implausible 12 V reading is not sent`() {
+        for (v in listOf(0.0, -1.0, 25.5, Double.NaN)) {
+            val out = WebhookHybridFields.addTo(JSONObject().put("soc", 64), diParsData(soc = 64).copy(voltage12v = v))
+            assertFalse("$v", out.has("aux_voltage"))
+        }
+    }
+
+    @Test
     fun `input JSONObject is not modified by addTo`() {
         val base = JSONObject().put("utc", 1_700_000_000L).put("soc", 64)
         val data = diParsData(soc = 64).copy(
