@@ -101,6 +101,7 @@ class TrackingService : Service(), LocationListener {
     @Inject lateinit var cameraStateMonitor: com.bydmate.app.data.camera.CameraStateMonitor
     @Inject lateinit var adbOnDeviceClient: com.bydmate.app.data.autoservice.AdbOnDeviceClient
     @Inject lateinit var adbRestoreManager: com.bydmate.app.data.autoservice.AdbRestoreManager
+    @Inject lateinit var adbRestoreSystem: com.bydmate.app.data.autoservice.AdbRestoreSystem
     @Inject lateinit var cloudOverWifiManager: com.bydmate.app.data.autoservice.CloudOverWifiManager
     @Inject lateinit var adbVerdictMonitor: com.bydmate.app.data.autoservice.AdbVerdictMonitor
     @Inject lateinit var iternioTelemetryClient: IternioTelemetryClient
@@ -249,7 +250,13 @@ class TrackingService : Service(), LocationListener {
         GrantSelfHeal(
             name = "star a11y",
             isGranted = ::starServiceRunning,
-            reassert = { helperBootstrap.ensureRunning() && helperClient.enableAccessibilityService() },
+            reassert = {
+                reassertStarA11y(
+                    sdkInt = android.os.Build.VERSION.SDK_INT,
+                    daemon = { helperBootstrap.ensureRunning() && helperClient.enableAccessibilityService() },
+                    inProcess = adbRestoreSystem::enableAccessibilityServiceInProcess,
+                )
+            },
             // Android 10 (DiLink 3.0/4.0): a re-assert never clears AOSP Q's stuck mBindingServices
             // (field logs: 0/12 successes), and a healthy bind lands by try 2; hand over to the
             // daemon force-stop recovery after ~10 s instead of ~35 s.
@@ -2121,6 +2128,9 @@ class TrackingService : Service(), LocationListener {
     private suspend fun starServiceNeeded(prefs: android.content.SharedPreferences): Boolean {
         // The split key is caught by the same a11y filter; without this a split-key-only car loses it on boot.
         if (splitPreferences.isSteeringKeyActive()) return true
+        // The ADB restore's dialog is confirmed by this service (#440): a car whose ADB dies on
+        // reboot needs it bound at boot even when no other feature uses it.
+        if (adbRestoreManager.isEnabled() && adbRestoreManager.isSupported()) return true
         val mirrorEnabled = prefs.getBoolean(ClusterProjectionManager.KEY_MIRROR_ENABLED, false)
         // Voice PTT depends on the same a11y service (SteeringWheelKeyService reads "voice" prefs
         // itself); without this, enabling Voice alone never re-binds the service (Finding 3).
