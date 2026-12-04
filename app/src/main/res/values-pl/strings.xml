@@ -911,6 +911,9 @@
     <string name="local_insight_consumption_stable_title">Zużycie stabilne</string>
     <string name="local_insight_consumption_stable_summary">Średnio %1$.1f kWh/100 w tygodniu</string>
     <string name="local_insight_consumption_stable_summary_month">Średnio %1$.1f kWh/100 w miesiącu</string>
+    <string name="local_insight_no_consumption_title">Brak danych o zużyciu</string>
+    <string name="local_insight_no_consumption_summary">W tym tygodniu brak jazd ze zużyciem baterii</string>
+    <string name="local_insight_no_consumption_summary_month">W tym miesiącu brak jazd ze zużyciem baterii</string>
     <string name="local_insight_short_trips">%1$d z %2$d przejazdów krótszych niż 5 km (%3$d%%) — łącz krótkie wypady</string>
     <string name="local_insight_idle">Na postoju z włączonym zapłonem: %1$.1f kWh przez %2$s — %3$d%% tygodniowego zużycia</string>
     <string name="local_insight_idle_month">Na postoju z włączonym zapłonem: %1$.1f kWh przez %2$s, %3$d%% miesięcznego zużycia</string>

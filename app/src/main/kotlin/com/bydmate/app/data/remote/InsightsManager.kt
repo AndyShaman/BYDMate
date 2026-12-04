@@ -441,7 +441,8 @@ class InsightsManager @Inject constructor(
         val consPrevKm = consPrev.sumOf { it.distanceKm ?: 0.0 }
         val prevKwh = consPrev.sumOf { it.kwhConsumed ?: 0.0 }
         val prevAvgCons = if (consPrevKm > 0) prevKwh / consPrevKm * 100 else 0.0
-        val consumptionChangePct = if (prevAvgCons > 0) {
+        // Both windows need trips with battery consumption: a DM-i week on fuel has none (#511).
+        val consumptionChangePct = if (prevAvgCons > 0 && recentAvgCons > 0) {
             (recentAvgCons - prevAvgCons) / prevAvgCons * 100
         } else null
 

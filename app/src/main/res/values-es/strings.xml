@@ -770,6 +770,9 @@
     <string name="local_insight_consumption_stable_title">Consumo estable</string>
     <string name="local_insight_consumption_stable_summary">Media semanal %1$.1f kWh/100</string>
     <string name="local_insight_consumption_stable_summary_month">Media mensual %1$.1f kWh/100</string>
+    <string name="local_insight_no_consumption_title">Sin datos de consumo</string>
+    <string name="local_insight_no_consumption_summary">Sin viajes con consumo de batería esta semana</string>
+    <string name="local_insight_no_consumption_summary_month">Sin viajes con consumo de batería este mes</string>
     <string name="local_insight_short_trips">%1$d de %2$d viajes de menos de 5 km (%3$d%%) — agrupa recados cortos</string>
     <string name="local_insight_idle">Ralentí encendido: %1$.1f kWh en %2$s — %3$d%% del uso semanal</string>
     <string name="local_insight_idle_month">Ralentí encendido: %1$.1f kWh en %2$s, %3$d%% del uso mensual</string>

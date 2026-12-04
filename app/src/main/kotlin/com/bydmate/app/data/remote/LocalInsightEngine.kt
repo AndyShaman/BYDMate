@@ -110,6 +110,16 @@ object LocalInsightEngine {
                     ),
                 )
             }
+            // No trip with battery consumption in the window (a DM-i on fuel, #511): no 0.0 kWh/100.
+            stats.recentAvgCons <= 0.0 -> {
+                candidates += Candidate(
+                    priority = 10,
+                    title = res.getString(R.string.local_insight_no_consumption_title),
+                    summary = res.getString(
+                        if (monthly) R.string.local_insight_no_consumption_summary_month else R.string.local_insight_no_consumption_summary,
+                    ),
+                )
+            }
             else -> {
                 candidates += Candidate(
                     priority = 10,
@@ -356,7 +366,7 @@ object LocalInsightEngine {
             )
         }
 
-        if (stats.recentAvgCons <= 16.0 && stats.recentKm >= 50.0 * scale) {
+        if (stats.recentAvgCons > 0.0 && stats.recentAvgCons <= 16.0 && stats.recentKm >= 50.0 * scale) {
             bullets += InsightBullet(
                 priority = 49,
                 text = res.getString(

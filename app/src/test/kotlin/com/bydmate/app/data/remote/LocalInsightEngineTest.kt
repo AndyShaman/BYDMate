@@ -37,6 +37,23 @@ class LocalInsightEngineTest {
         assertEquals(18.0, extractAvgFromSummary(result.summary), 0.1)
     }
 
+    /** #511: no trip with battery consumption in the window: nothing may claim "0.0 kWh/100" or a stable 0. */
+    @Test
+    fun `a window without consumption data claims no consumption`() {
+        val stats = baseStats().copy(
+            recentAvgCons = 0.0, consumptionChangePct = null,
+            bestTripCons = null, bestTripKm = null, worstTripCons = null,
+        )
+        for (lang in listOf("ru", "en")) {
+            for (days in listOf(7, 30)) {
+                val result = LocalInsightEngine.generate(stats, res(lang), days)
+                val all = listOf(result.title, result.summary) + result.insights
+                assertTrue(all.toString(), all.none { it.contains("0.0") || it.contains("0,0") })
+                assertTrue(result.title, !result.title.contains("стабилен", ignoreCase = true) && !result.title.contains("stable", ignoreCase = true))
+            }
+        }
+    }
+
     @Test
     fun `consumption rise with short trips`() {
         val stats = baseStats(

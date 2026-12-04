@@ -770,6 +770,9 @@
     <string name="local_insight_consumption_stable_title">Consumption stable</string>
     <string name="local_insight_consumption_stable_summary">Weekly avg %1$.1f kWh/100</string>
     <string name="local_insight_consumption_stable_summary_month">Monthly avg %1$.1f kWh/100</string>
+    <string name="local_insight_no_consumption_title">No consumption data</string>
+    <string name="local_insight_no_consumption_summary">No trips with battery consumption this week</string>
+    <string name="local_insight_no_consumption_summary_month">No trips with battery consumption this month</string>
     <string name="local_insight_short_trips">%1$d of %2$d trips under 5 km (%3$d%%) — combine short errands</string>
     <string name="local_insight_idle">Idle with engine on: %1$.1f kWh over %2$s — %3$d%% of weekly use</string>
     <string name="local_insight_idle_month">Idle with engine on: %1$.1f kWh over %2$s, %3$d%% of monthly use</string>

@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -44,11 +45,11 @@ class InsightsHybridTripsTest {
         return electric + engine + unknown
     }
 
-    private fun manager(kind: VehicleKind?): InsightsManager {
+    private fun manager(kind: VehicleKind?, list: List<TripEntity>? = null): InsightsManager {
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val now = System.currentTimeMillis()
         val tripDao = mockk<TripDao>()
-        coEvery { tripDao.getAllSnapshot() } returns trips(now)
+        coEvery { tripDao.getAllSnapshot() } returns (list ?: trips(now))
         val settings = mockk<SettingsRepository>()
         coEvery { settings.getCurrency() } returns SettingsRepository.CURRENCIES.first()
         val monitor = kind?.let { k -> mockk<VehicleKindMonitor> { every { this@mockk.kind } returns MutableStateFlow(k) } }
@@ -77,6 +78,21 @@ class InsightsHybridTripsTest {
         // Distance and trip count still describe all driving.
         assertEquals(8, stats.recentTripCount)
         assertEquals(210.0, stats.recentKm, 1e-9)
+    }
+
+    /** #511: a DM-i week on fuel only leaves no kWh/100 to compare, so no "-100%" against the week before. */
+    @Test fun `a hybrid week without an electric trip gives no consumption change`() = runTest {
+        val now = System.currentTimeMillis()
+        val day = 24 * hour
+        val fuelWeek = (1..5).map { i ->
+            TripEntity(startTs = now - i * hour, distanceKm = 40.0, kwhConsumed = 2.0, kwhPer100km = 5.0, fuelLiters = 2.0)
+        }
+        val electricWeekBefore = (1..5).map { i ->
+            TripEntity(startTs = now - 9 * day - i * hour, distanceKm = 20.0, kwhConsumed = 3.0, kwhPer100km = 15.0, fuelLiters = 0.0)
+        }
+        val stats = manager(VehicleKind.HYBRID, fuelWeek + electricWeekBefore).collectStats(7)!!
+        assertEquals(15.0, stats.prevAvgCons, 1e-9)
+        assertNull(stats.consumptionChangePct)
     }
 
     @Test fun `the trip filter is the identity on an EV`() {

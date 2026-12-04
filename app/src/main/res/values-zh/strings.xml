@@ -740,6 +740,9 @@
     <string name="local_insight_consumption_stable_title">能耗稳定</string>
     <string name="local_insight_consumption_stable_summary">本周平均 %1$.1f kWh/100</string>
     <string name="local_insight_consumption_stable_summary_month">本月平均 %1$.1f kWh/100</string>
+    <string name="local_insight_no_consumption_title">暂无能耗数据</string>
+    <string name="local_insight_no_consumption_summary">本周没有耗电行程</string>
+    <string name="local_insight_no_consumption_summary_month">本月没有耗电行程</string>
     <string name="local_insight_short_trips">%1$d/%2$d 次行程不足 5 公里（%3$d%%），建议合并短途</string>
     <string name="local_insight_idle">怠速耗电 %1$.1f kWh / %2$s，占本周 %3$d%%</string>
     <string name="local_insight_idle_month">怠速耗电 %1$.1f kWh / %2$s，占本月 %3$d%%</string>

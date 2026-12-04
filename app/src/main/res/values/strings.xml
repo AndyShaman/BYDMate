@@ -915,6 +915,9 @@
     <string name="local_insight_consumption_stable_title">Расход стабилен</string>
     <string name="local_insight_consumption_stable_summary">Средний %1$.1f кВт·ч/100 за неделю</string>
     <string name="local_insight_consumption_stable_summary_month">Средний %1$.1f кВт·ч/100 за месяц</string>
+    <string name="local_insight_no_consumption_title">Расход не посчитан</string>
+    <string name="local_insight_no_consumption_summary">За неделю нет поездок с расходом батареи</string>
+    <string name="local_insight_no_consumption_summary_month">За месяц нет поездок с расходом батареи</string>
     <string name="local_insight_short_trips">%1$d из %2$d поездок короче 5 км (%3$d%%) — объединяйте короткие заезды</string>
     <string name="local_insight_idle">На стоянке с мотором: %1$.1f кВт·ч за %2$s — %3$d%% недельного расхода</string>
     <string name="local_insight_idle_month">На стоянке с мотором: %1$.1f кВт·ч за %2$s, %3$d%% месячного расхода</string>

@@ -764,6 +764,9 @@
     <string name="local_insight_consumption_stable_title">Consumo estável</string>
     <string name="local_insight_consumption_stable_summary">Média semanal %1$.1f kWh/100</string>
     <string name="local_insight_consumption_stable_summary_month">Média mensal %1$.1f kWh/100</string>
+    <string name="local_insight_no_consumption_title">Sem dados de consumo</string>
+    <string name="local_insight_no_consumption_summary">Sem viagens com consumo de bateria nesta semana</string>
+    <string name="local_insight_no_consumption_summary_month">Sem viagens com consumo de bateria neste mês</string>
     <string name="local_insight_short_trips">%1$d de %2$d viagens com menos de 5 km (%3$d%%) — combine tarefas curtas</string>
     <string name="local_insight_idle">Inativo com o motor ligado: %1$.1f kWh durante %2$s — %3$d%% do uso semanal</string>
     <string name="local_insight_idle_month">Inativo com o motor ligado: %1$.1f kWh durante %2$s, %3$d%% do uso mensal</string>
