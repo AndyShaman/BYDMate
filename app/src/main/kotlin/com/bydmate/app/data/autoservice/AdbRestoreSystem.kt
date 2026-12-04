@@ -310,6 +310,9 @@ class AndroidAdbRestoreSystem @Inject constructor(
      * apps share this list, so it is read-modify-write, and a failed read writes nothing:
      * Settings.Secure.getString returns null on a failed call too, so null counts as a failure.
      */
+    /** The pause between the removal and the re-add; a test changes the list inside it. */
+    internal var rebindPause: () -> Unit = { Thread.sleep(A11Y_REBIND_PAUSE_MS) }
+
     override fun enableAccessibilityServiceInProcess(): Boolean = runCatching {
         val cr = context.contentResolver
         val component = HelperBinderProtocol.ACCESSIBILITY_SERVICE_COMPONENT
@@ -320,7 +323,7 @@ class AndroidAdbRestoreSystem @Inject constructor(
         }
         val others = current.split(':').filter { it.isNotEmpty() && canonicalComponent(it) != target }
         if (!Settings.Secure.putString(cr, ENABLED_A11Y_SERVICES, others.joinToString(":"))) return@runCatching false
-        Thread.sleep(A11Y_REBIND_PAUSE_MS)
+        rebindPause()
         if (!Settings.Secure.putString(cr, ENABLED_A11Y_SERVICES, (others + component).joinToString(":"))) {
             return@runCatching false
         }

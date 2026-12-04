@@ -148,6 +148,27 @@ class WiperServiceChannelTest {
         assertTrue(out.written)
     }
 
+    @Test fun `raise is held when the car leaves P while the speed is read right before the send`() = runTest {
+        // The last check read the gear first: a shift during the speed read went out on the old P.
+        lockedSpeed = { lockedGear = { 4 }; 0f }
+        val out = channel(2).raise()
+        assertEquals(WiperServiceChannel.Result.BLOCKED, out.result)
+        assertTrue(writes.isEmpty())
+    }
+
+    @Test fun `an unknown state that stays the same after the write is unconfirmed, not no effect`() = runTest {
+        val out = channel(0, 0, 0, 0, 0, 0, 0).raise()
+        assertEquals(WiperServiceChannel.Result.UNCONFIRMED, out.result)
+    }
+
+    @Test fun `a send whose answer was lost is still read back`() = runTest {
+        writeOutcome = WriteOutcome.TRANSIENT
+        val out = channel(2, 1).raise()
+        assertEquals(listOf("wiper_service_up" to 1), writes)
+        assertEquals(WiperServiceChannel.Result.OK, out.result)
+        assertTrue(out.written)
+    }
+
     private companion object {
         const val PARK = 1
     }

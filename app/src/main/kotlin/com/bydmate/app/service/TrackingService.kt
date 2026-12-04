@@ -254,6 +254,8 @@ class TrackingService : Service(), LocationListener {
                 reassertStarA11y(
                     sdkInt = android.os.Build.VERSION.SDK_INT,
                     daemon = { helperBootstrap.ensureRunning() && helperClient.enableAccessibilityService() },
+                    // The need is read again: the owner can switch the ADB restore off while the daemon is tried.
+                    stillNeeded = { starServiceNeeded(getSharedPreferences(ClusterProjectionManager.PREFS_NAME, Context.MODE_PRIVATE)) },
                     inProcess = adbRestoreSystem::enableAccessibilityServiceInProcess,
                 )
             },

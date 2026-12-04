@@ -51,6 +51,8 @@ class InsightsManager @Inject constructor(
         private const val KEY_MODELS_JSON = "models_json"
         private const val KEY_MODELS_DATE = "models_date"
         private const val KEY_V12_HISTORY = "v12_history"   // JSON array of {date:"yyyy-MM-dd", volts:Double}, max 7 entries
+        /** App version that wrote the cached advice; not an "insight_" key, so the legacy cleanup keeps it. */
+        internal const val KEY_CACHE_VERSION = "cache_version_code"
         private val LANGUAGE_CACHE_KEY = Regex("^insight_\\d{4}-\\d{2}-\\d{2}_[a-z]{2}_\\d+$")
 
         @JvmStatic

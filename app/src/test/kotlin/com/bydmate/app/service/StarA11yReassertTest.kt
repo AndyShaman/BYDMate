@@ -16,7 +16,7 @@ class StarA11yReassertTest {
     @Test
     fun `daemon down on Android 12 - the app lists the service itself`() = runTest {
         var inProcessCalls = 0
-        val ok = reassertStarA11y(sdkInt = 32, daemon = { false }, inProcess = { inProcessCalls++; true })
+        val ok = reassertStarA11y(sdkInt = 32, daemon = { false }, stillNeeded = { true }, inProcess = { inProcessCalls++; true })
         assertTrue(ok)
         assertEquals(1, inProcessCalls)
     }
@@ -27,6 +27,7 @@ class StarA11yReassertTest {
         val ok = reassertStarA11y(
             sdkInt = 32,
             daemon = { throw IllegalStateException("bootstrap refused") },
+            stillNeeded = { true },
             inProcess = { inProcessCalls++; true },
         )
         assertTrue(ok)
@@ -36,7 +37,7 @@ class StarA11yReassertTest {
     @Test
     fun `daemon healthy - the in-process write is never made`() = runTest {
         var inProcessCalls = 0
-        val ok = reassertStarA11y(sdkInt = 32, daemon = { true }, inProcess = { inProcessCalls++; true })
+        val ok = reassertStarA11y(sdkInt = 32, daemon = { true }, stillNeeded = { true }, inProcess = { inProcessCalls++; true })
         assertTrue(ok)
         assertEquals(0, inProcessCalls)
     }
@@ -44,7 +45,16 @@ class StarA11yReassertTest {
     @Test
     fun `Android 10 keeps the daemon-only path its stuck-binding recovery relies on`() = runTest {
         var inProcessCalls = 0
-        val ok = reassertStarA11y(sdkInt = 29, daemon = { false }, inProcess = { inProcessCalls++; true })
+        val ok = reassertStarA11y(sdkInt = 29, daemon = { false }, stillNeeded = { true }, inProcess = { inProcessCalls++; true })
+        assertFalse(ok)
+        assertEquals(0, inProcessCalls)
+    }
+
+    @Test
+    fun `the service is no longer needed - the app writes nothing of its own`() = runTest {
+        // Only the ADB restore needed it, and the owner switched the restore off while the daemon was tried.
+        var inProcessCalls = 0
+        val ok = reassertStarA11y(sdkInt = 32, daemon = { false }, stillNeeded = { false }, inProcess = { inProcessCalls++; true })
         assertFalse(ok)
         assertEquals(0, inProcessCalls)
     }

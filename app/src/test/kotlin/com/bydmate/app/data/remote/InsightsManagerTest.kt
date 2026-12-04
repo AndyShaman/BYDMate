@@ -77,6 +77,7 @@ class InsightsManagerTest {
                 InsightsManager.cacheKey(today, "ru", 30),
                 """{"title":"t","summary":"s","tone":"good","dynamics":[],"insights":[]}""",
             )
+            .putInt(InsightsManager.KEY_CACHE_VERSION, com.bydmate.app.BuildConfig.VERSION_CODE)
             .apply()
 
         val before = System.currentTimeMillis()
@@ -93,6 +94,41 @@ class InsightsManagerTest {
         assertEquals(2, sinceCalls.size)
         assertTrue(sinceCalls.any { kotlin.math.abs(it - expectedCurrent) < 5_000L })
         assertTrue(sinceCalls.any { kotlin.math.abs(it - expectedPrevious) < 5_000L })
+    }
+
+    // #511: the advice is cached for the day, so a version that judges it differently served what
+    // the previous version cached that morning (a -100 % change survived the update until midnight).
+    @Test
+    fun `advice cached by another app version is not served`() {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        com.bydmate.app.data.local.LocalePreferences(ctx).setLanguage("ru")
+        val manager = InsightsManager(
+            context = ctx,
+            openRouterClient = OpenRouterClient(OkHttpClient()),
+            tripDao = mockk<TripDao>(),
+            idleDrainDao = mockk<IdleDrainDao>(),
+            chargeDao = mockk<ChargeDao>(),
+            settingsRepository = mockk<SettingsRepository>(),
+        )
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
+        val prefs = ctx.getSharedPreferences("insights_cache", Context.MODE_PRIVATE)
+        prefs.edit().putString(
+            InsightsManager.cacheKey(today, "ru", 7),
+            """{"title":"t","summary":"s","tone":"good","dynamics":[],"insights":[]}""",
+        ).commit()
+
+        // An older version wrote no stamp at all.
+        assertEquals(null, manager.getCachedInsight(7))
+        assertTrue(manager.needsRefresh(7))
+        assertEquals(null, manager.getCachedDate(7))
+
+        prefs.edit().putInt(InsightsManager.KEY_CACHE_VERSION, com.bydmate.app.BuildConfig.VERSION_CODE - 1).commit()
+        assertEquals(null, manager.getCachedInsight(7))
+        assertTrue(manager.needsRefresh(7))
+
+        prefs.edit().putInt(InsightsManager.KEY_CACHE_VERSION, com.bydmate.app.BuildConfig.VERSION_CODE).commit()
+        assertNotNull(manager.getCachedInsight(7))
+        assertFalse(manager.needsRefresh(7))
     }
 
     private fun cacheKey(date: String, lang: String, periodDays: Int): String {

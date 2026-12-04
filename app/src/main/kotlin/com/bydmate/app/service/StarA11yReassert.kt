@@ -15,6 +15,7 @@ import kotlin.coroutines.cancellation.CancellationException
 internal suspend fun reassertStarA11y(
     sdkInt: Int,
     daemon: suspend () -> Boolean,
+    stillNeeded: suspend () -> Boolean,
     inProcess: () -> Boolean,
 ): Boolean {
     val viaDaemon = try {
