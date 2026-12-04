@@ -10,6 +10,7 @@ import com.bydmate.app.helper.dtc.writeDtcScanStatus
 import com.bydmate.app.helper.dtc.writeFirmwareStatus
 import com.bydmate.app.helper.dtc.writeTpmsStatus
 import com.bydmate.app.helper.offreport.OffReport
+import com.bydmate.app.helper.offreport.OffWiper
 import com.bydmate.app.helper.offreport.readOffReportArm
 import com.bydmate.app.helper.offreport.writeOffReportStatus
 import com.bydmate.app.helper.push.readRecStartRequest
@@ -82,6 +83,27 @@ internal fun handleOffReportTransact(code: Int, data: Parcel, reply: Parcel?): B
     }.onFailure { e ->
         // The class name only: a message could carry what the request held.
         android.util.Log.w("OffReport", "offreport: tx=$code failed: ${e.javaClass.simpleName}")
+        reply?.setDataSize(0)
+        reply?.writeInt(-1)
+    }
+    return true
+}
+
+/**
+ * Power-off wiper arm/disarm verb (TX_OFF_WIPER_ARM), out of line like the report's.
+ * Every reply starts with a status int; a failure costs this call only.
+ */
+internal fun handleOffWiperTransact(data: Parcel, reply: Parcel?): Boolean {
+    runCatching {
+        val armed = data.readInt() != 0
+        val gearDev = data.readInt()
+        val gearFid = data.readInt()
+        val speedDev = data.readInt()
+        val speedFid = data.readInt()
+        if (armed) OffWiper.arm(gearDev, gearFid, speedDev, speedFid) else OffWiper.disarm()
+        reply?.writeInt(0)
+    }.onFailure { e ->
+        android.util.Log.w("OffWiper", "offwiper: tx failed: ${e.javaClass.simpleName}")
         reply?.setDataSize(0)
         reply?.writeInt(-1)
     }

@@ -1,6 +1,7 @@
 package com.bydmate.app.data.telegram
 
 import android.util.Log
+import com.bydmate.app.data.automation.PowerOffWiperRule
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.data.vehicle.HelperClient
 import kotlinx.coroutines.CancellationException
@@ -25,8 +26,11 @@ import javax.inject.Singleton
  * (each arm also lets the daemon deliver what is pending). When the report is switched off or the
  * bot disconnected, the daemon is disarmed (it drops the pending reports too), retried every tick
  * until it confirms. The first tick of a process disarms too when the report is off: the daemon may
- * hold a report of the last one. Each tick then drains the app's outbox, which ends its hold for the
- * daemon's pending reports (#413) within a tick of their delivery or of the hold's cap.
+ * hold a report of the last one. Each tick also keeps the power-off wiper raise
+ * ([PowerOffWiperRule.wanted]) armed or disarmed in the daemon the same way (re-armed every
+ * [REARM_MS] for a restarted daemon; first tick always sends so an earlier process's arm is
+ * cleared), then drains the app's outbox, which ends its hold for the daemon's pending reports
+ * (#413) within a tick of their delivery or of the hold's cap.
  *
  * Log tag `TgReport`; ids, lengths and states only, never the token, the chat or the text.
  */
@@ -36,7 +40,7 @@ class PowerOffArmer @Inject constructor(
     private val helper: HelperClient,
     private val settings: SettingsRepository,
     private val state: PowerOffArmState,
-    private val wiper: com.bydmate.app.data.automation.PowerOffWiperRule = com.bydmate.app.data.automation.PowerOffWiperRule(),
+    private val wiper: PowerOffWiperRule = PowerOffWiperRule(),
 ) {
     companion object {
         private const val TAG = "TgReport"
@@ -62,6 +66,9 @@ class PowerOffArmer @Inject constructor(
     private var lastArmLog = 0L
     private var disarmPending = true
     private var disarmFailLogged = false
+    private var wiperArmed: Boolean? = null
+    private var lastWiperArmAt = 0L
+    private var wiperFailLogged = false
 
     /** The helper bootstrap ran (whatever its result): the loop may start. */
     fun bootstrapAttempted() {
@@ -76,6 +83,7 @@ class PowerOffArmer @Inject constructor(
             launch { settingsChanges().collect { pokes.trySend(Unit) } }
             while (true) {
                 guarded("refresh") { refresh() }
+                guarded("wiper") { refreshWiper() }
                 guarded("drain") { reporter.drainOutbox(TelegramReporter.REASON_TICK) }
                 withTimeoutOrNull(REFRESH_MS) { pokes.receive() }
             }
@@ -139,6 +147,25 @@ class PowerOffArmer @Inject constructor(
         } else if (had != null && !disarmFailLogged) {
             disarmFailLogged = true
             Log.w(TAG, "offreport disarm id=${had.id} rc=not_confirmed, retrying every tick")
+        }
+    }
+
+    private suspend fun refreshWiper() {
+        val want = wiper.wanted
+        val now = clock()
+        if (want == wiperArmed && (!want || now - lastWiperArmAt < REARM_MS)) return
+        if (helper.offWiperArm(want)) {
+            val changed = wiperArmed != want
+            wiperArmed = want
+            lastWiperArmAt = now
+            wiperFailLogged = false
+            if (changed) Log.i(TAG, "offwiper ${if (want) "arm" else "disarm"} rc=ok")
+        } else {
+            wiperArmed = null
+            if (!wiperFailLogged) {
+                wiperFailLogged = true
+                Log.w(TAG, "offwiper ${if (want) "arm" else "disarm"} rc=not_confirmed, retrying every tick")
+            }
         }
     }
 

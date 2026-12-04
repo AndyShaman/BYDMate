@@ -26,6 +26,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import com.bydmate.app.data.automation.AutomationEngine
 import com.bydmate.app.data.automation.OneShotTrigger
+import com.bydmate.app.data.automation.PowerOffWiperRule
 import com.bydmate.app.data.automation.pairedBluetoothDevices
 import com.bydmate.app.util.appLocalizedContext
 import kotlinx.coroutines.launch
@@ -61,6 +62,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Wifi
@@ -748,6 +750,7 @@ private fun triggerIcon(kind: String): ImageVector = when (kind) {
     "time_of_day" -> Icons.Outlined.WbTwilight
     "time_range" -> Icons.Outlined.Schedule
     "service_start" -> Icons.Outlined.PlayArrow
+    PowerOffWiperRule.KIND -> Icons.Outlined.PowerSettingsNew
     "network_available" -> Icons.Outlined.Wifi
     "button_press" -> Icons.Outlined.TouchApp
     AutomationEngine.TRIGGER_KIND_STEERING_KEY -> Icons.Outlined.Gamepad
@@ -765,6 +768,7 @@ private fun triggerTitle(kind: String): String = stringResource(
         "time_of_day" -> R.string.automation_trigger_type_time_of_day
         "time_range" -> R.string.automation_trigger_type_schedule
         "service_start" -> R.string.automation_trigger_type_service_start
+        PowerOffWiperRule.KIND -> R.string.automation_trigger_type_power_off
         "network_available" -> R.string.automation_trigger_type_internet
         "button_press" -> R.string.auto_ui_event_button
         AutomationEngine.TRIGGER_KIND_STEERING_KEY -> R.string.auto_ui_event_key
@@ -833,7 +837,7 @@ private fun TriggerRow(
                     BluetoothTriggerControls(trigger, highlight = Missing.BluetoothDevice(n) in missing, onUpdate = onUpdate)
                 "time_of_day" -> TimeOfDayTriggerControls(trigger, onUpdate)
                 "time_range" -> ScheduleTriggerControls(trigger, onUpdate)
-                "service_start", "network_available" -> Unit
+                "service_start", "network_available", PowerOffWiperRule.KIND -> Unit
                 "button_press" -> ButtonPressTriggerControls(trigger, onUpdate)
                 AutomationEngine.TRIGGER_KIND_STEERING_KEY ->
                     SteeringKeyTriggerControls(trigger, highlight = Missing.Key(n) in missing, onUpdate = onUpdate)

@@ -6,6 +6,7 @@ import com.bydmate.app.data.vehicle.NativeAssistant
 import com.bydmate.app.helper.push.FidPushRegistry
 import com.bydmate.app.helper.push.FidRecorder
 import com.bydmate.app.helper.offreport.OffReport
+import com.bydmate.app.helper.offreport.OffWiper
 import com.bydmate.app.helper.push.PermissiveContext
 import com.bydmate.app.helper.push.readSubscribeRequest
 import com.bydmate.app.helper.push.writeResultTable
@@ -196,6 +197,13 @@ fun main(args: Array<String>) {
     OffReport.reader = { dev, fid ->
         autoserviceTransact(svc, autoIface, 5, dev, fid, 0, writeValue = false)
             .takeIf { (status, _) -> status == 0 }?.second
+    }
+    OffWiper.reader = { tx, dev, fid ->
+        autoserviceTransactOrNull(svc, autoIface, tx, dev, fid, 0, writeValue = false)
+            .takeIf { it.first == 0 }?.second
+    }
+    OffWiper.writer = { dev, fid, v ->
+        autoserviceTransact(svc, autoIface, 6, dev, fid, v, writeValue = true).first
     }
 
     // Keeps created VirtualDisplays alive (their backing Surface comes from the app overlay).
@@ -931,6 +939,8 @@ fun main(args: Array<String>) {
                 HelperBinderProtocol.TX_OFFREPORT_ARM,
                 HelperBinderProtocol.TX_OFFREPORT_DISARM,
                 HelperBinderProtocol.TX_OFFREPORT_STATUS -> handleOffReportTransact(code, data, reply)
+
+                HelperBinderProtocol.TX_OFF_WIPER_ARM -> handleOffWiperTransact(data, reply)
 
                 HelperBinderProtocol.TX_HUD_NAVI_STATUS,
                 HelperBinderProtocol.TX_HUD_SDK,

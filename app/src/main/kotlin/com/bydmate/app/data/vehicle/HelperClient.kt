@@ -9,6 +9,7 @@ import android.util.Log
 import android.view.Surface
 import java.io.ByteArrayOutputStream
 import com.bydmate.app.data.autoservice.SentinelDecoder
+import com.bydmate.app.data.nativestack.FidAddresses
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.helper.HelperBinderHolder
@@ -717,7 +718,11 @@ interface HelperClient {
     /** Where report [id] stands in the daemon (TX_OFFREPORT_STATUS); null when there is no answer. */
     suspend fun offReportStatus(id: String): OffReportStatus?
 
-    /** Stub (red tests first). */
+    /**
+     * Arms or disarms the power-off wiper raise in the daemon (TX_OFF_WIPER_ARM), passing the
+     * resolved gear and speed read addresses. False when the daemon is unreachable or too old to
+     * know the verb.
+     */
     suspend fun offWiperArm(armed: Boolean): Boolean = false
 
     /**
@@ -1521,6 +1526,21 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
             if (reply.dataAvail() < 4 || reply.readInt() != 0) return@transactParsed null
             readOffReportStatus(reply)
         }
+
+    override suspend fun offWiperArm(armed: Boolean): Boolean {
+        val gear = FidAddresses.of("gear")
+        val speed = FidAddresses.of("speed")
+        return transactParsed(
+            HelperBinderProtocol.TX_OFF_WIPER_ARM,
+            { p ->
+                p.writeInt(if (armed) 1 else 0)
+                p.writeInt(gear.device)
+                p.writeInt(gear.fid)
+                p.writeInt(speed.device)
+                p.writeInt(speed.fid)
+            },
+        ) { reply -> reply.dataAvail() >= 4 && reply.readInt() == 0 } ?: false
+    }
 
     override suspend fun hudNaviStatus(status: Int): HudNaviReply? {
         val reply = transact(HelperBinderProtocol.TX_HUD_NAVI_STATUS) { it.writeInt(status) }

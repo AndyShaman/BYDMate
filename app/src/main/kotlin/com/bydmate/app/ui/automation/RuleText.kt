@@ -8,6 +8,7 @@ import com.bydmate.app.data.automation.ActionDispatcher
 import com.bydmate.app.data.automation.ActionValidationError
 import com.bydmate.app.data.automation.AutomationEngine
 import com.bydmate.app.data.automation.OneShotTrigger
+import com.bydmate.app.data.automation.PowerOffWiperRule
 import com.bydmate.app.data.automation.RuleDraftValidator
 import com.bydmate.app.data.automation.ScheduleSpec
 import com.bydmate.app.data.automation.TriggerNumber
@@ -129,6 +130,7 @@ internal fun conditionText(t: TriggerDef, lc: Context, now: Long, zone: ZoneId):
     )
     "time_range" -> ScheduleSpec.fromJson(t.value)?.let { scheduleText(it, lc) } ?: t.displayName
     "service_start" -> lc.getString(R.string.automation_trigger_service_start)
+    PowerOffWiperRule.KIND -> lc.getString(R.string.automation_trigger_type_power_off)
     "network_available" -> lc.getString(R.string.automation_trigger_internet)
     "button_press" -> lc.getString(R.string.auto_ui_phrase_button, t.value.toIntOrNull() ?: 1)
     AutomationEngine.TRIGGER_KIND_STEERING_KEY -> {

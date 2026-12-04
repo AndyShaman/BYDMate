@@ -3,6 +3,7 @@ package com.bydmate.app.ui.automation
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.data.automation.ActionDispatcher
+import com.bydmate.app.data.automation.PowerOffWiperRule
 import com.bydmate.app.data.local.LocalePreferences
 import com.bydmate.app.data.local.dao.RuleDao
 import com.bydmate.app.data.local.dao.RuleLogDao
@@ -59,7 +60,7 @@ class AutomationTabViewModelTest {
         Dispatchers.setMain(testDispatcher)
         LocalePreferences(ctx).setLanguage("ru")
         ctx.getSharedPreferences("automation", Context.MODE_PRIVATE).edit()
-            .putBoolean("templates_inserted", true).putBoolean("templates_tg_report_inserted", true).commit()
+            .putBoolean("templates_inserted", true).putBoolean("templates_tg_report_inserted", true).putBoolean("templates_wiper_off_inserted", true).commit()
         every { ruleDao.getAll() } returns stored
         every { ruleLogDao.getRecent(any()) } returns flowOf(emptyList())
         every { ruleLogDao.getLastPerRule() } returns flowOf(emptyList())
@@ -89,6 +90,19 @@ class AutomationTabViewModelTest {
     )
 
     private fun rules(n: Int) = (1..n).map { RuleEntity(id = it.toLong(), name = "r$it", triggers = "[]", actions = "[]") }
+
+    @Test fun `an install from before the power-off wiper rule gets it once, switched off`() {
+        ctx.getSharedPreferences("automation", Context.MODE_PRIVATE).edit().remove("templates_wiper_off_inserted").commit()
+        val inserted = mutableListOf<RuleEntity>()
+        coEvery { ruleDao.insert(capture(inserted)) } returns 1L
+
+        vm()
+        vm()
+
+        assertEquals(1, inserted.size)
+        assertFalse(inserted.single().enabled)
+        assertTrue(inserted.single().triggers.contains(PowerOffWiperRule.KIND))
+    }
 
     @Test fun `the last entry of each rule is kept by rule id`() {
         every { ruleLogDao.getLastPerRule() } returns flowOf(listOf(log(5, 1), log(9, 2)))

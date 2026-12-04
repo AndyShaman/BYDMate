@@ -360,10 +360,15 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         lastSeenNetworkAvailableAt.keys.retainAll(activeIds)
         // serviceStartConsumed is not pruned: a rule disabled for a tick must not fire twice.
 
+        var wantPowerOffWiper = false
         for (rule in rules) {
             try {
                 val triggers = TriggerDef.listFromJson(rule.triggers)
                 if (triggers.isEmpty()) continue
+                if (triggers.any { it.kind == PowerOffWiperRule.KIND }) {
+                    if (powerOffWiperHolds(rule, triggers, data, location, placesById)) wantPowerOffWiper = true
+                    continue
+                }
                 val oneShot = triggers.firstOrNull { it.kind == OneShotTrigger.KIND }
                 if (oneShot != null && OneShotTrigger.state(oneShot.value, now) == OneShotTrigger.State.EXPIRED) {
                     ruleDao.setEnabled(rule.id, false)
@@ -511,6 +516,22 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
                 Log.e(TAG, "Error evaluating rule '${rule.name}': ${e.message}")
             }
         }
+        powerOffWiper.wanted = wantPowerOffWiper
+    }
+
+    private fun powerOffWiperHolds(
+        rule: RuleEntity,
+        triggers: List<TriggerDef>,
+        data: DiParsData,
+        location: Location?,
+        placesById: Map<Long, PlaceEntity>,
+    ): Boolean {
+        val actions = ActionDef.listFromJson(rule.actions)
+        if (RuleDraftValidator.powerOffActionsInvalid(triggers, actions)) return false
+        val others = triggers.filter { it.kind != PowerOffWiperRule.KIND }
+        return others.isEmpty() || evaluateEachTrigger(
+            others, data, location, placesById, serviceStartActive = false, networkAvailableEdge = false,
+        ).all { it }
     }
 
     /**
@@ -634,7 +655,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
             // rule built around a widget button can't be triggered by polling.
             // Same for steering-wheel keys: only the a11y filter fires them,
             // through onSteeringKey(). Voice is fired on demand via fireVoiceRule.
-            "button_press", TRIGGER_KIND_STEERING_KEY, "voice" -> false
+            "button_press", TRIGGER_KIND_STEERING_KEY, "voice", PowerOffWiperRule.KIND -> false
             // One-shot: from its moment for a day, screen on. The rule is switched off once it fires.
             OneShotTrigger.KIND ->
                 OneShotTrigger.state(trigger.value, nowMs()) == OneShotTrigger.State.DUE && interactiveProvider()

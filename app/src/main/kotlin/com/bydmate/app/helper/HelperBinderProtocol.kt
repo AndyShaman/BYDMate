@@ -732,6 +732,18 @@ object HelperBinderProtocol {
      */
     val TX_TPMS_PROBE_START: Int = IBinder.FIRST_CALL_TRANSACTION + 73  // 74
 
+    /**
+     * Arms or disarms the power-off wiper raise in the daemon (see helper/offreport/OffWiper):
+     * when armed, the daemon raises the front wipers to the service position 300 ms after the
+     * power-off, gated on the support flag, gear == P and speed == 0. The daemon writes only that
+     * one hardcoded fid/value; the request carries only the resolved gear and speed read addresses.
+     *
+     * Request: [int armed (1/0), int gearDev, int gearFid, int speedDev, int speedFid]
+     * Reply:   [int status (0 = ok, -1 = failed)]
+     * An old daemon without this handler makes transact return false → the client returns false.
+     */
+    val TX_OFF_WIPER_ARM: Int = IBinder.FIRST_CALL_TRANSACTION + 74  // 75
+
     const val COVER_OP_CLEAR = 0
     const val COVER_OP_SET = 1
     const val COVER_OP_REASSERT = 2
