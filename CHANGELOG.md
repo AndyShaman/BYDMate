@@ -8,6 +8,8 @@
 
 ## [Unreleased]
 
+## [4.7.1] - 2026-12-04
+
 ### Новое
 - «Датчики колёс» на машинах, где запись номеров закрыта: кнопка «Проверить доступ». Она один раз спрашивает блок колёс, пустит ли он к записи, и ничего не записывает; работает только на P. Ответ виден на экране и попадает в «Запись логов»: по нему решим, можно ли открыть запись на других моделях (#461, #465, #474, #481).
 - Автоматизация и голосовой помощник: «Дворники: сервисное положение» и «Дворники: вернуть на место». Поднять дворники можно только на P, когда машина стоит; на машинах без такой функции действие скажет, что её нет.
@@ -1711,7 +1713,8 @@
 ### Removed
 - `fallbackToDestructiveMigration`.
 
-[Unreleased]: https://github.com/AndyShaman/BYDMate/compare/v4.7.0...HEAD
+[Unreleased]: https://github.com/AndyShaman/BYDMate/compare/v4.7.1...HEAD
+[4.7.1]: https://github.com/AndyShaman/BYDMate/compare/v4.7.0...v4.7.1
 [4.7.0]: https://github.com/AndyShaman/BYDMate/compare/v4.6.0...v4.7.0
 [4.6.0]: https://github.com/AndyShaman/BYDMate/compare/v4.5.1...v4.6.0
 [4.5.1]: https://github.com/AndyShaman/BYDMate/compare/v4.5.0...v4.5.1
