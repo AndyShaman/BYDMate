@@ -2268,7 +2268,7 @@
     <string name="tyre_probe_hint">El botón pregunta a la unidad si permite grabar los IDs. No graba nada. Solo en P.</string>
     <string name="tyre_probe_accepted">La unidad permitió grabar. No se grabó nada.</string>
     <string name="tyre_probe_rejected">La unidad no permitió grabar. No se grabó nada.</string>
-    <string name="tyre_probe_no_session">La unidad no respondió. No se grabó nada.</string>
+    <string name="tyre_probe_no_session">La unidad no dejó empezar la comprobación. No se grabó nada.</string>
 
     <!-- Overlay permission fallback -->
     <string name="overlay_permission_screen_unavailable">Este firmware no tiene pantalla de permiso “Mostrar sobre otras apps”</string>

@@ -2451,7 +2451,7 @@
     <string name="tyre_probe_hint">Кнопка спрашивает блок, пустит ли он к записи номеров. Сама ничего не пишет. Только на P.</string>
     <string name="tyre_probe_accepted">Блок пустил к записи. Ничего не записано.</string>
     <string name="tyre_probe_rejected">Блок не пустил к записи. Ничего не записано.</string>
-    <string name="tyre_probe_no_session">Блок не ответил на запрос. Ничего не записано.</string>
+    <string name="tyre_probe_no_session">Блок не дал начать проверку. Ничего не записано.</string>
 
     <!-- Overlay permission screen fallback (#454) -->
     <string name="overlay_permission_screen_unavailable">На этой прошивке нет экрана разрешения «Поверх других окон»</string>

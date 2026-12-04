@@ -2286,7 +2286,7 @@
     <string name="tyre_probe_hint">O botão pergunta ao módulo se permite gravar os números. Não grava nada. Só em P.</string>
     <string name="tyre_probe_accepted">O módulo permitiu gravar. Nada foi gravado.</string>
     <string name="tyre_probe_rejected">O módulo recusou gravar. Nada foi gravado.</string>
-    <string name="tyre_probe_no_session">O módulo não respondeu. Nada foi gravado.</string>
+    <string name="tyre_probe_no_session">O módulo não deixou a verificação começar. Nada foi gravado.</string>
 
     <!-- Overlay permission screen fallback (#454) -->
     <string name="overlay_permission_screen_unavailable">Este firmware não tem ecrã de permissão «Sobrepor a outras aplicações»</string>

@@ -2283,7 +2283,7 @@
     <string name="tyre_probe_hint">The button asks the unit whether it lets the IDs be written. It writes nothing itself. P only.</string>
     <string name="tyre_probe_accepted">The unit allowed writing. Nothing was written.</string>
     <string name="tyre_probe_rejected">The unit refused writing. Nothing was written.</string>
-    <string name="tyre_probe_no_session">The unit did not answer. Nothing was written.</string>
+    <string name="tyre_probe_no_session">The unit did not let the check start. Nothing was written.</string>
 
     <!-- Overlay permission screen fallback (#454) -->
     <string name="overlay_permission_screen_unavailable">This firmware has no “Draw over other apps” permission screen</string>

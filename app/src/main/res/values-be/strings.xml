@@ -2435,7 +2435,7 @@
     <string name="tyre_probe_hint">Кнопка пытаецца ў блока, ці пусціць ён да запісу нумароў. Сама нічога не піша. Толькі на P.</string>
     <string name="tyre_probe_accepted">Блок пусціў да запісу. Нічога не запісана.</string>
     <string name="tyre_probe_rejected">Блок не пусціў да запісу. Нічога не запісана.</string>
-    <string name="tyre_probe_no_session">Блок не адказаў на запыт. Нічога не запісана.</string>
+    <string name="tyre_probe_no_session">Блок не даў пачаць праверку. Нічога не запісана.</string>
 
     <!-- Overlay permission screen fallback (#454) -->
     <string name="overlay_permission_screen_unavailable">На гэтай прашыўцы няма экрана дазволу «Паверх іншых вокнаў»</string>
