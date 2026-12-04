@@ -2433,7 +2433,7 @@
     <string name="tyre_probe_button">Праверыць доступ</string>
     <string name="tyre_probe_running">Пытаюся ў блока…</string>
     <string name="tyre_probe_hint">Кнопка пытаецца ў блока, ці пусціць ён да запісу нумароў. Сама нічога не піша. Толькі на P.</string>
-    <string name="tyre_probe_accepted">Блок адкрыў доступ па ключы. Сам запіс не правяраўся, нічога не запісана.</string>
+    <string name="tyre_probe_accepted">Блок адкрыў доступ. Сам запіс не правяраўся, нічога не запісана.</string>
     <string name="tyre_probe_rejected">Блок не пусціў да запісу. Нічога не запісана.</string>
     <string name="tyre_probe_no_session">Блок не даў пачаць праверку. Нічога не запісана.</string>
 

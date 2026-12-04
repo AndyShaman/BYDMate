@@ -2382,7 +2382,7 @@
     <string name="tyre_probe_button">检查权限</string>
     <string name="tyre_probe_running">正在询问模块…</string>
     <string name="tyre_probe_hint">此按钮只询问模块是否允许写入编号，本身不写入任何内容。仅限 P 挡。</string>
-    <string name="tyre_probe_accepted">模块已通过密钥开放访问。未尝试写入本身，未写入任何内容。</string>
+    <string name="tyre_probe_accepted">模块已开放访问。未尝试写入本身，未写入任何内容。</string>
     <string name="tyre_probe_rejected">模块拒绝写入。未写入任何内容。</string>
     <string name="tyre_probe_no_session">模块没有让检查开始。未写入任何内容。</string>
 

@@ -2284,7 +2284,7 @@
     <string name="tyre_probe_button">Verificar acesso</string>
     <string name="tyre_probe_running">A perguntar ao módulo…</string>
     <string name="tyre_probe_hint">O botão pergunta ao módulo se permite gravar os números. Não grava nada. Só em P.</string>
-    <string name="tyre_probe_accepted">O módulo abriu o acesso com a chave. A gravação em si não foi testada, nada foi gravado.</string>
+    <string name="tyre_probe_accepted">O módulo abriu o acesso. A gravação em si não foi testada, nada foi gravado.</string>
     <string name="tyre_probe_rejected">O módulo recusou gravar. Nada foi gravado.</string>
     <string name="tyre_probe_no_session">O módulo não deixou a verificação começar. Nada foi gravado.</string>
 

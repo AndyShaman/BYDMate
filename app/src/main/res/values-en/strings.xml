@@ -2281,7 +2281,7 @@
     <string name="tyre_probe_button">Check access</string>
     <string name="tyre_probe_running">Asking the unit…</string>
     <string name="tyre_probe_hint">The button asks the unit whether it lets the IDs be written. It writes nothing itself. P only.</string>
-    <string name="tyre_probe_accepted">The unit opened access with the key. The write itself was not tried, nothing was written.</string>
+    <string name="tyre_probe_accepted">The unit opened access. The write itself was not tried, nothing was written.</string>
     <string name="tyre_probe_rejected">The unit refused writing. Nothing was written.</string>
     <string name="tyre_probe_no_session">The unit did not let the check start. Nothing was written.</string>
 
