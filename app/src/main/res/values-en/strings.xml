@@ -1099,6 +1099,10 @@
     <string name="spoiler_anti_pinch">The spoiler stopped: anti-pinch protection kicked in</string>
     <string name="spoiler_blocked">The car does not allow moving the spoiler right now</string>
     <string name="spoiler_standing">The spoiler is raised and the car is standing. Check that nobody is near it and do this on the car\'s screen</string>
+    <string name="auto_act_wiper_service_up">Wipers: service position</string>
+    <string name="auto_act_wiper_service_park">Wipers: back to rest</string>
+    <string name="wiper_service_not_equipped">This car has no wiper service position</string>
+    <string name="wiper_service_only_park">Wipers go up only in P with the car standing still</string>
     <string name="rear_seat_heat_not_equipped">This car has no rear seat heating</string>
     <string name="auto_act_battery_preheat_on">Battery warm-up: on</string>
     <string name="auto_act_battery_preheat_off">Battery warm-up: off</string>

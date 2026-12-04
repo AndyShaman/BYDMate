@@ -1096,6 +1096,10 @@
     <string name="spoiler_anti_pinch">El alerón se detuvo: saltó la protección antipinzamiento</string>
     <string name="spoiler_blocked">El coche no permite mover el alerón ahora mismo</string>
     <string name="spoiler_standing">El alerón está subido y el coche detenido. Comprueba que no haya nadie cerca y hazlo en la pantalla del coche</string>
+    <string name="auto_act_wiper_service_up">Limpiaparabrisas: posición de servicio</string>
+    <string name="auto_act_wiper_service_park">Limpiaparabrisas: volver a su sitio</string>
+    <string name="wiper_service_not_equipped">Este coche no tiene posición de servicio de los limpiaparabrisas</string>
+    <string name="wiper_service_only_park">Los limpiaparabrisas solo suben en P con el coche parado</string>
     <string name="rear_seat_heat_not_equipped">Este coche no tiene calefacción de asientos traseros</string>
     <string name="auto_act_battery_preheat_on">Precalentamiento batería: on</string>
     <string name="auto_act_battery_preheat_off">Precalentamiento batería: off</string>

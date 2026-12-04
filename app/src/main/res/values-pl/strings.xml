@@ -1241,6 +1241,10 @@
     <string name="spoiler_anti_pinch">Spojler się zatrzymał: zadziałała ochrona przed przytrzaśnięciem</string>
     <string name="spoiler_blocked">Samochód nie pozwala teraz poruszyć spojlerem</string>
     <string name="spoiler_standing">Spojler jest podniesiony, a samochód stoi. Upewnij się, że nikogo nie ma w pobliżu, i zrób to z ekranu samochodu</string>
+    <string name="auto_act_wiper_service_up">Wycieraczki: pozycja serwisowa</string>
+    <string name="auto_act_wiper_service_park">Wycieraczki: powrót na miejsce</string>
+    <string name="wiper_service_not_equipped">Ten samochód nie ma pozycji serwisowej wycieraczek</string>
+    <string name="wiper_service_only_park">Wycieraczki podnoszą się tylko na P, gdy auto stoi</string>
     <string name="rear_seat_heat_not_equipped">Ten samochód nie ma podgrzewania tylnych foteli</string>
     <string name="auto_act_battery_preheat_on">Podgrzewanie baterii: włącz</string>
     <string name="auto_act_battery_preheat_off">Podgrzewanie baterii: wyłącz</string>

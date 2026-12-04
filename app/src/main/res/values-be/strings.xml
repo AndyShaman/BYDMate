@@ -1241,6 +1241,10 @@
     <string name="spoiler_anti_pinch">Спойлер спыніўся: спрацавала абарона ад заціскання</string>
     <string name="spoiler_blocked">Машына зараз не дазваляе рухаць спойлер</string>
     <string name="spoiler_standing">Спойлер падняты, а машына стаіць. Пераканайцеся, што побач нікога няма, і зрабіце гэта з экрана машыны</string>
+    <string name="auto_act_wiper_service_up">Шклоачышчальнікі: сэрвіснае становішча</string>
+    <string name="auto_act_wiper_service_park">Шклоачышчальнікі: вярнуць на месца</string>
+    <string name="wiper_service_not_equipped">На гэтай машыне няма сэрвіснага становішча шклоачышчальнікаў</string>
+    <string name="wiper_service_only_park">Шклоачышчальнікі падымаюцца толькі на P, калі машына стаіць</string>
     <string name="rear_seat_heat_not_equipped">На гэтай машыне няма падагрэву задніх сядзенняў</string>
     <string name="auto_act_battery_preheat_on">Падагрэў батарэі: уключыць</string>
     <string name="auto_act_battery_preheat_off">Падагрэў батарэі: выключыць</string>

@@ -151,6 +151,9 @@ object AgentCommandCatalog {
                 "в ручной режим переводит spoiler_up или spoiler_down)",
             { "尾翼自动模式" },
         ),
+        // Front wiper service position (raise only on P at 0 km/h; park at any time).
+        Cmd("wiper_service_up", "поднять дворники в сервисное положение (только на P и на месте)", { "雨刮维修模式" }),
+        Cmd("wiper_service_park", "вернуть дворники из сервисного положения", { "退出雨刮维修模式" }),
         // Fridge (center-console icebox)
         Cmd("fridge_cool", "холодильник: охлаждение до N градусов", { n -> "冰箱制冷${n}度" }, -6..6),
         Cmd("fridge_heat", "холодильник: подогрев до N градусов", { n -> "冰箱制热${n}度" }, 35..50),

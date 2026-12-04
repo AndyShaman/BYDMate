@@ -72,6 +72,13 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
         SpoilerReader { fid -> helper.read(spoilerDev(fid), fid)?.toInt() },
     )
 
+    private val wiperServiceChannel = WiperServiceChannel(
+        GuardedWriter { name, value, beforeSend -> doWriteOutcome(name, value, journaled = false, beforeSend = beforeSend) },
+        WiperReader { dev, fid -> helper.read(dev, fid)?.toInt() },
+        speed = { guardSpeedKmh { dev, fid -> autoservice.getFloat(dev, fid) } },
+        gear = { FidAddresses.of("gear").let { autoservice.getInt(it.device, it.fid) } },
+    )
+
     private val rearSeatHeatChannel = RearSeatHeatChannel(
         SeatWriter { name, value -> doWriteOutcome(name, value, journaled = false) },
         RearSeatReader { fid -> helper.read(RearSeatHeat.READ_DEV, fid)?.toInt() },
@@ -432,6 +439,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
             withContext(NonCancellable) { steeringHeatLevel(action, SteeringHeatChannel.levelOfAction(action)!!) }
         action in HUD_ACTIONS -> withContext(NonCancellable) { hudSwitch(action) }
         action in SPOILER_ACTIONS -> withContext(NonCancellable) { spoiler(action) }
+        action in WIPER_SERVICE_ACTIONS -> withContext(NonCancellable) { wiperService(action) }
         action in BatteryPreheatChannel.ACTIONS ->
             withContext(NonCancellable) { batteryPreheatChannel.dispatch(action, readbackScope) }
         else -> DriveMode.ofAction(action)?.let { mode -> withContext(NonCancellable) { driveMode(mode) } }
@@ -519,6 +527,31 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
             SpoilerChannel.Result.UNREACHABLE ->
                 Result.failure(VehicleWriteError.HelperUnreachable(action, outcome.verdict))
             SpoilerChannel.Result.UNCONFIRMED ->
+                Result.failure(VehicleWriteError.Unconfirmed(action, "result not confirmed (${outcome.verdict})"))
+        }
+    }
+
+    /**
+     * Front wiper service position through its channel, as the Result dispatch returns. Like the
+     * spoiler verdict row: dev = 1023 when the command was written (0 = nothing written), readback =
+     * the last state read, error = "verdict=<label>" (also on success).
+     */
+    private suspend fun wiperService(action: String): Result<Unit> {
+        val outcome = if (action == "wiper_service_up") wiperServiceChannel.raise() else wiperServiceChannel.park()
+        val entry = allowlist.find(action)
+        logWrite(
+            action, if (outcome.written) WriteAllowlist.WIPER_DEV else 0, entry?.writeFid ?: -1, entry?.valueMin ?: -1,
+            outcome.state, outcome.result == WiperServiceChannel.Result.OK, "verdict=${outcome.verdict}", validated = false,
+        )
+        return when (outcome.result) {
+            WiperServiceChannel.Result.OK -> Result.success(Unit)
+            WiperServiceChannel.Result.NOT_EQUIPPED -> Result.failure(VehicleWriteError.NotEquipped(action))
+            WiperServiceChannel.Result.NO_EFFECT -> Result.failure(VehicleWriteError.Unsupported(action))
+            WiperServiceChannel.Result.BLOCKED ->
+                Result.failure(VehicleWriteError.StateBlocked(action, outcome.verdict))
+            WiperServiceChannel.Result.UNREACHABLE ->
+                Result.failure(VehicleWriteError.HelperUnreachable(action, outcome.verdict))
+            WiperServiceChannel.Result.UNCONFIRMED ->
                 Result.failure(VehicleWriteError.Unconfirmed(action, "result not confirmed (${outcome.verdict})"))
         }
     }
@@ -1133,6 +1166,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
         private val STEERING_HEAT_ACTIONS = setOf("steering_heat_on", "steering_heat_off")
         private val HUD_ACTIONS = setOf("hud_on", "hud_off")
         private val SPOILER_ACTIONS = setOf("spoiler_up", "spoiler_down", "spoiler_auto_on")
+        private val WIPER_SERVICE_ACTIONS = setOf("wiper_service_up", "wiper_service_park")
 
         // ── Hazard result (#412) ───────────────────────────────────────────────
         private val HAZARD_ACTIONS = setOf("hazard_on", "hazard_off")

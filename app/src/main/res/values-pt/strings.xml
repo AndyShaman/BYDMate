@@ -1093,6 +1093,10 @@
     <string name="spoiler_anti_pinch">O spoiler parou: a proteção antiesmagamento foi acionada</string>
     <string name="spoiler_blocked">O carro não permite mover o spoiler agora</string>
     <string name="spoiler_standing">O spoiler está levantado e o carro está parado. Verifique que não há ninguém por perto e faça isto no ecrã do carro</string>
+    <string name="auto_act_wiper_service_up">Limpa-para-brisas: posição de serviço</string>
+    <string name="auto_act_wiper_service_park">Limpa-para-brisas: voltar ao lugar</string>
+    <string name="wiper_service_not_equipped">Este carro não tem posição de serviço dos limpa-para-brisas</string>
+    <string name="wiper_service_only_park">Os limpa-para-brisas só sobem em P com o carro parado</string>
     <string name="rear_seat_heat_not_equipped">Este carro não tem aquecimento dos bancos traseiros</string>
     <string name="auto_act_battery_preheat_on">Aquecimento da bateria: ligar</string>
     <string name="auto_act_battery_preheat_off">Aquecimento da bateria: desligar</string>

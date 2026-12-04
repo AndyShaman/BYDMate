@@ -98,6 +98,12 @@ class WriteAllowlist(private val map: Map<String, WriteEntry>) {
             // Setting.java) says 0x4C110046 for it, and that fid stays banned. Only 1 passes.
             // Carve-out approved by the owner 2026-11-14, unvalidated.
             SPOILER_DEV to SPOILER_AUTO_SET_FID,
+            // SET_FRONT_WINDSCREEN_WIPER_OVERHAUL_STATE_SET — front wiper service position (chat
+            // case 266, Seagull catalog). Only 1 (service) and 2 (park) pass, see
+            // [RESTRICTED_VALUES]; the state and support fids stay banned. Carve-out approved by
+            // the owner 2026-12-04, unvalidated on Leopard 3 (chat participant and Seagull catalog
+            // validated the write).
+            WIPER_DEV to WIPER_SERVICE_SET_FID,
         )
 
         /** Drive mode: written and read back on the Setting device (dev=1023). */
@@ -160,6 +166,15 @@ class WriteAllowlist(private val map: Map<String, WriteEntry>) {
         const val SPOILER_PILOT_DEV = 1038
         const val SPOILER_PILOT_FID = 700448800
 
+        /** Front wiper service position (chat case 266, Seagull catalog): dev=1023, 1 = service, 2 = parked. */
+        const val WIPER_DEV = 1023
+        /** SET_FRONT_WINDSCREEN_WIPER_OVERHAUL_STATE_SET (tx=6): 1 = service position, 2 = parked. */
+        const val WIPER_SERVICE_SET_FID = 1330642972
+        /** SET_FRONT_WINDSCREEN_WIPER_OVERHAUL_STATE (tx=5): 1 = service position, 2 = parked. */
+        const val WIPER_SERVICE_STATE_FID = 1196425244
+        /** SET_HAS_FRONT_WINDSCREEN_WIPER_OVERHAUL (tx=5): 2 = fitted. */
+        const val WIPER_SERVICE_HAS_FID = -951058404
+
         /**
          * Carve-outs that open only some values of their fid: an entry on such a fid must be a
          * single value from the set, anything else is dropped at load like a banned dev. The drive
@@ -171,6 +186,7 @@ class WriteAllowlist(private val map: Map<String, WriteEntry>) {
             (BATTERY_PREHEAT_DEV to BATTERY_PREHEAT_SET_FID) to setOf(1, 2),
             (SPOILER_DEV to SPOILER_CMD_FID) to setOf(1, 2),
             (SPOILER_DEV to SPOILER_AUTO_SET_FID) to setOf(1),
+            (WIPER_DEV to WIPER_SERVICE_SET_FID) to setOf(1, 2),
             (STEERING_HEAT_STATE_DEV to STEERING_HEAT_LEVEL_FID) to setOf(1, 2, 3, 4, 5),
         )
 
@@ -446,6 +462,10 @@ class WriteAllowlist(private val map: Map<String, WriteEntry>) {
             WriteEntry("spoiler_up",   1023, 1276182582, null, 1, 1, "body", false, "byd-sdk autovoice ElectricTailApiImpl (#383)"),
             WriteEntry("spoiler_down", 1023, 1276182582, null, 2, 2, "body", false, "byd-sdk autovoice ElectricTailApiImpl (#383)"),
             WriteEntry("spoiler_auto_on", 1023, 1276182596, null, 1, 1, "body", false, "byd-sdk autovoice ElectricTailApiImpl (#383)"),
+            // Front wiper service position — dev=1023 carve-out, 1=service, 2=park. No readbackFid:
+            // [WiperServiceChannel] checks support, gear/speed (for raise) and reads the state back itself.
+            WriteEntry("wiper_service_up",   1023, 1330642972, null, 1, 1, "body", false, "chat case 266 + Seagull catalog"),
+            WriteEntry("wiper_service_park", 1023, 1330642972, null, 2, 2, "body", false, "chat case 266 + Seagull catalog"),
             // Battery warm-up (#311) — dev=1009 carve-out, 1=on, 2=off, the stock toggle's write.
             // No readbackFid: [BatteryPreheatChannel] runs the stock checks (function fitted, no
             // charge gun, the car's permit) and reads the status back itself. Not tried on a car:

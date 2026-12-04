@@ -182,6 +182,11 @@ object CommandTranslator {
         "关闭尾翼" to Resolved("spoiler_down", 2),
         "尾翼自动模式" to Resolved("spoiler_auto_on", 1),
 
+        // ── Front wiper service position ── CANDIDATE (dev=1023 carve-out, 1=service / 2=park) ──
+        // VehicleApiImpl routes both through WiperServiceChannel (support check, P+0 km/h gate for raise, state readback).
+        "雨刮维修模式" to Resolved("wiper_service_up", 1),
+        "退出雨刮维修模式" to Resolved("wiper_service_park", 2),
+
         // ── Battery warm-up (#311) ── CANDIDATE (dev=1009 carve-out, 1=on / 2=off) ──
         // VehicleApiImpl routes both through BatteryPreheatChannel (the stock toggle's checks +
         // status readback).

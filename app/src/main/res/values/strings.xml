@@ -1245,6 +1245,10 @@
     <string name="spoiler_anti_pinch">Спойлер остановился: сработала защита от защемления</string>
     <string name="spoiler_blocked">Машина сейчас не разрешает двигать спойлер</string>
     <string name="spoiler_standing">Спойлер поднят, а машина стоит. Убедитесь, что рядом никого нет, и сделайте это с экрана машины</string>
+    <string name="auto_act_wiper_service_up">Дворники: сервисное положение</string>
+    <string name="auto_act_wiper_service_park">Дворники: вернуть на место</string>
+    <string name="wiper_service_not_equipped">На этой машине нет сервисного положения дворников</string>
+    <string name="wiper_service_only_park">Дворники поднимаются только на P, когда машина стоит</string>
     <string name="rear_seat_heat_not_equipped">На этой машине нет подогрева задних сидений</string>
     <string name="auto_act_battery_preheat_on">Подогрев батареи: включить</string>
     <string name="auto_act_battery_preheat_off">Подогрев батареи: выключить</string>

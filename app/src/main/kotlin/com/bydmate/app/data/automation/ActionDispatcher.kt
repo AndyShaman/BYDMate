@@ -387,15 +387,18 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         }
 
         /** Why a param dispatch failed, as the step reason, always in the app language. Besides
-         *  drive mode and the battery warm-up, the steering heat, HUD, rear seat heat and spoiler
-         *  channels report NotEquipped; the spoiler also reports StateBlocked. The raw error
-         *  (`value=-10011 sentinel returned` and the like) stays in the log only. */
+         *  drive mode and the battery warm-up, the steering heat, HUD, rear seat heat, spoiler
+         *  and wiper service channels report NotEquipped; spoiler and wiper service also report
+         *  StateBlocked. The raw error (`value=-10011 sentinel returned` and the like) stays in
+         *  the log only. */
         internal fun paramFailureReason(err: Throwable?, strings: AppStrings): String = when {
             err is VehicleWriteError && DriveMode.ofAction(err.action) != null -> driveModeFailureReason(err, strings)
             err is VehicleWriteError && err.action.startsWith("battery_preheat_") -> batteryPreheatFailureReason(err, strings)
             err is VehicleWriteError.NotEquipped -> strings.get(notEquippedText(err.action))
             err is VehicleWriteError.StateBlocked && err.action.startsWith("spoiler_") ->
                 strings.get(spoilerBlockedText(err.details))
+            err is VehicleWriteError.StateBlocked && err.action.startsWith("wiper_service_") ->
+                strings.get(R.string.wiper_service_only_park)
             err is VehicleWriteError.ReadbackMismatch && err.stuckPanes.isNotEmpty() ->
                 stuckWindowsReason(err.stuckPanes, strings)
             else -> strings.get(writeErrorText(err))
@@ -464,6 +467,7 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         private fun notEquippedText(action: String): Int = when {
             action.startsWith("hud_") -> R.string.hud_not_equipped
             action.startsWith("spoiler_") -> R.string.spoiler_not_equipped
+            action.startsWith("wiper_service_") -> R.string.wiper_service_not_equipped
             action in RearSeatHeat.ACTIONS -> R.string.rear_seat_heat_not_equipped
             action.startsWith("steering_heat_level_") -> R.string.steering_heat_level_not_equipped
             else -> R.string.steering_heat_not_equipped
