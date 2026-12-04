@@ -1976,6 +1976,10 @@
     <string name="auto_ui_err_one_shot_invalid">Elige fecha y hora de la condición única</string>
     <string name="auto_ui_err_one_shot_or">Una condición única solo funciona con «Todas las condiciones»</string>
     <string name="auto_ui_err_one_shot_event">Una condición única solo se combina con parámetros del coche</string>
+    <string name="auto_ui_err_power_off_or">«El coche se apaga» solo funciona con «Todas las condiciones»</string>
+    <string name="auto_ui_err_power_off_event">«El coche se apaga» solo se combina con parámetros del coche</string>
+    <string name="auto_ui_err_power_off_action">Al apagar el coche solo se pueden levantar los limpiaparabrisas: otras acciones no funcionan sin la app</string>
+    <string name="automation_trigger_type_power_off">El coche se apaga</string>
     <string name="auto_ui_err_one_shot_twice">Una regla solo puede tener una condición única</string>
     <string name="auto_ui_event_warn">%1$s inicia la regla al instante. Las demás condiciones no se comprueban.</string>
     <string name="auto_ui_event_warn_hint">Para usarlas, crea una regla aparte para ellas.</string>

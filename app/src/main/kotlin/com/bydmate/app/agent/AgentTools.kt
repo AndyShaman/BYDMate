@@ -2399,6 +2399,8 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         TriggerValidationError.OneShotWithOr,
         TriggerValidationError.OneShotWithEvent,
         TriggerValidationError.OneShotTwice -> "разовое правило по дате этим инструментом не создаётся"
+        TriggerValidationError.PowerOffWithOr,
+        TriggerValidationError.PowerOffWithEvent -> "правило «Машина выключается» этим инструментом не создаётся"
         TriggerValidationError.VoicePhraseEmpty -> "не указана голосовая фраза"
         is TriggerValidationError.VoicePhraseTaken -> "эта фраза уже используется автоматизацией «${err.rule}»"
     }

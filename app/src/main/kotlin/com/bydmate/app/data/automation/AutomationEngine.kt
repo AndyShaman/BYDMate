@@ -57,6 +57,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
     private val networkAvailableMonitor: NetworkAvailableMonitor,
     @ApplicationContext private val context: Context,
     private val appStrings: AppStrings,
+    private val powerOffWiper: PowerOffWiperRule = PowerOffWiperRule(),
 ) {
     companion object {
         private const val TAG = "AutomationEngine"

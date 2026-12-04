@@ -36,6 +36,7 @@ class PowerOffArmer @Inject constructor(
     private val helper: HelperClient,
     private val settings: SettingsRepository,
     private val state: PowerOffArmState,
+    private val wiper: com.bydmate.app.data.automation.PowerOffWiperRule = com.bydmate.app.data.automation.PowerOffWiperRule(),
 ) {
     companion object {
         private const val TAG = "TgReport"

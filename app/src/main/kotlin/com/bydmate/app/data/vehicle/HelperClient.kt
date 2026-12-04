@@ -717,6 +717,9 @@ interface HelperClient {
     /** Where report [id] stands in the daemon (TX_OFFREPORT_STATUS); null when there is no answer. */
     suspend fun offReportStatus(id: String): OffReportStatus?
 
+    /** Stub (red tests first). */
+    suspend fun offWiperArm(armed: Boolean): Boolean = false
+
     /**
      * BYDAutoInstrumentDevice.sendAutoNaviStatus([status]) inside the daemon (TX_HUD_NAVI_STATUS);
      * [HelperBinderProtocol.HUD_NAVI_PROBE] only asks whether the firmware has the method. Null

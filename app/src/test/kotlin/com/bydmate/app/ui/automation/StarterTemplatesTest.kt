@@ -47,6 +47,22 @@ class StarterTemplatesTest {
         assertTrue(TRIGGER_PARAMS.none { it.param == "PowerState" })
     }
 
+    @Test fun `wipers at power-off ship disabled, raise the wipers on a power-off below 0 C`() {
+        for (rules in listOf(starterTemplates("ru"), listOf(powerOffWiperTemplate("ru")))) {
+            val rule = rules.single { it.name == "Дворники при выключении" }
+            assertFalse(rule.enabled)
+            assertEquals("AND", rule.triggerLogic)
+            val triggers = TriggerDef.listFromJson(rule.triggers)
+            assertEquals(com.bydmate.app.data.automation.PowerOffWiperRule.KIND, triggers[0].kind)
+            assertEquals("ExtTemp", triggers[1].param)
+            assertEquals("<", triggers[1].operator)
+            assertEquals("0", triggers[1].value)
+            val action = ActionDef.listFromJson(rule.actions).single()
+            assertEquals(com.bydmate.app.data.automation.PowerOffWiperRule.ACTION, action.command)
+            assertTrue(CommandTranslator.resolve(action.command).isNotEmpty())
+        }
+    }
+
     @Test fun `the rule name follows the language`() {
         assertTrue(starterTemplates("en").any { it.name == "ECO at low SOC" })
         assertTrue(starterTemplates("zh").any { it.name == "低电量ECO" })

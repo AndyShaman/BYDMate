@@ -1989,6 +1989,10 @@
     <string name="auto_ui_err_one_shot_invalid">Escolha a data e a hora da condição única</string>
     <string name="auto_ui_err_one_shot_or">A condição única funciona só com «Todas as condições»</string>
     <string name="auto_ui_err_one_shot_event">A condição única combina só com parâmetros do carro</string>
+    <string name="auto_ui_err_power_off_or">«O carro desliga» funciona só com «Todas as condições»</string>
+    <string name="auto_ui_err_power_off_event">«O carro desliga» combina só com parâmetros do carro</string>
+    <string name="auto_ui_err_power_off_action">Ao desligar o carro só é possível levantar os limpa-para-brisas: outras ações não funcionam sem o app</string>
+    <string name="automation_trigger_type_power_off">O carro desliga</string>
     <string name="auto_ui_err_one_shot_twice">A regra pode ter só uma condição única</string>
     <string name="auto_ui_event_warn">%1$s inicia a regra na hora. As outras condições não são verificadas.</string>
     <string name="auto_ui_event_warn_hint">Para usá-las, crie uma regra separada para elas.</string>

@@ -51,6 +51,8 @@ sealed class TriggerValidationError {
     object OneShotWithEvent : TriggerValidationError()
     /** More than one one-shot moment in a rule. */
     object OneShotTwice : TriggerValidationError()
+    object PowerOffWithOr : TriggerValidationError()
+    object PowerOffWithEvent : TriggerValidationError()
     object VoicePhraseEmpty : TriggerValidationError()
     /** The phrase already triggers the automation [rule]. */
     data class VoicePhraseTaken(val rule: String) : TriggerValidationError()
@@ -190,6 +192,8 @@ object RuleDraftValidator {
         }
         return if (unassignedKey) TriggerValidationError.SteeringKeyUnassigned else null
     }
+
+    fun powerOffActionsInvalid(triggers: List<TriggerDef>, actions: List<ActionDef>): Boolean = false
 
     private fun validateVoice(
         triggers: List<TriggerDef>,

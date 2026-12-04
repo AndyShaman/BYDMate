@@ -7,6 +7,8 @@ import com.bydmate.app.data.local.entity.TriggerDef
 import com.bydmate.app.data.telegram.ReportField
 import com.bydmate.app.data.telegram.TELEGRAM_REPORT_KIND
 
+internal fun powerOffWiperTemplate(lang: String): RuleEntity = RuleEntity(name = "", triggers = "[]", actions = "[]")
+
 /** Disabled starter rules a fresh install gets once, named in [lang]. */
 @Suppress("LongMethod") // a data table: one entry per template
 internal fun starterTemplates(lang: String): List<RuleEntity> {

@@ -234,6 +234,9 @@ internal object OffReport {
         return cleared.complete
     }
 
+    /** Stub (red tests first). */
+    fun listen() = Unit
+
     /** Caller holds [lock]. */
     private fun bumpEpoch(reason: String) {
         epoch++

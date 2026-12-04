@@ -2148,6 +2148,10 @@
     <string name="auto_ui_err_one_shot_invalid">Выберите дату и время разового условия</string>
     <string name="auto_ui_err_one_shot_or">Разовое условие работает только с «Все условия»</string>
     <string name="auto_ui_err_one_shot_event">Разовое условие сочетается только с параметрами машины</string>
+    <string name="auto_ui_err_power_off_or">«Машина выключается» работает только с «Все условия»</string>
+    <string name="auto_ui_err_power_off_event">«Машина выключается» сочетается только с параметрами машины</string>
+    <string name="auto_ui_err_power_off_action">При выключении машины можно только поднять дворники: другие действия без приложения не выполняются</string>
+    <string name="automation_trigger_type_power_off">Машина выключается</string>
     <string name="auto_ui_err_one_shot_twice">В правиле может быть только одно разовое условие</string>
     <string name="auto_ui_event_warn">%1$s запускает правило сразу. Другие условия при этом не проверяются.</string>
     <string name="auto_ui_event_warn_hint">Чтобы их учитывать, сделайте для них отдельное правило.</string>

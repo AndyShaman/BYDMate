@@ -1991,6 +1991,10 @@
     <string name="auto_ui_err_one_shot_invalid">Choose the date and time of the one-time condition</string>
     <string name="auto_ui_err_one_shot_or">A one-time condition works only with «All conditions»</string>
     <string name="auto_ui_err_one_shot_event">A one-time condition combines only with car parameters</string>
+    <string name="auto_ui_err_power_off_or">«Car switches off» works only with «All conditions»</string>
+    <string name="auto_ui_err_power_off_event">«Car switches off» combines only with car parameters</string>
+    <string name="auto_ui_err_power_off_action">When the car switches off, only the wipers can be raised: other actions cannot run without the app</string>
+    <string name="automation_trigger_type_power_off">Car switches off</string>
     <string name="auto_ui_err_one_shot_twice">A rule can have only one one-time condition</string>
     <string name="auto_ui_event_warn">%1$s starts the rule right away. The other conditions are not checked.</string>
     <string name="auto_ui_event_warn_hint">To use them, make a separate rule for them.</string>
