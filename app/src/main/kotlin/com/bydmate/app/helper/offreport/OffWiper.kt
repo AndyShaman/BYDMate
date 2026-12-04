@@ -50,7 +50,10 @@ internal object OffWiper {
     }
 
     private fun guardedRaise() {
+        // One arm, one power-off: the app re-arms on its next run, so an arm it can no longer
+        // clear (an app rolled back to a version without the rule) raises the wipers once at most.
         val target = armed ?: return
+        armed = null
         runCatching { raise(target) }.onFailure {
             Log.w(TAG, "offwiper: failed: ${it.javaClass.simpleName}")
         }

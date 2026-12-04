@@ -5,6 +5,7 @@ import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.data.vehicle.HelperClient
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -57,6 +58,17 @@ class PowerOffArmerWiperTest {
 
         advanceTimeBy(PowerOffArmer.REARM_MS)
         coVerify(exactly = 2) { helper.offWiperArm(true) }
+        job.cancel()
+    }
+
+    @Test fun `the Telegram outbox goes out before the wiper call, as before the wipers`() = runTest {
+        want.wanted = true
+        val job = start()
+
+        coVerifyOrder {
+            reporter.drainOutbox(any())
+            helper.offWiperArm(true)
+        }
         job.cancel()
     }
 

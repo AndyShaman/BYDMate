@@ -235,6 +235,21 @@ class AutomationRuleShareViewModelTest {
         assertEquals("4", trigger.value)
     }
 
+    @Test fun `an imported power-off rule with an action other than the wiper raise is refused`() {
+        val vm = vm()
+        vm.importFile(powerStateFile("AND",
+            """{"param":"PowerOff","chineseName":"熄火","operator":"==","value":"true","displayName":"off","kind":"power_off"}"""))
+
+        vm.confirmImport()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(
+            ctx.appLocalizedContext().getString(R.string.auto_ui_err_power_off_action),
+            requireNotNull(vm.uiState.value.importDraft).error,
+        )
+        coVerify(exactly = 0) { ruleDao.insert(any()) }
+    }
+
     @Test fun `an imported rule that needs the car off is refused`() {
         val vm = vm()
         vm.importFile(powerStateFile("AND", powerState("0")))

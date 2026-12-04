@@ -157,6 +157,15 @@ class OffWiperTest {
         assertTrue(writes.isEmpty())
     }
 
+    @Test fun `one arm covers one power-off, a stale arm cannot raise the wipers again and again`() {
+        arm()
+        powerOff()
+        reads[WriteAllowlist.WIPER_SERVICE_STATE_FID] = 2
+        powerOff()
+
+        assertEquals(listOf(raise), writes)
+    }
+
     @Test fun `wipers already raised are left alone`() {
         reads[WriteAllowlist.WIPER_SERVICE_STATE_FID] = 1
         arm()

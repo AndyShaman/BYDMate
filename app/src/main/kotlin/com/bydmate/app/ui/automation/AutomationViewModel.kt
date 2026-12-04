@@ -1013,6 +1013,8 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
     private fun importCheckError(rule: SharedRule): String? {
         val problem = importProblem(rule)
             ?: return validateTriggers(rule.triggers, -1L, rule.triggerLogic, keyPickedLater = true)
+                ?: context.appLocalizedContext().getString(R.string.auto_ui_err_power_off_action)
+                    .takeIf { RuleDraftValidator.powerOffActionsInvalid(rule.triggers, rule.actions) }
         Log.i("AutomationViewModel", "import refused: $problem")
         return problem.text(context.appLocalizedContext())
     }

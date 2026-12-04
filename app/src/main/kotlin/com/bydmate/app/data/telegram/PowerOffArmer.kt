@@ -26,11 +26,11 @@ import javax.inject.Singleton
  * (each arm also lets the daemon deliver what is pending). When the report is switched off or the
  * bot disconnected, the daemon is disarmed (it drops the pending reports too), retried every tick
  * until it confirms. The first tick of a process disarms too when the report is off: the daemon may
- * hold a report of the last one. Each tick also keeps the power-off wiper raise
- * ([PowerOffWiperRule.wanted]) armed or disarmed in the daemon the same way (re-armed every
- * [REARM_MS] for a restarted daemon; first tick always sends so an earlier process's arm is
- * cleared), then drains the app's outbox, which ends its hold for the daemon's pending reports
- * (#413) within a tick of their delivery or of the hold's cap.
+ * hold a report of the last one. Each tick then drains the app's outbox, which ends its hold for the
+ * daemon's pending reports (#413) within a tick of their delivery or of the hold's cap. Last, the
+ * tick keeps the power-off wiper raise ([PowerOffWiperRule.wanted]) armed or disarmed in the daemon
+ * the same way (re-armed every [REARM_MS], since the daemon spends an arm on each power-off; the
+ * first tick always sends so an earlier process's arm is cleared).
  *
  * Log tag `TgReport`; ids, lengths and states only, never the token, the chat or the text.
  */
@@ -83,8 +83,8 @@ class PowerOffArmer @Inject constructor(
             launch { settingsChanges().collect { pokes.trySend(Unit) } }
             while (true) {
                 guarded("refresh") { refresh() }
-                guarded("wiper") { refreshWiper() }
                 guarded("drain") { reporter.drainOutbox(TelegramReporter.REASON_TICK) }
+                guarded("wiper") { refreshWiper() }
                 withTimeoutOrNull(REFRESH_MS) { pokes.receive() }
             }
         }
