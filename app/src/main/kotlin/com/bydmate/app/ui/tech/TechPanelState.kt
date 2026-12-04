@@ -162,6 +162,10 @@ data class TechPanelUiState(
     val diagBusy: Boolean
         get() = dtcScan.phase == DtcScanPhase.SCANNING || dtcErasing || firmware.phase != FirmwarePhase.IDLE
 
+    /** «Проверить доступ» has the write's gates: P, a running service, no tyre or other diagnostic job. */
+    val canProbeTyres: Boolean
+        get() = tpms.phase == TpmsPhase.IDLE && gear == GEAR_PARK && serviceRunning && !diagBusy
+
     /** Null when the tyre window may write: a Leopard 3 shaped read, P, and no tyre or fault-code job running. */
     val tyreWriteBlock: TyreWriteBlock?
         get() = when {

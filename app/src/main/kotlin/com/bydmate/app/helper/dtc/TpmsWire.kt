@@ -35,6 +35,7 @@ object TpmsWire {
 
     private const val FRAME_PREFIX = 0x0A
     private const val POSITIVE_READ = 0x62
+    private const val POSITIVE_SESSION = 0x50
     private const val DID_HEAD = 3
     private const val SLOT_BYTES = 14
     private const val STATUS_INDEX = 7
@@ -52,6 +53,10 @@ object TpmsWire {
     private val SONG_L_EV_2025_F194: ByteArray = bytes(
         0x62, 0xF1, 0x94, 0x4B, 0x31, 0x00, 0x13, 0x1B, 0xF0, 0x00, 0x51, 0xE0,
     )
+
+    /** Any positive answer to `10 03` (`50 03`, then the block's own timing): what the probe takes. */
+    fun isExtendedAnswer(uds: ByteArray): Boolean =
+        uds.size >= 2 && u(uds, 0) == POSITIVE_SESSION && u(uds, 1) == SESSION_EXTENDED
 
     /** True for an unregistered sensor slot ID (0xFFFFFFFF or 0x00000000). */
     fun isEmptyId(id: Int): Boolean = id == 0 || id == ID_ALL_SET
@@ -161,7 +166,8 @@ sealed class TpmsCas {
     data class Abort(val reason: String) : TpmsCas()
 }
 
-enum class TpmsJobKind { READ, WRITE }
+/** [PROBE]: the write's session and security steps with no `2E`, on any block that answers (the access check). */
+enum class TpmsJobKind { READ, WRITE, PROBE }
 
 /**
  * The outgoing allowlist of one tyre job run (design B.1), checked right before every send.
@@ -188,12 +194,12 @@ class TpmsGuard(
     fun allowed(addr: Int, uds: ByteArray): Boolean {
         if (addr != TpmsWire.ADDR || uds.isEmpty()) return false
         if (isRead(uds)) return true
-        if (kind != TpmsJobKind.WRITE) return false
+        if (kind == TpmsJobKind.READ) return false
         return when (uds[0].toInt() and 0xFF) {
             TpmsWire.SERVICE_SESSION -> uds.contentEquals(TpmsWire.sessionRequest(TpmsWire.SESSION_EXTENDED)) ||
                 uds.contentEquals(TpmsWire.sessionRequest(TpmsWire.SESSION_DEFAULT))
             TpmsWire.SERVICE_SECURITY -> !securityWait() && security(uds)
-            TpmsWire.SERVICE_WRITE_DID -> write(uds)
+            TpmsWire.SERVICE_WRITE_DID -> kind == TpmsJobKind.WRITE && write(uds)
             else -> false
         }
     }
@@ -228,7 +234,7 @@ enum class TpmsVerdict { WRITTEN, NOT_WRITTEN, OTHER, UNVERIFIED, ALREADY, REFUS
 /** One wheel in a finished tyre job: raw answers before and after and, for a write, its verdict. */
 class TpmsSlotResult(val did: Int, val beforeUds: ByteArray?, val afterUds: ByteArray?, val verdict: TpmsVerdict?)
 
-/** Status of the last tyre job ([mode] DtcWire.MODE_TPMS_READ / MODE_TPMS_WRITE). */
+/** Status of the last tyre job ([mode] DtcWire.MODE_TPMS_READ / MODE_TPMS_WRITE / MODE_TPMS_PROBE). */
 @Suppress("LongParameterList") // the parcel's fields, one to one
 class TpmsStatus(
     val state: Int,
@@ -286,7 +292,7 @@ internal fun readTpmsPart(p: Parcel): TpmsStatus? {
     val state = p.readInt()
     if (state !in DtcWire.STATE_IDLE..DtcWire.STATE_ABORTED) return null
     val mode = p.readInt()
-    if (mode !in DtcWire.MODE_SCAN..DtcWire.MODE_FIRMWARE) return null
+    if (mode !in DtcWire.MODE_SCAN..DtcWire.MODE_TPMS_PROBE) return null
     val reason = p.readString()?.takeIf { it.length <= MAX_TEXT } ?: return null
     val idUds = p.createByteArray()
     val dtcBefore = p.createByteArray()

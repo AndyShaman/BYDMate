@@ -469,6 +469,9 @@ interface HelperClient {
      *  binder: 0 started, 1 busy, -1 refused, -2 daemon too old; null when unreachable. */
     suspend fun tpmsWriteStart(gearDev: Int, gearFid: Int, speedDev: Int, speedFid: Int, plan: List<TpmsPlanEntry>): Int? = null
 
+    /** Starts the daemon's tyre access probe (TX_TPMS_PROBE_START), sent once: replies as [tpmsWriteStart]. */
+    suspend fun tpmsProbeStart(gearDev: Int, gearFid: Int, speedDev: Int, speedFid: Int): Int? = null
+
     /** State and raw answers of the last tyre job (TX_DIAG_JOB_STATUS); null when unreachable. */
     suspend fun tpmsStatus(): TpmsStatus? = null
 
@@ -1454,6 +1457,22 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
                             p.writeInt(plan.size)
                             plan.forEach { p.writeInt(it.did); p.writeInt(it.expectedOld); p.writeInt(it.newId) }
                         },
+                        notHandled = DTC_SCAN_NOT_HANDLED,
+                        attempts = 1,
+                    ) { if (it.dataAvail() < 4) null else it.readInt() }
+                }
+            }
+        }
+
+    // As tpmsWriteStart: one attempt, a probe costs a security attempt on the block.
+    override suspend fun tpmsProbeStart(gearDev: Int, gearFid: Int, speedDev: Int, speedFid: Int): Int? =
+        withContext(Dispatchers.IO) {
+            withTimeoutOrNull(REQ_TIMEOUT_MS) {
+                onBeforeLock?.invoke()
+                mutex.withLock {
+                    transactBodyUnlocked(
+                        HelperBinderProtocol.TX_TPMS_PROBE_START,
+                        { p -> p.writeInt(gearDev); p.writeInt(gearFid); p.writeInt(speedDev); p.writeInt(speedFid) },
                         notHandled = DTC_SCAN_NOT_HANDLED,
                         attempts = 1,
                     ) { if (it.dataAvail() < 4) null else it.readInt() }

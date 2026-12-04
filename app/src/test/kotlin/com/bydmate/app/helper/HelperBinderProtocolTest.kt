@@ -71,5 +71,6 @@ private val WIRE_NUMBERS: Map<String, Int> by lazy {
         "TX_TPMS_READ_START" to 68, "TX_TPMS_WRITE_START" to 69, "TX_FW_READ_START" to 70, "TX_DIAG_JOB_STATUS" to 71,
         "TX_SET_TASK_SPLIT_PRIMARY" to 72,
         "TX_SET_CLUSTER_COVER" to 73,
+        "TX_TPMS_PROBE_START" to 74,
     )
 }

@@ -86,6 +86,7 @@ import androidx.compose.ui.zIndex
 import com.bydmate.app.R
 import com.bydmate.app.data.tpms.TpmsError
 import com.bydmate.app.data.tpms.TpmsPhase
+import com.bydmate.app.data.tpms.TpmsProbe
 import com.bydmate.app.data.tpms.TpmsRepository
 import com.bydmate.app.data.tpms.TyreBattery
 import com.bydmate.app.data.tpms.TyrePlan
@@ -123,6 +124,7 @@ private enum class TyreStep { VIEW, PLAN, ONE, CONFIRM1, CONFIRM2, RESULT }
 private data class TyreDraft(val target: List<String?>, val set: TyreSetName?, val wheel: Int?, val undo: Boolean = false)
 
 /** What the window asks of the repository; [onStep] logs a step it does not see. */
+@Suppress("LongParameterList") // one callback per window action
 internal class TyreIdsActions(
     val onTake: (TyreSetName) -> Unit,
     val onSave: (TyreSetName, Int, String?) -> Unit,
@@ -132,6 +134,8 @@ internal class TyreIdsActions(
     val onStep: (String) -> Unit,
     /** A new gear or service sample, or a job ended, while the window is open (TpmsRepository.onParkAgain). */
     val onParkAgain: () -> Unit,
+    /** «Проверить доступ» on a block the write does not take (TpmsRepository.probe). */
+    val onProbe: () -> Unit = {},
 )
 
 /**
@@ -795,12 +799,41 @@ private fun ColumnScope.SetsView(ctx: TyreCtx, cb: RightCallbacks) {
         TyreWriteBlock.NOT_L3 -> Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp).tyreBox(SocYellow)) {
             Text(stringResource(R.string.tyre_not_l3_title), color = SocYellow, fontSize = 15.sp, lineHeight = 21.sp)
             Text(stringResource(R.string.tyre_not_l3_text), color = TextMuted, fontSize = 14.sp, lineHeight = 20.sp)
+            ProbeAccess(ctx)
         }
         else -> Text(
             stringResource(blockText(block)), color = TextMuted, fontSize = 14.sp, lineHeight = 20.sp,
             modifier = Modifier.padding(top = 8.dp),
         )
     }
+}
+
+/**
+ * «Проверить доступ» (#461, #465, #474, #481): asks the block once whether it lets the IDs be
+ * written, writes nothing; its result, or what it is for until one ran. The gates of the write.
+ */
+@Composable
+private fun ProbeAccess(ctx: TyreCtx) {
+    val s = ctx.state
+    val tpms = s.tpms
+    val probing = tpms.phase == TpmsPhase.PROBING
+    val text = when {
+        probing -> R.string.tyre_probe_running
+        tpms.probe == TpmsProbe.ACCEPTED -> R.string.tyre_probe_accepted
+        tpms.probe == TpmsProbe.REJECTED -> R.string.tyre_probe_rejected
+        tpms.probe == TpmsProbe.NO_SESSION -> R.string.tyre_probe_no_session
+        else -> R.string.tyre_probe_hint
+    }
+    Text(
+        stringResource(text), color = if (tpms.probe == null || probing) TextMuted else TextSecondary,
+        fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 8.dp),
+    )
+    Buttons(
+        TyreButtonSpec(stringResource(R.string.tyre_probe_button), enabled = s.canProbeTyres) {
+            ctx.actions.onStep("probe tap")
+            ctx.actions.onProbe()
+        },
+    )
 }
 
 /** «Одно колесо»: the ID in the block now and the new one; then the same two confirmations. */

@@ -2426,6 +2426,12 @@
     <string name="tyre_why_only_p">Wpisać można tylko na P.</string>
     <string name="tyre_not_l3_title">Zapis numerów niedostępny w tym aucie.</string>
     <string name="tyre_not_l3_text">Moduł kół odpowiedział inaczej niż w Leopard 3, więc nie ryzykujemy zapisu. Numery widać, komplety można przechowywać.</string>
+    <string name="tyre_probe_button">Sprawdź dostęp</string>
+    <string name="tyre_probe_running">Pytam moduł…</string>
+    <string name="tyre_probe_hint">Przycisk pyta moduł, czy pozwoli zapisać numery. Sam niczego nie zapisuje. Tylko na P.</string>
+    <string name="tyre_probe_accepted">Moduł pozwolił na zapis. Nic nie zapisano.</string>
+    <string name="tyre_probe_rejected">Moduł nie pozwolił na zapis. Nic nie zapisano.</string>
+    <string name="tyre_probe_no_session">Moduł nie odpowiedział. Nic nie zapisano.</string>
 
     <!-- Overlay permission screen fallback (#454) -->
     <string name="overlay_permission_screen_unavailable">To oprogramowanie nie ma ekranu uprawnienia „Wyświetlanie nad innymi aplikacjami”</string>

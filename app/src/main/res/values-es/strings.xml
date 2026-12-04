@@ -2259,6 +2259,12 @@
     <string name="tyre_why_only_p">Solo se puede grabar en P.</string>
     <string name="tyre_not_l3_title">La grabación de IDs no está disponible en este coche.</string>
     <string name="tyre_not_l3_text">La unidad de neumáticos no respondió como en Leopard 3, así que no arriesgamos a grabar. Los IDs se muestran y los juegos se guardan.</string>
+    <string name="tyre_probe_button">Comprobar acceso</string>
+    <string name="tyre_probe_running">Preguntando a la unidad…</string>
+    <string name="tyre_probe_hint">El botón pregunta a la unidad si permite grabar los IDs. No graba nada. Solo en P.</string>
+    <string name="tyre_probe_accepted">La unidad permitió grabar. No se grabó nada.</string>
+    <string name="tyre_probe_rejected">La unidad no permitió grabar. No se grabó nada.</string>
+    <string name="tyre_probe_no_session">La unidad no respondió. No se grabó nada.</string>
 
     <!-- Overlay permission fallback -->
     <string name="overlay_permission_screen_unavailable">Este firmware no tiene pantalla de permiso “Mostrar sobre otras apps”</string>

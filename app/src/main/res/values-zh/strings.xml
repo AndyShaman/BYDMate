@@ -2375,6 +2375,12 @@
     <string name="tyre_why_only_p">只能在 P 挡写入。</string>
     <string name="tyre_not_l3_title">此车辆不支持写入编号。</string>
     <string name="tyre_not_l3_text">车轮模块的应答与 Leopard 3 不一致，因此不冒险写入。编号可以查看，套装可以保存。</string>
+    <string name="tyre_probe_button">检查权限</string>
+    <string name="tyre_probe_running">正在询问模块…</string>
+    <string name="tyre_probe_hint">此按钮只询问模块是否允许写入编号，本身不写入任何内容。仅限 P 挡。</string>
+    <string name="tyre_probe_accepted">模块允许写入。未写入任何内容。</string>
+    <string name="tyre_probe_rejected">模块拒绝写入。未写入任何内容。</string>
+    <string name="tyre_probe_no_session">模块没有应答。未写入任何内容。</string>
 
     <!-- Overlay permission screen fallback (#454) -->
     <string name="overlay_permission_screen_unavailable">此固件没有「悬浮窗」权限设置页面</string>

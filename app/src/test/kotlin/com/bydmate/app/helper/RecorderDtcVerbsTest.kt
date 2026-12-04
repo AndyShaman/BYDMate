@@ -136,6 +136,18 @@ class RecorderDtcVerbsTest {
         assertNull(DtcDaemon.speed)
     }
 
+    private fun probeData(speedDev: Int): Parcel = Parcel.obtain().apply {
+        writeInt(1); writeInt(2); writeInt(speedDev); writeInt(3)
+        setDataPosition(0)
+    }
+
+    @Test fun `an accepted access probe reads the speed of its own request, a busy one leaves the running job's`() {
+        assertEquals(DtcScanner.START_OK, call(HelperBinderProtocol.TX_TPMS_PROBE_START, probeData(s1)))
+        assertEquals(0, speedNow())
+        assertEquals(DtcScanner.START_BUSY, call(HelperBinderProtocol.TX_TPMS_PROBE_START, probeData(s2)))
+        assertEquals(0, speedNow())
+    }
+
     @Test fun `C1 an accepted start sets its own speed source`() {
         assertEquals(DtcScanner.START_OK, startWrite(s2))
         assertEquals(5, speedNow())

@@ -10,7 +10,7 @@ internal object TpmsJobs {
      * One run: its [link], the raw answers and, for a write, what each planned entry got.
      * Written by the run thread, read by the status verb; every access goes through [edit] or [status].
      */
-    class Run(val link: DiagLink, val guard: TpmsGuard, val plan: List<TpmsPlanEntry>) {
+    class Run(val link: DiagLink, val guard: TpmsGuard, val plan: List<TpmsPlanEntry>, val probe: Boolean = false) {
         /** The policy outside the extended session, restored after `10 01`. */
         val normalPolicy = link.policy
         var idUds: ByteArray? = null
@@ -20,8 +20,8 @@ internal object TpmsJobs {
         val after = HashMap<Int, ByteArray?>()
         val verdicts = HashMap<Int, TpmsVerdict>()
         var stoppedAt = ""
-        /** A write run: its answers count only with result byte 1 and the exact length (C3). */
-        val writeJob = plan.isNotEmpty()
+        /** A write or probe run: its answers count only with result byte 1 and the exact length (C3). */
+        val writeJob = plan.isNotEmpty() || probe
         /** `10 03` reached the device (answered or not); run thread only. */
         var sessionSent = false
         /** A `10 01` reached the device after it; run thread only. */
@@ -88,6 +88,31 @@ internal object TpmsJobs {
             val failure = unlock(run, security) ?: writeEntries(run, entries)
             leave(run)
             readBack(run)
+            return failure ?: DiagStop(DtcWire.STATE_DONE, "")
+        } catch (e: Exception) {
+            val reason = (e as? DiagStop)?.reason ?: "exception ${e.javaClass.simpleName}"
+            if (run.sessionSent && !run.exitSent && NO_EXIT_STOPS.none { reason.startsWith(it) }) exitAfterStop(run, reason)
+            throw e
+        }
+    }
+
+    /**
+     * Access probe on a block the write does not take (#461, #465, #474, #481): F194 for the log,
+     * `10 03` (any `50 03` answer, its timing logged), one security attempt counted like a write's,
+     * then the exit `10 01`. Never a `2E` (the guard holds that too), no slot reads. DONE with an
+     * empty reason means the block took the L3 key.
+     */
+    @Suppress("TooGenericExceptionCaught") // as write: whatever ends the run inside the session gets the exit
+    fun probe(run: Run, sessionPolicy: LinkPolicy, security: TpmsSecurity): DiagStop {
+        run.link.open("tpms probe", 1)
+        try {
+            val id = readDid(run, DtcWire.DID_IDENTITY)
+            run.edit { idUds = id }
+            log("tpms probe f194=${hexOrNull(id)} l3=${TpmsWire.writableIdentity(id)}")
+            enterSession(run, sessionPolicy, exact = false)
+            val failure = unlock(run, security)
+            leave(run)
+            log("tpms probe key ${if (failure == null) "accepted" else "rejected ${failure.reason}"}")
             return failure ?: DiagStop(DtcWire.STATE_DONE, "")
         } catch (e: Exception) {
             val reason = (e as? DiagStop)?.reason ?: "exception ${e.javaClass.simpleName}"
@@ -180,18 +205,22 @@ internal object TpmsJobs {
     }
 
     /**
-     * Step 5: `10 03` must get exactly the L3 answer; then the session policy applies. From this
-     * request on only plain frames count as ours ([DiagLink.plainOnly]).
+     * Step 5: `10 03` must get exactly the L3 answer ([exact]; the probe takes any `50 03` and logs
+     * it); then the session policy applies. From this request on only plain frames count as ours
+     * ([DiagLink.plainOnly]).
      */
-    private fun enterSession(run: Run, sessionPolicy: LinkPolicy) {
+    private fun enterSession(run: Run, sessionPolicy: LinkPolicy, exact: Boolean = true) {
         val req = TpmsWire.sessionRequest(TpmsWire.SESSION_EXTENDED)
         run.link.plainOnly = true
         val m = sent(run, { run.sessionSent = true }) { ask(run, req, TpmsWire.SERVICE_SESSION, TpmsWire.SESSION_EXTENDED) }
         val answer = positive(run, m)
+        val sameAsL3 = answer?.uds?.contentEquals(TpmsWire.EXTENDED_ANSWER) == true
         val refused = when {
             answer == null -> "session_refused ${outcome(m)}"
-            !answer.uds.contentEquals(TpmsWire.EXTENDED_ANSWER) -> "not_l3 session=${hex(answer.uds, 0, answer.uds.size)}"
-            else -> null
+            sameAsL3 -> null
+            exact -> "not_l3 session=${hex(answer.uds, 0, answer.uds.size)}"
+            !TpmsWire.isExtendedAnswer(answer.uds) -> "session_refused uds=${hex(answer.uds, 0, answer.uds.size)}"
+            else -> null.also { log("tpms session answer differs from L3 uds=${hex(answer.uds, 0, answer.uds.size)}") }
         }
         if (refused != null) throw stop(DtcWire.STATE_ABORTED, refused, at(req))
         run.link.policy = sessionPolicy

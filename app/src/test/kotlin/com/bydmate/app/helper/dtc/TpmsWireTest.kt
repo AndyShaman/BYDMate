@@ -211,4 +211,16 @@ class TpmsWireTest {
         assertTrue(TpmsWire.l3Shape(songL, slotsWinter))
         assertFalse(TpmsWire.l3Shape(yuanPlus, slotsWinter))
     }
+
+    @Test fun `probe guard passes session, seed and key requests but never a 2E`() {
+        val g = TpmsGuard(TpmsJobKind.PROBE, emptyList(), false)
+        assertTrue(g.allowed(TpmsWire.ADDR, TpmsWire.readRequest(DtcWire.DID_IDENTITY)))
+        assertTrue(g.allowed(TpmsWire.ADDR, TpmsWire.sessionRequest(TpmsWire.SESSION_EXTENDED)))
+        assertTrue(g.allowed(TpmsWire.ADDR, TpmsWire.seedRequest()))
+        g.onSeed(byteArrayOf(0x12, 0x34, 0x56, 0x78))
+        assertTrue(g.allowed(TpmsWire.ADDR, TpmsWire.keyRequest(TpmsWire.securityKey(0x12345678))))
+        assertTrue(g.allowed(TpmsWire.ADDR, TpmsWire.sessionRequest(TpmsWire.SESSION_DEFAULT)))
+        val entry = TpmsPlanEntry(TpmsWire.DID_FL, 1, 2)
+        assertFalse(g.allowed(TpmsWire.ADDR, TpmsWire.writeRequest(entry)))
+    }
 }

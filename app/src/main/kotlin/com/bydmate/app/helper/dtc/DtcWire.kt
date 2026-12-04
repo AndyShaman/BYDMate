@@ -79,6 +79,7 @@ object DtcWire {
     const val MODE_TPMS_READ = 2
     const val MODE_TPMS_WRITE = 3
     const val MODE_FIRMWARE = 4
+    const val MODE_TPMS_PROBE = 5
 
     const val OUTCOME_OK = "ok"
     const val OUTCOME_NO_ANSWER = "no_answer"
@@ -311,7 +312,7 @@ fun readDtcScanStatus(p: Parcel): DtcScanStatus? {
     if (p.dataAvail() == 0) return DtcScanStatus(state, done, total, reason, results)
     if (p.dataAvail() < 2 * INT_BYTES) return null
     val mode = p.readInt()
-    if (mode !in DtcWire.MODE_SCAN..DtcWire.MODE_FIRMWARE) return null
+    if (mode !in DtcWire.MODE_SCAN..DtcWire.MODE_TPMS_PROBE) return null
     val eraseCount = p.readInt()
     if (eraseCount !in 0..DtcWire.ADDRESSES.size) return null
     val erase = ArrayList<DtcEraseResult>(eraseCount)

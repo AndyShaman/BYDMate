@@ -977,4 +977,87 @@ class DtcScannerTpmsTest {
         assertEquals(0, w.count("2702") + w.count("2E"))
         assertEquals(1, w.count("1001"))
     }
+
+    // Access probe: session, seed, key, exit; never a 2E, on any block that answers (#461, #465, #474, #481)
+
+    /** F194 of a Leopard 8 tyre block (#465 log): K1 supplier, not the L3 one, so a write never starts there. */
+    private val k1F194 = hex("62F1944B310011BBF0002305")
+
+    private fun probe(w: World) = w.scanner.startTpmsProbe { w.gear() }
+
+    @Test fun `probe on a block the write refuses sends F194, session, seed, key and the exit only`() {
+        val (w, car) = world()
+        car.override = { h -> if (h == "22F194") twice(k1F194) else null }
+        assertEquals(0, probe(w))
+        assertEquals(listOf("22F194", "1003", "2701", "2702$key", "1001"), w.requests())
+        val s = w.scanner.tpmsStatus()
+        assertEquals(DtcWire.STATE_DONE, s.state)
+        assertEquals(DtcWire.MODE_TPMS_PROBE, s.mode)
+        assertEquals("", s.reason)
+        assertEquals(DtcFixtures.hex(k1F194), DtcFixtures.hex(s.idUds!!))
+        assertAddr720(w)
+    }
+
+    @Test fun `probe takes another session timing and goes on to the seed`() {
+        val (w, car) = world()
+        car.override = { h -> if (h == "1003") twice(hex("5003001901F4")) else null }
+        probe(w)
+        assertEquals(DtcWire.STATE_DONE, w.scanner.tpmsStatus().state)
+        assertEquals(1, w.count("2701"))
+        assertEquals(0, w.count("2E"))
+    }
+
+    @Test fun `probe with a rejected key exits the session and a start within 60 s is refused`() {
+        val (w, car) = world()
+        car.override = { h -> if (h.startsWith("2702")) twice(hex("7F2735")) else null }
+        probe(w)
+        val s = w.scanner.tpmsStatus()
+        assertEquals(DtcWire.STATE_ABORTED, s.state)
+        assertTrue(s.reason, s.reason.startsWith("security_rejected"))
+        assertEquals("1001", w.requests().last())
+        assertEquals(0, w.count("2E"))
+        val before = w.device.sent.size
+        w.clock.t += 30_000
+        assertEquals(-1, probe(w))
+        assertEquals(-1, write(w))
+        assertEquals(before, w.device.sent.size)
+    }
+
+    @Test fun `probe with the session refused sends no 27 and one 10 01`() {
+        val (w, car) = world()
+        car.override = { h -> if (h == "1003") twice(hex("7F1012")) else null }
+        probe(w)
+        val s = w.scanner.tpmsStatus()
+        assertEquals(DtcWire.STATE_ABORTED, s.state)
+        assertTrue(s.reason, s.reason.startsWith("session_refused"))
+        assertEquals(0, w.count("27"))
+        assertEquals("1001", w.requests().last())
+    }
+
+    @Test fun `probe with an accepted key clears an earlier failure`() {
+        val (w, car) = world()
+        var reject = true
+        car.override = { h -> if (h.startsWith("2702") && reject) twice(hex("7F2735")) else null }
+        probe(w)
+        reject = false
+        w.clock.t += 61_000
+        assertEquals(0, probe(w))
+        assertEquals(DtcWire.STATE_DONE, w.scanner.tpmsStatus().state)
+        assertEquals(0, w.scanner.securityWaitMs())
+    }
+
+    @Test fun `probe out of park sends nothing`() {
+        val (w, _) = world()
+        w.gear = { 4 }
+        probe(w)
+        assertEquals(0, w.device.sent.size)
+        assertEquals(DtcWire.STATE_ABORTED, w.scanner.tpmsStatus().state)
+    }
+
+    @Test fun `probe while moving sends nothing`() {
+        val (w, _) = world()
+        w.speed = { 3 }
+        probe(w)
+        assertEquals(0, w.count("10") + w.count("27"))
+    }
 }

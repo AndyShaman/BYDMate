@@ -130,6 +130,7 @@ internal fun handleDtcScanTransact(code: Int, data: Parcel, reply: Parcel?, svc:
                 reply?.writeInt(status)
             }
             HelperBinderProtocol.TX_TPMS_WRITE_START -> reply?.writeInt(handleTpmsWrite(data, svc, autoIface))
+            HelperBinderProtocol.TX_TPMS_PROBE_START -> reply?.writeInt(handleTpmsProbe(data, svc, autoIface))
             HelperBinderProtocol.TX_FW_READ_START -> {
                 val gearDev = data.readInt()
                 val gearFid = data.readInt()
@@ -170,6 +171,19 @@ private fun handleTpmsWrite(data: Parcel, svc: IBinder, autoIface: String): Int 
         "tpms write request gear=$gearDev/$gearFid speed=$speedDev/$speedFid n=$n " +
             "plan=${plan?.joinToString(",") { "0x%X:%08X>%08X".format(it.did, it.expectedOld, it.newId) }} reply=$status",
     )
+    return status
+}
+
+/** TX_TPMS_PROBE_START: gear and speed addresses as for a write; the start's reply. */
+private fun handleTpmsProbe(data: Parcel, svc: IBinder, autoIface: String): Int {
+    val gearDev = data.readInt()
+    val gearFid = data.readInt()
+    val speedDev = data.readInt()
+    val speedFid = data.readInt()
+    val status = DtcDaemon.scanner.startTpmsProbe(
+        accepted = { DtcDaemon.speed = { readDtcSpeed(svc, autoIface, speedDev, speedFid) } },
+    ) { readDtcGear(svc, autoIface, gearDev, gearFid) }
+    android.util.Log.i("DtcScan", "tpms probe request gear=$gearDev/$gearFid speed=$speedDev/$speedFid reply=$status")
     return status
 }
 

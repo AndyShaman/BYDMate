@@ -144,6 +144,36 @@ class DtcScanner(
     }
 
     /**
+     * Access probe on 0x720 ([TpmsJobs.probe]): F194, `10 03`, `27 01`, `27 02`, `10 01`, never a
+     * `2E`, on any block. Gates, policy, security count and the S3 quiet time exactly as for
+     * [startTpmsWrite]: 0 started, 1 busy, -1 refused (a security wait runs; nothing is sent).
+     */
+    fun startTpmsProbe(accepted: () -> Unit = {}, gear: () -> Int?): Int {
+        val wait = securityWaitMs()
+        if (wait > 0) {
+            log("tpms probe refused security_wait ms_left=$wait")
+            return START_REFUSED
+        }
+        val guard = TpmsGuard(
+            TpmsJobKind.PROBE, emptyList(),
+            securityWait = { securityWaitMs() > 0 },
+            onKeySent = { security.keySent(clock.nowMs()) },
+        )
+        val run = TpmsJobs.Run(link(gear, tpmsPolicy(guard, speedGate = true, strict = true)), guard, emptyList(), probe = true)
+        val session = tpmsPolicy(guard, speedGate = true, strict = true, inSession = true)
+        return launch(DtcWire.MODE_TPMS_PROBE, IntArray(0), run, accepted = accepted) {
+            execute(run.link, { TpmsJobs.probe(run, session, security) }) {
+                TpmsJobs.close(run, it, DtcWire.MODE_TPMS_PROBE)
+                if (run.exitUnconfirmed) {
+                    val until = clock.nowMs() + TpmsJobs.S3_WAIT_MS
+                    synchronized(lock) { quietUntilMs = until }
+                    log("tpms exit unconfirmed: no job starts before ms=$until")
+                }
+            }
+        }
+    }
+
+    /**
      * Reads `22 F1 94` then, when the block answered it (positive or negative), `22 F1 95` of every address in [DtcWire.ADDRESSES]:
      * 0 started, 1 busy, -1 refused. Read gates as for a scan; nothing else is ever sent.
      */

@@ -53,6 +53,8 @@ class TyreIdsViewModel @Inject constructor(
 
     fun undo(shown: List<Int?>) = tpmsRepository.undoLastWrite(shown)
 
+    fun probe() = tpmsRepository.probe()
+
     /** One line per step of the window the repository does not see (screens, confirmations, drags). */
     fun logStep(step: String) {
         Log.i(TAG, "ui $step")

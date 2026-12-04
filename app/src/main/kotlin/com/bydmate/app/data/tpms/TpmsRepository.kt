@@ -29,7 +29,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-enum class TpmsPhase { IDLE, READING, WRITING }
+enum class TpmsPhase { IDLE, READING, WRITING, PROBING }
+
+/** What the access probe found: the block took the key, refused it, or did not open the session. */
+enum class TpmsProbe { ACCEPTED, REJECTED, NO_SESSION }
 
 enum class TpmsError {
     NOT_PARK, DAEMON_UNREACHABLE, DAEMON_OUTDATED, BUSY, REFUSED, ABORTED, STATUS_LOST, NOT_L3,
@@ -42,7 +45,8 @@ enum class TpmsError {
  * result (for «Вернуть как было» and the result screen); [lastWriteTargetReached] = all four
  * slots of that result read back as the target the user confirmed ([targetReached]), and
  * [lastWriteComplete] = that, and the job ended DONE; both set with it. [securityWaitMin] = the
- * minutes left of the security wait, with [TpmsError.SECURITY_WAIT].
+ * minutes left of the security wait, with [TpmsError.SECURITY_WAIT]. [probe] = what the last
+ * access probe found, null until one finished.
  */
 data class TpmsUiState(
     val phase: TpmsPhase = TpmsPhase.IDLE,
@@ -55,6 +59,7 @@ data class TpmsUiState(
     val lastWriteTargetReached: Boolean = false,
     val securityWaitMin: Int = 0,
     val sets: TyreSets = TyreSets(),
+    val probe: TpmsProbe? = null,
 )
 
 /**
@@ -242,6 +247,54 @@ class TpmsRepository(
         windowOpen = true
         _state.update { it.copy(phase = TpmsPhase.WRITING) }
         scope.launch { runWrite(plan) }
+    }
+
+    /**
+     * «Проверить доступ» on a block the write does not take: the daemon opens the session and
+     * tries the key once, writes nothing (#461, #465, #474, #481). On P only; the result and the
+     * block identity go to the log and the dump, so an owner's log says whether the write can come.
+     */
+    fun probe() {
+        val st = _state.value
+        Log.i(TAG, "probe tap phase=${st.phase} can_write=${st.canWrite} id=${hex(st.lastRead?.idUds) ?: "-"}")
+        if (st.phase != TpmsPhase.IDLE) return
+        _state.update { it.copy(error = null, probe = null) }
+        if (parkGear() == null) {
+            _state.update { it.copy(error = TpmsError.NOT_PARK) }
+            return
+        }
+        _state.update { it.copy(phase = TpmsPhase.PROBING) }
+        scope.launch { runProbe() }
+    }
+
+    private suspend fun runProbe() {
+        val gear = gearAddress()
+        val speed = speedAddress()
+        val reply = runCatching { helper.tpmsProbeStart(gear.device, gear.fid, speed.device, speed.fid) }.getOrNull()
+        Log.i(TAG, "probe start reply=${replyName(reply)}")
+        if (reply != DtcScanner.START_OK) {
+            val wait = if (reply == DtcScanner.START_REFUSED) runCatching { helper.tpmsStatus() }.getOrNull()?.securityWaitMs ?: 0L else 0L
+            if (wait > 0) return failSecurityWait(wait)
+            return fail(startError(reply))
+        }
+        val status = poll(DtcWire.MODE_TPMS_PROBE) ?: return
+        val result = when {
+            status.state == DtcWire.STATE_DONE -> TpmsProbe.ACCEPTED
+            status.reason.startsWith(SECURITY_PREFIX) -> TpmsProbe.REJECTED
+            status.reason.startsWith("session_refused") -> TpmsProbe.NO_SESSION
+            else -> null
+        }
+        Log.i(
+            TAG,
+            "probe end result=${result ?: "-"} state=${stateName(status.state)} reason=${status.reason.ifEmpty { "-" }} " +
+                "id=${hex(status.idUds) ?: "-"} security_wait_ms=${status.securityWaitMs}",
+        )
+        if (result != null) {
+            prefs.edit().putString(KEY_LAST_PROBE, "at=${stamp(wallNow())} result=$result reason=${status.reason.ifEmpty { "-" }} id=${hex(status.idUds) ?: "-"}").apply()
+            _state.update { it.copy(phase = TpmsPhase.IDLE, error = null, probe = result) }
+        } else {
+            fail(errorOf(status))
+        }
     }
 
     /** The live gear when the sample is fresh and in P, null otherwise; a refusal is logged. */
@@ -444,6 +497,7 @@ class TpmsRepository(
         const val PREFS_NAME = "tpms"
         private const val KEY_LAST_READ = "last_read"
         private const val KEY_LAST_WRITE = "last_write"
+        private const val KEY_LAST_PROBE = "last_probe"
         private const val TAG = "Tpms"
         private const val GEAR_PARK = 1
         private const val POLL_MS = 1_000L
@@ -479,20 +533,24 @@ class TpmsRepository(
                     continue
                 }
                 val (at, st) = saved
-                val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(at))
-                lines += "$name: at=$stamp state=${stateName(st.state)} reason=${st.reason.ifEmpty { "-" }} l3=${l3(st)} " +
+                lines += "$name: at=${stamp(at)} state=${stateName(st.state)} reason=${st.reason.ifEmpty { "-" }} l3=${l3(st)} " +
                     "stopped_at=${st.stoppedAt.ifEmpty { "-" }} id=${hex(st.idUds) ?: "-"}"
                 lines += "  dtc before=${hex(st.dtcBefore) ?: "-"} after=${hex(st.dtcAfter) ?: "-"}"
                 st.slots.forEach {
                     lines += "  ${wheelName(it.did)} verdict=${it.verdict ?: "-"} before=${hex(it.beforeUds) ?: "-"} after=${hex(it.afterUds) ?: "-"}"
                 }
             }
+            lines += probeLine(prefs)
             lines += "sets: " + setsText(TyreSetsCodec.fromJson(setsJson))
             lines += if (daemon == null) "daemon: unreachable" else
                 "daemon: state=${stateName(daemon.state)} mode=${modeName(daemon.mode)} reason=${daemon.reason.ifEmpty { "-" }}" +
                     if (daemon.securityWaitMs > 0) " security_wait_ms=${daemon.securityWaitMs}" else ""
             return lines
         }
+
+        private fun probeLine(prefs: SharedPreferences): String = "last probe: " + (prefs.getString(KEY_LAST_PROBE, null) ?: "none")
+
+        private fun stamp(at: Long): String = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(at))
 
         private fun l3(status: TpmsStatus): Boolean =
             TpmsWire.l3Shape(status.idUds, status.slots.associate { it.did to it.beforeUds })
@@ -535,6 +593,7 @@ class TpmsRepository(
             DtcWire.MODE_ERASE -> "ERASE"
             DtcWire.MODE_TPMS_READ -> "TPMS_READ"
             DtcWire.MODE_TPMS_WRITE -> "TPMS_WRITE"
+            DtcWire.MODE_TPMS_PROBE -> "TPMS_PROBE"
             else -> mode.toString()
         }
 

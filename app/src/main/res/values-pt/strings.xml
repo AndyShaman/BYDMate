@@ -2277,6 +2277,12 @@
     <string name="tyre_why_only_p">Só é possível gravar em P.</string>
     <string name="tyre_not_l3_title">A gravação dos números não está disponível neste carro.</string>
     <string name="tyre_not_l3_text">O módulo das rodas não respondeu como no Leopard 3, por isso não arriscamos gravar. Os números são mostrados e os conjuntos podem ser guardados.</string>
+    <string name="tyre_probe_button">Verificar acesso</string>
+    <string name="tyre_probe_running">A perguntar ao módulo…</string>
+    <string name="tyre_probe_hint">O botão pergunta ao módulo se permite gravar os números. Não grava nada. Só em P.</string>
+    <string name="tyre_probe_accepted">O módulo permitiu gravar. Nada foi gravado.</string>
+    <string name="tyre_probe_rejected">O módulo recusou gravar. Nada foi gravado.</string>
+    <string name="tyre_probe_no_session">O módulo não respondeu. Nada foi gravado.</string>
 
     <!-- Overlay permission screen fallback (#454) -->
     <string name="overlay_permission_screen_unavailable">Este firmware não tem ecrã de permissão «Sobrepor a outras aplicações»</string>

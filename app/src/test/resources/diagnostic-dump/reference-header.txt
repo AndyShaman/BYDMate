@@ -245,6 +245,7 @@ daemon: state=IDLE done=0/0 reason=-
 --- tpms ---
 last read: none
 last write: none
+last probe: none
 sets: WINTER=-,-,-,- SUMMER=-,-,-,-
 daemon: state=IDLE mode=SCAN reason=-
 --- ecu firmware ---

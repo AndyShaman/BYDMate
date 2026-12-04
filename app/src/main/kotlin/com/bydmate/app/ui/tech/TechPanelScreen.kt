@@ -149,6 +149,7 @@ fun TechPanelScreen(
                 onUndo = tyreViewModel::undo,
                 onStep = tyreViewModel::logStep,
                 onParkAgain = tyreViewModel::onParkAgain,
+                onProbe = tyreViewModel::probe,
             ),
             onDismiss = tyreViewModel::closeDialog,
         )

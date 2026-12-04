@@ -68,6 +68,7 @@ class TpmsRepositoryTest {
         prefs.edit().clear().commit()
         coEvery { helper.tpmsReadStart(any(), any()) } answers { readReply }
         coEvery { helper.tpmsWriteStart(any(), any(), any(), any(), any()) } answers { writeReply }
+        coEvery { helper.tpmsProbeStart(any(), any(), any(), any()) } answers { writeReply }
         coEvery { helper.tpmsStatus() } answers { statuses.removeFirstOrNull() ?: fallbackStatus }
     }
 
@@ -565,5 +566,85 @@ class TpmsRepositoryTest {
         val yuanPlus = repo(this)
         openAndRead(yuanPlus, readDone(identity = hex("62F1944B31001156F0001101")))
         assertFalse(yuanPlus.state.value.canWrite)
+    }
+
+    // access probe (#461, #465, #474, #481)
+
+    /** F194 of a Leopard 8 tyre block (#465 log): the write stays closed there. */
+    private val k1F194 = hex("62F1944B310011BBF0002305")
+
+    private fun probeEnd(state: Int, reason: String, wait: Long = 0) =
+        TpmsStatus(state, DtcWire.MODE_TPMS_PROBE, reason, k1F194, null, null, emptyList(), "", wait)
+
+    private suspend fun TestScope.probeWith(r: TpmsRepository, end: TpmsStatus) {
+        statuses.addLast(running(DtcWire.MODE_TPMS_PROBE))
+        statuses.addLast(end)
+        r.probe()
+        runCurrent()
+        settle()
+    }
+
+    @Test fun `a probe whose key the block took says so, once, and keeps the last read`() = runTest {
+        val r = repo(this)
+        openAndRead(r, readDone(identity = k1F194))
+        assertFalse(r.state.value.canWrite)
+        probeWith(r, probeEnd(DtcWire.STATE_DONE, ""))
+        val g = FidAddresses.of("gear")
+        val sp = FidAddresses.of("speed")
+        coVerify(exactly = 1) { helper.tpmsProbeStart(g.device, g.fid, sp.device, sp.fid) }
+        assertEquals(TpmsPhase.IDLE, r.state.value.phase)
+        assertEquals(TpmsProbe.ACCEPTED, r.state.value.probe)
+        assertNull(r.state.value.error)
+        assertEquals(carIds, idsOf(r.state.value.lastRead))
+        assertFalse(r.state.value.canWrite)
+    }
+
+    @Test fun `a probe whose key the block refused says so`() = runTest {
+        val r = repo(this)
+        openAndRead(r, readDone(identity = k1F194))
+        probeWith(r, probeEnd(DtcWire.STATE_ABORTED, "security_rejected nrc uds=7F2735", wait = 60_000))
+        assertEquals(TpmsProbe.REJECTED, r.state.value.probe)
+        probeWith(r, probeEnd(DtcWire.STATE_ABORTED, "security_lockout nrc=0x36", wait = 600_000))
+        assertEquals(TpmsProbe.REJECTED, r.state.value.probe)
+    }
+
+    @Test fun `a probe the block refused the session for says the block did not let it in`() = runTest {
+        val r = repo(this)
+        openAndRead(r, readDone(identity = k1F194))
+        probeWith(r, probeEnd(DtcWire.STATE_ABORTED, "session_refused nrc"))
+        assertEquals(TpmsProbe.NO_SESSION, r.state.value.probe)
+    }
+
+    @Test fun `a probe outside P never reaches the daemon`() = runTest {
+        val r = repo(this)
+        openAndRead(r, readDone(identity = k1F194))
+        gear = 4
+        r.probe()
+        runCurrent()
+        settle()
+        coVerify(exactly = 0) { helper.tpmsProbeStart(any(), any(), any(), any()) }
+        assertEquals(TpmsError.NOT_PARK, r.state.value.error)
+        assertNull(r.state.value.probe)
+    }
+
+    @Test fun `a probe refused for the security wait says how many minutes are left`() = runTest {
+        val r = repo(this)
+        openAndRead(r, readDone(identity = k1F194))
+        writeReply = -1
+        statuses.addLast(probeEnd(DtcWire.STATE_ABORTED, "security_rejected", wait = 90_000))
+        r.probe()
+        runCurrent()
+        settle()
+        assertEquals(TpmsError.SECURITY_WAIT, r.state.value.error)
+        assertEquals(2, r.state.value.securityWaitMin)
+        assertNull(r.state.value.probe)
+    }
+
+    @Test fun `the dump carries the last probe with the block identity`() = runTest {
+        val r = repo(this)
+        openAndRead(r, readDone(identity = k1F194))
+        probeWith(r, probeEnd(DtcWire.STATE_DONE, ""))
+        val lines = TpmsRepository.dumpLines(prefs, null, null)
+        assertTrue(lines.toString(), lines.any { it.startsWith("last probe:") && it.contains("result=ACCEPTED") && it.contains("id=62F1944B310011BBF0002305") })
     }
 }
