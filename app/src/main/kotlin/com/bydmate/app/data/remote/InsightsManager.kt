@@ -2,6 +2,7 @@ package com.bydmate.app.data.remote
 
 import android.content.Context
 import android.util.Log
+import com.bydmate.app.BuildConfig
 import com.bydmate.app.data.local.LocalePreferences
 import com.bydmate.app.data.local.dao.ChargeDao
 import com.bydmate.app.data.local.dao.IdleDrainDao
@@ -64,6 +65,7 @@ class InsightsManager @Inject constructor(
     }
 
     fun getCachedInsight(periodDays: Int = 7): InsightData? {
+        if (!cachedByThisVersion()) return null
         val json = prefs.getString(cacheKey(todayString(), currentLanguage(), periodDays), null) ?: return null
         return parseInsight(json)
     }
@@ -76,7 +78,7 @@ class InsightsManager @Inject constructor(
 
     fun getCachedDate(periodDays: Int = 7): String? {
         val today = todayString()
-        return if (prefs.contains(cacheKey(today, currentLanguage(), periodDays))) today else null
+        return if (cachedByThisVersion() && prefs.contains(cacheKey(today, currentLanguage(), periodDays))) today else null
     }
 
     private fun todayString(): String =
@@ -89,8 +91,14 @@ class InsightsManager @Inject constructor(
         localePreferences.getLanguage() ?: "ru"
 
     fun needsRefresh(periodDays: Int = 7): Boolean {
-        return !prefs.contains(cacheKey(todayString(), currentLanguage(), periodDays))
+        return !cachedByThisVersion() || !prefs.contains(cacheKey(todayString(), currentLanguage(), periodDays))
     }
+
+    /**
+     * The advice is cached for the day, and a new version can judge the same trips differently
+     * (#511: a -100 % change outlived the update until midnight), so only this version's cache counts.
+     */
+    private fun cachedByThisVersion(): Boolean = prefs.getInt(KEY_CACHE_VERSION, -1) == BuildConfig.VERSION_CODE
 
     fun migrateLegacyCache() {
         val keysToRemove = prefs.all.keys.filter { key ->
@@ -184,7 +192,10 @@ class InsightsManager @Inject constructor(
             put("dynamics", dynamicsArr)
             put("insights", org.json.JSONArray(insight.insights))
         }
-        prefs.edit()
+        val editor = prefs.edit()
+        // The first write of this version drops what another version cached (other periods and languages too).
+        if (!cachedByThisVersion()) prefs.all.keys.filter { it.startsWith("insight_") }.forEach { editor.remove(it) }
+        editor.putInt(KEY_CACHE_VERSION, BuildConfig.VERSION_CODE)
             .putString(cacheKey(todayString(), lang, periodDays), obj.toString())
             .apply()
     }

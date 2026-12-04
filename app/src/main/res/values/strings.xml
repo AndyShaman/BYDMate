@@ -2449,7 +2449,7 @@
     <string name="tyre_probe_button">Проверить доступ</string>
     <string name="tyre_probe_running">Проверяю, пустит ли блок…</string>
     <string name="tyre_probe_hint">Кнопка спрашивает блок, пустит ли он к записи номеров. Сама ничего не пишет. Только на P.</string>
-    <string name="tyre_probe_accepted">Блок пустил к записи. Ничего не записано.</string>
+    <string name="tyre_probe_accepted">Блок открыл доступ по ключу. Сама запись не проверялась, ничего не записано.</string>
     <string name="tyre_probe_rejected">Блок не пустил к записи. Ничего не записано.</string>
     <string name="tyre_probe_no_session">Блок не дал начать проверку. Ничего не записано.</string>
 

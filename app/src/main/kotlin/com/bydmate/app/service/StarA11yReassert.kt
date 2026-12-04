@@ -10,6 +10,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * WRITE_SECURE_SETTINGS: on a car whose ADB dies on reboot the daemon is down until the ADB
  * restore's dialog is confirmed, and this service is what confirms it (#440). Android 10 keeps the
  * daemon-only path, because its stuck-binding recovery reads every re-assert as the daemon's answer.
+ * The need is read again before the app's own write: the owner can switch the ADB restore off meanwhile.
  */
 @Suppress("TooGenericExceptionCaught") // whatever the daemon path throws, the app's own write still gets its turn
 internal suspend fun reassertStarA11y(
@@ -27,6 +28,10 @@ internal suspend fun reassertStarA11y(
         false
     }
     if (viaDaemon || sdkInt < AdbRestoreManager.MIN_SDK) return viaDaemon
+    if (!stillNeeded()) {
+        Log.i(TAG, "star a11y: daemon re-assert failed, service no longer needed, in-process skipped")
+        return false
+    }
     val viaApp = inProcess()
     Log.i(TAG, "star a11y: daemon re-assert failed, in-process -> $viaApp")
     return viaApp

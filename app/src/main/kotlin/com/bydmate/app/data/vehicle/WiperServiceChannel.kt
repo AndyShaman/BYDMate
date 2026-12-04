@@ -23,9 +23,9 @@ fun interface WiperReader {
  *  - raise only: gear must be P (1) and speed 0 km/h, checked before the write and again in the
  *    writer's beforeSend guard through [LockedReader]; unknown gear or speed holds it → BLOCKED
  *  - park has no gear or speed gate and reads neither
- *  - TRANSIENT write → UNREACHABLE, nothing written
- *  - state read back up to 6 times, 500 ms apart: target → OK; stayed equal to before → NO_EFFECT;
- *    failed read or any other value → UNCONFIRMED.
+ *  - state read back up to 6 times, 500 ms apart: target → OK; stayed at the known state it had
+ *    before (1 or 2) → NO_EFFECT; failed read or any other value → UNCONFIRMED
+ *  - TRANSIENT write (no answer) → the same read back: target → OK, otherwise UNREACHABLE.
  * Commands run one at a time under [mutex].
  */
 class WiperServiceChannel(
@@ -79,6 +79,8 @@ class WiperServiceChannel(
             "$head status=$status after=[${after.joinToString(",") { render(it) }}] -> $verdict",
         )
         if (status == WriteOutcome.TRANSIENT) {
+            // The answer can be lost after the send: the state says whether the wipers moved.
+            readBack(after, move.target)?.let { log(it.verdict); return it }
             log("unreachable")
             return Outcome(Result.UNREACHABLE, "unreachable", false, null)
         }
@@ -95,11 +97,13 @@ class WiperServiceChannel(
     }
 
     private suspend fun lastCheck(locked: LockedReader): String? {
+        // Speed first, gear last: a shift out of P during the speed read must not go out on the old
+        // P, and P read last is what stands for the car not moving at the send.
+        val kmh = lockedGuardSpeedKmh(locked)
         val gearAddr = FidAddresses.of("gear")
         val g = readGuarded({ Log.w(TAG, "Wiper: locked gear read failed: ${it.message}") }) {
             locked.readInt(gearAddr.device, gearAddr.fid)
         }
-        val kmh = lockedGuardSpeedKmh(locked)
         return gateVerdict(g, kmh)
     }
 
@@ -153,10 +157,12 @@ class WiperServiceChannel(
     }
 }
 
-/** The readback gave no verdict. A failed read or a sentinel proves nothing. */
+/** The readback gave no verdict. Only a known state (1 service, 2 parked) that stayed put proves no effect. */
 private fun unsettled(before: Int?, state: Int?): WiperServiceChannel.Outcome =
-    if (state != null && SentinelDecoder.decodeInt(state) != null && state == before) {
+    if (state != null && state in KNOWN_STATES && state == before) {
         WiperServiceChannel.Outcome(WiperServiceChannel.Result.NO_EFFECT, "no effect", true, state)
     } else {
         WiperServiceChannel.Outcome(WiperServiceChannel.Result.UNCONFIRMED, "unconfirmed read=${render(state)}", true, state)
     }
+
+private val KNOWN_STATES = 1..2

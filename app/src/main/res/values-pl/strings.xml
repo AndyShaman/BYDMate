@@ -2433,7 +2433,7 @@
     <string name="tyre_probe_button">Sprawdź dostęp</string>
     <string name="tyre_probe_running">Pytam moduł…</string>
     <string name="tyre_probe_hint">Przycisk pyta moduł, czy pozwoli zapisać numery. Sam niczego nie zapisuje. Tylko na P.</string>
-    <string name="tyre_probe_accepted">Moduł pozwolił na zapis. Nic nie zapisano.</string>
+    <string name="tyre_probe_accepted">Moduł otworzył dostęp kluczem. Samego zapisu nie sprawdzano, nic nie zapisano.</string>
     <string name="tyre_probe_rejected">Moduł nie pozwolił na zapis. Nic nie zapisano.</string>
     <string name="tyre_probe_no_session">Moduł nie pozwolił rozpocząć sprawdzenia. Nic nie zapisano.</string>
 

@@ -307,7 +307,7 @@ class AndroidAdbRestoreSystem @Inject constructor(
      * In-process twin of the daemon's enable (A11yDaemon.enableAccessibilityService): write the
      * list without our component, pause, write it back with it, then `accessibility_enabled=1`. The
      * removal is what makes the framework bind a service that is listed but not running. Other
-     * apps share this list, so it is read-modify-write, and a failed read writes nothing:
+     * apps share this list, so it is read-modify-write (read again after the pause), and a failed first read writes nothing:
      * Settings.Secure.getString returns null on a failed call too, so null counts as a failure.
      */
     /** The pause between the removal and the re-add; a test changes the list inside it. */
@@ -324,7 +324,11 @@ class AndroidAdbRestoreSystem @Inject constructor(
         val others = current.split(':').filter { it.isNotEmpty() && canonicalComponent(it) != target }
         if (!Settings.Secure.putString(cr, ENABLED_A11Y_SERVICES, others.joinToString(":"))) return@runCatching false
         rebindPause()
-        if (!Settings.Secure.putString(cr, ENABLED_A11Y_SERVICES, (others + component).joinToString(":"))) {
+        // Read again: another app or the owner may have changed the shared list during the pause,
+        // and the snapshot taken before it would write that change away.
+        val now = Settings.Secure.getString(cr, ENABLED_A11Y_SERVICES)
+            ?.split(':')?.filter { it.isNotEmpty() && canonicalComponent(it) != target } ?: others
+        if (!Settings.Secure.putString(cr, ENABLED_A11Y_SERVICES, (now + component).joinToString(":"))) {
             return@runCatching false
         }
         if (!Settings.Secure.putInt(cr, ACCESSIBILITY_ENABLED, 1)) return@runCatching false
