@@ -88,6 +88,8 @@ class AgentCommandCatalogTest {
             Triple("spoiler_up", null, "打开尾翼"),
             Triple("spoiler_down", null, "关闭尾翼"),
             Triple("spoiler_auto_on", null, "尾翼自动模式"),
+            Triple("wiper_service_up", null, "雨刮维修模式"),
+            Triple("wiper_service_park", null, "退出雨刮维修模式"),
         )
     }
 }

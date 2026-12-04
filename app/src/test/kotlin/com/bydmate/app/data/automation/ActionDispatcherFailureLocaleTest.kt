@@ -174,6 +174,20 @@ class ActionDispatcherFailureLocaleTest {
         }
     }
 
+    // ── Wiper service position ─────────────────────────────────────────────────
+
+    @Test fun `a refused wiper service position names the reason in the app language`() = runTest {
+        val up = ActionDef(command = "雨刮维修模式", displayName = "x", kind = "param")
+        val cases = listOf(
+            VehicleWriteError.NotEquipped("wiper_service_up") to R.string.wiper_service_not_equipped,
+            VehicleWriteError.StateBlocked("wiper_service_up", "blocked gear=4 speed=0") to R.string.wiper_service_only_park,
+        )
+        for ((err, id) in cases) {
+            coEvery { vehicleApi.dispatch(any()) } returns Result.failure(err)
+            assertReason(err.toString(), up) { t(id) }
+        }
+    }
+
     // ── Battery warm-up (#311) ─────────────────────────────────────────────────
 
     @Test fun `a refused battery warm-up names the reason in the app language`() = runTest {
