@@ -11,6 +11,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * restore's dialog is confirmed, and this service is what confirms it (#440). Android 10 keeps the
  * daemon-only path, because its stuck-binding recovery reads every re-assert as the daemon's answer.
  */
+@Suppress("TooGenericExceptionCaught") // whatever the daemon path throws, the app's own write still gets its turn
 internal suspend fun reassertStarA11y(
     sdkInt: Int,
     daemon: suspend () -> Boolean,
