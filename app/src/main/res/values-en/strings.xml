@@ -2388,7 +2388,7 @@
     <string name="setup_voice_minimax_meta">own MiniMax key</string>
     <string name="setup_voice_listen_cd">Listen</string>
     <string name="setup_voice_delete_cd">Delete voice</string>
-    <string name="setup_voice_offline_fallback">No network: replies use the offline voice.</string>
+    <string name="setup_voice_offline_fallback">If there is no internet, replies use the offline voice.</string>
     <string name="setup_voice_download_failed">Download failed</string>
     <string name="tts_seed_voice_pavel">Pavel</string>
     <string name="tts_seed_voice_vlad">Vlad</string>

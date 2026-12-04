@@ -2540,7 +2540,7 @@
     <string name="setup_voice_minimax_meta">własny klucz MiniMax</string>
     <string name="setup_voice_listen_cd">Odsłuchaj</string>
     <string name="setup_voice_delete_cd">Usuń głos</string>
-    <string name="setup_voice_offline_fallback">Brak sieci: odpowiedź zabrzmi głosem bez internetu.</string>
+    <string name="setup_voice_offline_fallback">Gdy nie ma internetu, odpowiedź zabrzmi głosem bez internetu.</string>
     <string name="setup_voice_download_failed">Nie udało się pobrać</string>
     <string name="tts_seed_voice_pavel">Pawieł</string>
     <string name="tts_seed_voice_vlad">Wład</string>

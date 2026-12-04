@@ -2373,7 +2373,7 @@
     <string name="setup_voice_minimax_meta">clave propia MiniMax</string>
     <string name="setup_voice_listen_cd">Escuchar</string>
     <string name="setup_voice_delete_cd">Eliminar voz</string>
-    <string name="setup_voice_offline_fallback">Sin red: las respuestas usan la voz sin conexión.</string>
+    <string name="setup_voice_offline_fallback">Si no hay internet, las respuestas usan la voz sin conexión.</string>
     <string name="setup_voice_download_failed">Error de descarga</string>
     <string name="tts_seed_voice_pavel">Pavel</string>
     <string name="tts_seed_voice_vlad">Vlad</string>

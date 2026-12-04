@@ -2391,7 +2391,7 @@
     <string name="setup_voice_minimax_meta">chave própria MiniMax</string>
     <string name="setup_voice_listen_cd">Ouvir</string>
     <string name="setup_voice_delete_cd">Excluir voz</string>
-    <string name="setup_voice_offline_fallback">Sem rede: a resposta usa a voz sem internet.</string>
+    <string name="setup_voice_offline_fallback">Se não houver internet, a resposta usa a voz sem internet.</string>
     <string name="setup_voice_download_failed">Falha no download</string>
     <string name="tts_seed_voice_pavel">Pavel</string>
     <string name="tts_seed_voice_vlad">Vlad</string>
