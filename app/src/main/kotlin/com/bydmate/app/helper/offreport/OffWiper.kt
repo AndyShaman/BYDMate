@@ -62,20 +62,22 @@ internal object OffWiper {
             Log.i(TAG, "offwiper: has=$has -> refused (unsupported)")
             return
         }
-        val gear = reader(TX_GET_INT, target.gearDev, target.gearFid)
-        if (gear != GEAR_PARK) {
-            Log.i(TAG, "offwiper: has=$has gear=$gear -> refused (not P)")
+        val before = reader(TX_GET_INT, WriteAllowlist.WIPER_DEV, WriteAllowlist.WIPER_SERVICE_STATE_FID)
+        if (before == STATE_RAISED) {
+            Log.i(TAG, "offwiper: has=$has state=$before -> already")
             return
         }
+        // Speed first, gear last, right before the write: a shift out of P during the other reads
+        // must not go out on an old P (the manual raise reads in the same order).
         val speedBits = reader(TX_GET_FLOAT, target.speedDev, target.speedFid)
         val speed = speedBits?.let(SentinelDecoder::parseFloatFromShellInt)?.let { ceil(abs(it)).toInt() }
         if (speed != 0) {
-            Log.i(TAG, "offwiper: has=$has gear=$gear speed=$speed -> refused (speed)")
+            Log.i(TAG, "offwiper: has=$has state=$before speed=$speed -> refused (speed)")
             return
         }
-        val before = reader(TX_GET_INT, WriteAllowlist.WIPER_DEV, WriteAllowlist.WIPER_SERVICE_STATE_FID)
-        if (before == STATE_RAISED) {
-            Log.i(TAG, "offwiper: has=$has gear=$gear speed=$speed state=$before -> already")
+        val gear = reader(TX_GET_INT, target.gearDev, target.gearFid)
+        if (gear != GEAR_PARK) {
+            Log.i(TAG, "offwiper: has=$has state=$before speed=$speed gear=$gear -> refused (not P)")
             return
         }
         val status = writer(WriteAllowlist.WIPER_DEV, WriteAllowlist.WIPER_SERVICE_SET_FID, STATE_RAISED)

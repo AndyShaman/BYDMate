@@ -145,6 +145,18 @@ class OffWiperTest {
         }
     }
 
+    @Test fun `a shift out of P while the other values are read writes nothing`() {
+        // P is read last, right before the write, as the manual raise does.
+        OffWiper.reader = { _, _, fid ->
+            if (fid == speedFid) reads[gearFid] = 4
+            reads[fid]
+        }
+        arm()
+        powerOff()
+
+        assertTrue(writes.isEmpty())
+    }
+
     @Test fun `wipers already raised are left alone`() {
         reads[WriteAllowlist.WIPER_SERVICE_STATE_FID] = 1
         arm()
