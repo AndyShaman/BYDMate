@@ -368,10 +368,10 @@ class NativeParsReader @Inject constructor(
             hood                = field<Int>("hood"),
             seatbeltFL          = field<Int>("seatbeltFL"),
             lockFL              = field<Int>("lockFL"),
-            tirePressFL         = field<Int>("tirePressFL"),
-            tirePressFR         = field<Int>("tirePressFR"),
-            tirePressRL         = field<Int>("tirePressRL"),
-            tirePressRR         = field<Int>("tirePressRR"),
+            tirePressFL         = ranged("tirePressFL"),
+            tirePressFR         = ranged("tirePressFR"),
+            tirePressRL         = ranged("tirePressRL"),
+            tirePressRR         = ranged("tirePressRR"),
             // 0 = transient state while switching modes, not a mode — hold the previous
             // value (see lastDriveMode) so "!=" rules see no edge during the switch.
             driveMode           = stickyDriveMode(field<Int>("driveMode"), rememberSticky),

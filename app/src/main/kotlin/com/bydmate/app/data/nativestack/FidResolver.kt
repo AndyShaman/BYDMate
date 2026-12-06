@@ -108,7 +108,9 @@ fun interface FidProbe {
  * The BYD SDK computes fid values per platform at class-init time, so our Leopard 3
  * constants are wrong on most other head units while the *symbol* behind them is the
  * same everywhere. Given the firmware's own catalog, this maps each entry's symbol back
- * to the number this car uses. Every step is conservative: anything unclear keeps the
+ * to the number this car uses. An entry may also name a [FidEntry.preferredSymbol] to move
+ * to a more trustworthy source on the cars that expose it; the compiled address stays the
+ * fallback everywhere else. Every step is conservative: anything unclear keeps the
  * constant, which is exactly today's behaviour.
  */
 object FidResolver {
@@ -178,7 +180,8 @@ object FidResolver {
     /**
      * Resolves [entries] against [catalog], probing the candidates through [probe].
      *
-     * Rules, in order: no symbol / symbol absent from the catalog / catalog value equal to
+     * Rules, in order: the preferred symbol is used when the catalog knows it, otherwise the
+     * entry's own symbol. No symbol / symbol absent from the catalog / catalog value equal to
      * the constant → constant, silently. A different value becomes a candidate, which is
      * dropped when it collides with another entry's address (a fid that already means
      * something else here cannot also mean this), and otherwise has to answer the probe
@@ -198,22 +201,29 @@ object FidResolver {
         onlyWhereConstantFails: Boolean = false,
     ): Outcome {
         val constant = entries.associate { it.field to FidAddress(it.device, it.fid) }
+        val symbols = entries.associate { it.field to effectiveSymbol(it, catalog) }
         val candidates = LinkedHashMap<String, FidAddress>()
         for (entry in entries) {
-            val symbol = entry.symbol ?: continue
+            val symbol = symbols.getValue(entry.field) ?: continue
             val catalogFid = catalog.fidOf(symbol) ?: continue
-            if (catalogFid == entry.fid) continue
-            candidates[entry.field] = FidAddress(deviceFor(entry, symbol, catalog), catalogFid)
+            val preferred = symbol == entry.preferredSymbol
+            // The device of a non-preferred symbol is only re-derived when the fid moved:
+            // autoWipers and compressorW read a prefix-namespace device that is not their
+            // own, and re-deriving it on an unchanged fid would break a working read.
+            if (!preferred && catalogFid == entry.fid) continue
+            val address = FidAddress(deviceFor(entry, symbol, catalog), catalogFid)
+            if (address == constant.getValue(entry.field)) continue
+            candidates[entry.field] = address
         }
 
         // Collision guard. An address another entry already reads means something else on
         // this car, so the candidate cannot be this entry's fid. Entries that share a symbol
         // are aliases of one address by construction and never collide with each other.
-        val symbolOf = entries.associate { it.field to it.symbol }
+        val symbolOf = symbols
         val occupied = HashMap<FidAddress, MutableSet<String?>>()
         for (entry in entries) {
             val address = candidates[entry.field] ?: constant.getValue(entry.field)
-            occupied.getOrPut(address) { HashSet() } += entry.symbol
+            occupied.getOrPut(address) { HashSet() } += symbols.getValue(entry.field)
         }
         val rejected = HashMap<String, String>()
         for ((field, address) in candidates) {
@@ -240,7 +250,7 @@ object FidResolver {
                 if (onCatalogAddress) entry.catalogScale ?: entry.scale else entry.scale
             notes += FidResolutionNote(
                 field = entry.field,
-                symbol = entry.symbol,
+                symbol = symbols.getValue(entry.field),
                 constant = base,
                 used = used,
                 candidate = candidate,
@@ -305,6 +315,16 @@ object FidResolver {
             }
         }
         return ProbeRound(rejected, probeText, requests.isNotEmpty() && samples.all { it == null })
+    }
+
+    /**
+     * Symbol this entry should be resolved through: [FidEntry.preferredSymbol] when the
+     * catalog knows it, otherwise the entry's own [FidEntry.symbol]. A preferred symbol the
+     * firmware does not expose leaves the entry on its compiled fallback address.
+     */
+    private fun effectiveSymbol(entry: FidEntry, catalog: FidCatalog): String? {
+        val preferred = entry.preferredSymbol
+        return if (preferred != null && catalog.fidOf(preferred) != null) preferred else entry.symbol
     }
 
     /**

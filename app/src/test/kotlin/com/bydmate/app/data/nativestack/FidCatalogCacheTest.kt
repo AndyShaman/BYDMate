@@ -31,6 +31,13 @@ class FidCatalogCacheTest {
         assertFalse(FidCatalogCache.isCurrent("fingerprint=$fingerprint symbols_total=10", fingerprint, 453))
     }
 
+    /** A cache written before a wanted symbol was added lacks its line and must be re-read once. */
+    @Test fun `a header from the previous wanted-symbol schema is stale`() {
+        val previous = "fingerprint=$fingerprint app=453 symbols_total=14022"
+        assertFalse(FidCatalogCache.isCurrent(previous, fingerprint, 453))
+        assertFalse(FidCatalogCache.isCurrent("$previous schema=1", fingerprint, 453))
+    }
+
     @Test fun `a file that is not a catalog is stale`() {
         assertFalse(FidCatalogCache.isCurrent("Ac.AC_TEMP_MAIN=1", fingerprint, 453))
         assertFalse(FidCatalogCache.isCurrent("", fingerprint, 453))

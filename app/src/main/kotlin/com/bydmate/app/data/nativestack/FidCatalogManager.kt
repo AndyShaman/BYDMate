@@ -266,12 +266,14 @@ class FidCatalogManager @Inject constructor(
         const val TAG = "FidCatalog"
 
         /**
-         * Every symbol this app looks up by name: READ entries with the hybrid set, the WRITE symbols the dump
-         * prints, the ADAS states the push channel confirms, the cluster music card's write fids, the rear seat
-         * heat symbols and the battery current probe's candidates. A flat-only dump is mapped onto exactly these.
+         * Every symbol this app looks up by name: READ entries with the hybrid set (including the
+         * preferred source of an entry), the WRITE symbols the dump prints, the ADAS states the push
+         * channel confirms, the cluster music card's write fids, the rear seat heat symbols and the
+         * battery current probe's candidates. A flat-only dump is mapped onto exactly these.
          */
         fun wantedSymbols(): Set<String> = (
-            (FidMap.all + FidMap.hybrid).mapNotNull { it.symbol } + WriteFidSymbols.byFid.values +
+            (FidMap.all + FidMap.hybrid).flatMap { listOfNotNull(it.symbol, it.preferredSymbol) } +
+                WriteFidSymbols.byFid.values +
                 PushStateTrace.ADAS_STATES.map { it.symbol } + com.bydmate.app.media.ClusterMusicFids.SYMBOLS +
                 com.bydmate.app.data.vehicle.RearSeatHeat.SYMBOLS +
                 com.bydmate.app.data.vehicle.FrontSeatHeatState.SYMBOLS +
@@ -316,21 +318,32 @@ class FidCatalogManager @Inject constructor(
  *
  * The app version is part of the key because the file keeps only the symbols the app can
  * use: a build that adds entries would otherwise read an older build's trimmed file and
- * silently resolve the new ones as "symbol absent" until the firmware changed.
+ * silently resolve the new ones as "symbol absent" until the firmware changed. [SCHEMA]
+ * covers the same change inside one app version (a test build or a patch that adds a wanted
+ * symbol without bumping [com.bydmate.app.BuildConfig.VERSION_CODE]).
  */
 internal object FidCatalogCache {
 
+    /**
+     * Bumped whenever [FidCatalogManager.wantedSymbols] gains a symbol. The file keeps only
+     * those symbols, so a cache written before the addition does not contain the new lines
+     * and must be re-read from the daemon once.
+     */
+    const val SCHEMA = 2
+
     private const val FINGERPRINT_KEY = "fingerprint="
     private const val APP_KEY = "app="
+    private const val SCHEMA_KEY = "schema="
     private const val TOTAL_KEY = "symbols_total="
 
     fun header(fingerprint: String, appVersion: Int, totalSymbols: Int): String =
-        "$FINGERPRINT_KEY$fingerprint $APP_KEY$appVersion $TOTAL_KEY$totalSymbols"
+        "$FINGERPRINT_KEY$fingerprint $APP_KEY$appVersion $SCHEMA_KEY$SCHEMA $TOTAL_KEY$totalSymbols"
 
     fun isCurrent(header: String, fingerprint: String, appVersion: Int): Boolean =
         header.startsWith(FINGERPRINT_KEY) &&
             value(header, FINGERPRINT_KEY) == fingerprint &&
-            value(header, APP_KEY) == appVersion.toString()
+            value(header, APP_KEY) == appVersion.toString() &&
+            value(header, SCHEMA_KEY) == SCHEMA.toString()
 
     fun totalSymbols(header: String): Int? = value(header, TOTAL_KEY)?.toIntOrNull()
 
