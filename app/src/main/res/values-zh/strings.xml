@@ -250,6 +250,8 @@
     <string name="trip_detail_efficiency_value">%1$.1f kWh/100</string>
     <string name="trip_detail_cost_label">费用</string>
     <string name="trip_detail_date_pattern">M月d日 EEEE</string>
+    <!-- 中文习惯是月在前：12.05, not 05.12. -->
+    <string name="trip_row_date_pattern">MM.dd</string>
     <string name="trip_detail_close">关闭</string>
     <string name="trip_detail_odometer_start_label">出发时里程表</string>
     <string name="trip_detail_odometer_end_label">到达时里程表</string>

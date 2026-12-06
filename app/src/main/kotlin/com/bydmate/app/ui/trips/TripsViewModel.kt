@@ -1,5 +1,6 @@
 package com.bydmate.app.ui.trips
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bydmate.app.data.local.dao.TripPointDao
@@ -11,7 +12,9 @@ import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.data.repository.TripRepository
 import com.bydmate.app.R
 import com.bydmate.app.util.CalendarPeriods
+import com.bydmate.app.util.appLocalizedContext
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,7 +54,7 @@ data class MonthGroup(
 )
 
 data class DayGroup(
-    val date: String,          // "30.03"
+    val date: String,          // locale short date, e.g. "30.03" or "03.30"
     val totalKm: Double,
     val totalKwh: Double,
     val avgConsumption: Double,
@@ -90,6 +93,7 @@ data class TripsUiState(
 
 @HiltViewModel
 class TripsViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val tripRepository: TripRepository,
     private val tripPointDao: TripPointDao,
     private val settingsRepository: SettingsRepository,
@@ -239,6 +243,14 @@ class TripsViewModel @Inject constructor(
         _uiState.update { it.copy(chartBars = bars, selectedBarIndex = null) }
     }
 
+    /**
+     * Short date pattern for the trip rows and the WEEK/MONTH chart labels. Resolved through
+     * the app-selected language, not the system locale: a head unit in Chinese must read
+     * `12.05`, while the app's other languages keep `05.12` (#513).
+     */
+    private fun shortDatePattern(): String =
+        appContext.appLocalizedContext().getString(R.string.trip_row_date_pattern)
+
     private fun buildChartBars(
         trips: List<TripEntity>,
         period: TripPeriod,
@@ -248,7 +260,7 @@ class TripsViewModel @Inject constructor(
         if (trips.isEmpty()) return emptyList()
 
         val timeFmt = SimpleDateFormat("HH:mm", Locale.US)
-        val dayFmt = SimpleDateFormat("dd.MM", Locale.US)
+        val dayFmt = SimpleDateFormat(shortDatePattern(), Locale.US)
         val monthShortFmt = SimpleDateFormat("MMM", Locale.getDefault())
         val monthYearFmt = SimpleDateFormat("MM.yy", Locale.US)
         val monthKeyFmt = SimpleDateFormat("yyyy-MM", Locale.US)
@@ -310,7 +322,7 @@ class TripsViewModel @Inject constructor(
 
     private fun groupIntoMonths(trips: List<TripEntity>): List<MonthGroup> {
         val monthKeyFmt = SimpleDateFormat("yyyy-MM", Locale.US)
-        val dayKeyFmt = SimpleDateFormat("dd.MM", Locale.US)
+        val dayKeyFmt = SimpleDateFormat(shortDatePattern(), Locale.US)
         // Weekday / month labels are formatted in the UI layer (DayHeader / MonthHeader)
         // from the trip timestamps, so they recompose on an in-place language switch.
 

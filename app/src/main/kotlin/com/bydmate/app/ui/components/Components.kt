@@ -96,8 +96,9 @@ fun formatTime(ts: Long): String {
     return sdf.format(Date(ts))
 }
 
-fun formatDateTime(ts: Long): String {
-    val sdf = SimpleDateFormat("dd.MM  HH:mm", Locale.getDefault())
+/** [datePattern] is the per-locale short date (see `trip_row_date_pattern`), e.g. `dd.MM`. */
+fun formatDateTime(ts: Long, datePattern: String = "dd.MM"): String {
+    val sdf = SimpleDateFormat("$datePattern  HH:mm", Locale.getDefault())
     return sdf.format(Date(ts))
 }
 
@@ -334,9 +335,11 @@ fun TripCard(
             .padding(horizontal = 12.dp, vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Time range
+        // Time range. The date follows the app language: zh reads month-day (12.05),
+        // the rest of the app's languages read day-month (05.12).
+        val rowDatePattern = stringResource(R.string.trip_row_date_pattern)
         val timeRange = buildString {
-            append(formatDateTime(trip.startTs))
+            append(formatDateTime(trip.startTs, rowDatePattern))
             append(" – ")
             append(trip.endTs?.let { formatTime(it) } ?: "…")
         }

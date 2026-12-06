@@ -353,6 +353,8 @@
     <string name="trip_detail_efficiency_value">%1$.1f кВт·ч/100</string>
     <string name="trip_detail_cost_label">Стоимость</string>
     <string name="trip_detail_date_pattern">EEEE, d MMMM</string>
+    <!-- Short date for the trip rows and the WEEK/MONTH chart labels. -->
+    <string name="trip_row_date_pattern">dd.MM</string>
     <string name="trip_detail_close">Закрыть</string>
     <string name="trip_detail_odometer_start_label">Одометр на старте</string>
     <string name="trip_detail_odometer_end_label">Одометр на финише</string>
