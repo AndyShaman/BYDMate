@@ -111,6 +111,8 @@ Every event has required `type` and `atMs` (bounded integer timestamp). Its rema
 | `app.action` | `occurrenceId`, `action`, `target`, `outcome` | |
 | `app.lifecycle` | `stage`, `outcome`, `category` | |
 | `hybrid.summary` | `stage`, `outcome`, `category`, plus `count` for sampling and reconciliation | |
+| `tailscale.request` | `origin`, `outcome`, plus `skipReason` when `outcome` is `skipped` | |
+| `vpn.state` | `state`, `change`, `previousStateMs` | |
 
 - Voice `durationMs`: integer `0..300000`.
 - Connection request `durationMs`: integer `0..120000`.
@@ -123,6 +125,20 @@ Every event has required `type` and `atMs` (bounded integer timestamp). Its rema
 - Connection request `outcome` is `success`, `failure`, or `cancelled`.
 - `phase`: `connect`, `request`, `response`, `decode`.
 - `exceptionClass`: `none`, `IOException`, `SocketTimeoutException`, `SSLException`, `IllegalStateException`, `CancellationException`, `Other`. The app must map every unrecognized exception class to `Other`; never send an exception message. The receiver rejects unrecognized class strings.
+
+### Tailscale and VPN events
+
+Both types are sent under basic and expanded consent. They carry no endpoint, network name, address, or identity.
+
+- `tailscale.request` records one decision about asking Tailscale to connect.
+  - `origin`: `start`, `wake`, `network`, `timer`, `status`. It names the service event or retry that wanted the request.
+  - `outcome`: `sent`, `receiver_missing`, `send_failed`, `error`, `skipped`. `sent` means the broadcast went out. It does not confirm that Tailscale connected.
+  - `skipReason`: `disabled`, `invalid_endpoint`, `unpaired`, `awaiting_approval`, `revoked`, `identity_changed`. It is required for `skipped` and forbidden otherwise. A skipped record means the app wanted to ask Tailscale but OpenClaw did not admit the attempt, so it did not ask.
+- `vpn.state` records what Android reports about VPN networks.
+  - `state`: `up` or `down`.
+  - `change`: `initial` once per service start, then `changed` on each transition.
+  - `previousStateMs`: integer `0..9007199254740991`, the time spent in the previous state. It is `0` for `initial`.
+  - `up` means Android reports a VPN network, which is Tailscale's on the head unit. It does not prove that the tailnet login or MagicDNS works. BYDMate sees the network only if Tailscale routes BYDMate through it.
 
 Deploy the expanded receiver before delivering an APK that can send these events. The prior receiver rejects expanded batches. Original v1 batches remain valid. A voice `requestId` links the terminal command to any correlated legacy voice events. `occurrenceId` identifies one occurrence and differs between repeated actions with equal payloads. An app action's `started` and terminal records may share an occurrence ID.
 
