@@ -533,12 +533,33 @@ object AppModule {
     ): com.bydmate.app.data.autoservice.AdbOnDeviceClient =
         com.bydmate.app.data.autoservice.AdbOnDeviceClientImpl(context, keyStore)
 
+    /**
+     * The shared state of the emulated car; the binder, the autoservice stand-in and the push
+     * pump all read and write the same instance. Provided here (not @Inject constructor) because
+     * the model carries an injectable clock, so JVM tests can build their own.
+     */
+    @Provides
+    @Singleton
+    fun provideEmulatorCarModel(): com.bydmate.app.emulator.EmulatorCarModel =
+        com.bydmate.app.emulator.EmulatorCarModel()
+
+    /**
+     * In emulation mode the ADB-backed autoservice client is replaced by the model-reading one:
+     * `service call autoservice` exists on no tablet (see EmulatorAutoservice). Evaluated once
+     * at graph build — the settings toggle applies after an app restart, which the row says.
+     */
     @Provides
     @Singleton
     fun provideAutoserviceClient(
-        adb: com.bydmate.app.data.autoservice.AdbOnDeviceClient
+        adb: com.bydmate.app.data.autoservice.AdbOnDeviceClient,
+        @ApplicationContext context: Context,
+        model: com.bydmate.app.emulator.EmulatorCarModel,
     ): com.bydmate.app.data.autoservice.AutoserviceClient =
-        com.bydmate.app.data.autoservice.AutoserviceClientImpl(adb)
+        if (com.bydmate.app.emulator.EmulatorPrefs.shouldEngage(context)) {
+            com.bydmate.app.emulator.EmulatorAutoservice(model)
+        } else {
+            com.bydmate.app.data.autoservice.AutoserviceClientImpl(adb)
+        }
 
     @Provides
     @Singleton

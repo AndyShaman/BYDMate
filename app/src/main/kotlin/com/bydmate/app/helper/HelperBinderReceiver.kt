@@ -128,6 +128,33 @@ object HelperBinderHolder {
     const val TRANSPORT_NONE = "none"
     const val TRANSPORT_BROADCAST = "broadcast"
 
+    /**
+     * The in-process emulator's transport tag (see com.bydmate.app.emulator). Set by
+     * [installEmulator]; the dump prints it so an emulated session is never mistaken for a car.
+     */
+    const val TRANSPORT_EMULATOR = "emulator"
+
+    /**
+     * Parks the car emulator's binder in the holder — the same slot a broadcast-delivered daemon
+     * lands in, and the one HelperClient resolves as its fallback when ServiceManager has no
+     * daemon. Everything downstream (bootstrap, poll, push, writes, the status line) then runs
+     * the car path unmodified.
+     *
+     * Unlike [accept] there is no token or descriptor dance: the binder never leaves this
+     * process, so there is no sender to authenticate. `onAccepted` still fires, for the same
+     * reason the broadcast path fires it — a service that started before the binder existed must
+     * learn that the channel is now up.
+     */
+    internal fun installEmulator(emulatorBinder: IBinder) {
+        clear()
+        binder = emulatorBinder
+        transport = TRANSPORT_EMULATOR
+        receivedAt = System.currentTimeMillis()
+        Log.i(TAG, "accepted via emulator (in-process)")
+        runCatching { onAccepted?.invoke() }
+            .onFailure { Log.w(TAG, "onAccepted callback threw: ${it.message}") }
+    }
+
     /** Same SharedPreferences file HelperBootstrap keeps its daemon bookkeeping in. */
     const val PREFS_NAME = "helper"
     /** Token of the last spawn — survives the app process so a live daemon can be re-adopted. */

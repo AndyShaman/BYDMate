@@ -1379,6 +1379,8 @@
     <string name="settings_fid_recorder_error">Not recording: %1$s</string>
     <string name="settings_quiet_notification_title">Quiet tracking notification</string>
     <string name="settings_quiet_notification_desc">The BYDMate notification moves to the collapsed silent list with no status bar icon. It cannot be removed entirely: Android requires a notification for background work</string>
+    <string name="settings_emulator_title">Car emulator (tablet)</string>
+    <string name="settings_emulator_desc">A virtual car instead of a real one: the app itself generates the live data — parking, a drive, a charge. Meant for an ordinary Android tablet. Applies after the app restarts</string>
     <string name="settings_config_restore_desc">Current data will be replaced with the archive contents.</string>
     <string name="settings_autostart_header">Autostart</string>
     <string name="settings_autostart_desc">BYDMate starts together with the car. If a firmware update broke autostart, re-enable it in the system setting</string>

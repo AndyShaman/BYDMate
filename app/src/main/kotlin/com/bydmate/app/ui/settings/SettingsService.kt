@@ -557,6 +557,23 @@ internal fun ServiceSection(
                 },
             )
             SettingDivider()
+            // The tablet emulator: a virtual car instead of a real one, data generated
+            // in-process. shouldEngage additionally requires the BYD vendor framework to be
+            // absent, so a toggle left on can never engage on a real head unit. Evaluated at
+            // graph build, hence the restart note in the description.
+            val emulatorContext = LocalContext.current
+            var emulatorEnabled by remember { mutableStateOf(com.bydmate.app.emulator.EmulatorPrefs.enabled(emulatorContext)) }
+            SettingToggleRow(
+                title = stringResource(R.string.settings_emulator_title),
+                traceId = "emulator",
+                description = stringResource(R.string.settings_emulator_desc),
+                checked = emulatorEnabled,
+                onCheckedChange = { on ->
+                    emulatorEnabled = on
+                    com.bydmate.app.emulator.EmulatorPrefs.setEnabled(emulatorContext, on)
+                },
+            )
+            SettingDivider()
             SettingSubhead(stringResource(R.string.settings_config_header))
             SettingActionRow(
                 title = stringResource(R.string.settings_config_save_title),

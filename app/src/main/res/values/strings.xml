@@ -1526,6 +1526,8 @@
     <string name="settings_fid_recorder_error">Не записывает: %1$s</string>
     <string name="settings_quiet_notification_title">Тихое уведомление в шторке</string>
     <string name="settings_quiet_notification_desc">Уведомление BYDMate уходит в свёрнутый список без значка в строке состояния. Совсем убрать его нельзя: Android требует уведомление для работы в фоне</string>
+    <string name="settings_emulator_title">Эмулятор машины (планшет)</string>
+    <string name="settings_emulator_desc">Виртуальная машина вместо настоящей: живые данные генерирует само приложение — стоянка, поездка, зарядка. Для обычного Android-планшета. Вступает в силу после перезапуска приложения</string>
     <string name="settings_config_restore_desc">Текущие данные будут заменены содержимым архива.</string>
     <string name="settings_autostart_header">Автозапуск</string>
     <string name="settings_autostart_desc">BYDMate стартует вместе с машиной. Если после обновления прошивки автозапуск слетел, включите его в системной настройке</string>
