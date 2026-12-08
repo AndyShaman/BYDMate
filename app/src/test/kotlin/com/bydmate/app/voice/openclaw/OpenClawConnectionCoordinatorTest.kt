@@ -71,6 +71,11 @@ class OpenClawConnectionCoordinatorTest {
         val eventsAtTrace = mutableListOf<List<String>>()
         var traceSinkThrows = false
         var tailscaleError: Throwable? = null
+        /** Remote diagnostic records: (origin, outcome, skipReason). */
+        val remoteRecords = mutableListOf<Triple<String, String, String?>>()
+        var remoteThrows = false
+        /** Runs inside the Tailscale request, to model a session change while the broadcast is sent. */
+        var duringTailscaleRequest: () -> Unit = {}
 
         /** Decides, per 1-based call, whether admission skips before any hook or connect. */
         var admission: (Int) -> AutomaticReconnectSkipReason? = { null }
@@ -99,8 +104,13 @@ class OpenClawConnectionCoordinatorTest {
             requestTailscale = {
                 events += "hint"
                 tailscaleCalls++
+                duringTailscaleRequest()
                 tailscaleError?.let { throw it }
                 tailscaleResult
+            },
+            tailscaleDiagnostic = { origin, outcome, reason ->
+                if (remoteThrows) error("sink down")
+                remoteRecords += Triple(origin, outcome, reason)
             },
             retryDelay = { ms -> delays += ms; delay(ms) },
             now = now ?: { 0L },
@@ -1072,6 +1082,147 @@ class OpenClawConnectionCoordinatorTest {
 
         assertEquals(listOf(admittedWithHint("start")), rig.decisions)
         assertEquals(1, rig.tailscaleCalls)
+        assertEquals(OpenClawRecoveryState.Ready, rig.coordinator.recovery.value)
+    }
+
+    // --- remote Tailscale request records ------------------------------------------------------------
+
+    @Test fun `a start with an eligible status records exactly one sent request`() = runTest {
+        val rig = Rig(backgroundScope, automatic = { attempt(OpenClawLinkState.Ready) })
+
+        rig.start(context)
+        runCurrent()
+
+        assertEquals(listOf(Triple("start", "sent", null)), rig.remoteRecords)
+    }
+
+    @Test fun `a missing receiver is recorded as receiver_missing`() = runTest {
+        val rig = Rig(
+            backgroundScope,
+            automatic = { attempt(OpenClawLinkState.Ready) },
+            tailscaleResult = TailscaleStartup.ConnectionRequestResult(receiverSupported = false, sent = false),
+        )
+
+        rig.start(context)
+        runCurrent()
+
+        assertEquals(listOf(Triple("start", "receiver_missing", null)), rig.remoteRecords)
+    }
+
+    @Test fun `a supported receiver that did not send is recorded as send_failed`() = runTest {
+        val rig = Rig(
+            backgroundScope,
+            automatic = { attempt(OpenClawLinkState.Ready) },
+            tailscaleResult = TailscaleStartup.ConnectionRequestResult(receiverSupported = true, sent = false),
+        )
+
+        rig.start(context)
+        runCurrent()
+
+        assertEquals(listOf(Triple("start", "send_failed", null)), rig.remoteRecords)
+    }
+
+    @Test fun `a throwing Tailscale request is recorded as error`() = runTest {
+        val rig = Rig(backgroundScope, automatic = { attempt(OpenClawLinkState.Ready) })
+        rig.tailscaleError = IllegalStateException("boom")
+
+        rig.start(context)
+        runCurrent()
+
+        assertEquals(listOf(Triple("start", "error", null)), rig.remoteRecords)
+    }
+
+    @Test fun `an unpaired start records one skipped request with its reason`() = runTest {
+        val rig = Rig(backgroundScope, automatic = { error("a skipped admission must not connect") })
+        rig.skipAlways(AutomaticReconnectSkipReason.Unpaired)
+
+        rig.start(context)
+        runCurrent()
+
+        assertEquals(listOf(Triple("start", "skipped", "unpaired")), rig.remoteRecords)
+        assertEquals(0, rig.tailscaleCalls)
+    }
+
+    @Test fun `wake and network skips record their own origin`() = runTest {
+        val rig = Rig(backgroundScope, automatic = { error("a skipped admission must not connect") })
+        rig.skipAlways(AutomaticReconnectSkipReason.Disabled)
+
+        rig.start(context)
+        runCurrent()
+        rig.coordinator.onWake()
+        runCurrent()
+        rig.edges.value = 1L
+        runCurrent()
+
+        assertEquals(
+            listOf("start", "wake", "network").map { Triple(it, "skipped", "disabled") },
+            rig.remoteRecords,
+        )
+    }
+
+    @Test fun `a stale re-evaluation that skips records nothing`() = runTest {
+        val rig = Rig(backgroundScope, automatic = { attempt(OpenClawLinkState.Ready) })
+        // The start is skipped (and recorded); its stale re-evaluation then skips too and must add nothing.
+        rig.admission = { AutomaticReconnectSkipReason.Disabled }
+
+        rig.start(context)
+        runCurrent()
+
+        assertEquals(2, rig.automaticCalls)
+        assertEquals(listOf(Triple("start", "skipped", "disabled")), rig.remoteRecords)
+    }
+
+    @Test fun `a timer retry before the repeat window records nothing`() = runTest {
+        val rig = Rig(backgroundScope, automatic = { attempt(failNetwork) }, now = { testScheduler.currentTime })
+
+        rig.start(context)
+        runCurrent()
+        advanceTimeBy(40_000L)
+        runCurrent()
+
+        assertTrue("timer retries ran", rig.automaticCalls > 2)
+        assertEquals(listOf(Triple("start", "sent", null)), rig.remoteRecords)
+    }
+
+    @Test fun `a due timer hint is recorded with the timer origin`() = runTest {
+        val rig = Rig(backgroundScope, automatic = { attempt(failNetwork) }, now = { testScheduler.currentTime })
+
+        rig.start(context)
+        runCurrent()
+        advanceTimeBy(6 * 60_000L)
+        runCurrent()
+
+        assertEquals(listOf("start", "timer"), rig.remoteRecords.map { it.first })
+        assertTrue(rig.remoteRecords.all { it.second == "sent" })
+    }
+
+    @Test fun `an admitted attempt that later returns IdentityChanged records only the sent request`() = runTest {
+        val rig = Rig(backgroundScope, automatic = { AutomaticReconnectResult.Skipped(AutomaticReconnectSkipReason.IdentityChanged) })
+
+        rig.start(context)
+        runCurrent()
+
+        assertEquals(listOf(Triple("start", "sent", null)), rig.remoteRecords)
+    }
+
+    @Test fun `a request that went out is recorded even when the session stops meanwhile`() = runTest {
+        val rig = Rig(backgroundScope, automatic = { attempt(OpenClawLinkState.Ready) })
+        rig.duringTailscaleRequest = { rig.coordinator.stop() }
+
+        rig.start(context, session())
+        runCurrent()
+
+        assertEquals(listOf(Triple("start", "sent", null)), rig.remoteRecords)
+        assertEquals(1, rig.tailscaleCalls)
+    }
+
+    @Test fun `a throwing remote diagnostic leaves recovery unchanged`() = runTest {
+        val rig = Rig(backgroundScope, automatic = { attempt(OpenClawLinkState.Ready) })
+        rig.remoteThrows = true
+
+        rig.start(context)
+        runCurrent()
+
         assertEquals(OpenClawRecoveryState.Ready, rig.coordinator.recovery.value)
     }
 }

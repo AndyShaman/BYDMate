@@ -2,6 +2,7 @@ package com.bydmate.app.voice.openclaw
 
 import android.content.Context
 import android.os.SystemClock
+import com.bydmate.app.diagnostics.DiagnosticEmitters
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.service.TailscaleStartup
@@ -31,7 +32,7 @@ internal data class TailscaleHintDiagnostic(
 /** Coordinates one service-owned automatic OpenClaw recovery session. */
 @Suppress(
     "TooManyFunctions", // One service-owned recovery session keeps admission, retries and cancellation under its monitor.
-    "LongParameterList", // Three of the parameters are test seams with production defaults.
+    "LongParameterList", // Four of the parameters are test seams with production defaults.
 )
 internal class OpenClawConnectionCoordinator(
     private val assistantStatus: StateFlow<OpenClawStatus>,
@@ -46,6 +47,9 @@ internal class OpenClawConnectionCoordinator(
     private val diagnostic: (String, List<Pair<String, String>>) -> Unit = { what, fields ->
         Trace.event(TraceArea.NET, what, *fields.toTypedArray())
     },
+    // Remote diagnostic of each Tailscale request decision: (origin, outcome, skipReason). A test seam.
+    private val tailscaleDiagnostic: (origin: String, outcome: String, skipReason: String?) -> Unit =
+        DiagnosticEmitters::tailscaleRequest,
 ) {
     private val mutableRecovery = MutableStateFlow<OpenClawRecoveryState>(OpenClawRecoveryState.Idle)
     val recovery: StateFlow<OpenClawRecoveryState> = mutableRecovery.asStateFlow()
@@ -169,8 +173,9 @@ internal class OpenClawConnectionCoordinator(
         val tailscaleHint = serviceHint || (origin.repeatsHint && hintDueLocked())
         attemptJob = activeSession.scope.launch {
             val self = coroutineContext[Job]
-            val result = reconnectIfEligible { onAdmitted(activeSession, self, origin, tailscaleHint) }
-            synchronized(monitor) { finishAutomaticLocked(activeSession, self, origin, result) }
+            val hintAttempt = HintAttempt(wanted = tailscaleHint)
+            val result = reconnectIfEligible { onAdmitted(activeSession, self, origin, hintAttempt) }
+            synchronized(monitor) { finishAutomaticLocked(activeSession, self, origin, hintAttempt, result) }
         }
     }
 
@@ -178,11 +183,15 @@ internal class OpenClawConnectionCoordinator(
      * Runs only after the assistant admitted the attempt, so a skipped admission sends no hint.
      * The hint is a best-effort diagnostic: the assistant still rechecks its generation afterwards.
      */
-    private fun onAdmitted(activeSession: Session, self: Job?, origin: TriggerOrigin, tailscaleHint: Boolean) {
+    private fun onAdmitted(activeSession: Session, self: Job?, origin: TriggerOrigin, hintAttempt: HintAttempt) {
         if (!isCurrentAttempt(activeSession, self)) return
-        val hint = if (tailscaleHint) runCatching {
-            requestTailscale(activeSession.context).let { TailscaleHintDiagnostic(it.receiverSupported, it.sent) }
-        }.getOrNull() else null
+        val tailscaleHint = hintAttempt.wanted
+        val hint = if (tailscaleHint) {
+            hintAttempt.ran = true
+            runCatching {
+                requestTailscale(activeSession.context).let { TailscaleHintDiagnostic(it.receiverSupported, it.sent) }
+            }.getOrNull().also { recordTailscaleRequest(origin, it) }
+        } else null
         synchronized(monitor) {
             if (session !== activeSession || attemptJob !== self) return
             if (tailscaleHint) lastHintAtMs = now()
@@ -222,6 +231,7 @@ internal class OpenClawConnectionCoordinator(
         activeSession: Session,
         self: Job?,
         origin: TriggerOrigin,
+        hintAttempt: HintAttempt,
         result: AutomaticReconnectResult,
     ) {
         // A stopped or replaced attempt may still return a late result; it must change nothing.
@@ -229,6 +239,10 @@ internal class OpenClawConnectionCoordinator(
         attemptJob = null
         if (result is AutomaticReconnectResult.Skipped) {
             recordLocked(origin, "skipped", listOf("reason" to result.reason.code))
+            // A wanted hint that never ran is the remote trace of why Tailscale was not asked.
+            if (hintAttempt.wanted && !hintAttempt.ran) {
+                recordTailscaleDiagnostic(origin, "skipped", result.reason.code)
+            }
         }
         if (pendingManual) {
             pendingManual = false
@@ -382,6 +396,26 @@ internal class OpenClawConnectionCoordinator(
         runCatching {
             diagnostic(TRACE_EVENT, listOf("origin" to origin.code, "admission" to admission) + outcome)
         }
+    }
+
+    /** The remote record of one Tailscale request, written as soon as the broadcast returned or threw. */
+    private fun recordTailscaleRequest(origin: TriggerOrigin, hint: TailscaleHintDiagnostic?) {
+        val outcome = when {
+            hint == null -> "error"
+            !hint.receiverSupported -> "receiver_missing"
+            hint.sent -> "sent"
+            else -> "send_failed"
+        }
+        recordTailscaleDiagnostic(origin, outcome, skipReason = null)
+    }
+
+    private fun recordTailscaleDiagnostic(origin: TriggerOrigin, outcome: String, skipReason: String?) {
+        runCatching { tailscaleDiagnostic(origin.code, outcome, skipReason) }
+    }
+
+    /** Per attempt: whether it wanted a Tailscale hint, and whether admission actually ran it. */
+    private class HintAttempt(val wanted: Boolean) {
+        @Volatile var ran = false
     }
 
     /**
