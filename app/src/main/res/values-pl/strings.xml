@@ -346,7 +346,6 @@
     <string name="private_update_manual_title">Aktualizacje BYDMate</string>
     <string name="private_update_download">Pobierz</string>
     <string name="private_update_install">Zainstaluj</string>
-    <string name="private_update_parked">Samochód jest zaparkowany</string>
     <string name="private_update_open_settings">Otwórz ustawienia</string>
     <string name="private_update_cancel">Anuluj pobieranie</string>
     <string name="private_update_size">Rozmiar do pobrania: %1$,d B</string>
@@ -355,7 +354,6 @@
     <string name="private_update_unreachable">Nie można połączyć się z serwerem aktualizacji. Sprawdź połączenie i spróbuj ponownie.</string>
     <string name="private_update_transfer_failed">Pobieranie zostało przerwane. Spróbuj ponownie, gdy połączenie będzie stabilne.</string>
     <string name="private_update_verify_failed">Nie udało się zweryfikować aktualizacji. Sprawdź ponownie, czy można pobrać nową kopię.</string>
-    <string name="private_update_confirm_parked">Przed przejściem do instalatora Androida potwierdź, że samochód jest zaparkowany.</string>
     <string name="private_update_permission">Zezwól aplikacji BYDMate na instalowanie aplikacji w ustawieniach Androida. Następnie wróć tutaj i wybierz „Zainstaluj”.</string>
     <string name="private_update_preparing">Sprawdzanie pobranej aktualizacji…</string>
     <string name="private_update_waiting">Dokończ aktualizację w instalatorze Androida.</string>

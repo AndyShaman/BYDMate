@@ -36,7 +36,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
@@ -61,7 +60,6 @@ import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.service.PrivateUpdateState
 import com.bydmate.app.service.UpdateChecker
-import com.bydmate.app.service.UpdateMotion
 import com.bydmate.app.service.UpdateRoute
 import com.bydmate.app.service.runAutomaticChecks
 import com.bydmate.app.ui.charges.ChargesScreen
@@ -406,7 +404,6 @@ private fun PrivateUpdateHost(updateChecker: UpdateChecker, normalLaunch: Boolea
     val visible by flow.visible.collectAsStateWithLifecycle()
     val autoCheckChanged by updateChecker.autoCheckChanged.collectAsStateWithLifecycle()
     var actionJob by remember { mutableStateOf<Job?>(null) }
-    var moving by remember { mutableStateOf(flow.currentMotion == UpdateMotion.Driving) }
 
     LaunchedEffect(flow, lifecycle, normalLaunch, autoCheckChanged) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -414,21 +411,7 @@ private fun PrivateUpdateHost(updateChecker: UpdateChecker, normalLaunch: Boolea
             if (normalLaunch) flow.runAutomaticChecks(context)
         }
     }
-    LaunchedEffect(flow, lifecycle, visible) {
-        if (!visible) return@LaunchedEffect
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            try {
-                while (isActive) {
-                    moving = flow.currentMotion == UpdateMotion.Driving
-                    if (moving) flow.invalidateParkedConfirmation()
-                    delay(500)
-                }
-            } finally {
-                flow.invalidateParkedConfirmation()
-            }
-        }
-    }
-    if (visible && !moving && flow.currentMotion != UpdateMotion.Driving) {
+    if (visible) {
         PrivateUpdateDialog(
             status = status,
             onAction = {
@@ -439,8 +422,6 @@ private fun PrivateUpdateHost(updateChecker: UpdateChecker, normalLaunch: Boolea
                             is PrivateUpdateState.Available, PrivateUpdateState.TransferFailed -> flow.download()
                             is PrivateUpdateState.Ready, PrivateUpdateState.InstallerUnavailable ->
                                 flow.install(foreground = ::foreground)
-                            PrivateUpdateState.ConfirmParked ->
-                                flow.install(confirmedParked = true, foreground = ::foreground)
                             PrivateUpdateState.PermissionRequired -> flow.openPermissionSettings(::foreground)
                             else -> flow.check(manual = true)
                         }

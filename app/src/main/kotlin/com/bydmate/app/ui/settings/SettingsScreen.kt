@@ -4566,7 +4566,6 @@ internal fun PrivateUpdateDialog(
         PrivateUpdateState.Idle -> R.string.settings_update_check_now_button
         is PrivateUpdateState.Available -> R.string.private_update_download
         is PrivateUpdateState.Ready, PrivateUpdateState.InstallerUnavailable -> R.string.private_update_install
-        PrivateUpdateState.ConfirmParked -> R.string.private_update_parked
         PrivateUpdateState.PermissionRequired -> R.string.private_update_open_settings
         PrivateUpdateState.TransferFailed, PrivateUpdateState.Unreachable, PrivateUpdateState.VerificationFailed ->
             R.string.settings_update_retry_button
@@ -4593,7 +4592,6 @@ internal fun PrivateUpdateDialog(
                     PrivateUpdateState.Unreachable -> stringResource(R.string.private_update_unreachable)
                     PrivateUpdateState.TransferFailed -> stringResource(R.string.private_update_transfer_failed)
                     PrivateUpdateState.VerificationFailed -> stringResource(R.string.private_update_verify_failed)
-                    PrivateUpdateState.ConfirmParked -> stringResource(R.string.private_update_confirm_parked)
                     PrivateUpdateState.PermissionRequired -> stringResource(R.string.private_update_permission)
                     PrivateUpdateState.PreparingInstaller -> stringResource(R.string.private_update_preparing)
                     PrivateUpdateState.WaitingForInstaller -> stringResource(R.string.private_update_waiting)
