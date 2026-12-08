@@ -25,7 +25,10 @@ class VpnStateMonitorTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
-    private val tun1: Network = ShadowNetwork.newInstance(201)
+    // Robolectric's getActiveNetwork() looks the network up by the active NetworkInfo's *type*, but
+    // addNetwork() stores it by netId. So a network that is made active needs netId == its type.
+    @Suppress("DEPRECATION")
+    private val tun1: Network = ShadowNetwork.newInstance(ConnectivityManager.TYPE_VPN)
     private val tun2: Network = ShadowNetwork.newInstance(202)
 
     private class Rig(context: Context, connectivity: ConnectivityManager) {
@@ -56,10 +59,29 @@ class VpnStateMonitorTest {
         shadowOf(it).addTransportType(NetworkCapabilities.TRANSPORT_VPN)
     }
 
-    /** A VPN network that already exists when the monitor starts. */
-    private fun seedVpn(network: Network) {
-        shadowOf(connectivity).addNetwork(network, ShadowNetworkInfo.newInstance(null, ConnectivityManager.TYPE_VPN, 0, true, true))
+    /**
+     * A VPN network that already exists when the monitor starts. By default it is also the default
+     * network of this app (what `activeNetwork` returns); pass `active = false` for a VPN the app
+     * is excluded from, e.g. by per-app split tunnelling.
+     */
+    @Suppress("DEPRECATION")
+    private fun seedVpn(network: Network, active: Boolean = true) {
+        val info = ShadowNetworkInfo.newInstance(null, ConnectivityManager.TYPE_VPN, 0, true, true)
+        shadowOf(connectivity).addNetwork(network, info)
         shadowOf(connectivity).setNetworkCapabilities(network, vpnCaps())
+        if (active) shadowOf(connectivity).setActiveNetworkInfo(info)
+    }
+
+    /** A non-VPN network that is the default network of this app. */
+    @Suppress("DEPRECATION")
+    private fun seedActiveWifi(network: Network) {
+        val info = ShadowNetworkInfo.newInstance(null, ConnectivityManager.TYPE_WIFI, 0, true, true)
+        shadowOf(connectivity).addNetwork(network, info)
+        shadowOf(connectivity).setNetworkCapabilities(
+            network,
+            ShadowNetworkCapabilities.newInstance().also { shadowOf(it).addTransportType(NetworkCapabilities.TRANSPORT_WIFI) },
+        )
+        shadowOf(connectivity).setActiveNetworkInfo(info)
     }
 
     @Test fun `an initial state without a VPN emits down and does not trigger onUp`() {
@@ -79,6 +101,27 @@ class VpnStateMonitorTest {
 
         assertEquals(listOf(Triple(true, true, 0L)), rig.emitted)
         assertEquals(1, rig.onUpCalls)
+    }
+
+    @Test fun `a VPN the app is excluded from is not seeded when the active network is wifi`() {
+        seedVpn(tun1, active = false)
+        seedActiveWifi(ShadowNetwork.newInstance(ConnectivityManager.TYPE_WIFI))
+        val rig = rig()
+
+        rig.monitor.start()
+
+        assertEquals(listOf(Triple(false, true, 0L)), rig.emitted)
+        assertEquals(0, rig.onUpCalls)
+    }
+
+    @Test fun `a VPN is not seeded when there is no active network`() {
+        seedVpn(tun1, active = false)
+        val rig = rig()
+
+        rig.monitor.start()
+
+        assertEquals(listOf(Triple(false, true, 0L)), rig.emitted)
+        assertEquals(0, rig.onUpCalls)
     }
 
     @Test fun `down then up after seven seconds emits the duration and triggers onUp once`() {

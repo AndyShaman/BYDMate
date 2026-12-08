@@ -100,10 +100,12 @@ class VpnStateMonitor internal constructor(
                     .build()
                 // Seed before registering: Android replays onAvailable for these networks asynchronously,
                 // and a replayed handle already in the set must not look like a new transition.
-                @Suppress("DEPRECATION") // allNetworks is the only synchronous list of current networks
-                cm.allNetworks.filter { network ->
-                    cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-                }.forEach { next.liveHandles += it.networkHandle }
+                // Use the default network of this app, not every network on the device: the callback is
+                // app-scoped, so a VPN that excludes BYDMate (per-app split tunnelling) would be seeded
+                // as up and never get onLost.
+                cm.activeNetwork
+                    ?.takeIf { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
+                    ?.let { next.liveHandles += it.networkHandle }
                 transitionLocked(next, up = next.liveHandles.isNotEmpty(), initial = true)
                 registration = next
                 register(cm, request, next.callback)
