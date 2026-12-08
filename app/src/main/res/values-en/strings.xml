@@ -698,8 +698,7 @@
     <string name="nav_tab_charges">Charging</string>
     <string name="nav_tab_automation">Automation</string>
     <string name="nav_tab_settings">Settings</string>
-    <string name="nav_autostart_dialog_title">BYDMate updated to v%1$s</string>
-    <string name="nav_autostart_dialog_body">Check that background work is not blocked:\n\nDiLink Settings - General - Disable background Apps - BYDMate - OFF\n\nIf the switch is ON, DiLink may kill the BYDMate service - then trips and GPS will not be recorded.</string>
+    <string name="nav_autostart_after_update_toast">Set BYDMate and Tailscale to OFF so they can run in the background.</string>
     <string name="nav_autostart_dialog_button">Got it</string>
     <string name="nav_autostart_open_settings_error">Could not open DiLink autostart settings. App settings were opened.</string>
     <string name="applauncher_title">Choose app</string>

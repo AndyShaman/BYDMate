@@ -670,8 +670,7 @@
     <string name="nav_tab_charges">Carregamento</string>
     <string name="nav_tab_automation">Automação</string>
     <string name="nav_tab_settings">Configurações</string>
-    <string name="nav_autostart_dialog_title">BYDMate atualizado para v%1$s</string>
-    <string name="nav_autostart_dialog_body">Verifique se o trabalho em segundo plano não está bloqueado:\n\nConfigurações do DiLink - Geral - Desativar aplicativos em segundo plano - BYDMate - DESLIGADO\n\nSe o interruptor estiver LIGADO, o DiLink pode encerrar o serviço do BYDMate - e as viagens e o GPS não serão gravados.</string>
+    <string name="nav_autostart_after_update_toast">Defina BYDMate e Tailscale como DESLIGADO para que funcionem em segundo plano.</string>
     <string name="nav_autostart_dialog_button">Entendi</string>
     <string name="nav_autostart_open_settings_error">Não foi possível abrir as configurações de inicialização automática do DiLink. As configurações do aplicativo foram abertas.</string>
     <string name="applauncher_title">Escolher aplicativo</string>

@@ -6,29 +6,13 @@ import com.bydmate.app.diagnostics.DiagnosticLogCapture
 import com.bydmate.app.diagnostics.DiagnosticOutcome
 import com.bydmate.app.diagnostics.record
 import androidx.navigation.NavOptionsBuilder
-import android.content.Intent
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
+import android.widget.Toast
+import com.bydmate.app.util.AutostartScreen
+import com.bydmate.app.util.PostUpdateAutostart
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.Bolt
@@ -320,58 +304,6 @@ fun AppNavigation(
 }
 
 @Composable
-private fun PostInstallReminderDialog(version: String, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        ScaledDialogContent {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clickable(
-                        indication = null,
-                        interactionSource = remember { MutableInteractionSource() }
-                    ) { onDismiss() },
-                contentAlignment = Alignment.Center
-            ) {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = CardSurface),
-                    modifier = Modifier
-                        .fillMaxWidth(0.55f)
-                        .clickable { /* absorb */ }
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(stringResource(R.string.nav_autostart_dialog_title, version), color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            stringResource(R.string.nav_autostart_dialog_body),
-                            color = TextSecondary, fontSize = 14.sp
-                        )
-                        Button(
-                            onClick = {
-                                com.bydmate.app.util.AutostartScreen.open(context)
-                                onDismiss()
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = AccentGreen)
-                        ) {
-                            Text(stringResource(R.string.nav_autostart_dialog_button), color = Color.Black, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-
-@Composable
 private fun UpstreamUpdateDialogs(updateChecker: UpdateChecker) {
     // Check for updates automatically when the app starts.
     // UpdateChecker throttles requests itself (10 min between actual GitHub calls).
@@ -430,18 +362,23 @@ private fun UpstreamUpdateDialogs(updateChecker: UpdateChecker) {
         )
     }
 
-    // Post-install reminder: first launch of a new version reminds about Disable background Apps.
-    var showPostInstallReminder by remember {
-        mutableStateOf(UpdateChecker.getLastSeenVersion(autoCheckContext) != currentAppVersion)
-    }
-    if (showPostInstallReminder) {
-        PostInstallReminderDialog(
-            version = currentAppVersion,
-            onDismiss = {
-                UpdateChecker.setLastSeenVersion(autoCheckContext, currentAppVersion)
-                showPostInstallReminder = false
-            }
+    // First launch of a new version: open DiLink "Disable background Apps" once.
+    LaunchedEffect(currentAppVersion) {
+        val action = PostUpdateAutostart.decide(
+            UpdateChecker.getLastSeenVersion(autoCheckContext),
+            currentAppVersion,
         )
+        if (action == PostUpdateAutostart.Action.OPEN) {
+            Toast.makeText(
+                autoCheckContext,
+                autoCheckContext.getString(R.string.nav_autostart_after_update_toast),
+                Toast.LENGTH_LONG,
+            ).show()
+            AutostartScreen.open(autoCheckContext)
+        }
+        if (action != PostUpdateAutostart.Action.NONE) {
+            UpdateChecker.setLastSeenVersion(autoCheckContext, currentAppVersion)
+        }
     }
 }
 

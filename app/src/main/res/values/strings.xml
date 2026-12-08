@@ -821,8 +821,7 @@
     <string name="nav_tab_settings">Ustawienia</string>
 
     <!-- Post-install autostart hint dialog -->
-    <string name="nav_autostart_dialog_title">BYDMate zaktualizowany do v%1$s</string>
-    <string name="nav_autostart_dialog_body">Sprawdź, czy praca w tle nie jest zablokowana:\n\nUstawienia DiLink - General - Disable background Apps - BYDMate - OFF\n\nJeśli przełącznik jest włączony (ON), DiLink może ubić usługę BYDMate - wtedy przejazdy i GPS nie będą zapisywane.</string>
+    <string name="nav_autostart_after_update_toast">Ustaw BYDMate i Tailscale na OFF, aby mogły działać w tle.</string>
     <string name="nav_autostart_dialog_button">Rozumiem</string>
     <string name="nav_autostart_open_settings_error">Nie udało się otworzyć ustawień autostartu DiLink. Otwarto ustawienia aplikacji.</string>
 

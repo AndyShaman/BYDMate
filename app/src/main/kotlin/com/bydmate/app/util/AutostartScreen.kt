@@ -9,7 +9,7 @@ import com.bydmate.app.R
 /** Opens the DiLink autostart-unblock system screen (BYD app-start management).
  *  Falls back to the app details settings page plus a toast when the BYD screen
  *  is missing (non-BYD device or firmware change). Shared by the post-update
- *  dialog (AppNavigation) and the permanent Settings button. */
+ *  auto-open (AppNavigation) and the permanent Settings button. */
 object AutostartScreen {
     fun open(context: Context) {
         val opened = runCatching {

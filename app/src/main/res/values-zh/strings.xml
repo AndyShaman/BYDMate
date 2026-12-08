@@ -640,8 +640,7 @@
     <string name="nav_tab_settings">设置</string>
 
     <!-- Post-install autostart hint dialog -->
-    <string name="nav_autostart_dialog_title">BYDMate 已更新至 v%1$s</string>
-    <string name="nav_autostart_dialog_body">请检查后台运行是否被阻止：\n\nDiLink 设置 - General - Disable background Apps - BYDMate - OFF\n\n如果开关为 ON，DiLink 可能会终止 BYDMate 服务，导致行程和 GPS 无法记录。</string>
+    <string name="nav_autostart_after_update_toast">请将 BYDMate 和 Tailscale 设为 OFF，以便它们在后台运行。</string>
     <string name="nav_autostart_dialog_button">知道了</string>
     <string name="nav_autostart_open_settings_error">无法打开 DiLink 自启动设置。已打开应用设置。</string>
 
