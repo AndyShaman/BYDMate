@@ -13,9 +13,11 @@ object PostUpdateAutostart {
         NONE,
     }
 
-    fun decide(lastSeen: String?, current: String): Action = when {
-        lastSeen.isNullOrEmpty() -> Action.RECORD_ONLY
+    /** [freshInstall]: the package was never updated. A missing [lastSeen] alone does not mean a
+     *  fresh install, because private-channel builds never recorded a version before 6.5. */
+    fun decide(lastSeen: String?, current: String, freshInstall: Boolean): Action = when {
         lastSeen == current -> Action.NONE
+        freshInstall -> Action.RECORD_ONLY
         else -> Action.OPEN
     }
 }

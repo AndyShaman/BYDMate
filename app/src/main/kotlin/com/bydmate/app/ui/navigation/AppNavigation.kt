@@ -146,6 +146,8 @@ fun AppNavigation(
         UpdateRoute.Private -> PrivateUpdateHost(updateChecker, normalLaunch = startDestination != "welcome")
         UpdateRoute.Disabled -> Unit
     }
+    // Every route: the car installs from the private channel, other builds from upstream.
+    PostUpdateAutostartEffect(enabled = startDestination != "welcome")
 
     // The assistant's alias suggestion: one app-wide Save / Dismiss confirmation, whichever screen is open.
     com.bydmate.app.ui.settings.AliasProposalHost()
@@ -303,6 +305,36 @@ fun AppNavigation(
     }
 }
 
+/** First launch of a new version: opens DiLink "Disable background Apps" once, so the user can
+ *  check that BYDMate and Tailscale may run in the background. Not during the welcome flow. */
+@Composable
+private fun PostUpdateAutostartEffect(enabled: Boolean) {
+    val context = LocalContext.current
+    val packageInfo = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull()
+    }
+    val currentAppVersion = packageInfo?.versionName ?: "?"
+    LaunchedEffect(currentAppVersion, enabled) {
+        if (!enabled || packageInfo == null) return@LaunchedEffect
+        val action = PostUpdateAutostart.decide(
+            lastSeen = UpdateChecker.getLastSeenVersion(context),
+            current = currentAppVersion,
+            freshInstall = packageInfo.firstInstallTime == packageInfo.lastUpdateTime,
+        )
+        if (action == PostUpdateAutostart.Action.OPEN) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.nav_autostart_after_update_toast),
+                Toast.LENGTH_LONG,
+            ).show()
+            AutostartScreen.open(context)
+        }
+        if (action != PostUpdateAutostart.Action.NONE) {
+            UpdateChecker.setLastSeenVersion(context, currentAppVersion)
+        }
+    }
+}
+
 @Composable
 private fun UpstreamUpdateDialogs(updateChecker: UpdateChecker) {
     // Check for updates automatically when the app starts.
@@ -362,24 +394,6 @@ private fun UpstreamUpdateDialogs(updateChecker: UpdateChecker) {
         )
     }
 
-    // First launch of a new version: open DiLink "Disable background Apps" once.
-    LaunchedEffect(currentAppVersion) {
-        val action = PostUpdateAutostart.decide(
-            UpdateChecker.getLastSeenVersion(autoCheckContext),
-            currentAppVersion,
-        )
-        if (action == PostUpdateAutostart.Action.OPEN) {
-            Toast.makeText(
-                autoCheckContext,
-                autoCheckContext.getString(R.string.nav_autostart_after_update_toast),
-                Toast.LENGTH_LONG,
-            ).show()
-            AutostartScreen.open(autoCheckContext)
-        }
-        if (action != PostUpdateAutostart.Action.NONE) {
-            UpdateChecker.setLastSeenVersion(autoCheckContext, currentAppVersion)
-        }
-    }
 }
 
 @Composable
