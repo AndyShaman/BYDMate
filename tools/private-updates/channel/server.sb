@@ -1,0 +1,3 @@
+(version 1)
+(allow default)
+(deny file-write* (literal "/Users/bobbobster/Library/Application Support/BYDMateUpdates") (subpath "/Users/bobbobster/Library/Application Support/BYDMateUpdates/releases") (subpath "/Users/bobbobster/Library/Application Support/BYDMateUpdates/channel"))
