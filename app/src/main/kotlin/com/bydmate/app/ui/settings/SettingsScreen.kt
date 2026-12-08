@@ -2437,28 +2437,6 @@ private fun ServiceSection(
         }
     }
 
-    // Autostart status card
-    SectionHeader(text = stringResource(R.string.settings_autostart_header))
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            SettingStatusRow(
-                title = if (state.lastBootInfo != null) {
-                    stringResource(R.string.settings_autostart_recorded, state.lastBootInfo!!)
-                } else {
-                    stringResource(R.string.settings_autostart_not_recorded)
-                },
-                description = stringResource(R.string.settings_autostart_desc),
-                ok = state.lastBootInfo != null,
-                buttonLabel = stringResource(R.string.settings_autostart_open_button),
-                onClick = { com.bydmate.app.util.AutostartScreen.open(context) },
-            )
-        }
-    }
-
     // Data management card
     SectionHeader(text = stringResource(R.string.settings_app_data_header))
     Card(
@@ -3277,6 +3255,30 @@ private fun SavedBackupDialog(saved: SavedBackup, withKeys: Boolean, onShare: ()
 
 @Composable
 private fun AppSection(state: SettingsUiState, viewModel: SettingsViewModel) {
+    val context = LocalContext.current
+
+    // Autostart status card
+    SectionHeader(text = stringResource(R.string.settings_autostart_header))
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            SettingStatusRow(
+                title = if (state.lastBootInfo != null) {
+                    stringResource(R.string.settings_autostart_recorded, state.lastBootInfo!!)
+                } else {
+                    stringResource(R.string.settings_autostart_not_recorded)
+                },
+                description = stringResource(R.string.settings_autostart_desc),
+                ok = state.lastBootInfo != null,
+                buttonLabel = stringResource(R.string.settings_autostart_open_button),
+                onClick = { com.bydmate.app.util.AutostartScreen.open(context) },
+            )
+        }
+    }
+
     val lang by viewModel.appLanguage.collectAsState()
     LanguageBlock(currentLang = lang, onLanguageChange = viewModel::setAppLanguage)
     val fontScale by viewModel.fontScale.collectAsState()
