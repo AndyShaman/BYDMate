@@ -29,9 +29,17 @@ class AppStartupDialogsTest {
         assertTrue(source.contains("UpdateDialog("))
     }
 
+    @Test fun postUpdateAutostartRunsForEveryUpdateRoute() {
+        // The car installs from the private channel: the effect must not live in one route's host.
+        val navigation = source.substringAfter("fun AppNavigation(").substringBefore("private fun UpstreamUpdateDialogs(")
+        assertTrue(navigation.contains("PostUpdateAutostartEffect(enabled = startDestination != \"welcome\")"))
+        val upstream = source.substringAfter("private fun UpstreamUpdateDialogs(").substringBefore("private fun PrivateUpdateHost(")
+        assertFalse(upstream.contains("PostUpdateAutostart"))
+    }
+
     @Test fun newVersionOpensAutostartScreenFromLaunchedEffectNotDialog() {
         assertFalse(source.contains("PostInstallReminderDialog"))
-        val effect = source.substringAfter("LaunchedEffect(currentAppVersion)", "")
+        val effect = source.substringAfter("LaunchedEffect(currentAppVersion, enabled)", "")
         assertTrue("Post-update autostart runs in a LaunchedEffect", effect.isNotEmpty())
         assertTrue(effect.contains("PostUpdateAutostart.decide("))
         assertTrue(effect.contains("AutostartScreen.open("))
