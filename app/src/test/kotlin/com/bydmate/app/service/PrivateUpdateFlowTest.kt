@@ -6,8 +6,6 @@ import android.content.SharedPreferences
 import com.bydmate.app.service.PrivateUpdateTestData.key
 import com.bydmate.app.service.PrivateUpdateTestData.payload
 import com.bydmate.app.service.PrivateUpdateTestData.signedEnvelope
-import com.bydmate.app.data.loop.TimedSnapshot
-import com.bydmate.app.data.remote.DiParsData
 import io.mockk.every
 import io.mockk.mockk
 import java.io.File
@@ -38,7 +36,6 @@ class PrivateUpdateFlowTest {
         PrivateUpdateManifest.PACKAGE_NAME, 602, "6.2", 29, setOf(signer), false,
     )
     private var installed = archive.copy(versionCode = 601, versionName = "6.1")
-    private var motion = UpdateMotion.Unknown
     private var allowed = false
     private val urls = mutableListOf<String>()
     private val opened = mutableListOf<File>()
@@ -124,26 +121,20 @@ class PrivateUpdateFlowTest {
         assertEquals(PrivateUpdateManifest.ORIGIN + "/apk/$APK_SHA256.apk", urls.last())
     }
 
-    @Test fun permissionReturnWhileMovingCannotStartInstaller() = runTest {
+    @Test fun installAsksForPermissionThenOpensTheInstallerWithoutAParkingStep() = runTest {
         scheduler = testScheduler
         val flow = flow()
         flow.check(manual = true)
         flow.download()
         flow.install()
-        assertEquals(PrivateUpdateState.ConfirmParked, flow.state.value)
-        assertEquals(0, permissionRequests)
-        flow.install(confirmedParked = true)
         assertEquals(PrivateUpdateState.PermissionRequired, flow.state.value)
         flow.openPermissionSettings()
         assertEquals(1, permissionRequests)
-        motion = UpdateMotion.Driving
         allowed = true
         flow.reconcile()
-        flow.install(confirmedParked = true)
-        assertTrue(opened.isEmpty())
-        motion = UpdateMotion.Unknown
         flow.install()
-        assertEquals(PrivateUpdateState.ConfirmParked, flow.state.value)
+        assertEquals(PrivateUpdateState.WaitingForInstaller, flow.state.value)
+        assertEquals(1, opened.size)
     }
 
     @Test fun onlyActualInstalledVersionAndSignerConfirmInstallerSuccessAcrossRestart() = runTest {
@@ -153,7 +144,6 @@ class PrivateUpdateFlowTest {
         flow.check(manual = true)
         flow.download()
         flow.install()
-        flow.install(confirmedParked = true)
         assertEquals(PrivateUpdateState.WaitingForInstaller, flow.state.value)
         assertEquals(File(directory, "verified/$APK_SHA256.apk").canonicalFile, opened.single())
         val restarted = flow()
@@ -175,29 +165,11 @@ class PrivateUpdateFlowTest {
         flow.check(manual = true)
         flow.download()
         flow.install()
-        flow.install(confirmedParked = true)
         installed = archive.copy(signerSha256 = setOf("cd".repeat(32)))
         val restarted = flow()
         restarted.reconcile()
         assertEquals(PrivateUpdateState.VerificationFailed, restarted.state.value)
         assertFalse(opened.single().exists())
-    }
-
-    @Test fun movementDuringFinalApkVerificationBlocksTheInstaller() = runTest {
-        scheduler = testScheduler
-        allowed = true
-        val flow = flow()
-        flow.check(manual = true)
-        flow.download()
-        flow.install()
-        beforeArchiveRead = { motion = UpdateMotion.Driving }
-        flow.install(confirmedParked = true)
-        assertTrue(opened.isEmpty())
-        assertTrue(flow.state.value is PrivateUpdateState.Ready)
-        assertFalse(File(directory, "pending").exists())
-        val restarted = flow()
-        restarted.reconcile()
-        assertFalse((restarted.state.value as PrivateUpdateState.Ready).installNotCompleted)
     }
 
     @Test fun automaticDiscoveryNeverDownloadsWithoutUserAction() = runTest {
@@ -207,9 +179,8 @@ class PrivateUpdateFlowTest {
         flow.download()
         assertEquals(listOf(PrivateUpdateManifest.MANIFEST_URL), urls)
         flow.check(manual = true)
-        motion = UpdateMotion.Driving
         flow.download()
-        assertEquals(List(2) { PrivateUpdateManifest.MANIFEST_URL }, urls)
+        assertEquals(PrivateUpdateManifest.ORIGIN + "/apk/$APK_SHA256.apk", urls.last())
         assertTrue(opened.isEmpty())
     }
 
@@ -224,22 +195,6 @@ class PrivateUpdateFlowTest {
         assertFalse(partial.exists())
         assertEquals("6.2", (restarted.state.value as PrivateUpdateState.Ready).manifest.versionName)
         assertTrue(opened.isEmpty())
-    }
-
-    @Test fun onlyFreshMotionOrAnActiveTripBlocksParkingConfirmation() {
-        fun sample(speed: Int, gear: Int) = TimedSnapshot(
-            mockk<DiParsData> {
-                every { this@mockk.speed } returns speed
-                every { this@mockk.gear } returns gear
-            },
-            measuredAtElapsedMs = 1_000,
-        )
-        assertEquals(UpdateMotion.Driving, updateMotion(true, false, 9_000, null))
-        assertEquals(UpdateMotion.Driving, updateMotion(false, true, 5_000, sample(1, 1)))
-        assertEquals(UpdateMotion.Driving, updateMotion(false, true, 5_000, sample(0, 4)))
-        assertEquals(UpdateMotion.Unknown, updateMotion(false, true, 5_000, sample(0, 1)))
-        assertEquals(UpdateMotion.Unknown, updateMotion(false, true, 9_000, sample(1, 4)))
-        assertEquals(UpdateMotion.Unknown, updateMotion(false, false, 5_000, sample(1, 4)))
     }
 
     @Test fun transportRejectsRedirectsAndOversizedManifestWithoutFollowingRedirect() = runTest {
@@ -314,11 +269,10 @@ class PrivateUpdateFlowTest {
                 afterWrite()
             }
         },
-        motion = { motion },
         installer = PrivateUpdateInstallActions(
             canInstall = { allowed },
             launchPermissionSettings = { permissionRequests++ },
-            launch = { apk, stillSafe -> stillSafe().also { if (it) opened += apk.file } },
+            launch = { apk, stillForeground -> stillForeground().also { if (it) opened += apk.file } },
         ),
     )
 
