@@ -105,6 +105,7 @@ class TrackingService : Service(), LocationListener {
     @Inject lateinit var insightsManager: com.bydmate.app.data.remote.InsightsManager
     @Inject lateinit var automationEngine: AutomationEngine
     @Inject lateinit var networkAvailableMonitor: com.bydmate.app.data.automation.NetworkAvailableMonitor
+    @Inject lateinit var vpnStateMonitor: VpnStateMonitor
     @Inject internal lateinit var openClawConnectionCoordinator: OpenClawConnectionCoordinator
     @Inject lateinit var alicePollingManager: AlicePollingManager
     @Inject lateinit var odometerBuffer: OdometerConsumptionBuffer
@@ -906,6 +907,7 @@ class TrackingService : Service(), LocationListener {
         // Start the network monitor BEFORE polling so the first evaluate() tick
         // already has access to the latest VALIDATED edge state.
         networkAvailableMonitor.start()
+        vpnStateMonitor.start()
         openClawConnectionCoordinator.start(this, serviceScope, networkAvailableMonitor.edges)
         // Telegram reports that met no network go out now and whenever the internet comes back;
         // the edge at 0 is the start value, drained by the first line already.
@@ -1513,6 +1515,7 @@ class TrackingService : Service(), LocationListener {
         _foregroundPackage.value = null
         openClawConnectionCoordinator.stop()
         networkAvailableMonitor.stop()
+        vpnStateMonitor.stop()
         unregisterWifiRestoreCallback()
         unregisterWakeReceivers()
         // AutomationEngine is @Singleton — its scope must outlive the service

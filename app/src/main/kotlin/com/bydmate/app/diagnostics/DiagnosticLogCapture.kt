@@ -299,6 +299,7 @@ internal enum class DiagnosticConsent {
 }
 
 /** Public callers use fixed templates; all parsing and capture delivery happens on IO. */
+@Suppress("TooManyFunctions") // One fixed template function per event type.
 object DiagnosticEmitters {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private class Emission(val value: JSONObject, val destination: (RemoteDiagnosticEvent) -> Boolean)
