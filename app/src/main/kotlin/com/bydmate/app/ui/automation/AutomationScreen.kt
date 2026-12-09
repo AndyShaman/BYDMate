@@ -265,32 +265,39 @@ fun AutomationScreen(
                         modifier = Modifier.align(Alignment.CenterVertically).padding(end = 12.dp))
                     // 40dp visible, the chip's own minimum interactive size makes the touch area 48dp.
                     val chipModifier = Modifier.heightIn(min = 40.dp)
-                    AutoChip(stringResource(R.string.automation_filter_all), state.filter == RuleFilter.ALL, chipModifier) { viewModel.setFilter(RuleFilter.ALL) }
-                    AutoChip(stringResource(R.string.automation_filter_active), state.filter == RuleFilter.ENABLED, chipModifier) { viewModel.setFilter(RuleFilter.ENABLED) }
-                    AutoChip(stringResource(R.string.automation_filter_disabled), state.filter == RuleFilter.DISABLED, chipModifier) { viewModel.setFilter(RuleFilter.DISABLED) }
+                    AutomateViewSwitch(state.rules.size, state.showTemplates, viewModel::setShowTemplates)
+                    if (!state.showTemplates) {
+                        AutoChip(stringResource(R.string.automation_filter_all), state.filter == RuleFilter.ALL, chipModifier) { viewModel.setFilter(RuleFilter.ALL) }
+                        AutoChip(stringResource(R.string.automation_filter_active), state.filter == RuleFilter.ENABLED, chipModifier) { viewModel.setFilter(RuleFilter.ENABLED) }
+                        AutoChip(stringResource(R.string.automation_filter_disabled), state.filter == RuleFilter.DISABLED, chipModifier) { viewModel.setFilter(RuleFilter.DISABLED) }
+                    }
                 }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    HeaderOutlinedButton(stringResource(R.string.settings_section_places_title), Icons.Outlined.Place) { showPlaces = true }
+                    if (!state.showTemplates) {
+                        HeaderOutlinedButton(stringResource(R.string.settings_section_places_title), Icons.Outlined.Place) { showPlaces = true }
+                    }
                     HeaderOutlinedButton(stringResource(R.string.automation_journal_button), null) { viewModel.showJournal() }
-                    Box(
-                        modifier = Modifier
-                            .padding(horizontal = 6.dp)
-                            .width(1.dp)
-                            .height(36.dp)
-                            .background(CardBorder)
-                            .align(Alignment.CenterVertically)
-                    )
-                    HeaderOutlinedButton(stringResource(R.string.automation_import_button), Icons.Outlined.FileOpen) { viewModel.openImport() }
+                    if (!state.showTemplates) {
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 6.dp)
+                                .width(1.dp)
+                                .height(36.dp)
+                                .background(CardBorder)
+                                .align(Alignment.CenterVertically)
+                        )
+                        HeaderOutlinedButton(stringResource(R.string.automation_import_button), Icons.Outlined.FileOpen) { viewModel.openImport() }
+                    }
                     Button(
                         onClick = { viewModel.openNewRule() },
                         colors = ButtonDefaults.buttonColors(containerColor = AccentGreen, contentColor = NavyDark),
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 16.dp),
                     ) { Text(stringResource(R.string.automation_create_button), fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
-                    ViewModeToggle(state.viewMode, viewModel::setViewMode)
+                    if (!state.showTemplates) ViewModeToggle(state.viewMode, viewModel::setViewMode)
                 }
             }
 
@@ -307,7 +314,16 @@ fun AutomationScreen(
                     onDelete = { viewModel.requestDelete(rule.id) },
                 )
             }
-            when (state.viewMode) {
+            if (state.showTemplates) {
+                val lang = LocalContext.current.let(::currentLang)
+                TemplatesView(
+                    rules = state.rules,
+                    cards = remember(lang) { templateCards(lang) },
+                    onAdd = viewModel::addTemplate,
+                    onTurnOn = viewModel::turnOnRule,
+                    onAddWarmStart = viewModel::addWarmStart,
+                )
+            } else when (state.viewMode) {
                 RuleViewMode.LIST -> BoxWithConstraints(Modifier.fillMaxSize()) {
                     // Narrow windows (DiLink 3/4, split screen): the buttons give way before the text.
                     val cellWidths = labelWidths(ruleActions({}, {}, {}, true, {}).map { it.label }, ACTION_LABEL_STYLE)

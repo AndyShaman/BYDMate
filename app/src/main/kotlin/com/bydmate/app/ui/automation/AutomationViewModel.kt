@@ -384,6 +384,8 @@ data class AutomationUiState(
     val logs: List<RuleLogEntity> = emptyList(),
     val showEditor: Boolean = false,
     val showJournal: Boolean = false,
+    /** The Templates view is open instead of the rule list. */
+    val showTemplates: Boolean = false,
     val editing: EditingRule = EditingRule(),
     val showDeleteConfirm: Long? = null,
     val places: List<PlaceEntity> = emptyList(),
@@ -510,6 +512,27 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
         _uiState.update { it.copy(rules = RuleOrder.apply(next, it.rules)) }
         Log.i("AutomationViewModel", "rule order: moved id=$moved from=${ids.indexOf(moved)} to=${next.indexOf(moved)}")
         viewModelScope.launch { settingsRepository.setAutomationRuleOrder(RuleOrder.serialize(next)) }
+    }
+
+    fun setShowTemplates(show: Boolean) { _uiState.update { it.copy(showTemplates = show) } }
+
+    /** Adds an enabled copy of a gallery template; at the rule limit it shows the limit note. */
+    fun addTemplate(card: TemplateCard) { addRule(card.rule.copy(enabled = true)) }
+
+    /** Warm start with the values picked in its dialog. */
+    fun addWarmStart(cabinBelowC: Int, driverSeatLevel: Int, passengerSeat: Boolean, wheelHeat: Boolean) {
+        addRule(warmStartTemplate(cabinBelowC, driverSeatLevel, passengerSeat, wheelHeat))
+    }
+
+    /** "Turn on" on a template card whose rule exists but is disabled. */
+    fun turnOnRule(id: Long) {
+        viewModelScope.launch { ruleDao.setEnabled(id, true) }
+    }
+
+    private fun addRule(rule: RuleEntity) {
+        viewModelScope.launch {
+            if (RuleInserts.insertWithinLimit(ruleDao, rule, MAX_RULES) == null) showLimitMessage()
+        }
     }
 
     fun toggleEnabled(rule: RuleEntity) {
@@ -1227,9 +1250,7 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
     private suspend fun insertStarterTemplatesIfNeeded() {
         val prefs = context.getSharedPreferences("automation", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("templates_inserted", false)) {
-            if (RuleInserts.insertAllWithinLimit(ruleDao, starterTemplates(currentLang(context)), MAX_RULES) == null) {
-                Log.i("AutomationViewModel", "starter templates refused: limit of $MAX_RULES rules reached")
-            }
+        // New installs get no rules: templates are added from the Templates view.
             prefs.edit().putBoolean("templates_inserted", true).putBoolean(TG_TEMPLATES_KEY, true).apply()
             return
         }

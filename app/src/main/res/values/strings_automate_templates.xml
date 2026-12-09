@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <string name="auto_tpl_view_rules">Your rules (%1$d)</string>
+    <string name="auto_tpl_view_templates">Templates</string>
+    <string name="auto_tpl_views_label">Automate views</string>
+    <string name="auto_tpl_new_badge">New</string>
+    <string name="auto_tpl_add">Add</string>
+    <string name="auto_tpl_turn_on">Turn on</string>
+    <string name="auto_tpl_in_rules">In your rules</string>
+    <string name="auto_tpl_add_card">Add %1$s</string>
+    <string name="auto_tpl_turn_on_card">Turn on %1$s</string>
+
+    <string name="auto_tpl_desc_warm_start">When the car starts and the cabin is below 6 °C: driver seat heat 3 and steering wheel heat.</string>
+    <string name="auto_tpl_desc_close_windows_highway">Above 100 km/h: close all windows.</string>
+    <string name="auto_tpl_desc_winter_start">When the car starts below 0 °C outside: driver seat heat 2 and mirror heat.</string>
+    <string name="auto_tpl_desc_eco_low_soc">When the battery drops below 15%: switch to ECO mode.</string>
+    <string name="auto_tpl_desc_summer_cooling">When the car starts and the cabin is above 30 °C: auto AC and driver seat vent 1.</string>
+    <string name="auto_tpl_desc_sunshade_driving">When you shift to D: open the sunshade.</string>
+    <string name="auto_tpl_desc_climate_charging">While charging below 5 °C outside: auto AC and driver seat heat 1.</string>
+    <string name="auto_tpl_desc_tg_where_car">When you shift to P: send the car\'s location, battery and range to Telegram.</string>
+    <string name="auto_tpl_desc_tg_status_start">When BYDMate starts: send battery, range and trip to Telegram.</string>
+
+    <string name="auto_tpl_warm_title">Add Warm start</string>
+    <string name="auto_tpl_warm_intro">Turns on heating when you start a cold car. Runs once per drive. You can change it later in Your rules.</string>
+    <string name="auto_tpl_warm_when">When</string>
+    <string name="auto_tpl_warm_do">Do</string>
+    <string name="auto_tpl_warm_car_starts">The car starts</string>
+    <string name="auto_tpl_warm_cabin_below">Cabin is below</string>
+    <string name="auto_tpl_warm_cabin_lower">Lower cabin temperature</string>
+    <string name="auto_tpl_warm_cabin_raise">Raise cabin temperature</string>
+    <string name="auto_tpl_warm_cabin_value">%1$d °C</string>
+    <string name="auto_tpl_warm_driver_seat">Driver seat heat</string>
+    <string name="auto_tpl_warm_driver_lower">Lower driver seat heat</string>
+    <string name="auto_tpl_warm_driver_raise">Raise driver seat heat</string>
+    <string name="auto_tpl_warm_driver_level">Level %1$d</string>
+    <string name="auto_tpl_warm_driver_off">Off</string>
+    <string name="auto_tpl_warm_passenger_seat">Passenger seat heat</string>
+    <string name="auto_tpl_warm_wheel">Steering wheel heat</string>
+    <string name="auto_tpl_warm_cancel">Cancel</string>
+    <string name="auto_tpl_warm_confirm">Add rule</string>
+</resources>
