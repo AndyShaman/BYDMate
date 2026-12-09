@@ -75,7 +75,6 @@ data class DashboardUiState(
     val totalKmToday: Double = 0.0,
     val totalKwhToday: Double = 0.0,
     val lastTrip: TripEntity? = null,
-    val recentTrips: List<TripEntity> = emptyList(),
     val isServiceRunning: Boolean = false,
     val currencySymbol: String = "BYN",
     val avgBatTemp: Int? = null,

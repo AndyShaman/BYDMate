@@ -28,4 +28,20 @@
     <string name="home_drive_duration_minutes">%1$d min</string>
     <string name="home_drive_duration_hours">%1$d h %2$d min</string>
     <string name="home_drive_consumption">%1$s kWh/100 km</string>
+    <string name="home_range_title">Real range</string>
+    <string name="home_range_title_ev">Range</string>
+    <string name="home_setup_row">Set up real range</string>
+    <string name="home_petrol_open_detail">Show petrol details</string>
+    <string name="home_drive_on_battery">On battery</string>
+    <string name="home_drive_on_petrol">On petrol</string>
+    <string name="home_drive_consumption_label">Consumption</string>
+    <string name="home_drive_none">Your drive shows here once you start driving.</string>
+    <string name="home_status_title">Status</string>
+    <string name="home_status_car_data">Car data</string>
+    <string name="home_status_car_data_open">Show connection details</string>
+    <string name="home_status_live">Live</string>
+    <string name="home_status_no_data">No data</string>
+    <string name="home_status_service_off">Service off</string>
+    <string name="home_status_range_learning">Range learning</string>
+    <string name="home_status_car_details">Car details</string>
 </resources>
