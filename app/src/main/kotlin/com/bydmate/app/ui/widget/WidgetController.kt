@@ -27,6 +27,9 @@ import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.service.TrackingService
 import com.bydmate.app.data.repository.HybridUsageRepository
+import com.bydmate.app.data.repository.UsageLiveBridge
+import com.bydmate.app.domain.usage.RealRange
+import com.bydmate.app.domain.usage.RealRangeCalculator
 import com.bydmate.app.ui.dashboard.HybridPetrolPresentation
 import com.bydmate.app.ui.dashboard.livePetrolPresentation
 import com.bydmate.app.split.SplitOverlayController
@@ -73,6 +76,7 @@ interface SplitWidgetEntryPoint {
     fun helperBootstrap(): HelperBootstrap
     fun vehicleKindMonitor(): VehicleKindMonitor
     fun hybridUsageRepository(): HybridUsageRepository
+    fun usageLiveBridge(): UsageLiveBridge
 }
 
 /**
@@ -85,9 +89,13 @@ private data class WidgetHybrid(
     val fuelRangeKm: Int? = null,
     val evRangeKm: Int? = null,
     val petrol: HybridPetrolPresentation? = null,
+    val realRange: RealRange? = null,
 ) {
+    /** A hybrid leads with the learned combined range, rounded to 10 km; its dash stays "~—". */
     fun rangeKm(estimatedRangeKm: Double?): Double? =
-        if (kind == VehicleKind.HYBRID) evRangeKm?.toDouble() else estimatedRangeKm
+        if (kind == VehicleKind.HYBRID) {
+            realRange?.combinedKm?.let { RealRangeCalculator.roundCombined(it).toDouble() }
+        } else estimatedRangeKm
 
     fun withData(data: com.bydmate.app.data.remote.DiParsData?): WidgetHybrid =
         copy(fuelPercent = data?.fuelPercent, fuelRangeKm = data?.fuelRangeKm, evRangeKm = data?.evRangeKm)
@@ -118,6 +126,19 @@ private suspend fun collectHybridPetrol(
     } catch (e: Exception) {
         onUsage(VehicleKind.UNKNOWN, null)
         Log.w("WidgetController", "hybrid usage subscription failed", e)
+    }
+}
+
+@Suppress("TooGenericExceptionCaught") // A failed range subscription must leave the overlay usable.
+private suspend fun collectRealRange(appCtx: Context, onRange: (RealRange?) -> Unit) {
+    try {
+        EntryPointAccessors.fromApplication(appCtx, SplitWidgetEntryPoint::class.java)
+            .usageLiveBridge().realRange.collect(onRange)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        onRange(null)
+        Log.w("WidgetController", "real range subscription failed", e)
     }
 }
 
@@ -319,6 +340,7 @@ object WidgetController {
                     fuelPercent = hybrid.fuelPercent,
                     fuelRangeKm = hybrid.fuelRangeKm,
                     petrol = hybrid.petrol,
+                    realRange = hybrid.realRange,
                     onOpenPetrolDetail = { openBydMate(viewCtx, showPetrol = true) },
                 )
             }
@@ -553,6 +575,8 @@ object WidgetController {
                 hybridState.value = hybridState.value.copy(kind = kind, petrol = petrol)
             }
         }
+
+        scope.launch { collectRealRange(appCtx) { hybridState.value = hybridState.value.copy(realRange = it) } }
 
         // Voice-session listening indicator (Wave B): reuses the existing ClusterEntryPoint Hilt
         // bridge (already used by SteeringWheelKeyService) to reach the @Singleton VoiceController

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <string name="widget_range_headline">%1$d km</string>
+    <string name="widget_range_parts">%1$d battery · %2$d petrol</string>
+    <string name="widget_range_band">likely %1$d–%2$d</string>
+    <string name="widget_range_battery">Battery %1$d km</string>
+    <string name="widget_range_petrol">Petrol %1$d km</string>
+    <string name="widget_range_last_known">last known</string>
+</resources>

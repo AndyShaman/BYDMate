@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.sp
 import com.bydmate.app.R
 import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.domain.calculator.Trend
+import com.bydmate.app.domain.usage.RealRange
 import com.bydmate.app.ui.dashboard.HybridPetrolPresentation
 import com.bydmate.app.ui.dashboard.petrolLitresText
 import com.bydmate.app.ui.dashboard.petrolRateText
@@ -130,9 +131,21 @@ fun FloatingWidgetView(
     fuelPercent: Int? = null,
     fuelRangeKm: Int? = null,
     petrol: HybridPetrolPresentation? = null,
+    realRange: RealRange? = null,
     onOpenPetrolDetail: (() -> Unit)? = null,
 ) {
     val showFuel = widgetShowsFuel(kind)
+    val rangeLines = if (showFuel) {
+        val t = WidgetRangeTemplates(
+            headline = stringResource(R.string.widget_range_headline),
+            parts = stringResource(R.string.widget_range_parts),
+            band = stringResource(R.string.widget_range_band),
+            battery = stringResource(R.string.widget_range_battery),
+            petrol = stringResource(R.string.widget_range_petrol),
+            lastKnown = stringResource(R.string.widget_range_last_known),
+        )
+        widgetRangeLines(realRange, t)
+    } else null
     val status = widgetStatus(soc, voltage12v)
     val borderColor = widgetBorderColor(status)
     val snakeColor = when (status) {
@@ -207,6 +220,7 @@ fun FloatingWidgetView(
                     RowEnergy(
                         soc = soc, rangeKm = rangeKm, consumption = consumption, trend = effectiveTrend,
                         fuelRangeKm = if (showFuel) fuelRangeKm else null, showFuel = showFuel,
+                        rangeLines = rangeLines,
                     )
                     WidgetDivider()
                     RowService(insideTemp = insideTemp, batTemp = batTemp, voltage12v = voltage12v)
@@ -399,11 +413,16 @@ private fun RowEnergy(
     trend: Trend,
     fuelRangeKm: Int? = null,
     showFuel: Boolean = false,
+    rangeLines: WidgetRangeLines? = null,
 ) {
     val socStatus = widgetSocStatus(soc)
     val socColor = when {
         soc == null -> WidgetStyle.textSecondary
         else -> statusTextColor(socStatus)
+    }
+    if (rangeLines != null) {
+        HybridRowEnergy(soc, socStatus, socColor, rangeLines)
+        return
     }
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -478,6 +497,72 @@ private fun RowEnergy(
                     fontWeight = FontWeight.Medium,
                     style = WidgetNumberStyle,
                     color = if (trend == Trend.NONE) WidgetStyle.textSecondary else WidgetStyle.textPrimary,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Hybrid energy row: battery level, then the learned combined range with its battery and petrol
+ * parts under it. The car's fuel range and km per % are not shown here.
+ */
+@Composable
+private fun HybridRowEnergy(soc: Int?, socStatus: Status, socColor: Color, lines: WidgetRangeLines) {
+    val description = listOfNotNull(
+        lines.headline, lines.band, lines.batteryLine, lines.petrolLine,
+        lines.lastKnownText.takeIf { lines.lastKnown },
+    ).joinToString(". ")
+    val heroColor = if (lines.lastKnown) WidgetStyle.textSecondary else WidgetStyle.textPrimary
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = soc?.let { "$it%" } ?: "—",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Medium,
+                style = WidgetNumberStyle,
+                color = socColor,
+            )
+            MetricWarning(socStatus)
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .semantics(mergeDescendants = true) { contentDescription = description },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = lines.valueText,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    style = WidgetNumberStyle,
+                    color = heroColor,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(3.dp))
+                Text(
+                    text = stringResource(R.string.widget_unit_km),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    style = WidgetNumberStyle,
+                    color = WidgetStyle.textSecondary,
+                    modifier = Modifier.padding(bottom = 3.dp),
+                )
+            }
+            val partsLine = when {
+                lines.parts == null -> if (lines.lastKnown) lines.lastKnownText else null
+                lines.lastKnown -> "${lines.lastKnownText} · ${lines.parts}"
+                else -> lines.parts
+            }
+            if (partsLine != null) {
+                Text(
+                    text = partsLine,
+                    fontSize = 12.sp,
+                    style = WidgetNumberStyle,
+                    color = WidgetStyle.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
