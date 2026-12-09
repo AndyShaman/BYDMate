@@ -29,6 +29,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.bydmate.app.R
 import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.domain.calculator.Trend
+import com.bydmate.app.domain.usage.RateBasis
+import com.bydmate.app.domain.usage.RealRange
+import com.bydmate.app.domain.usage.RealRangeEvidence
+import com.bydmate.app.domain.usage.RealRangePart
+import com.bydmate.app.domain.usage.RealRangeStatus
+import com.bydmate.app.domain.usage.TemperatureBand
 import com.bydmate.app.ui.dashboard.HybridPetrolPresentation
 import com.bydmate.app.ui.dashboard.petrolRateText
 import java.util.concurrent.atomic.AtomicInteger
@@ -93,14 +99,31 @@ class WidgetDataTextLayoutTest(private val language: String, private val fontSca
 
     private val petrol = HybridPetrolPresentation(3.0, 5.0, litresPartial = true, ratePartial = true)
 
+    private val realRange = RealRange(
+        status = RealRangeStatus.LIVE,
+        electric = RealRangePart(41.0, 36.0, 47.0, false, RealRangeEvidence.LEARNED, 412.0, RateBasis.BAND, 52),
+        petrol = RealRangePart(622.0, 560.0, 690.0, false, RealRangeEvidence.LEARNED, 1180.0, RateBasis.BAND, 700),
+        combinedKm = 663.0, combinedLowKm = 600.0, combinedHighKm = 730.0,
+        band = TemperatureBand.ZERO_TO_10, temperatureEffectPercent = 8, lastKnownAtWallMs = null,
+    )
+
     @Test
     fun hybridShowsQualifiedRateIfThereIsRoomAndRetainsVehicleReadings() = withLayout(hybrid = true) { snapshot ->
         val value = snapshot.context.getString(R.string.widget_petrol_this_drive_value, petrol.petrolRateText(snapshot.context))
-        val expected = listOf("54%", "512", "74%", "~318", "22°", "25°")
+        // The hybrid energy row leads with the learned real range (663 km rounds to 660) and its parts,
+        // not with the car's own fuel range (512) or the EV range estimate (~318).
+        val parts = snapshot.context.getString(R.string.widget_range_parts, 41, 622)
+        val expected = listOf("54%", "74%", "660", parts, "22°", "25°")
         expected.forEach { assertReadable(snapshot.text(it), snapshot.widget) }
-        if (fontScale == 1f) {
+        listOf("512", "~318").forEach { car ->
+            assertFalse("Hybrid widget still shows the car's range '$car'", snapshot.texts.any { it.value == car })
+        }
+        // The petrol line is placed only if it fits under the vehicle rows. With the two-line real range
+        // there is no room for it in the compact widget; it lives in the petrol detail instead.
+        if (snapshot.texts.any { it.value == value }) {
             assertReadable(snapshot.text(value), snapshot.widget)
-        } else {
+        }
+        if (fontScale != 1f) {
             assertFalse("Petrol must yield to vehicle readings at enlarged text", snapshot.texts.any { it.value == value })
         }
         val visible = snapshot.texts.flatMap { it.lineBounds() }
@@ -184,6 +207,7 @@ class WidgetDataTextLayoutTest(private val language: String, private val fontSca
                                     fuelPercent = 54,
                                     fuelRangeKm = 512,
                                     petrol = petrol,
+                                    realRange = if (hybrid) realRange else null,
                                     onOpenPetrolDetail = onOpenPetrolDetail,
                                 )
                             }
