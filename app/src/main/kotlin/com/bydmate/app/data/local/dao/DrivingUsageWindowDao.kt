@@ -38,6 +38,17 @@ abstract class DrivingUsageWindowDao {
             AND g.start_ts < w.end_ts AND g.end_ts > w.start_ts)
         ORDER BY end_ts, id""")
     abstract suspend fun all(): List<DrivingUsageWindowEntity>
+    @Query("""SELECT * FROM driving_usage_windows w WHERE w.profile_id = :profileId AND w.drive_id = :driveId AND w.drive_completed = 1
+        AND NOT EXISTS (SELECT 1 FROM usage_checkpoints c WHERE c.drive_id = w.drive_id AND UPPER(c.status) = 'SUPPRESSED'
+            AND c.start_ts < w.end_ts AND COALESCE(c.end_ts, 9223372036854775807) > w.start_ts)
+        AND NOT EXISTS (SELECT 1 FROM usage_coverage_gaps g WHERE g.drive_id = w.drive_id AND g.reason = 'trip_deleted'
+            AND g.start_ts < w.end_ts AND g.end_ts > w.start_ts)
+        ORDER BY end_ts, id""")
+    abstract suspend fun completedForDrive(profileId: String, driveId: String): List<DrivingUsageWindowEntity>
+    @Query("SELECT id FROM driving_usage_windows")
+    abstract suspend fun allIds(): List<String>
+    @Query("SELECT source, drive_completed AS completed, COUNT(*) AS count, MAX(end_ts) AS latestEndTs FROM driving_usage_windows WHERE profile_id = :profileId GROUP BY source, drive_completed")
+    abstract suspend fun windowCounts(profileId: String): List<UsageWindowCount>
     @Query("UPDATE driving_usage_windows SET drive_completed = 1 WHERE profile_id = :profileId AND drive_id = :driveId")
     abstract suspend fun markDriveCompleted(profileId: String, driveId: String): Int
     @Query("DELETE FROM driving_usage_windows WHERE end_ts < :cutoff")
@@ -55,3 +66,5 @@ abstract class DrivingUsageWindowDao {
     @Transaction
     open suspend fun retain(cutoff: Long, maxRows: Int = 2000) { require(maxRows >= 0); deleteOlderThan(cutoff); trim(maxRows) }
 }
+
+data class UsageWindowCount(val source: String, val completed: Boolean, val count: Int, val latestEndTs: Long?)

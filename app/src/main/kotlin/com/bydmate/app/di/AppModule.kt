@@ -510,9 +510,10 @@ object AppModule {
         recorder: TripRecorder,
         bridge: com.bydmate.app.data.repository.UsageLiveBridge,
         diagnosticCapture: DiagnosticLogCapture,
+        rates: com.bydmate.app.data.repository.RealRangeRatesStore,
     ): com.bydmate.app.service.UsageTrackingServiceBindingFactory =
         com.bydmate.app.service.UsageTrackingServiceBindingFactory(context, db, profiles, recorder, bridge,
-            diagnosticCapture = diagnosticCapture)
+            diagnosticCapture = diagnosticCapture, rates = rates)
 
     @Provides fun provideTripDao(db: AppDatabase): TripDao = db.tripDao()
     @Provides fun provideTripPointDao(db: AppDatabase): TripPointDao = db.tripPointDao()

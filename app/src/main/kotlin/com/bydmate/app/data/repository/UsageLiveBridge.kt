@@ -1,6 +1,8 @@
 package com.bydmate.app.data.repository
 
+import com.bydmate.app.domain.usage.RealRange
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -12,6 +14,9 @@ class UsageLiveBridge @Inject constructor() {
 
     private val mutable = MutableStateFlow<Publication?>(null)
     internal val publications = mutable.asStateFlow()
+    private val range = MutableStateFlow<RealRange?>(null)
+    /** Live real-range estimate. Separate from [Publication] so per-second changes do not trigger Room re-reads. */
+    val realRange: StateFlow<RealRange?> = range.asStateFlow()
     private val lock = Any()
     private var issued = 0L
     private var activated = 0L
@@ -23,6 +28,7 @@ class UsageLiveBridge @Inject constructor() {
         synchronized(lock) {
             activated = issued
             mutable.value = null
+            range.value = null
         }
     }
 
@@ -43,10 +49,19 @@ class UsageLiveBridge @Inject constructor() {
             }
         }
 
+        internal fun publishRange(value: RealRange?) {
+            synchronized(lock) {
+                if (mutable.value?.owner === this) range.value = value
+            }
+        }
+
         internal fun close() {
             synchronized(lock) {
                 closed = true
-                if (mutable.value?.owner === this) mutable.value = null
+                if (mutable.value?.owner === this) {
+                    mutable.value = null
+                    range.value = null
+                }
             }
         }
     }

@@ -58,6 +58,8 @@ class AdaptiveUsageRepository(
     private val delayExpiry: suspend (Long) -> Unit = { delay(it) },
     private val onLive: (UsageLiveMetrics?) -> Unit = {},
     private val diagnosticCapture: DiagnosticLogCapture? = null,
+    private val rates: RealRangeRatesStore? = null,
+    private val onRange: (com.bydmate.app.domain.usage.RealRange?) -> Unit = {},
 ) {
     companion object {
         private const val PREFS = "adaptive_usage_installation"

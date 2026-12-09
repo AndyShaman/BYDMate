@@ -105,11 +105,13 @@ class UsageTrackingServiceBindingFactory(
     private val elapsed: () -> Long = SystemClock::elapsedRealtime,
     private val wall: () -> Long = System::currentTimeMillis,
     private val diagnosticCapture: DiagnosticLogCapture? = null,
+    private val rates: com.bydmate.app.data.repository.RealRangeRatesStore? = null,
 ) {
     fun create(scope: CoroutineScope, reportFailure: (Exception) -> Unit): UsageTrackingServiceBinding {
         val publication = bridge.newServiceRun()
         val repository = AdaptiveUsageRepository(db, profiles, { AdaptiveUsageRepository.installationId(context) },
-            elapsed, wall, scope, onLive = publication::publish, diagnosticCapture = diagnosticCapture)
+            elapsed, wall, scope, onLive = publication::publish, diagnosticCapture = diagnosticCapture,
+            rates = rates, onRange = publication::publishRange)
         return UsageTrackingServiceBinding(recorder, UsageTrackingCoordinator(repository, elapsed, diagnosticCapture),
             publication, reportFailure, diagnosticCapture)
     }
