@@ -121,7 +121,7 @@ internal object ExpandedDiagnosticEvents {
         "media_key", "sentry", "hotspot", "screen", "cluster_projection", "toggle", "speak", "agent_query",
         "split_screen", "split_screen_close", "split_screen_toggle", "telegram_report", "other")
     private val actionTargets = mapOf(
-        "navigate" to setOf("welcome", "dashboard", "trips", "charges", "automation", "settings", "trip_temperature",
+        "navigate" to setOf("welcome", "dashboard", "stats", "trips", "charges", "automation", "settings", "trip_temperature",
             "tech_panel", "tariff_periods", "agent_chat", "voice_journal", "voice_user_phrases", "other"),
         "settings_change" to setOf("appearance", "units", "currency", "range", "tariff", "vehicle", "voice", "assistant",
             "integrations", "notifications", "map", "tracking", "updates", "backup", "other"),

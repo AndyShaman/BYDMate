@@ -48,6 +48,10 @@ class RemoteDiagnosticEventParserTest {
         }
     }
 
+    @Test fun `stats is a known navigate target`() {
+        assertEquals("stats", ExpandedDiagnosticEvents.appActionTarget("navigate", "stats"))
+    }
+
     @Test fun receiverCompatibilityVectors() {
         val vectors = JSONObject(javaClass.getResource("/diagnostics/receiver-vectors.json")!!.readText())
         assertTrue(RemoteDiagnosticEventParser.validBatch(vectors.getString("acceptedBatchJson").toByteArray()))

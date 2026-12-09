@@ -164,6 +164,10 @@ if (process.argv.includes('--fixtures')) {
 } else if (process.argv.includes('--expanded-fixtures')) {
   process.stdout.write(JSON.stringify({ acceptedExpandedBatchJson, rejectedExpandedBatchJson }) + '\n');
 } else {
+test('navigate event with target stats is accepted', () => {
+  const batch = JSON.parse(withEvent({ ...action, action: 'navigate', target: 'stats' }));
+  assert.equal(validateBatch(batch), true);
+});
 test('wire fixtures: accepted and rejected batches and imports', () => {
   assert.equal(validateBatch(JSON.parse(acceptedBatchJson)), true);
   assert.equal(validateImport(JSON.parse(acceptedImportJson)), true);

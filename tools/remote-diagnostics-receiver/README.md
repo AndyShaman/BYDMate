@@ -147,7 +147,7 @@ Outcomes are `started`, `success`, `failure`, `cancelled`, `skipped`, and `refus
 
 | Action | Targets |
 | --- | --- |
-| `navigate` | `welcome`, `dashboard`, `trips`, `charges`, `automation`, `settings`, `trip_temperature`, `tech_panel`, `tariff_periods`, `agent_chat`, `voice_journal`, `voice_user_phrases`, `other` |
+| `navigate` | `welcome`, `dashboard`, `stats`, `trips`, `charges`, `automation`, `settings`, `trip_temperature`, `tech_panel`, `tariff_periods`, `agent_chat`, `voice_journal`, `voice_user_phrases`, `other` |
 | `settings_change` | `appearance`, `units`, `currency`, `range`, `tariff`, `vehicle`, `voice`, `assistant`, `integrations`, `notifications`, `map`, `tracking`, `updates`, `backup`, `other` |
 | `dispatch` | `param`, `notification`, `notification_silent`, `notification_sound`, `app_launch`, `app_close`, `call`, `navigate`, `url`, `yandex_music`, `youtube`, `go_home`, `delay`, `media_volume`, `media_key`, `sentry`, `hotspot`, `screen`, `cluster_projection`, `toggle`, `speak`, `agent_query`, `split_screen`, `split_screen_close`, `split_screen_toggle`, `telegram_report`, `other` |
 | `tracking_start`, `tracking_stop` | `tracking_service` |

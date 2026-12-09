@@ -36,11 +36,20 @@ import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarDefaults
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.bydmate.app.ui.stats.StatsScreen
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,7 +69,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.bydmate.app.R
-import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -71,7 +79,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
@@ -92,13 +99,6 @@ import com.bydmate.app.ui.trips.TripsScreen
 import com.bydmate.app.ui.widget.onWidgetPetrolDetailOpened
 import com.bydmate.app.ui.widget.widgetPetrolDetailRequested
 import com.bydmate.app.ui.welcome.WelcomeScreen
-
-// M3 NavigationBar only sets a default minimum of 80 dp, so an explicit height lowers it; each
-// item centres its 32 dp indicator and label in that height, keeping at least 4 dp above and below.
-private val NavBarHeight = 64.dp
-
-// Indicator (24 dp icon + 2 x 4 dp), 4 dp to the label, 2 x 4 dp minimum item padding.
-private val NavBarItemChrome = 40.dp
 
 enum class Screen(val route: String, val labelRes: Int, val icon: ImageVector) {
     Dashboard("dashboard", R.string.nav_tab_dashboard, Icons.Outlined.Home),
@@ -167,65 +167,27 @@ fun AppNavigation(
     com.bydmate.app.ui.settings.AliasProposalHost()
 
     val isWelcome = currentDestination?.route == "welcome"
-    // Grows past NavBarHeight only once a large text size makes the label too tall for it.
-    // The bar pads itself by its bottom window inset inside this height, so the inset is added on top.
-    val density = LocalDensity.current
-    val navBarHeight = maxOf(
-        NavBarHeight,
-        with(density) { MaterialTheme.typography.labelMedium.lineHeight.toDp() } + NavBarItemChrome,
-    ) + with(density) { NavigationBarDefaults.windowInsets.getBottom(density).toDp() }
+    val selectedRailItem = railItemFor(currentRoute)
 
-    Scaffold(
-        containerColor = NavyDark,
-        bottomBar = {
-            if (!isWelcome) {
-                NavigationBar(
-                    modifier = Modifier.height(navBarHeight),
-                    containerColor = NavBarBackground
-                ) {
-                    Screen.entries.forEach { screen ->
-                        NavigationBarItem(
-                            icon = {
-                                Icon(
-                                    imageVector = screen.icon,
-                                    contentDescription = stringResource(screen.labelRes)
-                                )
-                            },
-                            label = {
-                                Text(
-                                    stringResource(screen.labelRes),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            selected = currentDestination?.hierarchy?.any { it.route == screen.route } == true,
-                            onClick = {
-                                Trace.event(TraceArea.USER, "tab", "to" to screen.route)
-                                navigate(screen.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = AccentGreen,
-                                selectedTextColor = AccentGreen,
-                                unselectedIconColor = TextMuted,
-                                unselectedTextColor = TextMuted,
-                                indicatorColor = NavIndicator
-                            )
-                        )
+    Scaffold(containerColor = NavyDark) { paddingValues ->
+      Row(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
+        if (!isWelcome) {
+            AppRail(
+                selected = selectedRailItem,
+                onSelect = { item ->
+                    Trace.event(TraceArea.USER, "tab", "to" to item.route)
+                    navigate(item.route) {
+                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
                     }
-                }
-            }
+                },
+            )
         }
-    ) { paddingValues ->
         NavHost(
             navController = navController,
             startDestination = startDestination!!,
-            modifier = Modifier.padding(paddingValues)
+            modifier = Modifier.weight(1f).fillMaxHeight()
         ) {
             composable("welcome") {
                 WelcomeScreen(
@@ -251,6 +213,7 @@ fun AppNavigation(
                     openPetrolDetail = openPetrolDetail,
                     onPetrolDetailOpened = ::onWidgetPetrolDetailOpened,
                     onOpenTechPanel = { navigate("tech_panel") },
+                    onOpenStats = { navigate(RailItem.STATS.route) },
                     onOpenTrips = {
                         navigate(Screen.Trips.route) {
                             popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -274,6 +237,15 @@ fun AppNavigation(
                             DiagnosticOutcome.SUCCESS
                         }
                     },
+                )
+            }
+            composable(RailItem.STATS.route) { entry ->
+                // Same instance as Home: Stats reads the live range state Home already collects.
+                val home = remember(entry) { navController.getBackStackEntry(Screen.Dashboard.route) }
+                StatsScreen(
+                    onOpenDrives = { navigate(Screen.Trips.route) },
+                    onOpenCharges = { navigate(Screen.Charges.route) },
+                    dashboardViewModel = hiltViewModel(home),
                 )
             }
             composable(Screen.Trips.route) {
@@ -314,6 +286,71 @@ fun AppNavigation(
             }
             composable("voice_user_phrases") {
                 com.bydmate.app.ui.settings.VoiceUserPhrasesScreen(onBack = { navigateBack() })
+            }
+        }
+      }
+    }
+}
+
+// Mockup rail: 128 px wide, 32/8 px padding, 8 px gaps, 96 px tiles, 20 px radius, 32 px icon, 22 px label.
+private val RailSelectedTile = Color(0xFF2A3531)
+
+private fun RailItem.icon(): ImageVector = when (this) {
+    RailItem.HOME -> Icons.Outlined.Home
+    RailItem.STATS -> Icons.Outlined.BarChart
+    RailItem.AUTOMATE -> Icons.Outlined.Bolt
+    RailItem.SETTINGS -> Icons.Outlined.Settings
+}
+
+private fun RailItem.labelRes(): Int = when (this) {
+    RailItem.HOME -> R.string.rail_home
+    RailItem.STATS -> R.string.rail_stats
+    RailItem.AUTOMATE -> R.string.rail_automate
+    RailItem.SETTINGS -> R.string.rail_settings
+}
+
+@Composable
+private fun AppRail(selected: RailItem?, onSelect: (RailItem) -> Unit) {
+    val railLabel = stringResource(R.string.rail_label)
+    NavigationRail(
+        modifier = Modifier.width(mockPx(128)).fillMaxHeight().semantics { contentDescription = railLabel },
+        containerColor = NavBarBackground,
+        windowInsets = WindowInsets(0),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = mockPx(8), vertical = mockPx(32)),
+            verticalArrangement = Arrangement.spacedBy(mockPx(8)),
+        ) {
+            RailItem.entries.forEach { item ->
+                val isSelected = item == selected
+                val label = stringResource(item.labelRes())
+                NavigationRailItem(
+                    selected = isSelected,
+                    onClick = { onSelect(item) },
+                    icon = { Icon(item.icon(), contentDescription = null, modifier = Modifier.size(mockPx(32))) },
+                    label = {
+                        Text(
+                            label,
+                            fontSize = mockSp(22),
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    alwaysShowLabel = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(mockPx(96))
+                        .clip(RoundedCornerShape(mockPx(20)))
+                        .background(if (isSelected) RailSelectedTile else Color.Transparent),
+                    colors = NavigationRailItemDefaults.colors(
+                        selectedIconColor = AccentGreen,
+                        selectedTextColor = AccentGreen,
+                        unselectedIconColor = TextSecondary,
+                        unselectedTextColor = TextSecondary,
+                        indicatorColor = Color.Transparent,
+                    ),
+                )
             }
         }
     }

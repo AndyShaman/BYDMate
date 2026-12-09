@@ -23,7 +23,7 @@ const refusalReasons = ['command_negated', 'command_quoted', 'command_ambiguous'
   'contacts_permission', 'contacts_unreadable', 'contact_not_found', 'ai_disabled', 'echo', 'rule_not_found', 'other'];
 const tripTargets = ['trip_1', 'trip_2'];
 const actionTargets = {
-  navigate: ['welcome', 'dashboard', 'trips', 'charges', 'automation', 'settings', 'trip_temperature',
+  navigate: ['welcome', 'dashboard', 'stats', 'trips', 'charges', 'automation', 'settings', 'trip_temperature',
     'tech_panel', 'tariff_periods', 'agent_chat', 'voice_journal', 'voice_user_phrases', 'other'],
   settings_change: ['appearance', 'units', 'currency', 'range', 'tariff', 'vehicle', 'voice', 'assistant',
     'integrations', 'notifications', 'map', 'tracking', 'updates', 'backup', 'other'],
