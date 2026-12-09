@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -78,6 +79,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import com.bydmate.app.ui.components.AppAlertDialog
+import com.bydmate.app.ui.range.LearnedSoFarViewModel
+import com.bydmate.app.ui.range.RangeSettingsSection
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -184,6 +187,7 @@ import java.util.Date
 import java.util.Locale
 
 internal enum class SettingsSection(@StringRes val labelRes: Int, val icon: ImageVector) {
+    RANGE(R.string.settings_section_range_setup, Icons.Outlined.Speed),
     VOICE(R.string.settings_section_voice_agent, Icons.Outlined.Mic),
     WIDGET(R.string.settings_section_widget_title, Icons.Outlined.PhoneAndroid),
     DISPLAY(R.string.settings_section_display_title, Icons.Outlined.DirectionsCar),
@@ -268,13 +272,14 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        var selected by rememberSaveable { mutableStateOf(SettingsSection.VOICE) }
-        val hiddenSelected = selected == SettingsSection.SMART_HOME
-        val safeSelected = if (hiddenSelected && !state.devModeUnlocked) {
-            SettingsSection.VOICE
-        } else {
-            selected
-        }
+        val learnedViewModel = hiltViewModel<LearnedSoFarViewModel>()
+        val isHybrid by learnedViewModel.isHybrid.collectAsStateWithLifecycle()
+        // Null until the user picks a section: a hybrid opens on Range setup, other cars on Voice.
+        var picked by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
+        val selected = picked ?: if (isHybrid) SettingsSection.RANGE else SettingsSection.VOICE
+        val hiddenSelected = (selected == SettingsSection.SMART_HOME && !state.devModeUnlocked) ||
+            (selected == SettingsSection.RANGE && !isHybrid)
+        val safeSelected = if (hiddenSelected) SettingsSection.VOICE else selected
 
         Row(
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -283,8 +288,9 @@ fun SettingsScreen(
             SettingsRail(
                 selected = safeSelected,
                 smartHomeUnlocked = state.devModeUnlocked,
+                rangeVisible = isHybrid,
                 appVersion = state.appVersion,
-                onSelect = { selected = it },
+                onSelect = { picked = it },
                 onVersionTap = { viewModel.onVersionTap() },
                 modifier = Modifier.width(260.dp).fillMaxSize(),
             )
@@ -298,6 +304,7 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     when (safeSelected) {
+                        SettingsSection.RANGE -> RangeSettingsSection()
                         SettingsSection.BATTERY -> BatterySection(state, viewModel, onNavigateToTariffPeriods)
                         SettingsSection.INTEGRATIONS -> IntegrationsSection(state, viewModel)
                         SettingsSection.VOICE -> VoiceSettingsContent(
@@ -320,6 +327,7 @@ fun SettingsScreen(
 private fun SettingsRail(
     selected: SettingsSection,
     smartHomeUnlocked: Boolean,
+    rangeVisible: Boolean,
     appVersion: String,
     onSelect: (SettingsSection) -> Unit,
     onVersionTap: () -> Unit,
@@ -344,6 +352,7 @@ private fun SettingsRail(
                 SettingsSection.entries.forEach { section ->
                     val isHidden = section == SettingsSection.SMART_HOME
                     if (isHidden && !smartHomeUnlocked) return@forEach
+                    if (section == SettingsSection.RANGE && !rangeVisible) return@forEach
                     RailItem(
                         section = section,
                         isActive = section == selected,

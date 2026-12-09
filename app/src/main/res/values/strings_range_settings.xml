@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <string name="settings_section_range_setup">Range setup</string>
+
+    <string name="range_settings_learned_title">Learned so far</string>
+    <string name="range_settings_learned_empty">Nothing learned yet. BYDMate uses your estimates.</string>
+    <plurals name="range_settings_learned_summary">
+        <item quantity="one">%1$s km from %2$d drive since %3$s.</item>
+        <item quantity="other">%1$s km from %2$d drives since %3$s.</item>
+    </plurals>
+    <string name="range_settings_learned_rates">Battery %1$s km per 1%%, petrol %2$s L/100 km at all temperatures.</string>
+    <plurals name="range_settings_seed_line">
+        <item quantity="one">Started from %1$d past trip.</item>
+        <item quantity="other">Started from %1$d past trips.</item>
+    </plurals>
+
+    <string name="range_settings_reset_button">Reset learning…</string>
+    <string name="range_settings_reset_title">Reset learning?</string>
+    <string name="range_settings_reset_body">Learned rates go back to your estimates. Your drives and trips stay.</string>
+    <string name="range_settings_reset_confirm">Reset learning</string>
+    <string name="range_settings_reset_cancel">Cancel</string>
+
+    <string name="range_settings_diagnostics_title">Diagnostics</string>
+    <string name="range_settings_diagnostics_show">Show diagnostics</string>
+    <string name="range_settings_diagnostics_hide">Hide diagnostics</string>
+    <string name="range_settings_diagnostics_copy">Copy</string>
+    <string name="range_settings_diagnostics_copied">Copied</string>
+    <string name="range_settings_diagnostics_copy_label">Range learning diagnostics</string>
+</resources>
