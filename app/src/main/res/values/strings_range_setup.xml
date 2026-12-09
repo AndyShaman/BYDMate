@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <string name="range_setup_title">Range setup</string>
+    <string name="range_setup_intro">BYDMate starts from these values and replaces them with what it learns from your drives.</string>
+
+    <string name="range_setup_engine_label">Engine starts below</string>
+    <string name="range_setup_engine_hint">Set the same level as in the car.</string>
+    <string name="range_setup_engine_gain">For daily driving with home charging, 20%% gives about %1$d km more on battery.</string>
+    <string name="range_setup_engine_value">%1$d%%</string>
+    <string name="range_setup_engine_lower">Lower engine start level</string>
+    <string name="range_setup_engine_raise">Raise engine start level</string>
+
+    <string name="range_setup_tank_label">Tank size</string>
+    <string name="range_setup_tank_hint">Leopard 5: 83 L. We keep 2.5 L back as reserve.</string>
+    <string name="range_setup_tank_value">%1$s L</string>
+    <string name="range_setup_tank_smaller">Smaller tank</string>
+    <string name="range_setup_tank_larger">Larger tank</string>
+
+    <string name="range_setup_battery_label">Your estimate: full battery</string>
+    <string name="range_setup_battery_hint">Used until 30 km of battery driving are learned.</string>
+    <string name="range_setup_battery_lower">Lower battery estimate</string>
+    <string name="range_setup_battery_raise">Raise battery estimate</string>
+
+    <string name="range_setup_fuel_label">Your estimate: full tank</string>
+    <string name="range_setup_fuel_hint">Used until 100 km of petrol driving are learned.</string>
+    <string name="range_setup_fuel_lower">Lower tank estimate</string>
+    <string name="range_setup_fuel_raise">Raise tank estimate</string>
+
+    <string name="range_setup_km_value">%1$d km</string>
+
+    <string name="range_setup_confirm_note">Saving confirms this car and accepts the fuel gauge as approximate.</string>
+    <string name="range_setup_save">Save</string>
+    <string name="range_setup_saving">Saving…</string>
+    <string name="range_setup_not_now">Not now</string>
+    <string name="range_setup_error_fallback">Could not save. Check the values and try again.</string>
+
+    <string name="range_setup_same_car_title">Same car?</string>
+    <string name="range_setup_same_car_body">This data comes from another installation. Is it the same car?</string>
+    <string name="range_setup_same_car_yes">Same car</string>
+    <string name="range_setup_same_car_no">Different car</string>
+</resources>
