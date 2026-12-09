@@ -151,6 +151,7 @@ class TrackingService : Service(), LocationListener {
     @Inject lateinit var telegramReporter: com.bydmate.app.data.telegram.TelegramReporter
     @Inject lateinit var powerOffArmer: com.bydmate.app.data.telegram.PowerOffArmer
     @Inject lateinit var vehicleKindMonitor: com.bydmate.app.data.nativestack.VehicleKindMonitor
+    @Inject lateinit var usageLiveBridge: com.bydmate.app.data.repository.UsageLiveBridge
     @Inject lateinit var counterSnapshotWriter: com.bydmate.app.data.trips.CounterSnapshotWriter
     @Inject lateinit var lastStateDao: com.bydmate.app.data.local.dao.LastStateDao
 
@@ -2364,7 +2365,7 @@ class TrackingService : Service(), LocationListener {
 
         // Block 1: range (SOC + estimated km) + battery temperature
         val socStr = data.soc?.let { "$it%" } ?: "—"
-        val rangeKm = _lastRangeKm.value
+        val rangeKm = notificationRangeKm(vehicleKindMonitor.kind.value, usageLiveBridge.realRange.value, _lastRangeKm.value)
         val rangeStr = rangeKm?.let { appStrings.get(R.string.service_notification_range_suffix, it) } ?: ""
         val tempStr = data.avgBatTemp?.let { appStrings.get(R.string.service_notification_bat_temp_suffix, it) } ?: ""
         parts += appStrings.get(R.string.service_notification_soc_line, socStr, rangeStr, tempStr)
