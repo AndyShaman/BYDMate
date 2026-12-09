@@ -52,6 +52,57 @@ class RemoteDiagnosticEventParserTest {
         assertEquals("stats", ExpandedDiagnosticEvents.appActionTarget("navigate", "stats"))
     }
 
+    @Test fun tailscaleRequestAndVpnStateFollowTheWireContract() {
+        val sent = """{"type":"tailscale.request","atMs":16,"origin":"start","outcome":"sent"}"""
+        val skipped = """{"type":"tailscale.request","atMs":17,"origin":"wake","outcome":"skipped","skipReason":"unpaired"}"""
+        val state = """{"type":"vpn.state","atMs":18,"state":"up","change":"changed","previousStateMs":7000}"""
+        val initial = """{"type":"vpn.state","atMs":18,"state":"down","change":"initial","previousStateMs":0}"""
+        for (valid in listOf(sent, skipped, state, initial)) assertNotNull(valid, RemoteDiagnosticEventParser.parse(valid))
+        for (origin in listOf("start", "wake", "network", "timer", "status")) {
+            assertNotNull(origin, RemoteDiagnosticEventParser.parse(sent.replace("\"start\"", "\"$origin\"")))
+        }
+        for (outcome in listOf("sent", "receiver_missing", "send_failed", "error")) {
+            assertNotNull(outcome, RemoteDiagnosticEventParser.parse(sent.replace("\"sent\"", "\"$outcome\"")))
+        }
+        for (reason in listOf("disabled", "invalid_endpoint", "unpaired", "awaiting_approval", "revoked", "identity_changed")) {
+            assertNotNull(reason, RemoteDiagnosticEventParser.parse(skipped.replace("\"unpaired\"", "\"$reason\"")))
+        }
+        val rejected = mapOf(
+            "unknownVpnOrigin" to sent.replace("\"start\"", "\"stale\""),
+            "unknownVpnOutcome" to sent.replace("\"sent\"", "\"success\""),
+            "skipReasonOnSent" to sent.replace("}", ",\"skipReason\":\"unpaired\"}"),
+            "missingSkipReason" to skipped.replace(",\"skipReason\":\"unpaired\"", ""),
+            "unknownSkipReason" to skipped.replace("\"unpaired\"", "\"synthetic reason\""),
+            "extraVpnRequestKey" to sent.replace("}", ",\"host\":\"synthetic.example\"}"),
+            "unknownVpnState" to state.replace("\"up\"", "\"connected\""),
+            "unknownVpnChange" to state.replace("\"changed\"", "\"replayed\""),
+            "initialWithDuration" to initial.replace("\"previousStateMs\":0", "\"previousStateMs\":5"),
+            "negativeVpnDuration" to state.replace("7000", "-1"),
+            "fractionalVpnDuration" to state.replace("7000", "1.5"),
+            "missingVpnDuration" to state.replace(",\"previousStateMs\":7000", ""),
+            "extraVpnStateKey" to state.replace("}", ",\"network\":\"tun0\"}"),
+        )
+        for ((name, line) in rejected) assertNull(name, RemoteDiagnosticEventParser.parse(line))
+    }
+
+    @Test fun tailscaleAndVpnEmittersProduceValidEvents() {
+        val received = java.util.concurrent.LinkedBlockingQueue<RemoteDiagnosticEvent>()
+        DiagnosticEmitters.install { received.offer(it) }
+        try {
+            DiagnosticEmitters.tailscaleRequest("start", "sent")
+            DiagnosticEmitters.tailscaleRequest("wake", "skipped", "unpaired")
+            DiagnosticEmitters.vpnState(up = true, initial = false, previousStateMs = 7000)
+            DiagnosticEmitters.vpnState(up = false, initial = true, previousStateMs = 0)
+            val events = (1..4).map { received.poll(5, java.util.concurrent.TimeUnit.SECONDS)!!.json() }
+            assertEquals(listOf("tailscale.request", "tailscale.request", "vpn.state", "vpn.state"), events.map { it.getString("type") })
+            assertFalse(events[0].has("skipReason"))
+            assertEquals("unpaired", events[1].getString("skipReason"))
+            assertEquals("up", events[2].getString("state")); assertEquals("changed", events[2].getString("change"))
+            assertEquals(7000L, events[2].getLong("previousStateMs"))
+            assertEquals("down", events[3].getString("state")); assertEquals("initial", events[3].getString("change"))
+        } finally { DiagnosticEmitters.install(null) }
+    }
+
     @Test fun receiverCompatibilityVectors() {
         val vectors = JSONObject(javaClass.getResource("/diagnostics/receiver-vectors.json")!!.readText())
         assertTrue(RemoteDiagnosticEventParser.validBatch(vectors.getString("acceptedBatchJson").toByteArray()))

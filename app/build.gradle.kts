@@ -36,8 +36,8 @@ android {
         // on DiLink Android 12 (requestLegacyExternalStorage works).
         // targetSdk 30+ would break listFiles() on /storage/emulated/0/energydata/
         targetSdk = 29
-        versionCode = 603
-        versionName = "6.3"
+        versionCode = 607
+        versionName = "6.7"
         buildConfigField("String", "UPDATE_CHANNEL", "\"$safeUpdateChannel\"")
         buildConfigField("String", "UPDATE_PUBLIC_KEY", "\"$safeUpdatePublicKey\"")
 

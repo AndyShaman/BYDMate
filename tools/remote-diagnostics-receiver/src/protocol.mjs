@@ -113,11 +113,30 @@ function hybridSummary(value) {
     enumeration(value.outcome, [...actionOutcomes, 'skipped']);
   }
 }
+const tailscaleOrigins = ['start', 'wake', 'network', 'timer', 'status'];
+const tailscaleOutcomes = ['sent', 'receiver_missing', 'send_failed', 'error', 'skipped'];
+const tailscaleSkipReasons = ['disabled', 'invalid_endpoint', 'unpaired', 'awaiting_approval', 'revoked', 'identity_changed'];
+function tailscaleRequest(value) {
+  const skipped = value.outcome === 'skipped';
+  object(value, ['type', 'atMs', 'origin', 'outcome', ...(skipped ? ['skipReason'] : [])]);
+  enumeration(value.origin, tailscaleOrigins);
+  enumeration(value.outcome, tailscaleOutcomes);
+  if (skipped) enumeration(value.skipReason, tailscaleSkipReasons);
+}
+function vpnState(value) {
+  object(value, ['type', 'atMs', 'state', 'change', 'previousStateMs']);
+  enumeration(value.state, ['up', 'down']);
+  enumeration(value.change, ['initial', 'changed']);
+  integer(value.previousStateMs);
+  if (value.change === 'initial') requireValid(value.previousStateMs === 0);
+}
 const expandedEvents = {
   'voice.command': voiceCommand,
   'app.action': appAction,
   'app.lifecycle': appLifecycle,
-  'hybrid.summary': hybridSummary
+  'hybrid.summary': hybridSummary,
+  'tailscale.request': tailscaleRequest,
+  'vpn.state': vpnState
 };
 function event(value) {
   requireValid(value !== null && typeof value === 'object');

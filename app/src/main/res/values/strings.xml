@@ -346,7 +346,6 @@
     <string name="private_update_manual_title" tools:ignore="MissingTranslation">BYDMate updates</string>
     <string name="private_update_download" tools:ignore="MissingTranslation">Download</string>
     <string name="private_update_install" tools:ignore="MissingTranslation">Install</string>
-    <string name="private_update_parked" tools:ignore="MissingTranslation">I’m parked</string>
     <string name="private_update_open_settings" tools:ignore="MissingTranslation">Open settings</string>
     <string name="private_update_cancel" tools:ignore="MissingTranslation">Cancel download</string>
     <string name="private_update_size" tools:ignore="MissingTranslation">Download size: %1$,d bytes</string>
@@ -355,7 +354,6 @@
     <string name="private_update_unreachable" tools:ignore="MissingTranslation">Can’t reach the update server. Check your connection and try again.</string>
     <string name="private_update_transfer_failed" tools:ignore="MissingTranslation">The download stopped. Try again when you have a stable connection.</string>
     <string name="private_update_verify_failed" tools:ignore="MissingTranslation">BYDMate couldn’t verify the update. Check again for a new copy.</string>
-    <string name="private_update_confirm_parked" tools:ignore="MissingTranslation">Confirm that you’re parked before continuing to Android’s installer.</string>
     <string name="private_update_permission" tools:ignore="MissingTranslation">Allow BYDMate to install apps in Android settings. Then return here and select Install.</string>
     <string name="private_update_preparing" tools:ignore="MissingTranslation">Verifying the downloaded update…</string>
     <string name="private_update_waiting" tools:ignore="MissingTranslation">Finish the update in Android’s installer.</string>
@@ -821,8 +819,7 @@
     <string name="nav_tab_settings">Ustawienia</string>
 
     <!-- Post-install autostart hint dialog -->
-    <string name="nav_autostart_dialog_title">BYDMate zaktualizowany do v%1$s</string>
-    <string name="nav_autostart_dialog_body">Sprawdź, czy praca w tle nie jest zablokowana:\n\nUstawienia DiLink - General - Disable background Apps - BYDMate - OFF\n\nJeśli przełącznik jest włączony (ON), DiLink może ubić usługę BYDMate - wtedy przejazdy i GPS nie będą zapisywane.</string>
+    <string name="nav_autostart_after_update_toast">Ustaw BYDMate i Tailscale na OFF, aby mogły działać w tle.</string>
     <string name="nav_autostart_dialog_button">Rozumiem</string>
     <string name="nav_autostart_open_settings_error">Nie udało się otworzyć ustawień autostartu DiLink. Otwarto ustawienia aplikacji.</string>
 

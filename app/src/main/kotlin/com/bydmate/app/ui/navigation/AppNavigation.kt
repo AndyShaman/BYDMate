@@ -6,29 +6,13 @@ import com.bydmate.app.diagnostics.DiagnosticLogCapture
 import com.bydmate.app.diagnostics.DiagnosticOutcome
 import com.bydmate.app.diagnostics.record
 import androidx.navigation.NavOptionsBuilder
-import android.content.Intent
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
+import android.widget.Toast
+import com.bydmate.app.util.AutostartScreen
+import com.bydmate.app.util.PostUpdateAutostart
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.Bolt
@@ -61,7 +45,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
@@ -84,7 +67,6 @@ import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.service.PrivateUpdateState
 import com.bydmate.app.service.UpdateChecker
-import com.bydmate.app.service.UpdateMotion
 import com.bydmate.app.service.UpdateRoute
 import com.bydmate.app.service.runAutomaticChecks
 import com.bydmate.app.ui.charges.ChargesScreen
@@ -162,6 +144,8 @@ fun AppNavigation(
         UpdateRoute.Private -> PrivateUpdateHost(updateChecker, normalLaunch = startDestination != "welcome")
         UpdateRoute.Disabled -> Unit
     }
+    // Every route: the car installs from the private channel, other builds from upstream.
+    PostUpdateAutostartEffect(enabled = startDestination != "welcome")
 
     // The assistant's alias suggestion: one app-wide Save / Dismiss confirmation, whichever screen is open.
     com.bydmate.app.ui.settings.AliasProposalHost()
@@ -356,57 +340,35 @@ private fun AppRail(selected: RailItem?, onSelect: (RailItem) -> Unit) {
     }
 }
 
+/** First launch of a new version: opens DiLink "Disable background Apps" once, so the user can
+ *  check that BYDMate and Tailscale may run in the background. Not during the welcome flow. */
 @Composable
-private fun PostInstallReminderDialog(version: String, onDismiss: () -> Unit) {
+private fun PostUpdateAutostartEffect(enabled: Boolean) {
     val context = LocalContext.current
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        ScaledDialogContent {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clickable(
-                        indication = null,
-                        interactionSource = remember { MutableInteractionSource() }
-                    ) { onDismiss() },
-                contentAlignment = Alignment.Center
-            ) {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = CardSurface),
-                    modifier = Modifier
-                        .fillMaxWidth(0.55f)
-                        .clickable { /* absorb */ }
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(stringResource(R.string.nav_autostart_dialog_title, version), color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            stringResource(R.string.nav_autostart_dialog_body),
-                            color = TextSecondary, fontSize = 14.sp
-                        )
-                        Button(
-                            onClick = {
-                                com.bydmate.app.util.AutostartScreen.open(context)
-                                onDismiss()
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = AccentGreen)
-                        ) {
-                            Text(stringResource(R.string.nav_autostart_dialog_button), color = Color.Black, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
+    val packageInfo = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull()
+    }
+    val currentAppVersion = packageInfo?.versionName ?: "?"
+    LaunchedEffect(currentAppVersion, enabled) {
+        if (!enabled || packageInfo == null) return@LaunchedEffect
+        val action = PostUpdateAutostart.decide(
+            lastSeen = UpdateChecker.getLastSeenVersion(context),
+            current = currentAppVersion,
+            freshInstall = packageInfo.firstInstallTime == packageInfo.lastUpdateTime,
+        )
+        if (action == PostUpdateAutostart.Action.OPEN) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.nav_autostart_after_update_toast),
+                Toast.LENGTH_LONG,
+            ).show()
+            AutostartScreen.open(context)
+        }
+        if (action != PostUpdateAutostart.Action.NONE) {
+            UpdateChecker.setLastSeenVersion(context, currentAppVersion)
         }
     }
 }
-
 
 @Composable
 private fun UpstreamUpdateDialogs(updateChecker: UpdateChecker) {
@@ -467,19 +429,6 @@ private fun UpstreamUpdateDialogs(updateChecker: UpdateChecker) {
         )
     }
 
-    // Post-install reminder: first launch of a new version reminds about Disable background Apps.
-    var showPostInstallReminder by remember {
-        mutableStateOf(UpdateChecker.getLastSeenVersion(autoCheckContext) != currentAppVersion)
-    }
-    if (showPostInstallReminder) {
-        PostInstallReminderDialog(
-            version = currentAppVersion,
-            onDismiss = {
-                UpdateChecker.setLastSeenVersion(autoCheckContext, currentAppVersion)
-                showPostInstallReminder = false
-            }
-        )
-    }
 }
 
 @Composable
@@ -492,7 +441,6 @@ private fun PrivateUpdateHost(updateChecker: UpdateChecker, normalLaunch: Boolea
     val visible by flow.visible.collectAsStateWithLifecycle()
     val autoCheckChanged by updateChecker.autoCheckChanged.collectAsStateWithLifecycle()
     var actionJob by remember { mutableStateOf<Job?>(null) }
-    var moving by remember { mutableStateOf(flow.currentMotion == UpdateMotion.Driving) }
 
     LaunchedEffect(flow, lifecycle, normalLaunch, autoCheckChanged) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -500,21 +448,7 @@ private fun PrivateUpdateHost(updateChecker: UpdateChecker, normalLaunch: Boolea
             if (normalLaunch) flow.runAutomaticChecks(context)
         }
     }
-    LaunchedEffect(flow, lifecycle, visible) {
-        if (!visible) return@LaunchedEffect
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            try {
-                while (isActive) {
-                    moving = flow.currentMotion == UpdateMotion.Driving
-                    if (moving) flow.invalidateParkedConfirmation()
-                    delay(500)
-                }
-            } finally {
-                flow.invalidateParkedConfirmation()
-            }
-        }
-    }
-    if (visible && !moving && flow.currentMotion != UpdateMotion.Driving) {
+    if (visible) {
         PrivateUpdateDialog(
             status = status,
             onAction = {
@@ -525,8 +459,6 @@ private fun PrivateUpdateHost(updateChecker: UpdateChecker, normalLaunch: Boolea
                             is PrivateUpdateState.Available, PrivateUpdateState.TransferFailed -> flow.download()
                             is PrivateUpdateState.Ready, PrivateUpdateState.InstallerUnavailable ->
                                 flow.install(foreground = ::foreground)
-                            PrivateUpdateState.ConfirmParked ->
-                                flow.install(confirmedParked = true, foreground = ::foreground)
                             PrivateUpdateState.PermissionRequired -> flow.openPermissionSettings(::foreground)
                             else -> flow.check(manual = true)
                         }

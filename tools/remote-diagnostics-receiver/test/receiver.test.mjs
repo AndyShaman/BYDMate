@@ -77,6 +77,9 @@ const lifecycle = { type: 'app.lifecycle', atMs: 13, stage: 'dependency', outcom
 const trip = { type: 'hybrid.summary', atMs: 14, stage: 'tracking', outcome: 'success', category: 'drive_open' };
 const reconciliation = { type: 'hybrid.summary', atMs: 15, stage: 'reconciliation', outcome: 'rejected',
   category: 'conflicting_live_frames', count: 1 };
+const vpnRequest = { type: 'tailscale.request', atMs: 16, origin: 'start', outcome: 'sent' };
+const vpnSkipped = { type: 'tailscale.request', atMs: 17, origin: 'wake', outcome: 'skipped', skipReason: 'unpaired' };
+const vpnState = { type: 'vpn.state', atMs: 18, state: 'up', change: 'changed', previousStateMs: 7000 };
 const acceptedExpandedBatchJson = changed(v => {
   v.logcat.entries.push({ ...v.logcat.entries[0], requestId });
   v.events.push({ ...v.events[0], requestId }, command, refused,
@@ -100,7 +103,13 @@ const acceptedExpandedBatchJson = changed(v => {
     { ...sampling, outcome: 'gap', category: 'sampling_gap', count: 1 },
     { ...sampling, outcome: 'rejected', category: 'gap', count: 1 },
     { ...sampling, outcome: 'rejected', category: 'counter_jump', count: 1 },
-    reconciliation, trip, { ...trip, stage: 'reset', category: 'cut_unavailable', outcome: 'skipped' });
+    reconciliation, trip, { ...trip, stage: 'reset', category: 'cut_unavailable', outcome: 'skipped' },
+    vpnRequest, vpnSkipped, vpnState,
+    ...['receiver_missing', 'send_failed', 'error'].map(outcome => ({ ...vpnRequest, outcome })),
+    ...['timer', 'status', 'network'].map(origin => ({ ...vpnRequest, origin })),
+    ...['disabled', 'invalid_endpoint', 'awaiting_approval', 'revoked', 'identity_changed']
+      .map(skipReason => ({ ...vpnSkipped, skipReason })),
+    { ...vpnState, state: 'down', change: 'initial', previousStateMs: 0 });
 });
 const withEvent = event => changed(v => { v.events.push(event); });
 const rejectedExpandedBatchJson = Object.entries({
@@ -133,6 +142,19 @@ const rejectedExpandedBatchJson = Object.entries({
   nullRequest: { type: 'voice.lifecycle', atMs: 1, state: 'done', durationMs: 0, requestId: null },
   requestOnConnection: { type: 'connection.request', atMs: 1, backend: 'local_asr',
     operation: 'recognize', durationMs: 0, outcome: 'success', requestId },
+  unknownVpnOrigin: { ...vpnRequest, origin: 'stale' },
+  unknownVpnOutcome: { ...vpnRequest, outcome: 'success' },
+  skipReasonOnSent: { ...vpnRequest, skipReason: 'unpaired' },
+  missingSkipReason: { ...vpnSkipped, skipReason: undefined },
+  unknownSkipReason: { ...vpnSkipped, skipReason: 'synthetic reason' },
+  extraVpnRequestKey: { ...vpnRequest, host: 'synthetic.example' },
+  unknownVpnState: { ...vpnState, state: 'connected' },
+  unknownVpnChange: { ...vpnState, change: 'replayed' },
+  initialWithDuration: { ...vpnState, change: 'initial', previousStateMs: 5 },
+  negativeVpnDuration: { ...vpnState, previousStateMs: -1 },
+  fractionalVpnDuration: { ...vpnState, previousStateMs: 1.5 },
+  missingVpnDuration: { ...vpnState, previousStateMs: undefined },
+  extraVpnStateKey: { ...vpnState, network: 'tun0' },
 }).map(([name, value]) => ({ name, batchJson: withEvent(value) }));
 
 function requestTo(server, body = acceptedBatchJson, headers = {}) {

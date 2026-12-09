@@ -293,11 +293,13 @@ internal enum class DiagnosticConsent {
     }
 
     private companion object {
-        val legacyTypes = setOf("voice.lifecycle", "voice.failure", "connection.request", "connection.failure")
+        val legacyTypes = setOf("voice.lifecycle", "voice.failure", "connection.request", "connection.failure",
+            "tailscale.request", "vpn.state")
     }
 }
 
 /** Public callers use fixed templates; all parsing and capture delivery happens on IO. */
+@Suppress("TooManyFunctions") // One fixed template function per event type.
 object DiagnosticEmitters {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private class Emission(val value: JSONObject, val destination: (RemoteDiagnosticEvent) -> Boolean)
@@ -329,6 +331,20 @@ object DiagnosticEmitters {
             JSONObject().put("type", "connection.failure").put("backend", backend).put("phase", "request")
                 .put("reason", reason).put("exceptionClass", exceptionClass(error)).put("retryable", true)
                 .apply { if (httpStatus != null) put("httpStatus", httpStatus) }
+        }
+    }
+    /** Observation only: records whether the app asked Tailscale to start, and why not when it skipped. */
+    fun tailscaleRequest(origin: String, outcome: String, skipReason: String? = null) {
+        emit {
+            JSONObject().put("type", "tailscale.request").put("origin", origin).put("outcome", outcome)
+                .apply { if (skipReason != null) put("skipReason", skipReason) }
+        }
+    }
+    fun vpnState(up: Boolean, initial: Boolean, previousStateMs: Long) {
+        emit {
+            JSONObject().put("type", "vpn.state").put("state", if (up) "up" else "down")
+                .put("change", if (initial) "initial" else "changed")
+                .put("previousStateMs", if (initial) 0L else bounded(previousStateMs))
         }
     }
     private inline fun emit(value: () -> JSONObject) {

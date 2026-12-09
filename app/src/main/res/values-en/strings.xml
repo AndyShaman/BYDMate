@@ -324,7 +324,6 @@
     <string name="private_update_manual_title">BYDMate updates</string>
     <string name="private_update_download">Download</string>
     <string name="private_update_install">Install</string>
-    <string name="private_update_parked">I’m parked</string>
     <string name="private_update_open_settings">Open settings</string>
     <string name="private_update_cancel">Cancel download</string>
     <string name="private_update_size">Download size: %1$,d bytes</string>
@@ -333,7 +332,6 @@
     <string name="private_update_unreachable">Can’t reach the update server. Check your connection and try again.</string>
     <string name="private_update_transfer_failed">The download stopped. Try again when you have a stable connection.</string>
     <string name="private_update_verify_failed">BYDMate couldn’t verify the update. Check again for a new copy.</string>
-    <string name="private_update_confirm_parked">Confirm that you’re parked before continuing to Android’s installer.</string>
     <string name="private_update_permission">Allow BYDMate to install apps in Android settings. Then return here and select Install.</string>
     <string name="private_update_preparing">Verifying the downloaded update…</string>
     <string name="private_update_waiting">Finish the update in Android’s installer.</string>
@@ -698,8 +696,7 @@
     <string name="nav_tab_charges">Charging</string>
     <string name="nav_tab_automation">Automation</string>
     <string name="nav_tab_settings">Settings</string>
-    <string name="nav_autostart_dialog_title">BYDMate updated to v%1$s</string>
-    <string name="nav_autostart_dialog_body">Check that background work is not blocked:\n\nDiLink Settings - General - Disable background Apps - BYDMate - OFF\n\nIf the switch is ON, DiLink may kill the BYDMate service - then trips and GPS will not be recorded.</string>
+    <string name="nav_autostart_after_update_toast">Set BYDMate and Tailscale to OFF so they can run in the background.</string>
     <string name="nav_autostart_dialog_button">Got it</string>
     <string name="nav_autostart_open_settings_error">Could not open DiLink autostart settings. App settings were opened.</string>
     <string name="applauncher_title">Choose app</string>

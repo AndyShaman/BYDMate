@@ -171,9 +171,31 @@ internal object ExpandedDiagnosticEvents {
             "app.action" -> checkAppAction(value)
             "app.lifecycle" -> checkAppLifecycle(value)
             "hybrid.summary" -> checkHybridSummary(value)
+            "tailscale.request" -> checkTailscaleRequest(value)
+            "vpn.state" -> checkVpnState(value)
             else -> return false
         }
         return true
+    }
+
+    private val tailscaleOrigins = setOf("start", "wake", "network", "timer", "status")
+    private val tailscaleOutcomes = setOf("sent", "receiver_missing", "send_failed", "error", "skipped")
+    private val tailscaleSkipReasons = setOf("disabled", "invalid_endpoint", "unpaired", "awaiting_approval", "revoked", "identity_changed")
+
+    private fun checkTailscaleRequest(value: JSONObject) {
+        val skipped = value.get("outcome") == "skipped"
+        exact(value, setOf("type", "atMs", "origin", "outcome") + if (skipped) setOf("skipReason") else emptySet())
+        require(value.get("origin") in tailscaleOrigins)
+        require(value.get("outcome") in tailscaleOutcomes)
+        if (skipped) require(value.get("skipReason") in tailscaleSkipReasons)
+    }
+
+    private fun checkVpnState(value: JSONObject) {
+        exact(value, setOf("type", "atMs", "state", "change", "previousStateMs"))
+        require(value.get("state") in setOf("up", "down"))
+        require(value.get("change") in setOf("initial", "changed"))
+        integer(value.get("previousStateMs"))
+        if (value.get("change") == "initial") require(value.getLong("previousStateMs") == 0L)
     }
 
     private fun checkVoiceCommand(value: JSONObject) {

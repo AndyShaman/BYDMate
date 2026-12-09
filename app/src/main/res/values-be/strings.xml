@@ -796,8 +796,7 @@
     <string name="nav_tab_settings">Налады</string>
 
     <!-- Post-install autostart hint dialog -->
-    <string name="nav_autostart_dialog_title">BYDMate абноўлены да v%1$s</string>
-    <string name="nav_autostart_dialog_body">Праверце, што фонавая праца не заблакаваная:\n\nНалады DiLink - General - Disable background Apps - BYDMate - OFF\n\nКалі пераключальнік уключаны (ON), DiLink можа забіць сэрвіс BYDMate - тады паездкі і GPS не будуць запісвацца.</string>
+    <string name="nav_autostart_after_update_toast">Усталюйце BYDMate і Tailscale ў OFF, каб яны маглі працаваць у фоне.</string>
     <string name="nav_autostart_dialog_button">Зразумела</string>
     <string name="nav_autostart_open_settings_error">Не ўдалося адкрыць налады аўтазапуску DiLink. Адкрыты налады праграмы.</string>
 

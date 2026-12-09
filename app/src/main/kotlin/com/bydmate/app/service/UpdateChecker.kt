@@ -8,14 +8,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Environment
-import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.bydmate.app.BuildConfig
 import com.bydmate.app.R
-import com.bydmate.app.data.loop.TimedSnapshot
-import com.bydmate.app.domain.tracker.TripState
-import com.bydmate.app.domain.tracker.TripTracker
 import com.bydmate.app.util.AppStrings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -56,7 +52,6 @@ private class UpdateCheckException(message: String) : IOException(message)
 class UpdateChecker @Inject constructor(
     private val httpClient: OkHttpClient,
     private val appStrings: AppStrings,
-    private val tripTracker: TripTracker? = null,
 ) {
     internal val route = updateRoute(BuildConfig.UPDATE_CHANNEL, BuildConfig.UPDATE_PUBLIC_KEY)
     private var flow: PrivateUpdateFlow? = null
@@ -79,14 +74,6 @@ class UpdateChecker @Inject constructor(
             directory = File(app.filesDir, "private-updates"),
             io = Dispatchers.IO,
             transport = PrivateUpdateHttpTransport(httpClient),
-            motion = {
-                updateMotion(
-                    activeTrip = tripTracker?.state?.value == TripState.DRIVING,
-                    connected = TrackingService.isRunning.value && TrackingService.vehicleDataConnected.value,
-                    nowElapsedMs = SystemClock.elapsedRealtime(),
-                    sample = TrackingService.lastSample,
-                )
-            },
             installer = PrivateUpdateInstallActions(
                 canInstall = { app.packageManager.canRequestPackageInstalls() },
                 launchPermissionSettings = {
@@ -362,22 +349,6 @@ private fun decodeUpdatePin(publicKey: String): ByteArray? {
     }
 }
 
-internal enum class UpdateMotion { Driving, Unknown }
-
-internal fun updateMotion(
-    activeTrip: Boolean,
-    connected: Boolean,
-    nowElapsedMs: Long,
-    sample: TimedSnapshot?,
-): UpdateMotion {
-    if (activeTrip) return UpdateMotion.Driving
-    val fresh = sample?.takeIf { connected && nowElapsedMs - it.measuredAtElapsedMs in 0..5_000 }
-    val data = fresh?.data
-    if ((data?.speed ?: 0) > 0 || (data?.gear ?: 0) in 2..4) return UpdateMotion.Driving
-    // No validated Park signal on all supported head units. A stationary sample is not proof of Park.
-    return UpdateMotion.Unknown
-}
-
 internal sealed interface PrivateUpdateState {
     data object Idle : PrivateUpdateState
     data object Checking : PrivateUpdateState
@@ -385,7 +356,6 @@ internal sealed interface PrivateUpdateState {
     data object Unreachable : PrivateUpdateState
     data object VerificationFailed : PrivateUpdateState
     data object TransferFailed : PrivateUpdateState
-    data object ConfirmParked : PrivateUpdateState
     data object PermissionRequired : PrivateUpdateState
     data object PreparingInstaller : PrivateUpdateState
     data object WaitingForInstaller : PrivateUpdateState
@@ -404,7 +374,7 @@ internal interface PrivateUpdateTransport {
 internal class PrivateUpdateInstallActions(
     val canInstall: () -> Boolean,
     val launchPermissionSettings: () -> Unit,
-    val launch: (PrivateUpdateVerifier.VerifiedApk, stillSafe: () -> Boolean) -> Boolean,
+    val launch: (PrivateUpdateVerifier.VerifiedApk, stillForeground: () -> Boolean) -> Boolean,
 )
 
 internal class PrivateUpdateFlow(
@@ -412,7 +382,6 @@ internal class PrivateUpdateFlow(
     directory: File,
     private val io: CoroutineDispatcher,
     private val transport: PrivateUpdateTransport,
-    private val motion: () -> UpdateMotion,
     private val installer: PrivateUpdateInstallActions,
 ) {
     private val operations = Mutex()
@@ -462,12 +431,7 @@ internal class PrivateUpdateFlow(
 
     fun dismiss() {
         _visible.value = false
-        invalidateParkedConfirmation()
         if (state.value is PrivateUpdateState.Installed) _state.value = PrivateUpdateState.UpToDate
-    }
-
-    fun invalidateParkedConfirmation() {
-        if (state.value == PrivateUpdateState.ConfirmParked) _state.value = readyState
     }
 
     suspend fun download() = operations.exclusive {
@@ -537,17 +501,12 @@ internal class PrivateUpdateFlow(
         }
     }
 
-    suspend fun install(confirmedParked: Boolean = false, foreground: () -> Boolean = { true }) = operations.exclusive {
+    suspend fun install(foreground: () -> Boolean = { true }) = operations.exclusive {
         val manifest = staged ?: return@exclusive
-        val current = state.value
         if (!mayLaunch(foreground)) return@exclusive
-        when (current) {
-            is PrivateUpdateState.Ready, PrivateUpdateState.ConfirmParked, PrivateUpdateState.InstallerUnavailable -> Unit
+        when (state.value) {
+            is PrivateUpdateState.Ready, PrivateUpdateState.InstallerUnavailable -> Unit
             else -> return@exclusive
-        }
-        if (!confirmedParked || current != PrivateUpdateState.ConfirmParked) {
-            _state.value = PrivateUpdateState.ConfirmParked
-            return@exclusive
         }
         if (!installer.canInstall()) {
             _state.value = PrivateUpdateState.PermissionRequired
@@ -602,10 +561,7 @@ internal class PrivateUpdateFlow(
         }
     }
 
-    val currentMotion: UpdateMotion get() = motion()
-
-    private fun mayLaunch(foreground: () -> Boolean) =
-        _visible.value && foreground() && motion() != UpdateMotion.Driving
+    private fun mayLaunch(foreground: () -> Boolean) = _visible.value && foreground()
 
     private val readyState: PrivateUpdateState
         get() = staged?.let { PrivateUpdateState.Ready(it, installerReturned) } ?: state.value

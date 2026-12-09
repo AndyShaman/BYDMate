@@ -2446,28 +2446,6 @@ private fun ServiceSection(
         }
     }
 
-    // Autostart status card
-    SectionHeader(text = stringResource(R.string.settings_autostart_header))
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            SettingStatusRow(
-                title = if (state.lastBootInfo != null) {
-                    stringResource(R.string.settings_autostart_recorded, state.lastBootInfo!!)
-                } else {
-                    stringResource(R.string.settings_autostart_not_recorded)
-                },
-                description = stringResource(R.string.settings_autostart_desc),
-                ok = state.lastBootInfo != null,
-                buttonLabel = stringResource(R.string.settings_autostart_open_button),
-                onClick = { com.bydmate.app.util.AutostartScreen.open(context) },
-            )
-        }
-    }
-
     // Data management card
     SectionHeader(text = stringResource(R.string.settings_app_data_header))
     Card(
@@ -3286,6 +3264,30 @@ private fun SavedBackupDialog(saved: SavedBackup, withKeys: Boolean, onShare: ()
 
 @Composable
 private fun AppSection(state: SettingsUiState, viewModel: SettingsViewModel) {
+    val context = LocalContext.current
+
+    // Autostart status card
+    SectionHeader(text = stringResource(R.string.settings_autostart_header))
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            SettingStatusRow(
+                title = if (state.lastBootInfo != null) {
+                    stringResource(R.string.settings_autostart_recorded, state.lastBootInfo!!)
+                } else {
+                    stringResource(R.string.settings_autostart_not_recorded)
+                },
+                description = stringResource(R.string.settings_autostart_desc),
+                ok = state.lastBootInfo != null,
+                buttonLabel = stringResource(R.string.settings_autostart_open_button),
+                onClick = { com.bydmate.app.util.AutostartScreen.open(context) },
+            )
+        }
+    }
+
     val lang by viewModel.appLanguage.collectAsState()
     LanguageBlock(currentLang = lang, onLanguageChange = viewModel::setAppLanguage)
     val fontScale by viewModel.fontScale.collectAsState()
@@ -4573,7 +4575,6 @@ internal fun PrivateUpdateDialog(
         PrivateUpdateState.Idle -> R.string.settings_update_check_now_button
         is PrivateUpdateState.Available -> R.string.private_update_download
         is PrivateUpdateState.Ready, PrivateUpdateState.InstallerUnavailable -> R.string.private_update_install
-        PrivateUpdateState.ConfirmParked -> R.string.private_update_parked
         PrivateUpdateState.PermissionRequired -> R.string.private_update_open_settings
         PrivateUpdateState.TransferFailed, PrivateUpdateState.Unreachable, PrivateUpdateState.VerificationFailed ->
             R.string.settings_update_retry_button
@@ -4600,7 +4601,6 @@ internal fun PrivateUpdateDialog(
                     PrivateUpdateState.Unreachable -> stringResource(R.string.private_update_unreachable)
                     PrivateUpdateState.TransferFailed -> stringResource(R.string.private_update_transfer_failed)
                     PrivateUpdateState.VerificationFailed -> stringResource(R.string.private_update_verify_failed)
-                    PrivateUpdateState.ConfirmParked -> stringResource(R.string.private_update_confirm_parked)
                     PrivateUpdateState.PermissionRequired -> stringResource(R.string.private_update_permission)
                     PrivateUpdateState.PreparingInstaller -> stringResource(R.string.private_update_preparing)
                     PrivateUpdateState.WaitingForInstaller -> stringResource(R.string.private_update_waiting)
