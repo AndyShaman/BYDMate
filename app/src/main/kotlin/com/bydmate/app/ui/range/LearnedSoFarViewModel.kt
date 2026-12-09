@@ -68,7 +68,9 @@ class LearnedSoFarViewModel @Inject constructor(
         val seed = rangeSetup.seedSummary()
         return LearnedSoFarUiState(
             learned = rates?.let(::learnedOf),
-            seedTrips = seed?.let { it.electricTrips + it.petrolTrips }?.takeIf { it > 0 },
+            // A reset after the seed starts learning again, so the seed no longer explains the numbers.
+            seedTrips = seed?.takeIf { s -> rates == null || rates.learningSinceMs <= s.atMs }
+                ?.let { it.electricTrips + it.petrolTrips }?.takeIf { it > 0 },
             profileCase = rangeSetup.profileCase(),
             profileRevision = profile?.revision,
             counts = profile?.let { db.drivingUsageWindowDao().windowCounts(it.id) } ?: emptyList(),

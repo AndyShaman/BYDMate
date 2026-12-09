@@ -41,7 +41,8 @@ class LearnedSoFarViewModelTest {
     private class Env(val db: AppDatabase) {
         val profiles = UsageProfileRepository(db)
         val rates = RealRangeRatesStore(db)
-        val setup = RangeSetupRepository(db, profiles, rates, { "install" }, { 9_000L })
+        var clock = 9_000L
+        val setup = RangeSetupRepository(db, profiles, rates, { "install" }, { clock })
         val monitor: VehicleKindMonitor = mockk { every { kind } returns MutableStateFlow(VehicleKind.HYBRID) }
         fun vm() = LearnedSoFarViewModel(rates, setup, profiles, db, monitor)
     }
@@ -87,9 +88,21 @@ class LearnedSoFarViewModelTest {
         // save() on an empty trips table stores a marker with zero counts.
         assertNull(vm().load().seedTrips)
         db.settingsDao().set(
-            SettingEntity("real_range_trip_seed_v1", """{"atMs":5,"electricTrips":20,"petrolTrips":17,"skippedTrips":3}"""),
+            SettingEntity("real_range_trip_seed_v1", """{"atMs":9000,"electricTrips":20,"petrolTrips":17,"skippedTrips":3}"""),
         )
         assertEquals(37, vm().load().seedTrips)
+    }
+
+    @Test fun `seed line hidden after reset learning`() = env {
+        setup.save(values, null)
+        db.settingsDao().set(
+            SettingEntity("real_range_trip_seed_v1", """{"atMs":9000,"electricTrips":20,"petrolTrips":17,"skippedTrips":3}"""),
+        )
+        val vm = vm()
+        assertEquals(37, vm.load().seedTrips)
+        clock = 20_000L
+        vm.resetLearning().join()
+        assertNull(vm.load().seedTrips)
     }
 
     @Test fun `reset learning keeps estimates and clears learned km`() = env {
