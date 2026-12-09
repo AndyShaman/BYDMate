@@ -95,6 +95,14 @@ class HomePresentationTest {
         assertNull(hero.petrol)
     }
 
+    @Test fun `a car without a range yet says waiting`() {
+        val unknown = homeHero(ctx, DashboardUiState(vehicleKind = VehicleKind.UNKNOWN, estimatedRangeKm = null), now)
+        assertNull(unknown.heroText)
+        assertEquals("Waiting for car data", unknown.statusText)
+        val ev = homeHero(ctx, DashboardUiState(vehicleKind = VehicleKind.EV, estimatedRangeKm = null), now)
+        assertEquals("Waiting for car data", ev.statusText)
+    }
+
     @Test fun `EV hero keeps the estimate and has no petrol line`() {
         val state = DashboardUiState(vehicleKind = VehicleKind.EV, estimatedRangeKm = 312.4)
         val hero = homeHero(ctx, state, now)

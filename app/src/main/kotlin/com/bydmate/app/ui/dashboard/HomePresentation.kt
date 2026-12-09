@@ -40,8 +40,8 @@ data class HomeDrive(
 /** Pure text for the Home range block. Strings come from `strings_home.xml`. */
 fun homeHero(context: Context, state: DashboardUiState, nowMs: Long): HomeHero {
     if (state.vehicleKind != VehicleKind.HYBRID) {
-        val km = state.estimatedRangeKm?.let { context.getString(R.string.home_hero_km, it.roundToInt()) }
-        return HomeHero(km, null, null, null, null, null, null)
+        val km = state.estimatedRangeKm ?: return waitingHero(context)
+        return HomeHero(context.getString(R.string.home_hero_km, km.roundToInt()), null, null, null, null, null, null)
     }
     val range = state.realRange ?: return waitingHero(context)
     val combined = range.combinedKm
