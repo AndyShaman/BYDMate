@@ -259,6 +259,10 @@ dependencies {
 
     // Pure-Java QR code encoder for phone key-entry and setup links
     implementation("io.nayuki:qrcodegen:1.8.0")
+
+    // Emulator panel server (stage 2): static page + WebSocket on one port. Tiny, pure Java,
+    // Android-safe; pulled in only by com.bydmate.app.emulator and only started in emulation.
+    implementation("org.nanohttpd:nanohttpd-websocket:2.3.1")
 }
 
 // Coverage report only — no verification rule, nothing fails on a low number.

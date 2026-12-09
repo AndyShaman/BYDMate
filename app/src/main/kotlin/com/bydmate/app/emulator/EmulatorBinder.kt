@@ -106,12 +106,19 @@ class EmulatorBinder(
             }
 
             else -> {
-                // TX_WRITE. 1 = real action, 0 = accepted no-op, <0 = error — the semantics
-                // writeStatus logs.
+                // TX_WRITE. 1 = real action, 0 = accepted no-op, <0 = error (unknown address,
+                // or the car refuses — the bridge's refuse mode) — the semantics writeStatus
+                // logs.
                 val dev = data.readInt()
                 val fid = data.readInt()
                 val value = data.readInt()
-                reply?.writeInt(if (model.applyWrite(dev, fid, value)) STATUS_ACTED else STATUS_OK)
+                reply?.writeInt(
+                    when (model.applyWrite(dev, fid, value)) {
+                        EmulatorCarModel.CommandResult.ACTED -> STATUS_ACTED
+                        EmulatorCarModel.CommandResult.NOOP -> STATUS_OK
+                        else -> STATUS_ERROR
+                    },
+                )
                 reply?.writeInt(0)
             }
         }

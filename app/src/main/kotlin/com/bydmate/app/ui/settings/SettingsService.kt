@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import com.bydmate.app.ui.components.AppAlertDialog
+import com.bydmate.app.ui.components.QrCode
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -556,23 +557,97 @@ internal fun ServiceSection(
                     clusterPrefs.edit().putBoolean(com.bydmate.app.service.TrackingService.KEY_QUIET_NOTIFICATION, it).apply()
                 },
             )
-            SettingDivider()
             // The tablet emulator: a virtual car instead of a real one, data generated
-            // in-process. shouldEngage additionally requires the BYD vendor framework to be
-            // absent, so a toggle left on can never engage on a real head unit. Evaluated at
-            // graph build, hence the restart note in the description.
-            val emulatorContext = LocalContext.current
-            var emulatorEnabled by remember { mutableStateOf(com.bydmate.app.emulator.EmulatorPrefs.enabled(emulatorContext)) }
-            SettingToggleRow(
-                title = stringResource(R.string.settings_emulator_title),
-                traceId = "emulator",
-                description = stringResource(R.string.settings_emulator_desc),
-                checked = emulatorEnabled,
-                onCheckedChange = { on ->
-                    emulatorEnabled = on
-                    com.bydmate.app.emulator.EmulatorPrefs.setEnabled(emulatorContext, on)
-                },
-            )
+            // in-process. Hidden on real head units (the BYD vendor framework is present
+            // there), so the toggle exists only where emulation can actually engage.
+            if (!com.bydmate.app.emulator.EmulatorPrefs.hasVendorFramework()) {
+                SettingDivider()
+                val emulatorContext = LocalContext.current
+                var emulatorEnabled by remember { mutableStateOf(com.bydmate.app.emulator.EmulatorPrefs.enabled(emulatorContext)) }
+                var emulatorRestartAsk by remember { mutableStateOf(false) }
+                SettingToggleRow(
+                    title = stringResource(R.string.settings_emulator_title),
+                    traceId = "emulator",
+                    description = stringResource(R.string.settings_emulator_desc),
+                    checked = emulatorEnabled,
+                    onCheckedChange = { on ->
+                        emulatorEnabled = on
+                        com.bydmate.app.emulator.EmulatorPrefs.setEnabled(emulatorContext, on)
+                        if (on) emulatorRestartAsk = true
+                    },
+                )
+                if (emulatorEnabled) {
+                    SettingDivider()
+                    var emulatorPanelOpen by remember { mutableStateOf(false) }
+                    SettingActionRow(
+                        title = stringResource(R.string.settings_emulator_panel_title),
+                        description = stringResource(R.string.settings_emulator_panel_desc),
+                        buttonLabel = stringResource(R.string.settings_emulator_panel_button),
+                        onClick = { emulatorPanelOpen = true },
+                        style = SettingButtonStyle.Primary,
+                    )
+                    if (emulatorPanelOpen) {
+                        AppAlertDialog(
+                            onDismissRequest = { emulatorPanelOpen = false },
+                            containerColor = CardSurface,
+                            title = {
+                                Text(stringResource(R.string.settings_emulator_panel_title), color = TextPrimary)
+                            },
+                            text = {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    val url = remember { com.bydmate.app.emulator.EmulatorBridge.panelUrl() }
+                                    if (url == null) {
+                                        Text(
+                                            stringResource(R.string.settings_emulator_panel_no_wifi),
+                                            color = TextSecondary, fontSize = 14.sp,
+                                        )
+                                    } else {
+                                        QrCode(text = url, modifier = Modifier.size(220.dp))
+                                        Spacer(Modifier.height(10.dp))
+                                        Text(url, color = TextSecondary, fontSize = 14.sp)
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(onClick = { emulatorPanelOpen = false }) {
+                                    Text(stringResource(R.string.settings_backup_close), color = PrimaryColor)
+                                }
+                            },
+                        )
+                    }
+                }
+                if (emulatorRestartAsk) {
+                    AppAlertDialog(
+                        onDismissRequest = { emulatorRestartAsk = false },
+                        containerColor = CardSurface,
+                        title = {
+                            Text(stringResource(R.string.settings_emulator_restart_title), color = TextPrimary)
+                        },
+                        text = {
+                            Text(
+                                stringResource(R.string.settings_emulator_restart_text),
+                                color = TextSecondary, fontSize = 14.sp, lineHeight = 19.sp,
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                emulatorRestartAsk = false
+                                restartApp(emulatorContext)
+                            }) {
+                                Text(stringResource(R.string.settings_emulator_restart_now), color = AccentGreen)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { emulatorRestartAsk = false }) {
+                                Text(stringResource(R.string.settings_emulator_restart_later), color = TextSecondary)
+                            }
+                        },
+                    )
+                }
+            }
             SettingDivider()
             SettingSubhead(stringResource(R.string.settings_config_header))
             SettingActionRow(
@@ -1376,4 +1451,20 @@ private fun SavedBackupDialog(saved: SavedBackup, withKeys: Boolean, onShare: ()
             }
         },
     )
+}
+
+/**
+ * Full app restart, the ProcessPhoenix recipe: commit a launcher-task start to the system
+ * first, then drop this process — Android recreates the app in a fresh process, where the
+ * emulator gate and every other start-time binding are evaluated from scratch.
+ */
+private fun restartApp(context: Context) {
+    val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
+    if (launch != null) {
+        context.startActivity(
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        )
+    }
+    android.os.Process.killProcess(android.os.Process.myPid())
+    kotlin.system.exitProcess(0)
 }

@@ -70,31 +70,72 @@ class EmulatorCarModelTest {
         val model = model()
         val gear = FidAddresses.of("gear")
         // Gear codes per AutomationCatalog: 1=P 2=R 3=N 4=D.
-        assertTrue(model.applyWrite(gear.device, gear.fid, 2))
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(gear.device, gear.fid, 2))
         assertEquals(2, rawOf("gear", model))
-        assertTrue(model.applyWrite(gear.device, gear.fid, 4))
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(gear.device, gear.fid, 4))
         assertEquals(4, rawOf("gear", model))
         // Same value again: accepted no-op, not an action.
-        assertFalse(model.applyWrite(gear.device, gear.fid, 4))
+        assertEquals(EmulatorCarModel.CommandResult.NOOP, model.applyWrite(gear.device, gear.fid, 4))
     }
 
     @Test
     fun `writes land on command fields and are refused on static fields`() {
         val model = model()
         val window = FidAddresses.of("windowFL")
-        assertTrue(model.applyWrite(window.device, window.fid, 50))
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(window.device, window.fid, 50))
         assertEquals(50.0, model.value("windowFL"), 0.01)
         // Same value again: accepted no-op, not an action.
-        assertFalse(model.applyWrite(window.device, window.fid, 50))
-        // soc is static-car state: no write reaches it.
+        assertEquals(EmulatorCarModel.CommandResult.NOOP, model.applyWrite(window.device, window.fid, 50))
+        // soc is static-car state: the app-side write is refused.
         val soc = FidAddresses.of("soc")
-        assertFalse(model.applyWrite(soc.device, soc.fid, 99))
+        assertEquals(EmulatorCarModel.CommandResult.REFUSED, model.applyWrite(soc.device, soc.fid, 99))
         assertEquals(72.0, model.value("soc"), 0.01)
+    }
+
+    @Test
+    fun `bridge setSemantic owns every field, app guard does not apply`() {
+        val model = model()
+        assertTrue(model.setSemantic("speed", 42.0))
+        assertEquals(42.0, ParamDecoder.decodeFloat(rawOf("speed", model), decoderOf("speed"))!!, 0.01)
+        assertTrue(model.setSemantic("soc", 66.0))
+        assertEquals(66.0, model.value("soc"), 0.01)
+        assertFalse(model.setSemantic("no_such_field", 1.0))
     }
 
     @Test
     fun `unknown address has no raw word`() {
         assertNull(model().rawWord(9999, 9999))
+    }
+
+    @Test
+    fun `bridge catalog describes every field`() {
+        val model = model()
+        val catalog = model.fieldCatalog()
+        assertTrue(catalog.isNotEmpty())
+        val soc = catalog.first { it.field == "soc" }
+        assertEquals("FLOAT_PERCENT", soc.decoder)
+        assertEquals(7, soc.transact)
+        val snapshot = model.snapshot()
+        for (entry in catalog) assertTrue(snapshot.containsKey(entry.field))
+    }
+
+    @Test
+    fun `command journal and refuse mode work`() {
+        val model = model()
+        val events = mutableListOf<EmulatorCarModel.CommandEvent>()
+        model.commandListener = { events.add(it) }
+        val window = FidAddresses.of("windowFL")
+        // Refuse mode: the car says no, the value does not move, the journal records it.
+        model.commandPolicy = { _, _, _ -> false }
+        assertEquals(EmulatorCarModel.CommandResult.REFUSED, model.applyWrite(window.device, window.fid, 50))
+        assertEquals(0.0, model.value("windowFL"), 0.01)
+        assertEquals(1, events.size)
+        assertEquals(EmulatorCarModel.CommandResult.REFUSED, events[0].result)
+        // Back to normal: the same write goes through and is journalled as an action.
+        model.commandPolicy = null
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(window.device, window.fid, 50))
+        assertEquals(2, events.size)
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, events[1].result)
     }
 
     private fun decoderOf(field: String) =

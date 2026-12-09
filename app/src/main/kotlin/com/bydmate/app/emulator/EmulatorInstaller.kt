@@ -31,6 +31,7 @@ class EmulatorInstaller @Inject constructor(
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val bridge = EmulatorBridge(model, context)
 
     /** True while the emulator's binder is parked in the holder. */
     @Volatile
@@ -42,6 +43,10 @@ class EmulatorInstaller @Inject constructor(
         if (!EmulatorPrefs.shouldEngage(context)) return
         val binder = EmulatorBinder(model, scope)
         HelperBinderHolder.installEmulator(binder)
+        // The panel server is convenience, not the car path: a busy port must not break the
+        // emulator itself, so its start failure degrades to a log line.
+        runCatching { bridge.start() }
+            .onFailure { Log.w(TAG, "bridge unavailable: ${it.message}") }
         active = true
         Log.i(TAG, "emulator binder installed (transport=emulator)")
         Trace.event(TraceArea.APP, "emulator", "result" to "installed")

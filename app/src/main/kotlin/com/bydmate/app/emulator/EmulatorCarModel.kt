@@ -32,6 +32,9 @@ class EmulatorCarModel {
     private val byAddress: Map<Pair<Int, Int>, FidEntry> =
         (FidMap.all + FidMap.hybrid).associateBy { it.device to it.fid }
 
+    /** Every field name the car knows; the bridge's writes are refused outside it. */
+    private val knownFields: Set<String> = byAddress.values.map { it.field }.toSet()
+
     // ---------------------------------------------------------------- reads
 
     /**
@@ -54,54 +57,95 @@ class EmulatorCarModel {
     // ---------------------------------------------------------------- writes
 
     /**
-     * Applies a raw write word to the field living at [dev]/[fid]. Returns true when the value
-     * changed (the autoservice setInt status=1 "real action" a write is accepted on) and false
-     * when the address is unknown or the write is a same-value no-op (status=0).
-     *
-     * Only command fields accept writes: the guard keeps a stray write from corrupting the
-     * scenario's own quantities (soc, speed, mileage), which no car lets the HU set either.
+     * What a write through the car path ended as. [ACTED] and [NOOP] map to the autoservice
+     * setInt statuses the app accepts (1 = real action, 0 = accepted no-op); [UNKNOWN_FIELD]
+     * and [REFUSED] are errors (<0) for the caller.
      */
-    fun applyWrite(dev: Int, fid: Int, raw: Int): Boolean {
-        val entry = byAddress[dev to fid] ?: return false
-        if (entry.field !in WRITABLE_FIELDS) return false
-        val semantic = decodeRaw(entry, raw) ?: return false
+    enum class CommandResult { ACTED, NOOP, UNKNOWN_FIELD, REFUSED }
+
+    /** One write the car path received, for the bridge's command journal. */
+    data class CommandEvent(val dev: Int, val fid: Int, val raw: Int, val result: CommandResult)
+
+    /**
+     * Set by the bridge: a refuse-mode hook. When it returns false the write is rejected
+     * before touching the store — "the car refuses" for testing the app's failure paths.
+     * Null (the default) means every writable write is allowed.
+     */
+    @Volatile
+    var commandPolicy: ((dev: Int, fid: Int, raw: Int) -> Boolean)? = null
+
+    /** Set by the bridge: every car-path write lands here, journal side. */
+    @Volatile
+    var commandListener: ((CommandEvent) -> Unit)? = null
+
+    /**
+     * Applies a raw write word to the field living at [dev]/[fid] — the app-side path, guarded:
+     * only command fields ([WRITABLE_FIELDS]) may move, and [commandPolicy] can refuse. The
+     * result maps to the autoservice write statuses: ACTED = 1 (real action), NOOP = 0
+     * (accepted no-op), UNKNOWN_FIELD and REFUSED = -1 (error).
+     */
+    fun applyWrite(dev: Int, fid: Int, raw: Int): CommandResult {
+        val result = writeResult(dev, fid, raw)
+        commandListener?.invoke(CommandEvent(dev, fid, raw, result))
+        return result
+    }
+
+    private fun writeResult(dev: Int, fid: Int, raw: Int): CommandResult {
+        val entry = byAddress[dev to fid] ?: return CommandResult.UNKNOWN_FIELD
+        if (entry.field !in WRITABLE_FIELDS) return CommandResult.REFUSED
+        if (commandPolicy?.invoke(dev, fid, raw) == false) return CommandResult.REFUSED
+        val semantic = decodeRaw(entry, raw)
         val previous = store.get(entry.field)
         store.set(entry.field, semantic)
-        return previous != semantic
+        return if (previous != semantic) CommandResult.ACTED else CommandResult.NOOP
     }
+
+    // ------------------------------------------------------- bridge (stage 2)
+
+    /**
+     * The bridge-side write: full access, by field name, in semantic units. The external
+     * controller OWNS the car — it may move every field, including the static-car quantities
+     * (speed, soc, mileage) the app-side guard [WRITABLE_FIELDS] protects. Unknown names are
+     * refused so a panel typo cannot invent fields.
+     */
+    fun setSemantic(field: String, value: Double): Boolean {
+        if (field !in knownFields) return false
+        store.set(field, value)
+        return true
+    }
+
+    /**
+     * The self-describing field catalog the panel renders from: every READ address the app
+     * knows (poll wave, extras, hybrid), deduplicated by name. Adding a FidMap entry tomorrow
+     * makes it appear in the panel automatically.
+     */
+    fun fieldCatalog(): List<FieldCatalogEntry> =
+        byAddress.values
+            .distinctBy { it.field }
+            .sortedWith(compareBy({ it.device }, { it.field }))
+            .map { FieldCatalogEntry(it.field, it.device, it.fid, it.transact, it.decoder.name, it.scale) }
+
+    /** Every field value, for the bridge's connect-time snapshot. */
+    fun snapshot(): Map<String, Double> = store.snapshot()
+
+    /** One catalog row of the bridge protocol. */
+    data class FieldCatalogEntry(
+        val field: String,
+        val device: Int,
+        val fid: Int,
+        val transact: Int,
+        val decoder: String,
+        val scale: Double,
+    )
 
     // ------------------------------------------------------------- encoding
 
-    private fun encodeRaw(entry: FidEntry, semantic: Double): Int = when (entry.transact) {
-        TRANSACT_GET_FLOAT -> floatBits(semantic)
-        else -> intRaw(entry, semantic)
-    }
-
-    /** The int word of a getFloat reply: the IEEE-754 bits of the value. */
-    private fun floatBits(value: Double): Int = value.toFloat().toRawBits()
-
-    /**
-     * The int word of a getInt reply, in the encoding [com.bydmate.app.data.nativestack.ParamDecoder]
-     * decodes: battery temps add the -40 CAN offset back, scaled fids carry the reciprocal of
-     * their scale, everything else travels as the integer it decodes to.
-     */
-    private fun intRaw(entry: FidEntry, semantic: Double): Int = when (entry.decoder) {
-        Decoder.INT_TEMP_C_OFS40 -> (semantic.toLong() + TEMP_OFFSET_40).toInt()
-        Decoder.INT_SCALED -> (semantic / entry.scale).roundToLong().toInt()
-        else -> semantic.roundToLong().toInt()
-    }
+    private fun encodeRaw(entry: FidEntry, semantic: Double): Int = WireCodec.encodeRaw(entry, semantic)
 
     /** The inverse of [encodeRaw] for getInt fields; float fields never accept writes. */
-    private fun decodeRaw(entry: FidEntry, raw: Int): Double? = when (entry.decoder) {
-        Decoder.INT_TEMP_C_OFS40 -> (raw - TEMP_OFFSET_40).toDouble()
-        Decoder.INT_SCALED -> raw * entry.scale
-        else -> raw.toDouble()
-    }
+    private fun decodeRaw(entry: FidEntry, raw: Int): Double = WireCodec.decodeRaw(entry, raw)
 
     private companion object {
-        const val TRANSACT_GET_FLOAT = 7
-        const val TEMP_OFFSET_40 = 40L
-
         // --- enums (gear codes per AutomationCatalog.kt: 1=P 2=R 3=N 4=D; powerState per
         // LoopState.kt: 0=OFF 1=ON 2=DRIVE; gun per GunStateEdgeDetector: 1=none, 2+=connected)
         const val GEAR_P = 1.0
@@ -212,6 +256,10 @@ class EmulatorCarModel {
             "inverterTempRear" to 33.0,
             "hvVoltage" to HV_VOLTAGE,
             "hvCurrent" to 0.0,
+            "motorRpmFront" to 0.0,
+            "motorRpmRear" to 0.0,
+            "motorCurrentFront" to 0.0,
+            "motorCurrentRear" to 0.0,
             "bmsMaxChargeKw" to 88.0,
             "bmsMaxDischargeAllowKw" to 135.0,
             "bmsMaxDischargeKw" to 98.0,
@@ -274,4 +322,39 @@ class EmulatorCarModel {
             "driveMode", "driveModeTarget",
         )
     }
+}
+
+/**
+ * The raw wire codec of the emulated car: semantic value ↔ autoservice reply word, the same
+ * encodings [com.bydmate.app.data.nativestack.ParamDecoder] decodes. File-private: the model is
+ * its only user.
+ */
+private object WireCodec {
+
+    fun encodeRaw(entry: FidEntry, semantic: Double): Int = when (entry.transact) {
+        TRANSACT_GET_FLOAT -> floatBits(semantic)
+        else -> intRaw(entry, semantic)
+    }
+
+    fun decodeRaw(entry: FidEntry, raw: Int): Double = when (entry.decoder) {
+        Decoder.INT_TEMP_C_OFS40 -> (raw - TEMP_OFFSET_40).toDouble()
+        Decoder.INT_SCALED -> raw * entry.scale
+        else -> raw.toDouble()
+    }
+
+    /** The int word of a getFloat reply: the IEEE-754 bits of the value. */
+    private fun floatBits(value: Double): Int = value.toFloat().toRawBits()
+
+    /**
+     * The int word of a getInt reply: battery temps add the -40 CAN offset back, scaled fids
+     * carry the reciprocal of their scale, everything else travels as the integer it decodes to.
+     */
+    private fun intRaw(entry: FidEntry, semantic: Double): Int = when (entry.decoder) {
+        Decoder.INT_TEMP_C_OFS40 -> (semantic.toLong() + TEMP_OFFSET_40).toInt()
+        Decoder.INT_SCALED -> (semantic / entry.scale).roundToLong().toInt()
+        else -> semantic.roundToLong().toInt()
+    }
+
+    private const val TRANSACT_GET_FLOAT = 7
+    private const val TEMP_OFFSET_40 = 40L
 }

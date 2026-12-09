@@ -1380,7 +1380,15 @@
     <string name="settings_quiet_notification_title">Quiet tracking notification</string>
     <string name="settings_quiet_notification_desc">The BYDMate notification moves to the collapsed silent list with no status bar icon. It cannot be removed entirely: Android requires a notification for background work</string>
     <string name="settings_emulator_title">Car emulator (tablet)</string>
-    <string name="settings_emulator_desc">A virtual car instead of a real one: the app itself generates the live data — parking, a drive, a charge. Meant for an ordinary Android tablet. Applies after the app restarts</string>
+    <string name="settings_emulator_desc">A virtual car instead of a real one: the app itself generates the live data, the car stays parked. Meant for an ordinary Android tablet; it will be driven from an external app. Applies after the app restarts</string>
+    <string name="settings_emulator_restart_title">Restart the app?</string>
+    <string name="settings_emulator_restart_text">The car emulator starts after a full restart of BYDMate. Restart now?</string>
+    <string name="settings_emulator_restart_now">Restart</string>
+    <string name="settings_emulator_restart_later">Later</string>
+    <string name="settings_emulator_panel_title">Emulator panel</string>
+    <string name="settings_emulator_panel_desc">The car remote in a browser: open this address on any device in the same Wi-Fi network</string>
+    <string name="settings_emulator_panel_button">Show address</string>
+    <string name="settings_emulator_panel_no_wifi">The device is not on Wi-Fi — the panel address is unavailable</string>
     <string name="settings_config_restore_desc">Current data will be replaced with the archive contents.</string>
     <string name="settings_autostart_header">Autostart</string>
     <string name="settings_autostart_desc">BYDMate starts together with the car. If a firmware update broke autostart, re-enable it in the system setting</string>

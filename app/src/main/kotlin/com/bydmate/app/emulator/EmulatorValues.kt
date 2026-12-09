@@ -20,4 +20,7 @@ class EmulatorValues(initial: Map<String, Double>) {
     }
 
     fun add(field: String, delta: Double) = set(field, get(field) + delta)
+
+    /** Everything currently held, for the bridge's connect-time snapshot. */
+    fun snapshot(): Map<String, Double> = values.toMap()
 }

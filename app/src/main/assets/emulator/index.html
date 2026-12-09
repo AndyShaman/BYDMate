@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<!--
+  BYDMate emulator panel (stage 2). Served by the tablet itself (EmulatorBridge);
+  one file on purpose: edit this, refresh the browser tab — no APK rebuild.
+  Protocol: JSON over WS — hello/catalog/snapshot/delta/command in, set/policy out.
+  Field names are FidMap names; all values are semantic units (km/h, %, °C, kW…).
+-->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BYDMate — пульт эмулятора</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --line: #21262d; --fg: #e6edf3; --dim: #8b949e;
+    --accent: #2ea043; --warn: #d29922; --err: #f85149; --blue: #58a6ff;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, sans-serif; margin: 0; padding: 12px; }
+  header { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+  h1 { font-size: 16px; margin: 0; }
+  #conn { font-size: 12px; padding: 2px 10px; border-radius: 10px; background: var(--err); }
+  #conn.ok { background: var(--accent); }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .tabs button { background: var(--panel); color: var(--dim); border: 1px solid var(--line);
+    padding: 6px 14px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+  .tabs button.active { color: var(--fg); border-color: var(--blue); }
+  section { display: none; }
+  section.active { display: block; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px; margin-bottom: 12px; }
+  .card h3 { margin: 0 0 10px; font-size: 13px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; }
+  .row { display: flex; align-items: center; gap: 10px; margin: 8px 0; flex-wrap: wrap; }
+  .row label { min-width: 150px; color: var(--dim); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+  button.act { background: var(--line); color: var(--fg); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 12px; cursor: pointer; font-size: 14px; min-width: 52px; }
+  button.act.on { background: var(--accent); color: #04180a; font-weight: 600; }
+  button.act.r.on { background: var(--err); color: #fff; }
+  input[type=range] { flex: 1; min-width: 160px; }
+  .val { min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+  .big { font-size: 44px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .big small { font-size: 14px; color: var(--dim); font-weight: 400; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  td, th { border-bottom: 1px solid var(--line); padding: 5px 6px; text-align: left; }
+  th { color: var(--dim); font-weight: 500; }
+  td input { width: 90px; background: var(--bg); color: var(--fg); border: 1px solid var(--line);
+    border-radius: 6px; padding: 4px 6px; }
+  td button { margin-left: 6px; }
+  #cmdlog { max-height: 420px; overflow-y: auto; font-family: ui-monospace, monospace; font-size: 12px; }
+  #cmdlog div { padding: 3px 0; border-bottom: 1px solid var(--line); }
+  .err { color: var(--err); }
+  .ok { color: var(--accent); }
+  .switch { position: relative; width: 42px; height: 24px; background: var(--line);
+    border-radius: 12px; cursor: pointer; display: inline-block; vertical-align: middle; }
+  .switch.on { background: var(--accent); }
+  .switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px;
+    border-radius: 50%; background: #fff; transition: left .15s; }
+  .switch.on::after { left: 20px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Пульт эмулятора</h1>
+  <span id="conn">подключение…</span>
+  <span id="refuseBadge" class="err" style="display:none">РЕЖИМ ОТКАЗА: команды машины отвергаются</span>
+</header>
+
+<div class="tabs" id="tabs">
+  <button data-t="dash" class="active">Приборка</button>
+  <button data-t="body">Кузов и свет</button>
+  <button data-t="climate">Климат</button>
+  <button data-t="battery">Батарея и зарядка</button>
+  <button data-t="models">Модели</button>
+  <button data-t="all">Все поля</button>
+  <button data-t="cmds">Команды</button>
+</div>
+
+<section id="t-dash" class="active">
+  <div class="card">
+    <h3>Зажигание и передача</h3>
+    <div class="row"><label>Зажигание (powerState, глушить только на стоянке)</label>
+      <span class="switch" id="w-powerState" onclick="setPowerState(this)"></span>
+      <span class="val" data-v="powerState"></span></div>
+    <div class="row"><label>Передача (1=P 2=R 3=N 4=D)</label>
+      <button class="act" onclick="setGear(1)" id="g1">P</button>
+      <button class="act" onclick="setGear(2)" id="g2">R</button>
+      <button class="act" onclick="setGear(3)" id="g3">N</button>
+      <button class="act" onclick="setGear(4)" id="g4">D</button>
+    </div>
+  </div>
+  <div class="card">
+    <h3>Привод</h3>
+    <div class="row">
+      <label>Тип привода</label>
+      <button class="act" data-drive="rear" onclick="setDrive('rear')">Задний</button>
+      <button class="act" data-drive="front" onclick="setDrive('front')">Передний</button>
+      <button class="act" data-drive="awd" onclick="setDrive('awd')">Полный</button>
+    </div>
+  </div>
+  <div class="card">
+    <h3>Ход</h3>
+    <div class="row"><label>Скорость</label><input type="range" min="0" max="200" step="1" id="s-speed">
+      <span class="val big"><span data-v="speed">0</span> <small>км/ч</small></span></div>
+    <div class="row"><label>Мощность</label><input type="range" min="-60" max="160" step="0.5" id="s-power">
+      <span class="val"><span data-v="power">0</span> <small>кВт</small></span></div>
+    <div class="grid">
+      <div class="row"><label>Ток HV</label><span class="val"><span data-v="hvCurrent">0</span> <small>А</small></span></div>
+      <div class="row"><label>Обороты переднего</label><span class="val"><span data-v="motorRpmFront">0</span> <small>об/мин</small></span></div>
+      <div class="row"><label>Обороты заднего</label><span class="val"><span data-v="motorRpmRear">0</span> <small>об/мин</small></span></div>
+      <div class="row"><label>Ток переднего</label><span class="val"><span data-v="motorCurrentFront">0</span> <small>А</small></span></div>
+      <div class="row"><label>Ток заднего</label><span class="val"><span data-v="motorCurrentRear">0</span> <small>А</small></span></div>
+    </div>
+  </div>
+  <div class="card">
+    <h3>SOC и запас</h3>
+    <div class="row"><label>Заряд батареи</label><input type="range" min="0" max="100" step="0.5" id="s-soc">
+      <span class="val big"><span data-v="soc">0</span> <small>%</small></span></div>
+    <div class="row"><label>Остаток энергии</label><input type="range" min="0" max="72.9" step="0.1" id="s-batteryRemainKwh">
+      <span class="val"><span data-v="batteryRemainKwh">0</span> <small>кВт·ч</small></span></div>
+    <div class="row"><label>Запас хода EV</label><input type="range" min="0" max="450" step="1" id="s-evRangeKm">
+      <span class="val"><span data-v="evRangeKm">0</span> <small>км</small></span></div>
+    <div class="row"><label>Одометр</label><input type="number" step="0.1" id="n-mileage" style="width:110px">
+      <span class="val"><small>км</small></span>
+      <button class="act" onclick="setNum('mileage','n-mileage')">задать</button></div>
+  </div>
+</section>
+
+<section id="t-body">
+  <div class="card">
+    <h3>Двери и замки (?)</h3>
+    <div class="grid" id="doors"></div>
+    <div class="row"><label>Замок (lockFL)</label>
+      <span class="switch" id="w-lockFL" onclick="toggleBool('lockFL',1,0,this)"></span></div>
+<div class="row"><span class="val" style="color:var(--dim)">«?» — семантика значений не подтверждена замером на реальной машине; если переключатель сработал наоборот — сообщи.</span></div>
+    <div class="row"><label>Капот (2=закрыт, ?)</label>
+      <button class="act" onclick="set('hood',2)">закрыть</button>
+      <button class="act" onclick="set('hood',1)">открыть</button></div>
+    <div class="row"><label>Багажник (2=закрыт, 1=открыт)</label>
+      <button class="act" onclick="set('trunk',2)">закрыть</button>
+      <button class="act" onclick="set('trunk',1)">открыть</button></div>
+    <div class="row"><label>Передний багажник</label>
+      <button class="act" onclick="set('frontTrunk',2)">закрыть</button>
+      <button class="act" onclick="set('frontTrunk',1)">открыть</button></div>
+    <div class="row"><label>Люк крыши, %</label><input type="range" min="0" max="100" step="1" id="s-sunroof">
+      <span class="val"><span data-v="sunroof">0</span> <small>%</small></span></div>
+  </div>
+  <div class="card">
+    <h3>Стёкла</h3>
+    <div class="grid" id="windows"></div>
+  </div>
+  <div class="card">
+    <h3>Свет (?)</h3>
+    <div class="row"><label>Ближний (lightLow)</label>
+      <span class="switch" id="w-lightLow" onclick="toggleBool('lightLow',1,0,this)"></span></div>
+    <div class="row"><label>Габариты (lightSide)</label>
+      <span class="switch" id="w-lightSide" onclick="toggleBool('lightSide',1,0,this)"></span></div>
+    <div class="row"><label>Дальний (lightHigh)</label>
+      <span class="switch" id="w-lightHigh" onclick="toggleBool('lightHigh',1,0,this)"></span></div>
+    <div class="row"><label>Ходовые (drl)</label>
+      <span class="switch" id="w-drl" onclick="toggleBool('drl',1,0,this)"></span></div>
+    <div class="row"><label>Поворотник (1=off 2=L 4=R 6=аварийные)</label>
+      <button class="act" onclick="set('turnSignal',1)">off</button>
+      <button class="act" onclick="set('turnSignal',2)">←</button>
+      <button class="act" onclick="set('turnSignal',4)">→</button>
+      <button class="act r" onclick="set('turnSignal',6)">аварийные</button></div>
+  </div>
+</section>
+
+<section id="t-climate">
+  <div class="card">
+    <h3>Климат</h3>
+    <div class="row"><label>Кондиционер (?)</label>
+      <span class="switch" id="w-acStatus" onclick="toggleBool('acStatus',1,0,this)"></span>
+      <span class="val" data-v="acStatus"></span></div>
+    <div class="row"><label>Температура</label><input type="range" min="16" max="30" step="0.5" id="s-acTemp">
+      <span class="val"><span data-v="acTemp">22</span> <small>°C</small></span></div>
+    <div class="row"><label>Вентилятор</label><input type="range" min="0" max="7" step="1" id="s-fanLevel">
+      <span class="val"><span data-v="fanLevel">0</span></span></div>
+    <div class="row"><label>Рециркуляция (?)</label>
+      <span class="switch" id="w-acCirc" onclick="toggleBool('acCirc',1,0,this)"></span></div>
+    <div class="row"><label>Обдув лобового (?)</label>
+      <span class="switch" id="w-acDefrostFront" onclick="toggleBool('acDefrostFront',1,0,this)"></span></div>
+<div class="row"><span class="val" style="color:var(--dim)">«?» — семантика значений не подтверждена замером на реальной машине; если переключатель сработал наоборот — сообщи.</span></div>
+    <div class="row"><label>Температура в салоне (датчик)</label><input type="range" min="-30" max="50" step="0.5" id="s-insideTemp">
+      <span class="val"><span data-v="insideTemp">21</span> <small>°C</small></span></div>
+  </div>
+  <div class="card">
+    <h3>Сиденья</h3>
+    <div class="row"><label>Подогрев водителя</label><input type="range" min="0" max="5" step="1" id="s-seatHeatDriver">
+      <span class="val"><span data-v="seatHeatDriver">0</span></span></div>
+    <div class="row"><label>Вентиляция водителя</label><input type="range" min="0" max="5" step="1" id="s-seatVentDriver">
+      <span class="val"><span data-v="seatVentDriver">0</span></span></div>
+    <div class="row"><label>Подогрев пассажира</label><input type="range" min="0" max="5" step="1" id="s-seatHeatPassenger">
+      <span class="val"><span data-v="seatHeatPassenger">0</span></span></div>
+    <div class="row"><label>Вентиляция пассажира</label><input type="range" min="0" max="5" step="1" id="s-seatVentPassenger">
+      <span class="val"><span data-v="seatVentPassenger">0</span></span></div>
+  </div>
+</section>
+
+<section id="t-battery">
+  <div class="card">
+    <h3>Зарядка</h3>
+    <div class="row"><label>Пистолет (1=нет, 2=подключён)</label>
+      <button class="act" onclick="gunOut()">вынут</button>
+      <button class="act" onclick="gunIn()">вставлен</button></div>
+    <div class="row"><label>BMS (1=заряжает, 2=финиш, 13=пауза)</label>
+      <button class="act" onclick="bmsCharging()">заряжает</button>
+      <button class="act" onclick="set('bmsState',2)">финиш</button>
+      <button class="act" onclick="set('bmsState',13)">пауза</button>
+      <button class="act" onclick="set('bmsState',0)">idle</button></div>
+    <div class="row"><label>Тип зарядки (?)</label>
+      <button class="act" onclick="set('chargingType',0)">нет</button>
+      <button class="act" onclick="set('chargingType',1)">AC</button>
+      <button class="act" onclick="set('chargingType',2)">DC</button></div>
+    <div class="row"><label>Напряжение HV</label><input type="range" min="280" max="480" step="1" id="s-hvVoltage">
+      <span class="val"><span data-v="hvVoltage">368</span> <small>В</small></span></div>
+  </div>
+  <div class="card">
+    <h3>Батарея</h3>
+    <div class="grid">
+      <div class="row"><label>12В</label><span class="val"><span data-v="voltage12v">13.6</span> <small>В</small></span></div>
+      <div class="row"><label>Ячейка max</label><span class="val"><span data-v="maxCellVoltage">3.912</span> <small>В</small></span></div>
+      <div class="row"><label>Ячейка min</label><span class="val"><span data-v="minCellVoltage">3.867</span> <small>В</small></span></div>
+      <div class="row"><label>SoH</label><span class="val"><span data-v="soh">97</span> <small>%</small></span></div>
+      <div class="row"><label>Темп max</label><span class="val"><span data-v="maxBatTemp">23</span> <small>°C</small></span></div>
+      <div class="row"><label>Темп min</label><span class="val"><span data-v="minBatTemp">19</span> <small>°C</small></span></div>
+    </div>
+  </div>
+</section>
+
+<section id="t-models">
+  <div class="card">
+    <h3>Профили машин (пресеты значений)</h3>
+    <div class="grid" id="models"></div>
+    <div class="row" style="margin-top:10px">
+      <span class="val" style="color:var(--dim)">Пресеты приблизительные: точные цифры конкретной машины — только из её замеров. Применение перезаписывает поля значениями пресета (EV-профили восстанавливают сентинелы гибридных полей, гибриды — живые значения).</span>
+    </div>
+  </div>
+</section>
+
+<section id="t-all">
+  <div class="card">
+    <h3>Все поля (каталог из FidMap)</h3>
+    <table><thead><tr><th>Поле</th><th>Адрес</th><th>Декодер</th><th>Значение</th><th></th></tr></thead>
+    <tbody id="allbody"></tbody></table>
+  </div>
+</section>
+
+<section id="t-cmds">
+  <div class="card">
+    <h3>Режим отказа машины</h3>
+    <div class="row">
+      <label>Отвергать команды приложения</label>
+      <span class="switch" id="w-refuse" onclick="toggleRefuse(this)"></span>
+      <span class="val" id="refuseState">выкл</span>
+    </div>
+  </div>
+  <div class="card">
+    <h3>Журнал команд (что приложение шлёт машине)</h3>
+    <div id="cmdlog"><div class="dim" style="color:var(--dim)">пусто</div></div>
+  </div>
+</section>
+
+<script>
+'use strict';
+const wsUrl = 'ws://' + location.host + '/ws';
+let ws = null, state = {}, catalog = [], refuseOn = false, connected = false;
+
+const BINARY = { gear: 1 }; // fields whose "on" is 1 (powerState 1/2 both count as on below)
+
+function $(id) { return document.getElementById(id); }
+
+function connect() {
+  ws = new WebSocket(wsUrl);
+  ws.onopen = () => { connected = true; $('conn').textContent = 'подключено'; $('conn').classList.add('ok'); };
+  ws.onclose = () => { connected = false; $('conn').textContent = 'отключено'; $('conn').classList.remove('ok'); setTimeout(connect, 2000); };
+  ws.onerror = () => ws.close();
+  ws.onmessage = (e) => { try { handle(JSON.parse(e.data)); } catch (err) { console.warn(err); } };
+}
+
+function handle(m) {
+  if (m.type === 'hello') { catalog = m.catalog || []; state = m.snapshot || {}; buildAllTable(); refreshAll(); }
+  else if (m.type === 'delta') { Object.assign(state, m.v || {}); refreshChanged(m.v || {}); }
+  else if (m.type === 'command') logCommand(m);
+  else if (m.type === 'ack') { /* sets we sent are echoed back as deltas */ }
+}
+
+function set(name, value) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'set', v: { [name]: value } }));
+}
+
+function setNum(name, inputId) {
+  const v = parseFloat($(inputId).value);
+  if (!isNaN(v)) set(name, v);
+}
+
+function toggleBool(name, on, off, el) {
+  const isOn = state[name] === on;
+  set(name, isOn ? off : on);
+  el.classList.toggle('on', !isOn);
+}
+
+function toggleRefuse(el) {
+  refuseOn = !refuseOn;
+  el.classList.toggle('on', refuseOn);
+  $('refuseState').textContent = refuseOn ? 'ВКЛ' : 'выкл';
+  $('refuseBadge').style.display = refuseOn ? '' : 'none';
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'policy', refuse: refuseOn }));
+}
+
+// --- rendering -----------------------------------------------------------
+
+const TABS = ['dash', 'body', 'climate', 'battery', 'models', 'all', 'cmds'];
+for (const b of document.querySelectorAll('#tabs button')) {
+  b.onclick = () => {
+    for (const x of document.querySelectorAll('#tabs button')) x.classList.remove('active');
+    b.classList.add('active');
+    for (const t of TABS) $('t-' + t).classList.toggle('active', b.dataset.t === t);
+  };
+}
+
+const DOORS = [['doorFL','Передняя левая'],['doorFR','Передняя правая'],['doorRL','Задняя левая'],['doorRR','Задняя правая']];
+const WINDOWS = [['windowFL','Переднее левое'],['windowFR','Переднее правое'],['windowRL','Заднее левое'],['windowRR','Заднее правое']];
+
+function slider(id, field, min, max, step, fmt) {
+  const input = $(id);
+  input.min = min; input.max = max; input.step = step;
+  input.oninput = () => set(field, parseFloat(input.value));
+  sync[field] = () => {
+    const v = state[field]; if (v === undefined) return;
+    input.value = v;
+    const label = document.querySelector(`[data-v="${field}"]`);
+    if (label) label.textContent = fmt ? fmt(v) : v;
+  };
+}
+
+/**
+ * Physics slider: writes its field through the drive-aware bundle, so motor rpm/currents
+ * follow speed and power for the selected drive type.
+ */
+function physicsSlider(id, field, min, max, step, fmt) {
+  const input = $(id);
+  input.min = min; input.max = max; input.step = step;
+  input.oninput = () => { state[field] = parseFloat(input.value); applyDrivePhysics(); };
+  sync[field] = () => {
+    const v = state[field]; if (v === undefined) return;
+    input.value = v;
+    const label = document.querySelector(`[data-v="${field}"]`);
+    if (label) label.textContent = fmt ? fmt(v) : v;
+  };
+}
+
+const sync = {};
+let ready = false;
+
+/** SOC / остаток / запас — одна батарея в трёх единицах: правка любого двигает остальные. */
+function energySlider(id, field, min, max, step) {
+  const input = $(id);
+  input.min = min; input.max = max; input.step = step;
+  input.oninput = () => setEnergyTriple(field, parseFloat(input.value));
+  sync[field] = () => {
+    const v = state[field]; if (v === undefined) return;
+    input.value = v;
+    const label = document.querySelector(`[data-v="${field}"]`);
+    if (label) label.textContent = v;
+  };
+}
+
+function setEnergyTriple(field, newValue) {
+  if (isNaN(newValue)) return;
+  const trio = {
+    soc: state.soc ?? 72,
+    batteryRemainKwh: state.batteryRemainKwh ?? 0,
+    evRangeKm: state.evRangeKm ?? 0,
+  };
+  const old = trio[field];
+  trio[field] = newValue;
+  const k = old > 0 ? newValue / old : 1;
+  for (const f of Object.keys(trio)) {
+    if (f === field) continue;
+    trio[f] = +(trio[f] * k).toFixed(1);
+  }
+  setBundle(trio);
+}
+
+function buildStaticWidgets() {
+  physicsSlider('s-speed', 'speed', 0, 200, 1);
+  physicsSlider('s-power', 'power', -60, 160, 0.5);
+  energySlider('s-soc', 'soc', 0, 100, 0.5);
+  energySlider('s-batteryRemainKwh', 'batteryRemainKwh', 0, 72.9, 0.1);
+  energySlider('s-evRangeKm', 'evRangeKm', 0, 450, 1);
+  slider('s-sunroof', 'sunroof', 0, 100, 1);
+  slider('s-acTemp', 'acTemp', 16, 30, 0.5);
+  slider('s-fanLevel', 'fanLevel', 0, 7, 1);
+  slider('s-insideTemp', 'insideTemp', -30, 50, 0.5);
+  slider('s-seatHeatDriver', 'seatHeatDriver', 0, 5, 1);
+  slider('s-seatVentDriver', 'seatVentDriver', 0, 5, 1);
+  slider('s-seatHeatPassenger', 'seatHeatPassenger', 0, 5, 1);
+  slider('s-seatVentPassenger', 'seatVentPassenger', 0, 5, 1);
+  slider('s-hvVoltage', 'hvVoltage', 280, 480, 1);
+
+  const doors = $('doors');
+  for (const [f, label] of DOORS) {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML = `<label>${label}</label> <button class="act" onclick="set('${f}',0)">закрыта</button>` +
+      `<button class="act r" onclick="set('${f}',1)">открыта</button> <span class="val" data-v="${f}"></span>`;
+    doors.appendChild(row);
+    sync[f] = () => markVal(f, state[f] === 1 ? 'ОТКРЫТА' : 'закрыта');
+  }
+  const wins = $('windows');
+  for (const [f, label] of WINDOWS) {
+    const id = 's-' + f;
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML = `<label>${label}</label><input type="range" min="0" max="100" step="1" id="${id}">` +
+      `<span class="val"><span data-v="${f}">0</span> <small>%</small></span>`;
+    wins.appendChild(row);
+    slider(id, f, 0, 100, 1);
+  }
+  ready = true;
+}
+
+function markVal(field, text) {
+  const label = document.querySelector(`[data-v="${field}"]`);
+  if (label) label.textContent = text;
+}
+
+// --- drive type physics --------------------------------------------------
+
+const HV_VOLTAGE = 368;
+let driveMode = 'rear';
+
+/**
+ * Drive selector: which motors spin and carry the current when speed/power move.
+ * rear — the Leopard-3 EV default; front — mirrors it; awd — both axles, 50/50 split.
+ */
+function setDrive(d) {
+  driveMode = d;
+  for (const b of document.querySelectorAll('[data-drive]')) {
+    b.classList.toggle('on', b.dataset.drive === d);
+  }
+  applyDrivePhysics();
+}
+
+/**
+ * Derives the motor fields from speed/power for the selected drive and writes the whole
+ * bundle as one set — motors must move together with the road, never one field at a time.
+ * The gear rides along: gear changes go through the same single-write path.
+ */
+function applyDrivePhysics() {
+  const speed = state.speed || 0;
+  const power = state.power || 0;
+  const rpm = Math.round(speed * 60);
+  const current = +(power * 1000 / HV_VOLTAGE).toFixed(1);
+  const v = { gear: state.gear ?? 1, speed, power, hvCurrent: current };
+  if (driveMode === 'rear') {
+    Object.assign(v, { motorRpmFront: 0, motorRpmRear: rpm, motorCurrentFront: 0, motorCurrentRear: current });
+  } else if (driveMode === 'front') {
+    Object.assign(v, { motorRpmFront: rpm, motorRpmRear: 0, motorCurrentFront: current, motorCurrentRear: 0 });
+  } else {
+    Object.assign(v, {
+      motorRpmFront: rpm, motorRpmRear: rpm,
+      motorCurrentFront: +(current / 2).toFixed(1), motorCurrentRear: +(current / 2).toFixed(1),
+    });
+  }
+  setBundle(v);
+}
+
+/** Local state update + UI refresh, plus a WS write when the bridge is connected. */
+function setBundle(v) {
+  Object.assign(state, v);
+  refreshChanged(v);
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'set', v }));
+}
+
+for (const f of ['hvCurrent', 'motorRpmFront', 'motorRpmRear', 'motorCurrentFront', 'motorCurrentRear']) {
+  sync[f] = () => markVal(f, state[f] ?? 0);
+}
+
+function refreshAll() {
+  if (!ready) return;
+  for (const fn of Object.values(sync)) fn();
+  // binary switches reflect state
+  for (const [name, id, onValues] of SWITCHES) {
+    const el = $(id);
+    if (el) el.classList.toggle('on', onValues.includes(state[name]));
+  }
+  const gear = state.gear;
+  for (const code of [1, 2, 3, 4]) $('g' + code).classList.toggle('on', gear === code);
+  for (const b of document.querySelectorAll('[data-drive]')) {
+    b.classList.toggle('on', b.dataset.drive === driveMode);
+  }
+  const ps = $('w-powerState');
+  if (ps) ps.classList.toggle('disabled', (state.speed || 0) > POWER_OFF_MAX_SPEED);
+}
+
+const SWITCHES = [
+  ['powerState', 'w-powerState', [1, 2]],
+  ['lockFL', 'w-lockFL', [1]],
+  ['lightLow', 'w-lightLow', [1]],
+  ['lightSide', 'w-lightSide', [1]],
+  ['lightHigh', 'w-lightHigh', [1]],
+  ['drl', 'w-drl', [1]],
+  ['acStatus', 'w-acStatus', [1]],
+  ['acCirc', 'w-acCirc', [1]],
+  ['acDefrostFront', 'w-acDefrostFront', [1]],
+];
+
+function refreshChanged(changed) {
+  if (!ready) return;
+  for (const name of Object.keys(changed)) {
+    if (sync[name]) sync[name]();
+    for (const [sw, id, onValues] of SWITCHES) {
+      if (sw === name && $(id)) $(id).classList.toggle('on', onValues.includes(state[name]));
+    }
+  }
+  const gearNow = state.gear;
+  for (const code of [1, 2, 3, 4]) $('g' + code).classList.toggle('on', gearNow === code);
+  const ps = $('w-powerState');
+  if (ps) ps.classList.toggle('disabled', (state.speed || 0) > POWER_OFF_MAX_SPEED);
+}
+
+// --- all-fields table ----------------------------------------------------
+
+function buildAllTable() {
+  const body = $('allbody');
+  body.innerHTML = '';
+  for (const c of catalog) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${c.field}</td><td>${c.device}:${c.fid}</td><td>${c.decoder}</td>` +
+      `<td><input id="af-${c.field}" value="${state[c.field] ?? 0}"></td>` +
+      `<td><button class="act" onclick="setAll('${c.field}')">set</button></td>`;
+    body.appendChild(tr);
+  }
+}
+
+function setAll(field) {
+  const v = parseFloat($('af-' + field).value);
+  if (!isNaN(v)) set(field, v);
+}
+
+// --- command journal -----------------------------------------------------
+
+function logCommand(m) {
+  const log = $('cmdlog');
+  if (log.firstChild && log.firstChild.classList && log.firstChild.classList.contains('dim')) log.innerHTML = '';
+  const div = document.createElement('div');
+  const time = new Date().toLocaleTimeString();
+  const ok = m.result === 'ACTED' || m.result === 'NOOP';
+  div.innerHTML = `<span class="${ok ? 'ok' : 'err'}">${time} dev=${m.dev} fid=${m.fid} raw=${m.raw} → ${m.result}</span>`;
+  log.prepend(div);
+  while (log.children.length > 200) log.removeChild(log.lastChild);
+}
+
+// --- interlocks ---------------------------------------------------------
+
+/** Зажигание глушится только на стоянке — переключение на ходу игнорируется. */
+const POWER_OFF_MAX_SPEED = 5;
+
+/** Передачи: P — стоять (обнуляет ход), R — только на стоянке, D/N — свободно. */
+function setGear(code) {
+  if (code === 2 && (state.speed || 0) > POWER_OFF_MAX_SPEED) return;
+  state.gear = code;
+  if (code === 1) {
+    state.speed = 0;
+    state.power = 0;
+    state.pedalAccel = 0;
+  }
+  applyDrivePhysics();
+}
+
+/** Зажигание: OFF недоступен на ходу — переключение игнорируется. */
+function setPowerState(el) {
+  if ((state.speed || 0) > POWER_OFF_MAX_SPEED) return;
+  state.powerState = state.powerState === 0 ? 1 : 0;
+  setBundle({ powerState: state.powerState });
+}
+
+/** Зарядка: BMS «заряжает» сам вставляет пистолет (заряд без него нелогичен). */
+function bmsCharging() {
+  setBundle({ chargeGunState: 2, bmsState: 1, chargingType: 1 });
+}
+
+/** «Вынут» останавливает заряд и убирает тип зарядки. */
+function gunOut() {
+  setBundle({ chargeGunState: 1, bmsState: 0, chargingType: 0 });
+}
+
+/** «Вставлен» — подключили, но ещё не заряжаем. */
+function gunIn() {
+  set('chargeGunState', 2);
+}
+
+// --- model profiles (stage 2) -------------------------------------------
+
+/**
+ * Per-model presets: semantic field values the panel applies as one bundle. EV profiles
+ * restore the hybrid fields at their EV sentinels (VehicleKindDetector then reads EV),
+ * hybrid profiles give the counters live values (the detector then reads HYBRID). Numbers
+ * are community-level approximations, not measured donor data — the card text says so.
+ */
+const MODELS = {
+  leopard3: {
+    name: 'Leopard 3 (Tai 3)', kind: 'EV · RWD', desc: '72.9 кВт·ч · эталон из кода',
+    drive: 'rear',
+    fields: {
+      soc: 72, batteryRemainKwh: 51.2, evRangeKm: 295, soh: 97, mileage: 41230.5,
+      totalElecConsumption: 8234.6, voltage12v: 13.6, maxCellVoltage: 3.912, minCellVoltage: 3.867,
+      maxBatTemp: 23, minBatTemp: 19, tirePressFL: 252, tirePressFR: 250, tirePressRL: 248, tirePressRR: 251,
+      insulationKohm: 500, hvVoltage: 368, chargeBatteryVolt: 368,
+      chargeGunState: 1, bmsState: 0, chargingType: 0, chargerConnectState: 0, chargeConnectIndicator: 0,
+      bmsMaxChargeKw: 88, bmsMaxDischargeAllowKw: 135, bmsMaxDischargeKw: 98,
+      fuelPercent: 255, fuelRangeKm: 2046, engineRpm: 8191, fuelTotalL: 0,
+      mileageHevKm: 1048575, mileageEvKm: 1048575,
+    },
+  },
+  atto3: {
+    name: 'Atto 3 (Yuan Plus)', kind: 'EV · FWD', desc: '60.5 кВт·ч · FWD',
+    drive: 'front',
+    fields: {
+      soc: 65, batteryRemainKwh: 39.3, evRangeKm: 342, soh: 94, mileage: 61400,
+      totalElecConsumption: 9950, voltage12v: 13.8, maxCellVoltage: 3.9, minCellVoltage: 3.85,
+      maxBatTemp: 26, minBatTemp: 22, tirePressFL: 240, tirePressFR: 240, tirePressRL: 238, tirePressRR: 239,
+      insulationKohm: 480, hvVoltage: 355, chargeBatteryVolt: 355,
+      chargeGunState: 1, bmsState: 0, chargingType: 0, chargerConnectState: 0, chargeConnectIndicator: 0,
+      bmsMaxChargeKw: 78, bmsMaxDischargeAllowKw: 110, bmsMaxDischargeKw: 80,
+      fuelPercent: 255, fuelRangeKm: 2046, engineRpm: 8191, fuelTotalL: 0,
+      mileageHevKm: 1048575, mileageEvKm: 1048575,
+    },
+  },
+  atto2: {
+    name: 'Atto 2 (Yuan Up 2025)', kind: 'EV · FWD', desc: '45.1 кВт·ч · FWD · рестайлинг 2025, 智驾版 (401 км CLTC)',
+    drive: 'front',
+    fields: {
+      soc: 62, batteryRemainKwh: 28.0, evRangeKm: 198, soh: 99, mileage: 6200,
+      totalElecConsumption: 756.4, voltage12v: 13.7, maxCellVoltage: 3.9, minCellVoltage: 3.84,
+      maxBatTemp: 25, minBatTemp: 21, tirePressFL: 245, tirePressFR: 245, tirePressRL: 243, tirePressRR: 244,
+      insulationKohm: 510, hvVoltage: 384, chargeBatteryVolt: 384,
+      chargeGunState: 1, bmsState: 0, chargingType: 0, chargerConnectState: 0, chargeConnectIndicator: 0,
+      bmsMaxChargeKw: 65, bmsMaxDischargeAllowKw: 130, bmsMaxDischargeKw: 110,
+      fuelPercent: 255, fuelRangeKm: 2046, engineRpm: 8191, fuelTotalL: 0,
+      mileageHevKm: 1048575, mileageEvKm: 1048575,
+    },
+  },
+  seal: {
+    name: 'Seal', kind: 'EV · RWD', desc: '82.5 кВт·ч · RWD',
+    drive: 'rear',
+    fields: {
+      soc: 58, batteryRemainKwh: 47.8, evRangeKm: 465, soh: 96, mileage: 18500,
+      totalElecConsumption: 3120, voltage12v: 13.7, maxCellVoltage: 3.95, minCellVoltage: 3.89,
+      maxBatTemp: 25, minBatTemp: 21, tirePressFL: 250, tirePressFR: 250, tirePressRL: 249, tirePressRR: 250,
+      insulationKohm: 620, hvVoltage: 397, chargeBatteryVolt: 397,
+      chargeGunState: 1, bmsState: 0, chargingType: 0, chargerConnectState: 0, chargeConnectIndicator: 0,
+      bmsMaxChargeKw: 110, bmsMaxDischargeAllowKw: 150, bmsMaxDischargeKw: 120,
+      fuelPercent: 255, fuelRangeKm: 2046, engineRpm: 8191, fuelTotalL: 0,
+      mileageHevKm: 1048575, mileageEvKm: 1048575,
+    },
+  },
+  songProDmi: {
+    name: 'Song Pro DM-i', kind: 'Гибрид · FWD', desc: 'плагин-гибрид · бак + EV',
+    drive: 'front',
+    fields: {
+      soc: 64, batteryRemainKwh: 11.8, evRangeKm: 98, soh: 98, mileage: 38000,
+      totalElecConsumption: 4210, voltage12v: 13.5, maxCellVoltage: 3.88, minCellVoltage: 3.83,
+      maxBatTemp: 24, minBatTemp: 20, tirePressFL: 245, tirePressFR: 245, tirePressRL: 243, tirePressRR: 244,
+      insulationKohm: 540, hvVoltage: 340, chargeBatteryVolt: 340,
+      chargeGunState: 1, bmsState: 0, chargingType: 0, chargerConnectState: 0, chargeConnectIndicator: 0,
+      bmsMaxChargeKw: 45, bmsMaxDischargeAllowKw: 60, bmsMaxDischargeKw: 55,
+      // гибрид: счётчики живые — VehicleKindDetector читает HYBRID
+      fuelPercent: 55, fuelRangeKm: 410, engineRpm: 0, fuelTotalL: 2104.5,
+      mileageHevKm: 9800, mileageEvKm: 28200,
+    },
+  },
+  leopard8: {
+    name: 'Leopard 8 (Bao 8)', kind: 'Гибрид · AWD', desc: 'полноприводный гибрид',
+    drive: 'awd',
+    fields: {
+      soc: 78, batteryRemainKwh: 28.1, evRangeKm: 198, soh: 99, mileage: 12500,
+      totalElecConsumption: 1620, voltage12v: 13.9, maxCellVoltage: 3.94, minCellVoltage: 3.9,
+      maxBatTemp: 22, minBatTemp: 18, tirePressFL: 255, tirePressFR: 255, tirePressRL: 253, tirePressRR: 254,
+      insulationKohm: 750, hvVoltage: 420, chargeBatteryVolt: 420,
+      chargeGunState: 1, bmsState: 0, chargingType: 0, chargerConnectState: 0, chargeConnectIndicator: 0,
+      bmsMaxChargeKw: 100, bmsMaxDischargeAllowKw: 200, bmsMaxDischargeKw: 180,
+      fuelPercent: 62, fuelRangeKm: 560, engineRpm: 0, fuelTotalL: 820.3,
+      mileageHevKm: 5200, mileageEvKm: 7300,
+    },
+  },
+};
+
+let appliedModel = null;
+
+/** Applies a preset: one bundle write + drive switch; EV profiles restore the sentinels. */
+function applyModel(key) {
+  const m = MODELS[key];
+  if (!m) return;
+  setBundle({ ...m.fields });
+  setDrive(m.drive);
+  appliedModel = key;
+  renderModels();
+}
+
+function renderModels() {
+  const box = $('models');
+  if (!box) return;
+  box.innerHTML = '';
+  for (const [key, m] of Object.entries(MODELS)) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML =
+      `<div class="row" style="justify-content:space-between"><strong>${m.name}</strong>` +
+      `<span class="val">${m.kind}</span></div>` +
+      `<div class="row" style="justify-content:space-between"><span class="val" style="color:var(--dim)">${m.desc}</span>` +
+      `<button class="act${appliedModel === key ? ' on' : ''}" data-model="${key}" onclick="applyModel('${key}')">Применить</button></div>`;
+    box.appendChild(card);
+  }
+}
+
+buildStaticWidgets();
+renderModels();
+connect();
+</script>
+</body>
+</html>
