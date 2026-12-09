@@ -113,7 +113,11 @@ class WidgetDataTextLayoutTest(private val language: String, private val fontSca
         // The hybrid energy row leads with the learned real range (663 km rounds to 660) and its parts,
         // not with the car's own fuel range (512) or the EV range estimate (~318).
         val parts = snapshot.context.getString(R.string.widget_range_parts, 41, 622)
-        val expected = listOf("54%", "74%", "660", parts, "22°", "25°")
+        // The parts line yields to the hero number, the vehicle readings and the service row when
+        // there is no room (enlarged text). At the normal font scale it must be shown.
+        val partsShown = snapshot.texts.any { it.value == parts }
+        if (fontScale == 1f) assertTrue("Parts line missing at normal text size", partsShown)
+        val expected = listOf("54%", "74%", "660", "22°", "25°") + listOfNotNull(parts.takeIf { partsShown })
         expected.forEach { assertReadable(snapshot.text(it), snapshot.widget) }
         listOf("512", "~318").forEach { car ->
             assertFalse("Hybrid widget still shows the car's range '$car'", snapshot.texts.any { it.value == car })
@@ -223,6 +227,8 @@ class WidgetDataTextLayoutTest(private val language: String, private val fontSca
                 assertFalse("Compose still has pending layout", root.hasPendingMeasureOrLayout)
                 val texts = descendants(root.semanticsOwner.unmergedRootSemanticsNode).mapNotNull { node ->
                     if (!node.config.contains(SemanticsProperties.Text)) return@mapNotNull null
+                    // The hybrid layout composes an unplaced measuring probe of the rows; only placed text is on screen.
+                    if (!node.layoutInfo.isPlaced) return@mapNotNull null
                     val results = mutableListOf<TextLayoutResult>()
                     assertTrue("No text layout action", node.config.contains(SemanticsActions.GetTextLayoutResult))
                     assertTrue("No rendered text layout", node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results) == true)

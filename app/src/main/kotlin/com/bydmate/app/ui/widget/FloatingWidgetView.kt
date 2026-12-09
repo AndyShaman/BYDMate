@@ -71,6 +71,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
@@ -81,6 +82,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -195,7 +197,7 @@ fun FloatingWidgetView(
             if (mode == WidgetPanelMode.VOICE) {
                 VoiceStatusPanel(voice)
             } else {
-                val rows: @Composable () -> Unit = {
+                val rows: @Composable (Boolean) -> Unit = { showParts ->
                     RowTrip(
                         sessionStartedAt = sessionStartedAt,
                         tripDistanceKm = tripDistanceKm,
@@ -220,7 +222,7 @@ fun FloatingWidgetView(
                     RowEnergy(
                         soc = soc, rangeKm = rangeKm, consumption = consumption, trend = effectiveTrend,
                         fuelRangeKm = if (showFuel) fuelRangeKm else null, showFuel = showFuel,
-                        rangeLines = rangeLines,
+                        rangeLines = rangeLines, showParts = showParts,
                     )
                     WidgetDivider()
                     RowService(insideTemp = insideTemp, batTemp = batTemp, voltage12v = voltage12v)
@@ -230,10 +232,10 @@ fun FloatingWidgetView(
                     val value = if (petrol?.litresPer100Km != null) petrol.petrolRateText(context)
                         else petrol.petrolLitresText(context)
                     val line = stringResource(R.string.widget_petrol_this_drive_value, value)
-                    HybridWidgetRows(line, rows)
+                    HybridWidgetRows(line, widgetPartsLine(rangeLines), rows)
                 } else {
                     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-                        rows()
+                        rows(true)
                     }
                 }
             }
@@ -241,17 +243,40 @@ fun FloatingWidgetView(
     }
 }
 
-/** Give the original rows priority, then place petrol only if its full label and value fit. */
+/** Secondary line under the hero range: the battery and petrol parts, or the last-known note. */
+internal fun widgetPartsLine(lines: WidgetRangeLines?): String? = when {
+    lines == null -> null
+    lines.parts == null -> if (lines.lastKnown) lines.lastKnownText else null
+    lines.lastKnown -> "${lines.lastKnownText} · ${lines.parts}"
+    else -> lines.parts
+}
+
+/** True when rows of these natural heights fit in [maxHeight] without clipping. */
+internal fun widgetRowsFit(rowHeights: List<Int>, maxHeight: Int): Boolean = rowHeights.sum() <= maxHeight
+
+/**
+ * Give the original rows priority. The range parts line goes first when the rows do not fit,
+ * then petrol is placed only if its full label and value fit.
+ */
 @Composable
-private fun HybridWidgetRows(petrolLine: String, rows: @Composable () -> Unit) {
+private fun HybridWidgetRows(petrolLine: String, partsLine: String?, rows: @Composable (Boolean) -> Unit) {
     val measurer = rememberTextMeasurer()
     val style = WidgetNumberStyle.copy(color = WidgetStyle.textPrimary, fontSize = 12.sp)
+    val partsStyle = WidgetNumberStyle.copy(fontSize = 12.sp)
     SubcomposeLayout(Modifier.fillMaxSize()) { constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
-        var spareHeight = constraints.maxHeight
-        val data = subcompose("vehicle", rows).map { row ->
-            row.measure(loose.copy(maxHeight = spareHeight)).also { spareHeight -= it.height }
-        }
+        // Probe the rows without the parts line, then add its height back. The probe is never placed
+        // and hidden from semantics; only the chosen variant is placed, so a dropped line is absent.
+        val probeHeight = subcompose("probe") {
+            Column(Modifier.clearAndSetSemantics {}) { rows(false) }
+        }.single().measure(Constraints(maxWidth = loose.maxWidth)).height
+        val partsHeight = partsLine?.let {
+            measurer.measure(it, style = partsStyle, softWrap = false, maxLines = 1).size.height
+        } ?: 0
+        val showParts = partsLine != null && widgetRowsFit(listOf(probeHeight, partsHeight), constraints.maxHeight)
+        val data = subcompose(if (showParts) "vehicle-full" else "vehicle-compact") { rows(showParts) }
+            .map { it.measure(loose) }
+        val spareHeight = constraints.maxHeight - data.sumOf { it.height }
         val lineSize = measurer.measure(petrolLine, style = style, softWrap = false, maxLines = 1).size
         val items = if (lineSize.width <= constraints.maxWidth && lineSize.height + 4.dp.roundToPx() <= spareHeight) {
             val line = subcompose("petrol") {
@@ -414,6 +439,7 @@ private fun RowEnergy(
     fuelRangeKm: Int? = null,
     showFuel: Boolean = false,
     rangeLines: WidgetRangeLines? = null,
+    showParts: Boolean = true,
 ) {
     val socStatus = widgetSocStatus(soc)
     val socColor = when {
@@ -421,7 +447,7 @@ private fun RowEnergy(
         else -> statusTextColor(socStatus)
     }
     if (rangeLines != null) {
-        HybridRowEnergy(soc, socStatus, socColor, rangeLines)
+        HybridRowEnergy(soc, socStatus, socColor, rangeLines, showParts)
         return
     }
     Row(
@@ -508,7 +534,13 @@ private fun RowEnergy(
  * parts under it. The car's fuel range and km per % are not shown here.
  */
 @Composable
-private fun HybridRowEnergy(soc: Int?, socStatus: Status, socColor: Color, lines: WidgetRangeLines) {
+private fun HybridRowEnergy(
+    soc: Int?,
+    socStatus: Status,
+    socColor: Color,
+    lines: WidgetRangeLines,
+    showParts: Boolean = true,
+) {
     val description = listOfNotNull(
         lines.headline, lines.band, lines.batteryLine, lines.petrolLine,
         lines.lastKnownText.takeIf { lines.lastKnown },
@@ -550,12 +582,8 @@ private fun HybridRowEnergy(soc: Int?, socStatus: Status, socColor: Color, lines
                     modifier = Modifier.padding(bottom = 3.dp),
                 )
             }
-            val partsLine = when {
-                lines.parts == null -> if (lines.lastKnown) lines.lastKnownText else null
-                lines.lastKnown -> "${lines.lastKnownText} · ${lines.parts}"
-                else -> lines.parts
-            }
-            if (partsLine != null) {
+            val partsLine = widgetPartsLine(lines)
+            if (showParts && partsLine != null) {
                 Text(
                     text = partsLine,
                     fontSize = 12.sp,
