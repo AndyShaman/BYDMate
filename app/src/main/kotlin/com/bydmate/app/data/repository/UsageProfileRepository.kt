@@ -93,6 +93,7 @@ class UsageProfileRepository @Inject constructor(private val db: AppDatabase) {
         check(get() == expectedProfile) { "Vehicle profile changed before confirmation" }
         db.drivingUsageWindowDao().deleteAll()
         dao.set(SettingEntity(key, ""))
+        dao.set(SettingEntity("real_range_rates_v1", ""))
     }
 
     private fun encode(p: UsageProfile): String = JSONObject().apply {
