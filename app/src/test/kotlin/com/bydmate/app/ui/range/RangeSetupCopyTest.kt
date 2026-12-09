@@ -14,7 +14,14 @@ class RangeSetupCopyTest {
         assertNull(engineStartGainKm(20, 0.82))
         assertNull(engineStartGainKm(15, 0.82))
         assertEquals(8, engineStartGainKm(30, 0.82))
-        assertEquals(10, engineStartGainKm(25, 1.0))
+        assertEquals(5, engineStartGainKm(25, 1.0))
+        assertEquals(34, engineStartGainKm(50, 1.14))
+    }
+
+    @Test
+    fun `km per percent spreads the full battery estimate over the usable part`() {
+        assertEquals(80.0 / 70.0, setupKmPerPercent(80.0, 30)!!, 1e-9)
+        assertNull(setupKmPerPercent(80.0, 100))
     }
 
     @Test

@@ -71,11 +71,16 @@ private val MIN_TOUCH = 48.dp
  * `round(10 × kmPerPercent)`. Null (hint hidden) when the engine start level is not above 20%
  * or the rate is unusable.
  */
+/** Extra battery km if the engine started at 20% instead of [engineStart]; null at 20% or below. */
 internal fun engineStartGainKm(engineStart: Int, kmPerPercent: Double): Int? {
     if (engineStart <= 20) return null
     if (!kmPerPercent.isFinite() || kmPerPercent <= 0.0) return null
-    return (10 * kmPerPercent).roundToInt()
+    return ((engineStart - 20) * kmPerPercent).roundToInt()
 }
+
+/** Km per 1% battery from the user's full-battery estimate, which covers 100% down to the engine start level. */
+internal fun setupKmPerPercent(fullBatteryKm: Double, engineStart: Int): Double? =
+    if (engineStart >= 100) null else fullBatteryKm / (100 - engineStart)
 
 private fun formatLitres(v: Double): String =
     if (v == v.roundToInt().toDouble()) v.roundToInt().toString() else "%.1f".format(v)
@@ -92,7 +97,7 @@ fun RangeSetupFormContent(
 ) {
     val v = state.values
     // The seed battery estimate is the only per-percent rate the form knows before anything is learned.
-    val gain = engineStartGainKm(v.engineStartPercent, v.fullBatteryKm / 100.0)
+    val gain = setupKmPerPercent(v.fullBatteryKm, v.engineStartPercent)?.let { engineStartGainKm(v.engineStartPercent, it) }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(mockPx(RedesignPx.GAP))) {
         Column {
             StepperRow(
