@@ -9,6 +9,7 @@ import org.junit.Test
 class RealRangeTripSeedTest {
     private fun base() = RealRangeRates.initial("p", RealRangeEstimates(80.0, 800.0), 30, 83.0, 3, 0L)
 
+    @Suppress("LongParameterList") // test factory: every override is optional
     private fun trip(
         start: Long = 1_000L, km: Double? = 50.0, hev: Double? = 0.0, socStart: Int? = 80, socEnd: Int? = 60,
         fuel: Double? = null, temp: Int? = 5,

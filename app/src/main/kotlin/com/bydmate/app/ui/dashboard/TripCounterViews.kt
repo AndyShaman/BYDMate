@@ -36,7 +36,14 @@ import com.bydmate.app.data.trips.TripAutoResetMode
 import com.bydmate.app.data.trips.TripCounterUi
 import com.bydmate.app.ui.components.AppAlertDialog
 import com.bydmate.app.ui.components.CardDetailDialog
-import com.bydmate.app.ui.theme.*
+import com.bydmate.app.ui.theme.AccentGreen
+import com.bydmate.app.ui.theme.CardBorder
+import com.bydmate.app.ui.theme.CardSurface
+import com.bydmate.app.ui.theme.CardSurfaceElevated
+import com.bydmate.app.ui.theme.NavyDark
+import com.bydmate.app.ui.theme.TextMuted
+import com.bydmate.app.ui.theme.TextPrimary
+import com.bydmate.app.ui.theme.TextSecondary
 
 @OptIn(ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable

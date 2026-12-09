@@ -47,14 +47,7 @@ class RangeSetupRepository(
 
     private val settings = db.settingsDao()
 
-    private fun caseOf(p: UsageProfile?): ProfileCase = when {
-        p == null -> ProfileCase.NONE
-        p.installationId != installation() -> ProfileCase.OTHER_INSTALLATION
-        !p.confirmed -> ProfileCase.UNCONFIRMED_HERE
-        else -> ProfileCase.CONFIRMED_HERE
-    }
-
-    suspend fun profileCase(): ProfileCase = caseOf(profiles.get())
+    suspend fun profileCase(): ProfileCase = profileCaseOf(profiles.get(), installation())
 
     suspend fun currentValues(): RangeSetupValues {
         val p = profiles.get()
@@ -80,22 +73,22 @@ class RangeSetupRepository(
         db.withTransaction {
             val existing = profiles.get()
             val install = installation()
-            val case = caseOf(existing)
+            val case = profileCaseOf(existing, installation())
             var differentCar = false
             val profile: UsageProfile = when (case) {
-                ProfileCase.NONE -> createNew(install, values)
-                ProfileCase.UNCONFIRMED_HERE -> confirmExisting(install, existing!!, values)
+                ProfileCase.NONE -> profiles.createNew(install, values)
+                ProfileCase.UNCONFIRMED_HERE -> profiles.confirmExisting(install, existing!!, values)
                 ProfileCase.OTHER_INSTALLATION -> {
                     requireNotNull(sameCar) { "Answer whether this is the same car" }
                     if (sameCar) {
                         val oldRates = rates.get()
-                        val p = confirmExisting(install, existing!!, values)
+                        val p = profiles.confirmExisting(install, existing!!, values)
                         if (oldRates?.profileId == existing.id) rates.update { it?.copy(profileId = p.id) }
                         p
                     } else {
                         profiles.confirmNewVehicle(existing)
                         differentCar = true
-                        createNew(install, values)
+                        profiles.createNew(install, values)
                     }
                 }
                 ProfileCase.CONFIRMED_HERE -> {
@@ -113,12 +106,13 @@ class RangeSetupRepository(
             writeRates(profile, values)
             if (settings.get(SEED_KEY).isNullOrBlank()) {
                 if (differentCar) {
-                    writeMarker(SeedSummary(now(), 0, 0, 0))
+                    settings.set(SettingEntity(SEED_KEY, seedMarkerJson(SeedSummary(now(), 0, 0, 0))))
                 } else {
                     val current = rates.getFor(profile.id)!!
                     val seeded = seedFromTrips(current, db.tripDao().getAllSnapshot(), values.engineStartPercent)
                     rates.update { seeded.rates.copy(learningSinceMs = seeded.earliestTripMs ?: now()) }
-                    writeMarker(SeedSummary(now(), seeded.electricTrips, seeded.petrolTrips, seeded.skippedTrips))
+                    val summary = SeedSummary(now(), seeded.electricTrips, seeded.petrolTrips, seeded.skippedTrips)
+                    settings.set(SettingEntity(SEED_KEY, seedMarkerJson(summary)))
                 }
             }
         }
@@ -145,38 +139,14 @@ class RangeSetupRepository(
 
     fun observePromptNeeded(): Flow<Boolean> =
         combine(profiles.observe(), rates.observe(), settings.observe(DISMISSED_KEY)) { p, row, dismissed ->
-            val done = caseOf(p) == ProfileCase.CONFIRMED_HERE && row != null && row.profileId == p?.id
+            val done = profileCaseOf(p, installation()) == ProfileCase.CONFIRMED_HERE && row != null && row.profileId == p?.id
             !done && dismissed != "1"
         }
 
     fun observeSetupDone(): Flow<Boolean> =
         combine(profiles.observe(), rates.observe()) { p, row ->
-            caseOf(p) == ProfileCase.CONFIRMED_HERE && row != null && row.profileId == p?.id
+            profileCaseOf(p, installation()) == ProfileCase.CONFIRMED_HERE && row != null && row.profileId == p?.id
         }
-
-    private suspend fun createNew(install: String, v: RangeSetupValues): UsageProfile {
-        val first = UsageProfile(
-            UUID.randomUUID().toString(), install, 1, true, v.engineStartPercent, v.tankLitres,
-            RealRangePolicy.DEFAULT_PETROL_RESERVE_PERCENT, null, null, null, UsageConditions.AUTO,
-        )
-        profiles.save(first)
-        val second = first.copy(revision = 2, gaugeEligibility = FuelGaugeEligibility.APPROXIMATE)
-        profiles.save(second, acceptApproximateGauge = true)
-        return second
-    }
-
-    private suspend fun confirmExisting(install: String, existing: UsageProfile, v: RangeSetupValues): UsageProfile {
-        val p = profiles.confirmSameVehicle(install, existing, existing.id)
-        val next = p.copy(
-            revision = p.revision + 1,
-            batteryReservePercent = v.engineStartPercent,
-            usableTankLiters = v.tankLitres,
-            petrolReservePercent = p.petrolReservePercent ?: RealRangePolicy.DEFAULT_PETROL_RESERVE_PERCENT,
-            gaugeEligibility = FuelGaugeEligibility.APPROXIMATE,
-        )
-        profiles.save(next, acceptApproximateGauge = true)
-        return next
-    }
 
     /** Create the rates row for [p], or store the new estimates; sources with no learning follow them. */
     private suspend fun writeRates(p: UsageProfile, v: RangeSetupValues) {
@@ -200,15 +170,44 @@ class RangeSetupRepository(
         }
     }
 
-    private suspend fun writeMarker(s: SeedSummary) {
-        val json = JSONObject()
-            .put("atMs", s.atMs).put("electricTrips", s.electricTrips)
-            .put("petrolTrips", s.petrolTrips).put("skippedTrips", s.skippedTrips)
-        settings.set(SettingEntity(SEED_KEY, json.toString()))
-    }
-
     private companion object {
         const val SEED_KEY = "real_range_trip_seed_v1"
         const val DISMISSED_KEY = "real_range_setup_dismissed"
     }
 }
+
+private fun profileCaseOf(p: UsageProfile?, installation: String): ProfileCase = when {
+    p == null -> ProfileCase.NONE
+    p.installationId != installation -> ProfileCase.OTHER_INSTALLATION
+    !p.confirmed -> ProfileCase.UNCONFIRMED_HERE
+    else -> ProfileCase.CONFIRMED_HERE
+}
+
+private suspend fun UsageProfileRepository.createNew(install: String, v: RangeSetupValues): UsageProfile {
+    val first = UsageProfile(
+        UUID.randomUUID().toString(), install, 1, true, v.engineStartPercent, v.tankLitres,
+        RealRangePolicy.DEFAULT_PETROL_RESERVE_PERCENT, null, null, null, UsageConditions.AUTO,
+    )
+    save(first)
+    val second = first.copy(revision = 2, gaugeEligibility = FuelGaugeEligibility.APPROXIMATE)
+    save(second, acceptApproximateGauge = true)
+    return second
+}
+
+private suspend fun UsageProfileRepository.confirmExisting(install: String, existing: UsageProfile, v: RangeSetupValues): UsageProfile {
+    val p = confirmSameVehicle(install, existing, existing.id)
+    val next = p.copy(
+        revision = p.revision + 1,
+        batteryReservePercent = v.engineStartPercent,
+        usableTankLiters = v.tankLitres,
+        petrolReservePercent = p.petrolReservePercent ?: RealRangePolicy.DEFAULT_PETROL_RESERVE_PERCENT,
+        gaugeEligibility = FuelGaugeEligibility.APPROXIMATE,
+    )
+    save(next, acceptApproximateGauge = true)
+    return next
+}
+
+private fun seedMarkerJson(s: SeedSummary): String = JSONObject()
+    .put("atMs", s.atMs).put("electricTrips", s.electricTrips)
+    .put("petrolTrips", s.petrolTrips).put("skippedTrips", s.skippedTrips)
+    .toString()

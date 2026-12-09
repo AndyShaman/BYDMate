@@ -36,7 +36,7 @@ object RealRangeLearner {
     }
 
     fun qualifies(w: DrivingUsageWindow): Boolean {
-        if (w.socStart !in 0..100 || w.socEnd !in 0..100 || w.minSoc !in 0..100 || w.maxSoc !in 0..100) return false
+        if (listOf(w.socStart, w.socEnd, w.minSoc, w.maxSoc).any { it !in 0..100 }) return false
         if (w.minSoc > min(w.socStart, w.socEnd) || w.maxSoc < max(w.socStart, w.socEnd)) return false
         if (!w.distanceKm.isFinite() || w.distanceKm <= 0) return false
         return when (w.source) {

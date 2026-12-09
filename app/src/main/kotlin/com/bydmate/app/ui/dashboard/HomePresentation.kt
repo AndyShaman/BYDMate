@@ -2,6 +2,7 @@ package com.bydmate.app.ui.dashboard
 
 import android.content.Context
 import com.bydmate.app.R
+import com.bydmate.app.data.local.entity.TripEntity
 import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.domain.usage.RealRange
 import com.bydmate.app.domain.usage.RealRangeCalculator
@@ -46,9 +47,8 @@ fun homeHero(context: Context, state: DashboardUiState, nowMs: Long): HomeHero {
     val combined = range.combinedKm
     val electric = range.electric
     val petrol = range.petrol
-    if (range.status == RealRangeStatus.WAITING || combined == null || electric == null || petrol == null) {
-        return waitingHero(context)
-    }
+    if (range.status == RealRangeStatus.WAITING) return waitingHero(context)
+    if (combined == null || electric == null || petrol == null) return waitingHero(context)
     val live = range.status == RealRangeStatus.LIVE
     return HomeHero(
         heroText = context.getString(R.string.home_hero_km, RealRangeCalculator.roundCombined(combined)),
@@ -136,7 +136,15 @@ private fun temperatureText(context: Context, state: DashboardUiState, range: Re
 fun homeDrive(context: Context, state: DashboardUiState, nowMs: Long): HomeDrive {
     val hybrid = state.vehicleKind == VehicleKind.HYBRID
     val startedAt = state.sessionStartedAt
-    if (startedAt != null) {
+    if (startedAt != null) return DriveBlock.thisDrive(context, state, startedAt, nowMs, hybrid)
+    val trip = state.lastTrip
+    if (!hybrid || trip == null) return HomeDrive(HomeDriveKind.NONE, null, null, null, null, null, null)
+    return DriveBlock.lastDrive(context, trip)
+}
+
+/** The two shapes of the drive block. */
+private object DriveBlock {
+    fun thisDrive(context: Context, state: DashboardUiState, startedAt: Long, nowMs: Long, hybrid: Boolean): HomeDrive {
         val distance = state.tripDistanceKm
         val distanceText = distance?.let { context.getString(R.string.home_drive_km, it.roundToInt()) }
         val duration = durationText(context, startedAt, nowMs)
@@ -160,27 +168,28 @@ fun homeDrive(context: Context, state: DashboardUiState, nowMs: Long): HomeDrive
             battery?.let { context.getString(R.string.home_drive_km, it.roundToInt()) }, petrolText, null,
         )
     }
-    val trip = state.lastTrip
-    if (!hybrid || trip == null) return HomeDrive(HomeDriveKind.NONE, null, null, null, null, null, null)
-    val socDrop = if (trip.socStart != null && trip.socEnd != null) trip.socStart - trip.socEnd else null
-    val km = trip.distanceKm ?: 0.0
-    val batteryKm = (km - (trip.hevKm ?: 0.0)).coerceAtLeast(0.0).roundToInt()
-    return HomeDrive(
-        HomeDriveKind.LAST_DRIVE, context.getString(R.string.home_drive_last),
-        trip.distanceKm?.let { context.getString(R.string.home_drive_km, it.roundToInt()) }, null,
-        if (socDrop != null) context.getString(R.string.home_drive_km_percent, batteryKm, socDrop)
-        else context.getString(R.string.home_drive_km, batteryKm),
-        trip.hevKm?.let {
-            context.getString(
-                R.string.home_drive_km_litres, it.roundToInt(), String.format(Locale.US, "%.1f", trip.fuelLiters ?: 0.0),
-            )
-        },
-        null,
-    )
-}
 
-private fun durationText(context: Context, startedAt: Long, nowMs: Long): String {
-    val totalMin = ((nowMs - startedAt) / 60_000L).toInt().coerceAtLeast(0)
-    return if (totalMin >= 60) context.getString(R.string.home_drive_duration_hours, totalMin / 60, totalMin % 60)
-    else context.getString(R.string.home_drive_duration_minutes, totalMin)
+    fun lastDrive(context: Context, trip: TripEntity): HomeDrive {
+        val socDrop = if (trip.socStart != null && trip.socEnd != null) trip.socStart - trip.socEnd else null
+        val km = trip.distanceKm ?: 0.0
+        val batteryKm = (km - (trip.hevKm ?: 0.0)).coerceAtLeast(0.0).roundToInt()
+        return HomeDrive(
+            HomeDriveKind.LAST_DRIVE, context.getString(R.string.home_drive_last),
+            trip.distanceKm?.let { context.getString(R.string.home_drive_km, it.roundToInt()) }, null,
+            if (socDrop != null) context.getString(R.string.home_drive_km_percent, batteryKm, socDrop)
+            else context.getString(R.string.home_drive_km, batteryKm),
+            trip.hevKm?.let {
+                context.getString(
+                    R.string.home_drive_km_litres, it.roundToInt(), String.format(Locale.US, "%.1f", trip.fuelLiters ?: 0.0),
+                )
+            },
+            null,
+        )
+    }
+
+    private fun durationText(context: Context, startedAt: Long, nowMs: Long): String {
+        val totalMin = ((nowMs - startedAt) / 60_000L).toInt().coerceAtLeast(0)
+        return if (totalMin >= 60) context.getString(R.string.home_drive_duration_hours, totalMin / 60, totalMin % 60)
+        else context.getString(R.string.home_drive_duration_minutes, totalMin)
+    }
 }

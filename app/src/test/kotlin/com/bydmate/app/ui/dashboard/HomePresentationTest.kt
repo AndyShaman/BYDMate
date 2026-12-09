@@ -23,6 +23,7 @@ class HomePresentationTest {
     private val ctx: Context get() = ApplicationProvider.getApplicationContext()
     private val now = 10_000_000_000L
 
+    @Suppress("LongParameterList") // test factory: every override is optional
     private fun part(
         km: Double, low: Double, high: Double, evidence: RealRangeEvidence = RealRangeEvidence.LEARNED,
         learnedKm: Double = 1240.0, rough: Boolean = false, carKm: Int? = null,

@@ -16,6 +16,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class DrivingUsageWindowQueriesTest {
+    @Suppress("LongParameterList") // test factory: every override is optional
     private fun window(id: String, profile: String = "p", drive: String = "d", source: String = "electric",
                        start: Long = 0, end: Long = 10, completed: Boolean = false) =
         DrivingUsageWindowEntity(id = id, profileId = profile, driveId = drive, source = source, startTs = start, endTs = end,

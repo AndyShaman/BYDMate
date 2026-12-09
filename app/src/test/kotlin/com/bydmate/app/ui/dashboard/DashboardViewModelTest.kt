@@ -172,42 +172,11 @@ class DashboardViewModelTest {
         override suspend fun getSince(since: Long): List<IdleDrainEntity> = emptyList()
     }
 
-    private class StubChargeDao : com.bydmate.app.data.local.dao.ChargeDao {
-        override suspend fun insert(charge: com.bydmate.app.data.local.entity.ChargeEntity): Long = 0L
-        override suspend fun update(charge: com.bydmate.app.data.local.entity.ChargeEntity) {}
-        override fun getAll(): Flow<List<com.bydmate.app.data.local.entity.ChargeEntity>> = flowOf(emptyList())
-        override suspend fun getById(id: Long): com.bydmate.app.data.local.entity.ChargeEntity? = null
-        override fun getByDateRange(from: Long, to: Long): Flow<List<com.bydmate.app.data.local.entity.ChargeEntity>> = flowOf(emptyList())
-        override suspend fun getPeriodSummary(from: Long, to: Long): com.bydmate.app.data.local.dao.ChargeSummary =
-            com.bydmate.app.data.local.dao.ChargeSummary(0, 0.0, 0.0)
-        override fun getLastCharge(): Flow<com.bydmate.app.data.local.entity.ChargeEntity?> = flowOf(null)
-        override suspend fun getLastSuspendedCharge(): com.bydmate.app.data.local.entity.ChargeEntity? = null
-        override suspend fun getStaleSessions(cutoffTs: Long): List<com.bydmate.app.data.local.entity.ChargeEntity> = emptyList()
-        override suspend fun getLastChargeSync(): com.bydmate.app.data.local.entity.ChargeEntity? = null
-        override suspend fun getRecentChargesWithBatteryData(): List<com.bydmate.app.data.local.entity.ChargeEntity> = emptyList()
-        override suspend fun getMaxLifetimeKwhAtFinish(): Double? = null
-        override suspend fun getAllAutoserviceCharges(): List<com.bydmate.app.data.local.entity.ChargeEntity> = emptyList()
-        override suspend fun hasLegacyCharges(): Boolean = false
-        override suspend fun deleteEmpty(): Int = 0
-        override suspend fun getCompletedSince(since: Long): List<com.bydmate.app.data.local.entity.ChargeEntity> = emptyList()
-        override suspend fun getInRangeAsc(from: Long, to: Long): List<com.bydmate.app.data.local.entity.ChargeEntity> = emptyList()
-        override suspend fun getCompletedForPricing(until: Long): List<com.bydmate.app.data.local.entity.ChargeEntity> = emptyList()
-        override suspend fun getWithMeterReading(): List<com.bydmate.app.data.local.entity.ChargeEntity> = emptyList()
-        override suspend fun deletePhantomAutoserviceRows(): Int = 0
-        override suspend fun delete(charge: com.bydmate.app.data.local.entity.ChargeEntity) {}
-    }
-
-    // Delegates to the fixed StubTripDao/StubChargeDao for everything except
-    // getAll(), which returns the trips/charges the test wants #93's average-SOC
+    // Delegates to the fixed StubTripDao for everything except
+    // getAll(), which returns the trips the test wants #93's average-SOC
     // computation to see.
     private class StubTripDaoWithTrips(private val trips: List<TripEntity>) : TripDao by StubTripDao() {
         override fun getAll(): Flow<List<TripEntity>> = flowOf(trips)
-    }
-
-    private class StubChargeDaoWithCharges(
-        private val charges: List<com.bydmate.app.data.local.entity.ChargeEntity>
-    ) : com.bydmate.app.data.local.dao.ChargeDao by StubChargeDao() {
-        override fun getAll(): Flow<List<com.bydmate.app.data.local.entity.ChargeEntity>> = flowOf(charges)
     }
 
     /** Overrides observeCounterStats to return a fixed stats value for counter tests. */
@@ -293,7 +262,6 @@ class DashboardViewModelTest {
     private fun buildViewModel(
         fakeAutoservice: VehicleApi,
         trips: List<TripEntity> = emptyList(),
-        charges: List<com.bydmate.app.data.local.entity.ChargeEntity> = emptyList(),
         settingsRepositoryOverride: SettingsRepository? = null,
         tripDaoOverride: TripDao? = null,
         vehicleKind: VehicleKind = VehicleKind.EV,
@@ -313,7 +281,6 @@ class DashboardViewModelTest {
         val tripRepo = TripRepository(tripDao, tripPointDao, mockk<TripTombstoneDao>(relaxed = true), mockk<AppDatabase>(relaxed = true))
 
         val idleDrainDao = StubIdleDrainDao()
-        val chargeDao = StubChargeDaoWithCharges(charges)
 
         val batteryHealthRepo = BatteryHealthRepository(StubBatterySnapshotDao())
         val batteryStateRepo = BatteryStateRepository(fakeAutoservice, batteryHealthRepo)

@@ -17,6 +17,7 @@ data class ScreenMetrics(val widthPx: Int, val heightPx: Int, val density: Float
  */
 internal object LearningDiagnostics {
 
+    @Suppress("LongParameterList") // one input per diagnostics line
     fun format(
         case: ProfileCase,
         profileRevision: Long?,

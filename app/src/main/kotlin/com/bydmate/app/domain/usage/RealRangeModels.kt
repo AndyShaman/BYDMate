@@ -82,6 +82,16 @@ data class RealRangeRates(
     companion object
 }
 
+/** What [seedFromTrips] learned from the stored trips. */
+data class SeedResult(
+    val rates: RealRangeRates,
+    val electricTrips: Int,
+    val petrolTrips: Int,
+    val skippedTrips: Int,
+    val earliestTripMs: Long?,
+)
+
+@Suppress("LongParameterList") // one flat input per Range setup answer
 fun RealRangeRates.Companion.initial(
     profileId: String,
     estimates: RealRangeEstimates,
@@ -128,7 +138,7 @@ object RealRangeRatesCodec {
             if (j.getInt("version") != 1) return null
             val fullBattery = j.getDouble("fullBatteryKm")
             val fullTank = j.getDouble("fullTankKm")
-            if (!fullBattery.isFinite() || fullBattery <= 0.0 || !fullTank.isFinite() || fullTank <= 0.0) return null
+            if (!fullBattery.isPositiveFinite() || !fullTank.isPositiveFinite()) return null
             val ids = j.getJSONArray("learnedWindowIds")
             val drives = j.getInt("learnedDrives")
             if (drives < 0) return null
@@ -163,8 +173,8 @@ object RealRangeRatesCodec {
         val km = j.getDouble("learnedKm")
         val windows = j.getInt("windows")
         val varianceWindows = j.getInt("varianceWindows")
-        if (!rate.isFinite() || rate <= 0.0) return null
-        if (!variance.isFinite() || variance < 0.0 || !km.isFinite() || km < 0.0) return null
+        if (!rate.isPositiveFinite()) return null
+        if (!variance.isNonNegativeFinite() || !km.isNonNegativeFinite()) return null
         if (windows < 0 || varianceWindows < 0) return null
         return LearnedRate(rate, variance, km, windows, varianceWindows)
     }
@@ -191,7 +201,7 @@ object RealRangeRatesCodec {
 
     private fun decodePart(j: JSONObject): LastKnownPart? {
         val km = j.getDouble("km"); val low = j.getDouble("lowKm"); val high = j.getDouble("highKm")
-        if (!km.isFinite() || !low.isFinite() || !high.isFinite() || km < 0.0 || low < 0.0 || high < 0.0) return null
+        if (listOf(km, low, high).any { !it.isNonNegativeFinite() }) return null
         return LastKnownPart(km, low, high, j.getBoolean("rough"))
     }
 
@@ -205,3 +215,7 @@ object RealRangeRatesCodec {
         return LastKnownRange(e, p, j.getLong("atWallMs"))
     }
 }
+
+private fun Double.isPositiveFinite(): Boolean = isFinite() && this > 0.0
+
+private fun Double.isNonNegativeFinite(): Boolean = isFinite() && this >= 0.0

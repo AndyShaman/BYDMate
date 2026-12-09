@@ -13,6 +13,7 @@ class RealRangeLearnerTest {
     private fun base(): RealRangeRates =
         RealRangeRates.initial("p", RealRangeEstimates(80.0, 800.0), 30, 83.0, 3, 0L)
 
+    @Suppress("LongParameterList") // test factory: every override is optional
     private fun electricWindow(
         id: String, km: Double = 10.0, socStart: Int = 80, socEnd: Int = 70, temp: Double? = 5.0,
         observedMs: Long = 600_000L, endMs: Long = 1_000L, profile: String = "p",
@@ -22,6 +23,7 @@ class RealRangeLearnerTest {
         socStart = socStart, socEnd = socEnd, fuelLitres = 0.0, minSoc = socEnd, maxSoc = socStart, profileId = profile,
     )
 
+    @Suppress("LongParameterList") // test factory: every override is optional
     private fun petrolWindow(
         id: String, km: Double = 30.0, litres: Double = 3.0, temp: Double? = 5.0, observedMs: Long = 1_800_000L,
         endMs: Long = 1_000L,

@@ -57,6 +57,7 @@ object RealRangeCalculator {
     }
 
     /** Range for [usable] units of fuel at [rate] units per km, with the spread from [rate]'s variance. */
+    @Suppress("LongParameterList") // flat values of one source, all used directly
     private fun part(
         usable: Double,
         rate: LearnedRate,
@@ -89,6 +90,7 @@ object RealRangeCalculator {
         )
     }
 
+    @Suppress("LongParameterList") // the fields of RealRange that are not derived from the two parts
     private fun combined(status: RealRangeStatus, e: RealRangePart, p: RealRangePart, band: TemperatureBand?, effect: Int?, at: Long?) =
         RealRange(
             status = status,

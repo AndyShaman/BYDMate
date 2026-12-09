@@ -20,6 +20,7 @@ class RealRangeCalculatorTest {
         nowMs = 0L,
     )
 
+    @Suppress("LongParameterList") // test factory: every override is optional
     private fun inputs(
         soc: Int? = 100,
         fuel: Int? = 100,

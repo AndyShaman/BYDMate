@@ -156,6 +156,22 @@ class AdaptiveUsageRepository(
     /** The newest live range not yet persisted as last known, with its wall time. */
     private var unsavedLive: Pair<RealRange, Long>? = null
 
+    private suspend fun loadCachedRates() {
+        cachedRates = try { rates?.get() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        lastPersistedRounded = cachedRates?.takeIf { it.profileId == profile?.id }?.lastKnown
+            ?.let { RealRangeCalculator.roundCombined(it.electric.km + it.petrol.km) }
+    }
+    private fun observeRates(activeRun: String): Job? = rates?.let { store ->
+        scope.launch {
+            store.observe().collect { value ->
+                mutex.withLock {
+                    if (run != activeRun || lifecycle == null) return@withLock
+                    cachedRates = value
+                    publish()
+                }
+            }
+        }
+    }
     suspend fun startRun() = mutex.withLock {
         check(lifecycle == null)
         try {
@@ -169,22 +185,10 @@ class AdaptiveUsageRepository(
             profile = profiles.get(); lifecycle = UsageDriveLifecycle(install)
             collector = UsageObservationCollector(watermark, run, profile?.id ?: "")
             realInputs = null; unsavedLive = null; lastPersistElapsed = null
-            cachedRates = try { rates?.get() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-            lastPersistedRounded = cachedRates?.takeIf { it.profileId == profile?.id }?.lastKnown
-                ?.let { RealRangeCalculator.roundCombined(it.electric.km + it.petrol.km) }
+            loadCachedRates()
             prune(); publish()
             val activeRun = run
-            ratesObserver = rates?.let { store ->
-                scope.launch {
-                    store.observe().collect { value ->
-                        mutex.withLock {
-                            if (run != activeRun || lifecycle == null) return@withLock
-                            cachedRates = value
-                            publish()
-                        }
-                    }
-                }
-            }
+            ratesObserver = observeRates(activeRun)
             observer = scope.launch {
                 profiles.observe().collect {
                     mutex.withLock {
@@ -506,8 +510,13 @@ class AdaptiveUsageRepository(
                 snapshot.observationRunId == frame.observationRunId
         }?.wallMs
         lastCompletedDrive = CompletedDrive(drive, finalCheckpoint.legId, endWallMs, observedEnd)
-        enqueue { db.withTransaction { if (!db.usageCheckpointDao().closeObservation(finalCheckpoint)) noteRejected(finalCheckpoint); UsageRoomReconciler(db).reconcileCheckpoint(finalCheckpoint.driveId, finalCheckpoint.legId, install); com.bydmate.app.data.usage.retryConfirmedGapsForLeg(db, finalCheckpoint, install); if (pid != null) db.drivingUsageWindowDao().markDriveCompleted(pid, drive); if (pid != null && rates != null) learnFromCompletedDrive(db, rates, pid, drive); if (gap != null) db.usageCoverageGapDao().insert(gap) } }
+        enqueue { db.withTransaction { if (!db.usageCheckpointDao().closeObservation(finalCheckpoint)) noteRejected(finalCheckpoint); UsageRoomReconciler(db).reconcileCheckpoint(finalCheckpoint.driveId, finalCheckpoint.legId, install); com.bydmate.app.data.usage.retryConfirmedGapsForLeg(db, finalCheckpoint, install); pid?.let { completeDrive(it, drive) }; if (gap != null) db.usageCoverageGapDao().insert(gap) } }
         publish()
+    }
+    /** Marks the drive's windows completed and learns the real-range rates from them. */
+    private suspend fun completeDrive(pid: String, drive: String) {
+        db.drivingUsageWindowDao().markDriveCompleted(pid, drive)
+        rates?.let { learnFromCompletedDrive(db, it, pid, drive) }
     }
     private fun finishGap(driveId: String, end: Long): UsageCoverageGapEntity? {
         val start = pendingGap?.takeIf { it.driveId == driveId && end >= it.start } ?: return null
@@ -589,31 +598,34 @@ class AdaptiveUsageRepository(
             onRange(result)
             val store = rates ?: return
             if (active == null || result.status != RealRangeStatus.LIVE) return
-            val atWall = wall()
-            unsavedLive = result to atWall
-            val rounded = RealRangeCalculator.roundCombined(checkNotNull(result.combinedKm))
-            val writeLastKnown = rounded != lastPersistedRounded &&
-                lastPersistElapsed.let { it == null || now - it >= 60_000L }
-            val inputs = realInputs
-            val evFull = inputs?.takeIf { it.soc == 100 }?.carEvKm?.takeIf { it != active.carFull.evFullKm }
-            val fuelFull = inputs?.takeIf { (it.fuelPercent ?: 0) >= RealRangePolicy.CAR_FUEL_FULL_MIN_PERCENT }?.carFuelKm
-                ?.takeIf { km -> active.carFull.fuelFullKm.let { it == null || km > it } }
-            if (!writeLastKnown && evFull == null && fuelFull == null) return
-            var written: RealRangeRates? = null
-            store.update { r ->
-                r?.takeIf { it.profileId == active.profileId }?.let { row ->
-                    var next = row
-                    if (writeLastKnown) next = next.copy(lastKnown = result.toLastKnown(atWall))
-                    if (evFull != null) next = next.copy(carFull = next.carFull.copy(evFullKm = evFull))
-                    if (fuelFull != null && next.carFull.fuelFullKm.let { it == null || fuelFull > it }) {
-                        next = next.copy(carFull = next.carFull.copy(fuelFullKm = fuelFull))
-                    }
-                    next
-                }.also { written = it } ?: r
-            }
-            written?.let { cachedRates = it }
-            if (writeLastKnown) { lastPersistedRounded = rounded; lastPersistElapsed = now; unsavedLive = null }
+            persistRange(store, active, result, now)
         } catch (e: CancellationException) { throw e } catch (_: Exception) { /* keep sampling; the next publish retries */ }
+    }
+    /** Stores the live range as last known (at most once a minute, on change) and new car full-range readings. */
+    private suspend fun persistRange(store: RealRangeRatesStore, active: RealRangeRates, result: RealRange, now: Long) {
+        val atWall = wall()
+        unsavedLive = result to atWall
+        val rounded = RealRangeCalculator.roundCombined(checkNotNull(result.combinedKm))
+        val writeLastKnown = rounded != lastPersistedRounded &&
+            lastPersistElapsed.let { it == null || now - it >= 60_000L }
+        val (evFull, fuelFull) = newCarFull(active)
+        if (!writeLastKnown && evFull == null && fuelFull == null) return
+        var written: RealRangeRates? = null
+        store.update { r ->
+            r?.takeIf { it.profileId == active.profileId }?.let { row ->
+                row.withRangeUpdates(if (writeLastKnown) result.toLastKnown(atWall) else null, evFull, fuelFull)
+            }.also { written = it } ?: r
+        }
+        written?.let { cachedRates = it }
+        if (writeLastKnown) { lastPersistedRounded = rounded; lastPersistElapsed = now; unsavedLive = null }
+    }
+    /** Car full-range readings worth storing: battery at 100 %, and a higher fuel range near a full tank. */
+    private fun newCarFull(active: RealRangeRates): Pair<Int?, Int?> {
+        val inputs = realInputs ?: return null to null
+        val evFull = inputs.takeIf { it.soc == 100 }?.carEvKm?.takeIf { it != active.carFull.evFullKm }
+        val fuelFull = inputs.takeIf { (it.fuelPercent ?: 0) >= RealRangePolicy.CAR_FUEL_FULL_MIN_PERCENT }?.carFuelKm
+            ?.takeIf { km -> active.carFull.fuelFullKm.let { it == null || km > it } }
+        return evFull to fuelFull
     }
     /** Service stop: keep the newest live range so the next start shows it as last known. */
     private suspend fun persistUnsavedLive() {
@@ -625,6 +637,16 @@ class AdaptiveUsageRepository(
             unsavedLive = null
         } catch (e: CancellationException) { throw e } catch (_: Exception) { }
     }
+}
+
+private fun RealRangeRates.withRangeUpdates(lastKnown: LastKnownRange?, evFull: Int?, fuelFull: Int?): RealRangeRates {
+    var next = this
+    if (lastKnown != null) next = next.copy(lastKnown = lastKnown)
+    if (evFull != null) next = next.copy(carFull = next.carFull.copy(evFullKm = evFull))
+    if (fuelFull != null && next.carFull.fuelFullKm.let { it == null || fuelFull > it }) {
+        next = next.copy(carFull = next.carFull.copy(fuelFullKm = fuelFull))
+    }
+    return next
 }
 
 private fun safeRejectionCounts(raw: String): Map<String, Int> {
