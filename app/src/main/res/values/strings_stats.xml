@@ -11,7 +11,7 @@
     <string name="stats_cvr_battery">Battery</string>
     <string name="stats_cvr_petrol">Petrol</string>
     <string name="stats_cvr_percent">%1$d%%</string>
-    <string name="stats_cvr_of_car"> of what the car shows</string>
+    <string name="stats_cvr_of_car">" of what the car shows"</string>
     <string name="stats_cvr_battery_detail">Full battery: car says %1$s km, you get about %2$s km.</string>
     <string name="stats_cvr_petrol_detail">Full tank: car says %1$s km, you get about %2$s km.</string>
 

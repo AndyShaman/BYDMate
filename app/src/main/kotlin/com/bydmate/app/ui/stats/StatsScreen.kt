@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -75,14 +76,22 @@ import java.text.NumberFormat
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-// Stats.dc.html colours that have no token in Color.kt. Muted bars are the source colour at 47 % over CardSurface.
+// Stats.dc.html colours that have no token in Color.kt.
 private val SelectedSegment = Color(0xFF3A3E44)
 private val CarLineColor = Color(0xFF6B7078)
-private val BatteryBarMuted = Color(0xFF4E6E62)
-private val PetrolBarMuted = Color(0xFF875730)
+/**
+ * Bars of the bands that are not current: the source colour at 58 % over CardSurface. That keeps them at
+ * least 3:1 against the card (graphics contrast; 3.69:1 battery, 3.27:1 petrol) and still about 2.2:1
+ * dimmer than the current-band bar.
+ */
+internal object StatsChartColors {
+    val batteryBarMuted = Color(0xFF598273)
+    val petrolBarMuted = Color(0xFF9F6333)
+}
 
 private const val PLOT_PX = 288
 private const val BARS_PX = 240
+private const val CAR_LABEL_GAP_PX = 16
 private const val PIXELS_PER_LINE_UNIT = 1.3f
 private const val MAX_PERCENT = 100.0
 
@@ -310,7 +319,7 @@ private fun TemperatureCard(rates: RealRangeRates, setup: RangeSetup, currentBan
     val bars = remember(rates, setup, source, currentBand) { bandBars(rates, setup, source, currentBand) }
     val car = if (source == RangeSource.BATTERY) rates.carFull.evFullKm else rates.carFull.fuelFullKm
     val color = if (source == RangeSource.BATTERY) AccentGreen else AccentOrange
-    val muted = if (source == RangeSource.BATTERY) BatteryBarMuted else PetrolBarMuted
+    val muted = if (source == RangeSource.BATTERY) StatsChartColors.batteryBarMuted else StatsChartColors.petrolBarMuted
     StatsCard(modifier) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             CardTitle(
@@ -342,67 +351,87 @@ private fun TemperatureChart(bars: List<BandBar>, carKm: Int?, source: RangeSour
     val maxKm = max(carKm?.toDouble() ?: 0.0, bars.mapNotNull { if (it.notEnough) null else it.fullKm }.maxOrNull() ?: 0.0)
     val perKm: Dp = if (maxKm > 0.0) mockPx(BARS_PX) / maxKm.toFloat() else 0.dp
     val description = chartDescription(bars, carKm, source)
-    Column(
-        Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = description; role = Role.Image },
-        verticalArrangement = Arrangement.spacedBy(mockPx(16)),
-    ) {
-        Box(Modifier.fillMaxWidth().height(mockPx(PLOT_PX))) {
-            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.Bottom) {
-                bars.forEach { bar ->
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(mockPx(8))) {
-                        val km = bar.fullKm
-                        if (bar.notEnough || km == null) {
-                            StatText(
-                                stringResource(R.string.stats_band_not_enough), RedesignPx.TEXT_MIN, TextMuted,
-                                textAlign = TextAlign.Center,
-                            )
-                        } else {
-                            val valueText = formatKm(km)
-                            StatText(
-                                if (bar.isCurrent) stringResource(R.string.stats_bar_now, valueText) else valueText,
-                                RedesignPx.LABEL, if (bar.isCurrent) color else TextPrimary, FontWeight.SemiBold,
-                                textAlign = TextAlign.Center,
-                            )
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(perKm * km.toFloat())
-                                    .clip(RoundedCornerShape(topStart = mockPx(12), topEnd = mockPx(12), bottomStart = mockPx(4), bottomEnd = mockPx(4)))
-                                    .background(if (bar.isCurrent) color else muted),
-                            )
-                        }
-                    }
+    val lineY = if (carKm != null && maxKm > 0.0) perKm * carKm.toFloat() else null
+    Row(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = description; role = Role.Image }) {
+        // The car label sits in its own column left of the bars, centred on the dashed line, so it can never
+        // cover a bar's value label whatever the bar heights are.
+        if (carKm != null && lineY != null) {
+            CarLineLabel(
+                stringResource(R.string.stats_car_line, formatKm(carKm.toDouble())), lineY,
+                Modifier.height(mockPx(PLOT_PX)).padding(end = mockPx(CAR_LABEL_GAP_PX)),
+            )
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(mockPx(16))) {
+            Box(Modifier.fillMaxWidth().height(mockPx(PLOT_PX))) {
+                // The car line goes behind the bars and their value labels, so it never strikes through a value.
+                if (lineY != null) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .offset(y = -lineY)
+                            .height(mockPx(2))
+                            .drawBehind {
+                                drawLine(
+                                    CarLineColor, Offset(0f, size.height / 2), Offset(size.width, size.height / 2),
+                                    strokeWidth = size.height, pathEffect = PathEffect.dashPathEffect(floatArrayOf(size.height * 4, size.height * 3)),
+                                )
+                            },
+                    )
+                }
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.Bottom) {
+                    bars.forEach { bar -> BandBarColumn(bar, perKm, color, muted, Modifier.weight(1f)) }
                 }
             }
-            if (carKm != null && maxKm > 0.0) {
-                val lineY = perKm * carKm.toFloat()
-                Box(
-                    Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .offset(y = -lineY)
-                        .height(mockPx(2))
-                        .drawBehind {
-                            drawLine(
-                                CarLineColor, Offset(0f, size.height / 2), Offset(size.width, size.height / 2),
-                                strokeWidth = size.height, pathEffect = PathEffect.dashPathEffect(floatArrayOf(size.height * 4, size.height * 3)),
-                            )
-                        },
-                )
-                StatText(
-                    stringResource(R.string.stats_car_line, formatKm(carKm.toDouble())), RedesignPx.TEXT_MIN, TextSecondary,
-                    modifier = Modifier.align(Alignment.BottomEnd).offset(y = -(lineY + mockPx(8))),
-                )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                bars.forEach { bar ->
+                    StatText(
+                        bandLabel(bar.band), RedesignPx.TEXT_MIN, if (bar.isCurrent) TextPrimary else TextSecondary,
+                        modifier = Modifier.weight(1f), textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-            bars.forEach { bar ->
-                StatText(
-                    bandLabel(bar.band), RedesignPx.TEXT_MIN, if (bar.isCurrent) TextPrimary else TextSecondary,
-                    modifier = Modifier.weight(1f), textAlign = TextAlign.Center,
-                )
-            }
+    }
+}
+
+@Composable
+private fun BandBarColumn(bar: BandBar, perKm: Dp, color: Color, muted: Color, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(mockPx(8))) {
+        val km = bar.fullKm
+        if (bar.notEnough || km == null) {
+            StatText(
+                stringResource(R.string.stats_band_not_enough), RedesignPx.TEXT_MIN, TextMuted,
+                textAlign = TextAlign.Center,
+            )
+        } else {
+            val valueText = formatKm(km)
+            StatText(
+                if (bar.isCurrent) stringResource(R.string.stats_bar_now, valueText) else valueText,
+                RedesignPx.LABEL, if (bar.isCurrent) color else TextPrimary, FontWeight.SemiBold,
+                modifier = Modifier.background(CardSurface).padding(horizontal = mockPx(RedesignPx.GRID)),
+                textAlign = TextAlign.Center,
+            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(perKm * km.toFloat())
+                    .clip(RoundedCornerShape(topStart = mockPx(12), topEnd = mockPx(12), bottomStart = mockPx(4), bottomEnd = mockPx(4)))
+                    .background(if (bar.isCurrent) color else muted),
+            )
         }
+    }
+}
+
+/** The car's figure, vertically centred on the dashed line [lineY] above the plot bottom, kept inside the plot. */
+@Composable
+private fun CarLineLabel(text: String, lineY: Dp, modifier: Modifier) {
+    Layout(content = { StatText(text, RedesignPx.TEXT_MIN, TextSecondary) }, modifier = modifier) { measurables, constraints ->
+        val label = measurables.single().measure(constraints.copy(minWidth = 0, minHeight = 0))
+        // Intrinsic-size queries from the card row arrive with an unbounded height.
+        val height = if (constraints.hasBoundedHeight) constraints.maxHeight else label.height
+        val top = height - lineY.roundToPx() - label.height / 2
+        layout(label.width, height) { label.place(0, top.coerceIn(0, max(0, height - label.height))) }
     }
 }
 
