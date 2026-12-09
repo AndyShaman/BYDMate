@@ -9,9 +9,18 @@ Full releases with APKs: <https://github.com/AndyShaman/BYDMate/releases>.
 ## [Unreleased]
 
 ### Added
+- Real range for plug-in hybrids on Home, Stats, the floating widget and the service notification. BYDMate learns how far your car really goes per 1% battery and per litre, for each outside-temperature band, and shows a likely range next to the car's own figure. It starts from your estimates (80 km per battery, 800 km per tank by default), is seeded once from your past trips, and replaces the estimates as you drive.
+- Range setup in Settings: engine start level, tank size and your two estimates, plus "Learned so far", "Reset learning" and a copyable learning diagnostics block. Home asks for it once on first launch.
+- New Home built around the real range, a new Stats tab (car vs reality, range by temperature, period summary, links to Drives, Charges and Trip A/B) and a left navigation rail: Home, Stats, Automate, Settings.
+- Automate → Templates: a gallery of ready rules with Add and Turn on, and a new Warm start template (driver seat heat and steering-wheel heat at car start when the cabin is below 6 °C).
 - BYD cloud while parked: a new switch under “Chmura BYD przez Wi-Fi” keeps the head unit's Wi-Fi on after the car is locked, so the BYD phone app keeps seeing the parked car. It sets BYD's `byd_off_wifi_switch` and returns the car's own value when switched off. Off by default; uses a little 12 V battery power.
 - BYD cloud over Wi-Fi now checks the cloud link every 5 minutes and restarts it if it dropped. While the server keeps refusing the car, the wait doubles up to 60 minutes.
 - Experimental Waze HUD feed, off by default: distance and street from the active Waze window, without an arrow. Unchanged readings expire after 10 seconds. Replay-tested on one Polish, metric route; physical-car behavior remains unverified.
+
+### Changed
+- New installs no longer get the starter templates added as disabled rules; add them from Automate → Templates. Existing rules are untouched.
+- The Insight card and the recent-trips list left Home. Trips are under Stats; battery details stay in the Tech panel (Home → Car details).
+- Voice answers, Telegram reports, the AI agent and automation range triggers still use the car's own range.
 
 ### Fixed
 - Tailscale for the OpenClaw assistant: the connect request now also reaches a Tailscale app that the head unit force-stopped (Android dropped it silently before), and while the assistant keeps failing to connect, BYDMate asks Tailscale to connect again at most every 5 minutes instead of only at service start, screen wake or a new network.

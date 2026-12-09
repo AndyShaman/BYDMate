@@ -41,3 +41,20 @@ Include changed temperatures, idling, stale or missing signals, and new readings
 ## Release evidence
 
 Record local test commands and their actual output in the temporary implementation plan. Record the final APK version, signature type and checksum at delivery. A built APK alone does not pass the actual-car gate. Installation, vehicle observations and held-out accuracy checks remain separate, pending work.
+
+## Real range (2026-12-08 design)
+
+Design: `docs/designs/2026-12-08-real-range-redesign.md`. Local tests prove software behaviour only. No learning window has been stored on the car yet. Record each result with date, app version and what was seen; keep failures visible. If windows stay at 0, learning is not proven: report it, do not adjust thresholds.
+
+| Check | Required evidence | Status |
+| --- | --- | --- |
+| Range setup | First launch shows the setup sheet; Save with 30%, 83 L, 80 km, 800 km succeeds (or "Same car?" appears for restored data) | Not supplied |
+| Diagnostics | `profile: CONFIRMED_HERE`; `seed:` counts plausible against the trip list; `screen:` line recorded | Not supplied |
+| Seeded rates | Battery near 1.0–1.14 km per 1%, petrol near 10 L/100 km | Not supplied |
+| Live electric learning | After a 5+ km city drive on battery: electric windows `completed` > 0 and `learned window ids` > 0 | Not supplied |
+| Live petrol learning | After 20+ km of charge-sustaining petrol driving: petrol windows > 0 | Not supplied |
+| Home | A number at the start of every drive; battery and petrol lines show their own evidence; car figures small; Car details opens the Tech panel | Not supplied |
+| Widget and notification | Same rounded real range as Home (the only check of the notification wiring) | Not supplied |
+| Unchanged consumers | Voice range answer and a Telegram report still give the car's number | Not supplied |
+| Warm start | Cabin below 6 °C at car start: driver seat heat 3 and wheel heat turn on within 30 s, once; if not, record whether the process survived overnight | Not supplied |
+| Stats car vs reality | Battery part after a full charge (SoC 100%); petrol part after a near-full tank (≥ 97%) | Not supplied |
