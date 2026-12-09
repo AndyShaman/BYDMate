@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <string name="stats_title">Stats</string>
+    <string name="stats_period_group">Period</string>
+    <string name="stats_period_week">Week</string>
+    <string name="stats_period_month">Month</string>
+    <string name="stats_period_year">Year</string>
+    <string name="stats_period_all">All</string>
+
+    <string name="stats_cvr_title">Car vs reality</string>
+    <string name="stats_cvr_battery">Battery</string>
+    <string name="stats_cvr_petrol">Petrol</string>
+    <string name="stats_cvr_percent">%1$d%%</string>
+    <string name="stats_cvr_of_car"> of what the car shows</string>
+    <string name="stats_cvr_battery_detail">Full battery: car says %1$s km, you get about %2$s km.</string>
+    <string name="stats_cvr_petrol_detail">Full tank: car says %1$s km, you get about %2$s km.</string>
+
+    <string name="stats_temp_title_battery">Full battery by temperature</string>
+    <string name="stats_temp_title_petrol">Full tank by temperature</string>
+    <string name="stats_energy_group">Energy</string>
+    <string name="stats_car_line">Car: %1$s km</string>
+    <string name="stats_bar_now">%1$s · now</string>
+    <string name="stats_band_not_enough">Not enough drives yet</string>
+    <string name="stats_band_label_below_minus_10">below −10 °C</string>
+    <string name="stats_band_label_minus_10_to_0">−10 to 0</string>
+    <string name="stats_band_label_0_to_10">0 to 10</string>
+    <string name="stats_band_label_10_to_20">10 to 20</string>
+    <string name="stats_band_label_above_20">above 20</string>
+    <string name="stats_chart_description_battery">Real range on a full battery by temperature. The car always shows %1$s km. %2$s.</string>
+    <string name="stats_chart_description_petrol">Real range on a full tank by temperature. The car always shows %1$s km. %2$s.</string>
+    <string name="stats_chart_band_value">%1$s: %2$s km</string>
+    <string name="stats_chart_band_missing">%1$s: not enough drives yet</string>
+
+    <string name="stats_setup_title">Set up real range</string>
+    <string name="stats_setup_body">Tell BYDMate when your engine starts and how far you get. Real range numbers appear here after that.</string>
+    <string name="stats_setup_action">Set up real range</string>
+
+    <string name="stats_summary_title_week">This week</string>
+    <string name="stats_summary_title_month">This month</string>
+    <string name="stats_summary_title_year">This year</string>
+    <string name="stats_summary_title_all">All time</string>
+    <string name="stats_summary_distance">Distance</string>
+    <string name="stats_summary_on_battery">On battery</string>
+    <string name="stats_summary_petrol">Petrol</string>
+    <string name="stats_summary_electricity">Electricity</string>
+    <string name="stats_summary_cost">Cost</string>
+    <string name="stats_summary_km">%1$s km</string>
+    <string name="stats_summary_kwh">%1$s kWh</string>
+    <string name="stats_summary_percent">%1$d%%</string>
+    <string name="stats_summary_l_per_100">%1$.1f L/100</string>
+    <string name="stats_summary_money">%1$s %2$s</string>
+    <string name="stats_unknown">—</string>
+
+    <string name="stats_link_drives">Drives (%1$d)</string>
+    <string name="stats_link_charges">Charges</string>
+    <string name="stats_link_trips">Trip A and B</string>
+    <string name="stats_trips_group">Trip counters</string>
+</resources>
