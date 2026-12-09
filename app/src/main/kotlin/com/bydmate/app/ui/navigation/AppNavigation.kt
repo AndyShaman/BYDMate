@@ -9,6 +9,13 @@ import androidx.navigation.NavOptionsBuilder
 import android.widget.Toast
 import com.bydmate.app.util.AutostartScreen
 import com.bydmate.app.util.PostUpdateAutostart
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.text.style.TextOverflow
