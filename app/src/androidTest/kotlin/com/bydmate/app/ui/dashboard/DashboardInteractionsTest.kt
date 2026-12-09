@@ -22,7 +22,6 @@ import com.bydmate.app.ui.theme.BYDMateTheme
 import com.bydmate.app.ui.widget.WidgetPreviewActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assert.assertFalse
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -96,8 +95,20 @@ class DashboardInteractionsTest {
             assertTrue(petrol.petrolRateText(context) in texts)
             assertTrue(state.recordedPetrol.petrolLitresText(context) in texts)
             act(scenario, R.string.trip_detail_close)
-            assertFalse(context.getString(R.string.dashboard_petrol_recorded_history) in renderedTexts())
+            // The click only writes Compose state; the dialog leaves on the next frame, which
+            // waitForIdleSync does not wait for. Poll the windows instead of checking once.
+            val history = context.getString(R.string.dashboard_petrol_recorded_history)
+            assertTrue("Petrol detail still open after Close", waitUntil { history !in renderedTexts() })
         }
+    }
+
+    private fun waitUntil(timeoutMs: Long = 5_000, condition: () -> Boolean): Boolean {
+        val deadline = android.os.SystemClock.uptimeMillis() + timeoutMs
+        while (android.os.SystemClock.uptimeMillis() < deadline) {
+            if (condition()) return true
+            Thread.sleep(50)
+        }
+        return condition()
     }
 
     private fun renderedTexts(): List<String> {
