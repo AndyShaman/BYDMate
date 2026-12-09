@@ -21,16 +21,26 @@ import com.bydmate.app.data.local.entity.IdleDrainEntity
 import com.bydmate.app.data.local.entity.SettingEntity
 import com.bydmate.app.data.local.entity.TripEntity
 import com.bydmate.app.data.local.entity.TripPointEntity
-import com.bydmate.app.data.remote.DynamicMetric
-import com.bydmate.app.data.remote.InsightData
-import com.bydmate.app.data.remote.InsightsManager
-import com.bydmate.app.data.remote.OpenRouterClient
 import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.data.repository.BatteryHealthRepository
 import com.bydmate.app.data.repository.CurrentDriveUsage
 import com.bydmate.app.data.repository.HybridUsageRepository
 import com.bydmate.app.data.repository.HybridUsageSnapshot
+import com.bydmate.app.data.repository.RangeSetupRepository
+import com.bydmate.app.data.repository.RangeSetupValues
+import com.bydmate.app.data.repository.RealRangeRatesStore
 import com.bydmate.app.data.repository.SettingsRepository
+import com.bydmate.app.data.repository.UsageLiveBridge
+import com.bydmate.app.domain.usage.LastKnownPart
+import com.bydmate.app.domain.usage.LastKnownRange
+import com.bydmate.app.domain.usage.RateBasis
+import com.bydmate.app.domain.usage.RealRange
+import com.bydmate.app.domain.usage.RealRangeEstimates
+import com.bydmate.app.domain.usage.RealRangeEvidence
+import com.bydmate.app.domain.usage.RealRangePart
+import com.bydmate.app.domain.usage.RealRangeRates
+import com.bydmate.app.domain.usage.RealRangeStatus
+import com.bydmate.app.domain.usage.initial
 import com.bydmate.app.data.repository.TripRepository
 import com.bydmate.app.data.trips.TripCounterResets
 import com.bydmate.app.data.trips.TripCounterUi
@@ -47,7 +57,6 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -283,13 +292,15 @@ class DashboardViewModelTest {
     @Suppress("LongParameterList") // test factory: every override is optional
     private fun buildViewModel(
         fakeAutoservice: VehicleApi,
-        insightsManager: InsightsManager? = null,
         trips: List<TripEntity> = emptyList(),
         charges: List<com.bydmate.app.data.local.entity.ChargeEntity> = emptyList(),
         settingsRepositoryOverride: SettingsRepository? = null,
         tripDaoOverride: TripDao? = null,
         vehicleKind: VehicleKind = VehicleKind.EV,
         hybridUsage: HybridUsageRepository = hybridUsageFixture(),
+        bridge: UsageLiveBridge = UsageLiveBridge(),
+        ratesStore: RealRangeRatesStore = mockk { coEvery { get() } returns null },
+        rangeSetup: RangeSetupRepository = defaultRangeSetup(),
     ): DashboardViewModel {
         val ctx: Context = ApplicationProvider.getApplicationContext()
 
@@ -304,10 +315,6 @@ class DashboardViewModelTest {
         val idleDrainDao = StubIdleDrainDao()
         val chargeDao = StubChargeDaoWithCharges(charges)
 
-        val httpClient = OkHttpClient()
-        val resolvedInsightsManager = insightsManager
-            ?: InsightsManager(ctx, OpenRouterClient(httpClient), tripDao, idleDrainDao, chargeDao, settingsRepo)
-
         val batteryHealthRepo = BatteryHealthRepository(StubBatterySnapshotDao())
         val batteryStateRepo = BatteryStateRepository(fakeAutoservice, batteryHealthRepo)
 
@@ -316,17 +323,32 @@ class DashboardViewModelTest {
             tripRepository = tripRepo,
             settingsRepository = settingsRepo,
             idleDrainDao = idleDrainDao,
-            insightsManager = resolvedInsightsManager,
             batteryStateRepository = batteryStateRepo,
             adbVerdictMonitor = adbVerdictMonitor,
             tripCounterResets = TripCounterResets(settingsRepo).also { lastTripCounterResets = it },
             vehicleKindMonitor = com.bydmate.app.data.nativestack.kindMonitor(vehicleKind),
             hybridUsageRepository = hybridUsage,
+            usageLiveBridge = bridge,
+            ratesStore = ratesStore,
+            rangeSetup = rangeSetup,
             tariffPeriodDao = mockk<com.bydmate.app.data.local.dao.TariffPeriodDao> {
                 io.mockk.coEvery { getAllAsc() } returns tariffPeriods
             },
         )
     }
+
+    private fun defaultRangeSetup(prompt: Boolean = false, done: Boolean = true): RangeSetupRepository = mockk(relaxed = true) {
+        every { observePromptNeeded() } returns flowOf(prompt)
+        every { observeSetupDone() } returns flowOf(done)
+        coEvery { currentValues() } returns RangeSetupValues(30, 83.0, 80.0, 800.0)
+    }
+
+    private fun sampleRates(lastKnownAtMs: Long?): RealRangeRates =
+        RealRangeRates.initial("p1", RealRangeEstimates(80.0, 800.0), 30, 83.0, 3, 1L).copy(
+            lastKnown = lastKnownAtMs?.let {
+                LastKnownRange(LastKnownPart(40.0, 35.0, 45.0, false), LastKnownPart(500.0, 450.0, 550.0, false), it)
+            },
+        )
 
     // Tariff periods handed to the next built VM.
     private var tariffPeriods: List<com.bydmate.app.data.local.entity.TariffPeriodEntity> = emptyList()
@@ -583,82 +605,62 @@ class DashboardViewModelTest {
     }
 
     @Test
-    fun setInsightPeriod_reloads_dynamics_for_month() = runTest {
-        val mockInsightsManager = mockk<InsightsManager>(relaxed = true)
-        coEvery { mockInsightsManager.getDisplayInsight(30) } returns InsightData(
-            title = "Zużycie w miesiącu", summary = "Średnio 18.0 kWh/100 w miesiącu",
-            dynamics = listOf(
-                DynamicMetric(label = "Zużycie", current = "18.0", previous = null,
-                    changePct = null, sentiment = "neutral", section = null, kind = "consumption")
-            ),
-            insights = emptyList(), tone = "good"
-        )
-        val vm = buildViewModel(
-            fakeAutoservice = FakeAutoservice(sampleReading, available = true),
-            insightsManager = mockInsightsManager
-        )
+    fun `hybrid state takes real range from the bridge`() = runTest {
+        val bridge = UsageLiveBridge()
+        val vm = buildViewModel(FakeAutoservice(null, false), vehicleKind = VehicleKind.HYBRID, bridge = bridge)
+        testDispatcher.scheduler.advanceUntilIdle()
+        val part = RealRangePart(30.0, 25.0, 35.0, false, RealRangeEvidence.LEARNED, 200.0, RateBasis.BAND, 70)
+        val range = RealRange(RealRangeStatus.LIVE, part, part, 60.0, 50.0, 70.0, null, null, null)
+        val run = bridge.newServiceRun().also { it.start() }
+        run.publishRange(range)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.setInsightPeriod(30)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(30, vm.uiState.value.insightPeriodDays)
-        assertEquals("Zużycie", vm.uiState.value.insightDynamics.single().label)
+        assertEquals(range, vm.uiState.value.realRange)
+        assertEquals(30, vm.uiState.value.rangeEngineStartPercent)
+        assertEquals(83.0, vm.uiState.value.rangeTankLitres!!, 0.0)
     }
 
     @Test
-    fun `setInsightPeriod leaves state unchanged when getDisplayInsight throws`() = runTest {
-        val mockInsightsManager = mockk<InsightsManager>(relaxed = true)
-        coEvery { mockInsightsManager.getDisplayInsight(30) } throws RuntimeException("DAO failure")
+    fun `with no service run a hybrid shows the persisted last known range`() = runTest {
+        val rates = sampleRates(lastKnownAtMs = 5_000L)
         val vm = buildViewModel(
-            fakeAutoservice = FakeAutoservice(sampleReading, available = true),
-            insightsManager = mockInsightsManager
+            FakeAutoservice(null, false), vehicleKind = VehicleKind.HYBRID,
+            ratesStore = mockk { coEvery { get() } returns rates },
         )
         testDispatcher.scheduler.advanceUntilIdle()
-        val before = vm.uiState.value
 
-        vm.setInsightPeriod(30)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(before.insightPeriodDays, vm.uiState.value.insightPeriodDays)
-        assertEquals(before.insightDynamics, vm.uiState.value.insightDynamics)
+        val range = vm.uiState.value.realRange!!
+        assertEquals(RealRangeStatus.LAST_KNOWN, range.status)
+        assertEquals(40.0, range.electric!!.km, 0.0)
+        assertEquals(5_000L, range.lastKnownAtWallMs)
     }
 
     @Test
-    fun `refresh after setInsightPeriod resets period back to 7`() = runTest {
-        val mockInsightsManager = mockk<InsightsManager>(relaxed = true)
-        coEvery { mockInsightsManager.getDisplayInsight(30) } returns InsightData(
-            title = "Zużycie w miesiącu", summary = "Średnio 18.0 kWh/100 w miesiącu",
-            dynamics = listOf(
-                DynamicMetric(label = "Zużycie", current = "18.0", previous = null,
-                    changePct = null, sentiment = "neutral", section = null, kind = "consumption")
-            ),
-            insights = emptyList(), tone = "good"
-        )
-        coEvery { mockInsightsManager.getDisplayInsight(7) } returns InsightData(
-            title = "Title", summary = "Summary",
-            dynamics = listOf(
-                DynamicMetric(label = "Zużycie", current = "20.0", previous = null,
-                    changePct = null, sentiment = "neutral", section = null, kind = "consumption")
-            ),
-            insights = emptyList(), tone = "good"
-        )
-        val vm = buildViewModel(
-            fakeAutoservice = FakeAutoservice(sampleReading, available = true),
-            insightsManager = mockInsightsManager
-        )
+    fun `with no service run and nothing persisted a hybrid waits for car data`() = runTest {
+        val vm = buildViewModel(FakeAutoservice(null, false), vehicleKind = VehicleKind.HYBRID)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        vm.setInsightPeriod(30)
-        testDispatcher.scheduler.advanceUntilIdle()
-        assertEquals(30, vm.uiState.value.insightPeriodDays)
+        val range = vm.uiState.value.realRange!!
+        assertEquals(RealRangeStatus.WAITING, range.status)
+        assertNull(range.combinedKm)
+    }
 
-        // loadInsight() (run by refresh()) always assigns the cached 7-day insight —
-// the period chip must snap back to 7 to match, with no stale month label over weekly data.
-        vm.refresh()
+    @Test
+    fun `range setup prompt shows only for a hybrid without a confirmed setup`() = runTest {
+        val hybridPrompt = buildViewModel(FakeAutoservice(null, false), vehicleKind = VehicleKind.HYBRID,
+            rangeSetup = defaultRangeSetup(prompt = true, done = false))
+        val hybridDone = buildViewModel(FakeAutoservice(null, false), vehicleKind = VehicleKind.HYBRID,
+            rangeSetup = defaultRangeSetup(prompt = false, done = true))
+        val evPrompt = buildViewModel(FakeAutoservice(null, false), vehicleKind = VehicleKind.EV,
+            rangeSetup = defaultRangeSetup(prompt = true, done = false))
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(7, vm.uiState.value.insightPeriodDays)
+        assertTrue(hybridPrompt.uiState.value.rangeSetupPromptNeeded)
+        assertFalse(hybridPrompt.uiState.value.rangeSetupDone)
+        assertFalse(hybridDone.uiState.value.rangeSetupPromptNeeded)
+        assertTrue(hybridDone.uiState.value.rangeSetupDone)
+        assertFalse(evPrompt.uiState.value.rangeSetupPromptNeeded)
+        assertNull(evPrompt.uiState.value.realRange)
     }
 
     @Test

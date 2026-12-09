@@ -10,11 +10,13 @@ import com.bydmate.app.data.local.dao.IdleDrainDao
 import com.bydmate.app.data.local.dao.TariffPeriodDao
 import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.data.nativestack.VehicleKindMonitor
-import com.bydmate.app.data.remote.DynamicMetric
-import com.bydmate.app.data.remote.InsightsManager
+import com.bydmate.app.data.repository.CurrentDriveUsage
 import com.bydmate.app.data.repository.HybridUsageRepository
+import com.bydmate.app.data.repository.RangeSetupRepository
+import com.bydmate.app.data.repository.RealRangeRatesStore
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.data.repository.TripRepository
+import com.bydmate.app.data.repository.UsageLiveBridge
 import com.bydmate.app.data.trips.TripAutoResetMode
 import com.bydmate.app.data.trips.TripCounterMath
 import com.bydmate.app.data.trips.TripCounterResets
@@ -25,6 +27,11 @@ import com.bydmate.app.domain.calculator.ConsumptionAggregator
 import com.bydmate.app.domain.calculator.ConsumptionState
 import com.bydmate.app.domain.calculator.Trend
 import com.bydmate.app.domain.cost.TariffSchedule
+import com.bydmate.app.data.usage.UsageMetric
+import com.bydmate.app.domain.usage.RangeSetup
+import com.bydmate.app.domain.usage.RealRange
+import com.bydmate.app.domain.usage.RealRangeCalculator
+import com.bydmate.app.domain.usage.RealRangeStatus
 import com.bydmate.app.service.TrackingService
 import com.bydmate.app.util.CalendarPeriods
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -80,15 +87,6 @@ data class DashboardUiState(
     val exteriorTemp: Int? = null,
     val batteryHealthStatus: String = "ok",
     val voltage12vStatus: String = "ok",
-    val insightTitle: String? = null,
-    val insightSummary: String? = null,
-    val insightDynamics: List<DynamicMetric> = emptyList(),
-    val insightInsights: List<String> = emptyList(),
-    val insightTone: String = "good",
-    val effectiveInsightTone: String = "good",
-    val insightDate: String? = null,
-    val insightPeriodDays: Int = 7,
-    val insightExpanded: Boolean = false,
     val estimatedRangeKm: Double? = null,
     val vehicleDataConnected: Boolean = true,
     // ADB control-channel verdict for the header; null = nothing to show.
@@ -128,7 +126,20 @@ data class DashboardUiState(
     val periodPetrol: HybridPetrolPresentation? = null,
     val periodHevKm: Double? = null,
     val periodElecCost: Double? = null,
+    // Real range (learned). Null on an EV and until the vehicle kind is known.
+    val realRange: RealRange? = null,
+    val rangeSetupPromptNeeded: Boolean = false,
+    val rangeSetupDone: Boolean = false,
+    val currentEngineKm: Double? = null,
+    // Range setup values that Home shows next to the live SOC and fuel level.
+    val rangeEngineStartPercent: Int? = null,
+    val rangeTankLitres: Double? = null,
 )
+
+/** Engine kilometres of the drive that is running now; null when none runs or the figure is unknown. */
+internal fun CurrentDriveUsage?.liveEngineKm(): Double? =
+    this?.takeIf { it.cut != null && it.completedAtMs == null }
+        ?.wholeDrive?.metrics?.get(UsageMetric.ENGINE_DISTANCE)?.takeIf { it.amountKnown }?.amount
 
 internal fun recordedElectricityCost(trips: List<TripEntity>): Double? =
     trips.mapNotNull { trip -> trip.cost?.let { it - (trip.fuelCost ?: 0.0) } }
@@ -142,13 +153,15 @@ class DashboardViewModel @Inject constructor(
     private val tripRepository: TripRepository,
     private val settingsRepository: SettingsRepository,
     private val idleDrainDao: IdleDrainDao,
-    private val insightsManager: InsightsManager,
     private val batteryStateRepository: BatteryStateRepository,
     private val adbVerdictMonitor: AdbVerdictMonitor,
     private val tripCounterResets: TripCounterResets,
     private val vehicleKindMonitor: VehicleKindMonitor,
     private val tariffPeriodDao: TariffPeriodDao,
     private val hybridUsageRepository: HybridUsageRepository,
+    private val usageLiveBridge: UsageLiveBridge,
+    private val ratesStore: RealRangeRatesStore,
+    private val rangeSetup: RangeSetupRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DashboardUiState())
@@ -161,13 +174,13 @@ class DashboardViewModel @Inject constructor(
         cleanupBadIdleDrainData()
         observeLiveData()
         observeLastTrip()
-        observeRecentTrips()
         loadCurrency()
-        loadInsight()
         loadPeriodSummary()
         viewModelScope.launch { loadAutoserviceFlag() }
         observeTripCounters()
         observeVehicleKind()
+        observeRealRange()
+        observeRangeSetup()
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -190,6 +203,7 @@ class DashboardViewModel @Inject constructor(
                     if (state.vehicleKind != VehicleKind.HYBRID) state else state.copy(
                         currentPetrol = snapshot?.currentDrive.livePetrolPresentation(),
                         recordedPetrol = snapshot?.recorded?.metrics?.petrolPresentation(),
+                        currentEngineKm = snapshot?.currentDrive.liveEngineKm(),
                     )
                 }
             }
@@ -209,36 +223,58 @@ class DashboardViewModel @Inject constructor(
         }
     }
 
+    /**
+     * The bridge value while the service runs. Without one, a hybrid shows the persisted last known range,
+     * or "waiting for car data" when nothing was saved yet.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun observeRealRange() {
+        viewModelScope.launch {
+            combine(vehicleKindMonitor.kind, usageLiveBridge.realRange) { kind, live -> kind to live }
+                .collect { (kind, live) ->
+                    val range = when {
+                        kind != VehicleKind.HYBRID -> null
+                        live != null -> live
+                        else -> lastKnownRange()
+                    }
+                    _uiState.update { it.copy(realRange = range) }
+                }
+        }
+    }
+
+    private suspend fun lastKnownRange(): RealRange {
+        val rates = runCatching { ratesStore.get() }.getOrNull()
+        // Only the stored last-known part is used, so the setup values do not matter here.
+        return if (rates?.lastKnown == null) {
+            RealRange(RealRangeStatus.WAITING, null, null, null, null, null, null, null, null)
+        } else {
+            RealRangeCalculator.compute(rates, RangeSetup(0, 0.0, 0), inputs = null, nowElapsedMs = 0L)
+        }
+    }
+
+    private fun observeRangeSetup() {
+        viewModelScope.launch {
+            combine(vehicleKindMonitor.kind, rangeSetup.observePromptNeeded()) { kind, needed ->
+                kind == VehicleKind.HYBRID && needed
+            }.collect { needed -> _uiState.update { it.copy(rangeSetupPromptNeeded = needed) } }
+        }
+        viewModelScope.launch {
+            rangeSetup.observeSetupDone().collect { done ->
+                val values = runCatching { rangeSetup.currentValues() }.getOrNull()
+                _uiState.update {
+                    it.copy(
+                        rangeSetupDone = done,
+                        rangeEngineStartPercent = values?.engineStartPercent,
+                        rangeTankLitres = values?.tankLitres,
+                    )
+                }
+            }
+        }
+    }
+
     fun setPeriod(period: DashboardPeriod) {
         _uiState.update { if (it.period == period) it else it.copy(period = period, periodPetrol = null) }
         loadPeriodSummary()
-    }
-
-    /** Recompute both the dynamics table and the generated text for a 7- or
-     *  30-day window (dialog toggle). InsightsManager caches per period/day,
-     *  so re-toggling within the same day is served from cache. On failure
-     *  (unguarded Room/derived-text errors) leave state untouched: chip stays
-     *  on the old period, no label/data mismatch. */
-    fun setInsightPeriod(days: Int) {
-        viewModelScope.launch {
-            val insight = runCatching {
-                insightsManager.getDisplayInsight(days) ?: insightsManager.refreshIfNeeded(days)
-            }.getOrNull() ?: return@launch
-            _uiState.update { current -> current.copy(
-                insightPeriodDays = days,
-                insightTitle = insight.title,
-                insightSummary = insight.summary,
-                insightDynamics = insight.dynamics,
-                insightInsights = insight.insights,
-                insightTone = insight.tone,
-                effectiveInsightTone = com.bydmate.app.data.automation.InsightToneLogic.worst(
-                    insight.tone,
-                    com.bydmate.app.data.automation.InsightToneLogic.voltage12vTone(current.voltage12v),
-                    com.bydmate.app.data.automation.InsightToneLogic.cellDeltaTone(current.cellVoltageMax, current.cellVoltageMin, current.soc)
-                ),
-                insightDate = insightsManager.getCachedDate(days)
-            ) }
-        }
     }
 
     /**
@@ -307,17 +343,6 @@ class DashboardViewModel @Inject constructor(
                         exteriorTemp = data?.exteriorTemp ?: current.exteriorTemp,
                         batteryHealthStatus = calculateBatteryStatus(data, current),
                         voltage12vStatus = calculate12vStatus(data?.voltage12v ?: current.voltage12v),
-                        effectiveInsightTone = com.bydmate.app.data.automation.InsightToneLogic.worst(
-                            current.insightTone,
-                            com.bydmate.app.data.automation.InsightToneLogic.voltage12vTone(
-                                data?.voltage12v ?: current.voltage12v
-                            ),
-                            com.bydmate.app.data.automation.InsightToneLogic.cellDeltaTone(
-                                data?.maxCellVoltage ?: current.cellVoltageMax,
-                                data?.minCellVoltage ?: current.cellVoltageMin,
-                                data?.soc ?: current.soc
-                            )
-                        ),
                         estimatedRangeKm = rangeKm ?: current.estimatedRangeKm,
                         vehicleDataConnected = connected,
                         insideTemp = data?.insideTemp ?: current.insideTemp,
@@ -351,14 +376,6 @@ class DashboardViewModel @Inject constructor(
         viewModelScope.launch {
             tripRepository.getLastTrip().collect { trip ->
                 _uiState.update { it.copy(lastTrip = trip) }
-            }
-        }
-    }
-
-    private fun observeRecentTrips() {
-        viewModelScope.launch {
-            tripRepository.getRecentTrips(7).collect { trips ->
-                _uiState.update { it.copy(recentTrips = trips) }
             }
         }
     }
@@ -454,31 +471,6 @@ class DashboardViewModel @Inject constructor(
         }
     }
 
-    private fun loadInsight() {
-        viewModelScope.launch {
-            var cached = insightsManager.getDisplayInsight()
-            if (cached == null) cached = insightsManager.refreshIfNeeded()
-            if (cached != null) {
-                _uiState.update { current -> current.copy(
-                    insightTitle = cached.title,
-                    insightSummary = cached.summary,
-                    insightDynamics = cached.dynamics,
-                    // Cached insight dynamics are always weekly — reset the chip so
-                    // it doesn't show a stale "Month" selection over weekly data.
-                    insightPeriodDays = 7,
-                    insightInsights = cached.insights,
-                    insightTone = cached.tone,
-                    effectiveInsightTone = com.bydmate.app.data.automation.InsightToneLogic.worst(
-                        cached.tone,
-                        com.bydmate.app.data.automation.InsightToneLogic.voltage12vTone(current.voltage12v),
-                        com.bydmate.app.data.automation.InsightToneLogic.cellDeltaTone(current.cellVoltageMax, current.cellVoltageMin, current.soc)
-                    ),
-                    insightDate = insightsManager.getCachedDate()
-                ) }
-            }
-        }
-    }
-
     val adbRestoreEnabled: Boolean get() = adbVerdictMonitor.isRestoreEnabled()
 
     val adbRestoreSupported: Boolean get() = adbVerdictMonitor.isRestoreSupported()
@@ -490,7 +482,6 @@ class DashboardViewModel @Inject constructor(
     /** Refresh today's summary, can be called on pull-to-refresh or screen resume. */
     fun refresh() {
         loadPeriodSummary()
-        loadInsight()
         viewModelScope.launch { loadAutoserviceFlag() }
     }
 
@@ -584,16 +575,8 @@ class DashboardViewModel @Inject constructor(
         _uiState.update {
             val t1 = n == 1 && !it.trip1Expanded
             val t2 = n == 2 && !it.trip2Expanded
-            it.copy(trip1Expanded = t1, trip2Expanded = t2, insightExpanded = false)
+            it.copy(trip1Expanded = t1, trip2Expanded = t2)
         }
-    }
-
-    fun toggleInsightExpanded() {
-        _uiState.update { it.copy(
-            insightExpanded = !it.insightExpanded,
-            trip1Expanded = false,
-            trip2Expanded = false,
-        ) }
     }
 
     private fun calculateBatteryStatus(

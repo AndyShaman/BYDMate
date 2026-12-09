@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <string name="home_hero_km">%1$d km</string>
+    <string name="home_band_likely">Likely %1$d–%2$d km</string>
+    <string name="home_band_rough">Rough guess %1$d–%2$d km</string>
+    <string name="home_band_with_car">%1$s · car shows %2$d km</string>
+    <string name="home_evidence_estimate">Using your estimates</string>
+    <string name="home_evidence_learning">Learning · %1$s km</string>
+    <string name="home_evidence_learned">Learned from %1$s km</string>
+    <string name="home_last_known">Last known · %1$s</string>
+    <string name="home_ago_minutes">%1$d min ago</string>
+    <string name="home_ago_hours">%1$d h ago</string>
+    <string name="home_ago_days">%1$d d ago</string>
+    <string name="home_waiting">Waiting for car data</string>
+    <string name="home_source_battery">Battery</string>
+    <string name="home_source_petrol">Petrol</string>
+    <string name="home_battery_detail">%1$d%% · stops at %2$d%%</string>
+    <string name="home_petrol_detail">%1$d%% · about %2$d L</string>
+    <string name="home_source_km">%1$d km</string>
+    <string name="home_source_car">car %1$d</string>
+    <string name="home_temperature_shorter">%1$d °C. Your battery range is about %2$d%% shorter than in mild weather.</string>
+    <string name="home_temperature_longer">%1$d °C. Your battery range is about %2$d%% longer than in mild weather.</string>
+    <string name="home_drive_this">This drive</string>
+    <string name="home_drive_last">Last drive</string>
+    <string name="home_drive_km">%1$d km</string>
+    <string name="home_drive_km_percent">%1$d km · %2$d%%</string>
+    <string name="home_drive_km_litres">%1$d km · %2$s L</string>
+    <string name="home_drive_duration_minutes">%1$d min</string>
+    <string name="home_drive_duration_hours">%1$d h %2$d min</string>
+    <string name="home_drive_consumption">%1$s kWh/100 km</string>
+</resources>
