@@ -576,17 +576,20 @@ While the feature is off, the app does not touch the car's system settings. Turn
 Under the toggle you choose what splits the screen: "BYDMate windows" (default) or "Native split".
 
 - **BYDMate windows**: the same 1/3 and 2/3 layout with the control pill described below.
-- **Native split**: the car's own firmware splits the screen. This works even where BYDMate windows are not available (DiLink 5.1). The look depends on the firmware: where thirds are supported it opens 1/3 and 2/3 panes, on the rest the screen splits in half and the second app is picked in a system window.
+- **Native split**: the car's own firmware splits the screen. This works even where BYDMate windows are not available (DiLink 5.1). The look depends on the firmware: where thirds are supported it opens 1/3 and 2/3 panes, on the rest the screen splits in half and the second app of the pair opens in the other half (the system picker shows up only when that app is not installed).
 
 On firmware with the new UI7 interface the mechanism choice does not appear: the car does the split itself there, the 1/3 and 2/3 panes are native, and no head-unit reboot is needed to turn it on.
 
 ### Launching
 
-Three ways. The "?" badge next to the section header in Settings reminds you of them right in the car.
+Four ways. The "?" badge next to the section header in Settings reminds you of them right in the car.
 
 - **From the widget** (the most convenient). In Settings, "Widget tap" section, turn on "Tap zoning", and set "Left tap action" to "Launch split screen". A tap on the left third of the widget now opens the split, tapping again closes it.
 - **From automations.** Rules have three actions: "Split Screen", "Close Split Screen", and "Toggle Split Screen". You can, for example, turn on the split whenever navigation starts.
 - **By voice.** Tell the agent "włącz podzielony ekran" (turn on split screen).
+- **From the home-screen icon.** BYDMate adds a second icon, "Waze + Pocket Casts". A tap opens Waze and Pocket Casts in the split chosen above and saves them as the last pair, so the widget tap opens them too. Every tap opens the pair; it never closes the split.
+
+To open a pair when the car starts, make a rule with the trigger "BYDMate startup" and the action "Split Screen".
 
 ### First Launch and Choosing Apps
 

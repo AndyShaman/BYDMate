@@ -125,21 +125,50 @@ class NativeSplitLauncherTest {
         assertTrue("journal line was '$line'", line.contains("filters=err(SecurityException)"))
     }
 
-    @Test fun `without any thirds signal the toggle path runs and never launches the narrow app`() =
+    @Test fun `without any thirds signal the toggle path splits and opens the narrow app beside the wide one`() =
         runTest {
             withLaunchIntents()
             noCategoryFilters()
 
             assertTrue(launcher(mapOf("ro.byd.ui.splitscreen" to "0")).launch(pair))
 
-            assertEquals("only the wide app is launched", listOf("WIDE"), started.map { it.action })
+            assertEquals("wide first, then narrow", listOf("WIDE", "NARROW"), started.map { it.action })
             assertEquals(NativeSplitLauncher.ACTION_TOGGLE_SPLIT, broadcast.captured.action)
-            verify(exactly = 0) { pm.getLaunchIntentForPackage("pkg.narrow") }
+            val narrow = started[1]
+            assertTrue(
+                "narrow must go to the other pane",
+                narrow.flags and Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT != 0,
+            )
+            assertTrue("narrow needs its own task", narrow.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+            assertEquals(
+                "a running narrow app must be reused, not duplicated",
+                0,
+                narrow.flags and Intent.FLAG_ACTIVITY_MULTIPLE_TASK,
+            )
             assertTrue(
                 "journal was ${journal.lines}",
                 journal.lines.any { it.startsWith("native split: mode=TOGGLE_50_50 wide=pkg.wide") },
             )
+            assertTrue(
+                "journal was ${journal.lines}",
+                journal.lines.any { it.startsWith("native split: narrow=pkg.narrow launched adjacent") },
+            )
         }
+
+    @Test fun `a missing narrow app leaves the firmware picker and still counts as a launch`() = runTest {
+        every { pm.getLaunchIntentForPackage("pkg.wide") } returns Intent("WIDE")
+        every { pm.getLaunchIntentForPackage("pkg.narrow") } returns null
+        noCategoryFilters()
+
+        assertTrue(launcher().launch(pair))
+
+        assertEquals("only the wide app is launched", listOf("WIDE"), started.map { it.action })
+        assertEquals(NativeSplitLauncher.ACTION_TOGGLE_SPLIT, broadcast.captured.action)
+        assertTrue(
+            "journal was ${journal.lines}",
+            journal.lines.any { it.startsWith("native split: no launch intent for pkg.narrow") },
+        )
+    }
 
     @Test fun `a package with no launch intent fails without touching the screen`() = runTest {
         noCategoryFilters()

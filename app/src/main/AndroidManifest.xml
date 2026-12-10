@@ -95,6 +95,26 @@
             </intent-filter>
         </activity>
 
+        <!-- Home-screen "Waze + Pocket Casts" icon: a no-UI trampoline that starts the pair in the
+             split (QuickSplitShortcut). Declared after MainActivity so the app's own launch intent
+             still resolves to MainActivity. Empty taskAffinity keeps BYDMate's task in the background. -->
+        <activity
+            android:name=".split.QuickSplitActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:launchMode="singleInstance"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:label="@string/quick_split_label"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <!-- Split-screen backdrop: fullscreen NavyDark activity, lives while a split session
              is active. Not exported; started by SplitOverlayController. -->
         <activity

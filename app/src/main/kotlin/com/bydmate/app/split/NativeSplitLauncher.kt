@@ -26,8 +26,10 @@ private const val TAG = "NativeSplitLauncher"
  *    Manager uses on Han L).
  *  - **TOGGLE_50_50** (DiLink 5.0, validated on the car 2026-07-27): launch the wide app, then
  *    broadcast `byd.intent.action.toggleSplitScreen`. The firmware halves the screen, the launched
- *    app takes the primary pane and the system's own app picker appears in the other one — so
- *    [SplitPair.narrowPkg] is deliberately NOT launched here, the user picks it in that picker.
+ *    app takes the primary pane and the system's own app picker appears in the other one. After
+ *    [ADJACENT_GAP_MS] the narrow app is launched with [NARROW_FLAGS] so it fills that pane in place
+ *    of the picker. When the narrow app has no launch intent the picker is left to the user.
+ *    The adjacent launch is not validated on a car yet: the journal records the flags it used.
  *
  * [SplitPair.narrowSide] is ignored in both paths: the firmware owns the layout and pane positions
  * are fixed. Ending the split is the user's job through the firmware's own divider buttons.
@@ -80,6 +82,16 @@ class NativeSplitLauncher(
         context.startActivity(wideIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         delay(TOGGLE_GAP_MS)
         context.sendBroadcast(Intent(ACTION_TOGGLE_SPLIT))
+        delay(ADJACENT_GAP_MS)
+        val narrowIntent = context.packageManager.getLaunchIntentForPackage(pair.narrowPkg)
+        if (narrowIntent == null) {
+            journal.append("native split: no launch intent for ${pair.narrowPkg}, picker left to the user")
+            return true
+        }
+        context.startActivity(narrowIntent.addFlags(NARROW_FLAGS))
+        journal.append(
+            "native split: narrow=${pair.narrowPkg} launched adjacent flags=0x${Integer.toHexString(NARROW_FLAGS)}"
+        )
         return true
     }
 
@@ -147,6 +159,15 @@ class NativeSplitLauncher(
 
         /** The toggle must arrive after the wide app is on screen, or it splits the wrong task. */
         const val TOGGLE_GAP_MS = 600L
+
+        /** The firmware needs the halves (and its picker) up before the narrow app goes beside them. */
+        const val ADJACENT_GAP_MS = 900L
+
+        /**
+         * Narrow-app launch on the 50/50 path: its own task, placed next to the focused pane. No
+         * MULTIPLE_TASK, so an already-running narrow app is brought over instead of duplicated.
+         */
+        const val NARROW_FLAGS = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT
     }
 }
 

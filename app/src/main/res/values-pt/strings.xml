@@ -1594,7 +1594,7 @@
     <string name="settings_split_mechanism_title">Mecanismo de divisão</string>
     <string name="settings_split_mechanism_freeform">Janelas do BYDMate</string>
     <string name="settings_split_mechanism_native">Divisão nativa</string>
-    <string name="settings_split_mechanism_native_hint">A divisão é feita pelo firmware do carro. O resultado depende do firmware: dois painéis de 1/3 e 2/3 ou metade a metade, escolhendo o segundo aplicativo na tela.</string>
+    <string name="settings_split_mechanism_native_hint">A divisão é feita pelo firmware do carro. O resultado depende do firmware: dois painéis de 1/3 e 2/3 ou metade a metade, com o segundo aplicativo do par na outra metade.</string>
     <string name="settings_split_mechanism_platformized_hint">Neste firmware o próprio carro divide a tela: os painéis de 1/3 e 2/3, o divisor e o gesto de troca são nativos. O BYDMate apenas inicia o par escolhido e devolve o aplicativo ao seu painel.</string>
     <string name="settings_split_try_native_hint">Experimente o modo Divisão nativa.</string>
     <string name="split_feature_disabled">Tela dividida desativada nas configurações</string>
