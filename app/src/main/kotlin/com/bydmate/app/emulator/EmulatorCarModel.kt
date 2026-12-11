@@ -28,9 +28,11 @@ class EmulatorCarModel {
     /** The semantic store; writes land here, reads come back from here. */
     private val store = EmulatorValues(INITIAL_VALUES)
 
-    /** (device, fid) → entry, over every READ address the app knows, hybrid included. */
+    /** (device, fid) → entry, over every READ address the app knows, hybrid included, plus the
+     *  emulator-only fields (wiper service read-back, cabin lights on their SET addresses). */
     private val byAddress: Map<Pair<Int, Int>, FidEntry> =
-        (FidMap.all + FidMap.hybrid).associateBy { it.device to it.fid }
+        (FidMap.all + FidMap.hybrid + WIPER_SERVICE_ENTRY + INTERIOR_LIGHT_ENTRY + AMBIENT_LIGHT_ENTRY)
+            .associateBy { it.device to it.fid }
 
     /** Every field name the car knows; the bridge's writes are refused outside it. */
     private val knownFields: Set<String> = byAddress.values.map { it.field }.toSet()
@@ -91,7 +93,7 @@ class EmulatorCarModel {
     }
 
     private fun writeResult(dev: Int, fid: Int, raw: Int): CommandResult {
-        val entry = byAddress[dev to fid] ?: return CommandResult.UNKNOWN_FIELD
+        val entry = byAddress[dev to fid] ?: WRITE_ALIASES[dev to fid] ?: return CommandResult.UNKNOWN_FIELD
         if (entry.field !in WRITABLE_FIELDS) return CommandResult.REFUSED
         if (commandPolicy?.invoke(dev, fid, raw) == false) return CommandResult.REFUSED
         val semantic = decodeRaw(entry, raw)
@@ -119,6 +121,15 @@ class EmulatorCarModel {
      * knows (poll wave, extras, hybrid), deduplicated by name. Adding a FidMap entry tomorrow
      * makes it appear in the panel automatically.
      */
+    // TODO(описания полей): когда дойдёт до подсказок в таблице «Все поля», добавить в
+    //  FieldCatalogEntry поле description — русские расшифровки енумов для тултипа панели
+    //  (gear 1=P 2=R 3=N 4=D; powerState 0=OFF 1=ON 2=DRIVE; drl 1=вкл 2=выкл, 0=invalid;
+    //  chargeGunState 1=нет 2=AC 3=DC 4=AC+DC 5=VTOL; bmsState 1=заряжает 2=финиш 13=пауза;
+    //  chargingType 1=default 2=AC 3=VTOG 4=GB/T DC 5=GB/T AC; wiperService 1=подняты 2=опущены;
+    //  interiorLight 1=выкл 2=вкл; ambientLight raw=уровень+1 — и по остальным полям FidMap),
+    //  собрать из словаря в fieldCatalog() и пробросить в EmulatorBridge.catalogJson().
+    //  Панельная заготовка — FIELD_HINTS в assets/emulator/index.html; тексты держать в одном
+    //  месте, чтобы панель и модель не разошлись.
     fun fieldCatalog(): List<FieldCatalogEntry> =
         byAddress.values
             .distinctBy { it.field }
@@ -136,6 +147,7 @@ class EmulatorCarModel {
         val transact: Int,
         val decoder: String,
         val scale: Double,
+        // TODO(описания полей): val description: String? = null — сюда же, см. TODO у fieldCatalog()
     )
 
     // ------------------------------------------------------------- encoding
@@ -184,7 +196,7 @@ class EmulatorCarModel {
             "insideTemp" to 21.0,
             "exteriorTemp" to 8.0,
             // Body
-            "hood" to 2.0,
+            "hood" to 0.0,
             "doorFL" to 0.0,
             "doorFR" to 0.0,
             "doorRL" to 0.0,
@@ -197,7 +209,7 @@ class EmulatorCarModel {
             "sunroof" to 0.0,
             "trunk" to 2.0,
             "frontTrunk" to 2.0,
-            "lockFL" to 1.0,
+            "lockFL" to 2.0,
             // Safety
             "seatbeltFL" to 0.0,
             "seatbeltFR" to 0.0,
@@ -225,7 +237,7 @@ class EmulatorCarModel {
             "lightLow" to 0.0,
             "lightSide" to 0.0,
             "lightHigh" to 0.0,
-            "drl" to 0.0,
+            "drl" to 2.0,
             "turnSignal" to 1.0,
             "lightLevel" to 5.0,
             // Modes
@@ -271,10 +283,13 @@ class EmulatorCarModel {
             "keyBatteryStatus" to 0.0,
             "wiperRelay" to 0.0,
             "autoWipers" to 1.0,
+            "wiperService" to 2.0,
+            "interiorLight" to 1.0,
+            "ambientLight" to 1.0,
             // Charging extras (AutoserviceClient snapshots)
             "soh" to SOH,
             "lifetimeAvgPhm" to 16.8,
-            "chargingType" to 0.0,
+            "chargingType" to 1.0,
             "chargeBatteryVolt" to HV_VOLTAGE,
             "batteryType" to 1.0,
             "chargingCapacity" to 7.0,
@@ -313,14 +328,68 @@ class EmulatorCarModel {
         val WRITABLE_FIELDS: Set<String> = setOf(
             "gear",
             "acStatus", "acTemp", "fanLevel", "acCirc", "acDefrostFront", "acWindMode", "acCtrlMode",
-            "insideTemp",
+            "insideTemp", "exteriorTemp",
             "doorFL", "doorFR", "doorRL", "doorRR",
             "windowFL", "windowFR", "windowRL", "windowRR", "windowRRGen3", "sunroof",
             "trunk", "frontTrunk", "lockFL",
             "lightLow", "lightSide", "lightHigh", "drl", "turnSignal",
+            "wiperService", "interiorLight", "ambientLight",
             "seatHeatDriver", "seatVentDriver", "seatHeatPassenger", "seatVentPassenger",
             "driveMode", "driveModeTarget",
         )
+
+        /**
+         * Emulator-only field: front wiper service position — «雨刮维修模式» (CommandTranslator:
+         * wiper_service_up / wiper_service_park), the raise the real car's automation does at
+         * negative temperature before parking. Outside [FidMap] on purpose: the real app's poll
+         * and push must not learn a new address. 1 = raised vertical, 2 = parked. The STATE
+         * address answers reads; the SET address — what the app actually writes — is aliased
+         * onto the same field in [WRITE_ALIASES].
+         */
+        private val WIPER_SERVICE_ENTRY = FidEntry(
+            "wiperService",
+            WIPER_SERVICE_DEV,
+            WIPER_SERVICE_STATE_FID,
+            5,
+            Decoder.INT_ENUM,
+            symbol = "SET_FRONT_WINDSCREEN_WIPER_OVERHAUL_STATE",
+        )
+        private const val WIPER_SERVICE_DEV = 1023
+        private const val WIPER_SERVICE_STATE_FID = 1196425244
+        private const val WIPER_SERVICE_SET_FID = 1330642972
+
+        /** Write addresses that resolve to their read-back twin's field (wiper service SET). */
+        private val WRITE_ALIASES: Map<Pair<Int, Int>, FidEntry> = mapOf(
+            (WIPER_SERVICE_DEV to WIPER_SERVICE_SET_FID) to WIPER_SERVICE_ENTRY,
+        )
+
+        /**
+         * Emulator-only fields: cabin lights of the same dev=1023 carve-out family
+         * (WriteAllowlist, live-validated on leopard3 2026-05-29; CommandTranslator
+         * interior_light_on/off and ambient_light_on/off). The плафон writes raw 1=off 2=on;
+         * the ambient lamp is the brightness word with the app's +1 shift: raw 1 = off
+         * (level 0), 2..5 = levels 1..4. Both entries sit on the SET addresses themselves —
+         * FidMap has no STATE read-back for them, so write and pseudo-read share the address.
+         */
+        private val INTERIOR_LIGHT_ENTRY = FidEntry(
+            "interiorLight",
+            CABIN_LIGHT_DEV,
+            INTERIOR_LIGHT_SET_FID,
+            5,
+            Decoder.INT_ENUM,
+            symbol = "SET_INSIDE_LIGHT_STATE_SET",
+        )
+        private val AMBIENT_LIGHT_ENTRY = FidEntry(
+            "ambientLight",
+            CABIN_LIGHT_DEV,
+            AMBIENT_LIGHT_SET_FID,
+            5,
+            Decoder.INT_RAW,
+            symbol = "SET_INTERIOR_ATMOSPHERE_LAMP_BRIGHTNESS_SET",
+        )
+        private const val CABIN_LIGHT_DEV = 1023
+        private const val INTERIOR_LIGHT_SET_FID = 1330643002
+        private const val AMBIENT_LIGHT_SET_FID = 1069547536
     }
 }
 

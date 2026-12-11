@@ -1536,6 +1536,7 @@
     <string name="settings_emulator_panel_desc">Пульт машины в браузере: открой этот адрес на любом устройстве в той же Wi-Fi-сети</string>
     <string name="settings_emulator_panel_button">Показать адрес</string>
     <string name="settings_emulator_panel_no_wifi">Устройство не подключено к Wi-Fi — адрес панели недоступен</string>
+    <string name="settings_emulator_section">Эмулятор</string>
     <string name="settings_config_restore_desc">Текущие данные будут заменены содержимым архива.</string>
     <string name="settings_autostart_header">Автозапуск</string>
     <string name="settings_autostart_desc">BYDMate стартует вместе с машиной. Если после обновления прошивки автозапуск слетел, включите его в системной настройке</string>

@@ -1787,6 +1787,16 @@ class SettingsViewModelTest {
             "precondition: Download must be non-writable for this test (are you running as root?)",
             publicDir.canWrite(),
         )
+        // The chain's second candidate is the hardcoded /storage/emulated/0/Download. On a dev
+        // host that path does not exist, and this candidate's mkdirs() would happily create the
+        // whole tree, win over the fallback, and the dump would land where the FileProvider has
+        // no configured root ("Failed to find configured root containing ..."). Turn
+        // /storage/emulated into a plain file so the hardcoded candidate cannot be created.
+        val hostStorage = File("/storage/emulated")
+        val hostStorageWasDir = hostStorage.isDirectory
+        if (hostStorageWasDir) hostStorage.deleteRecursively()
+        hostStorage.parentFile?.mkdirs()
+        hostStorage.writeText("")
         clearDumpsIn(fallbackDumpDir())
         try {
             coEvery { helperClient.dumpFids() } returns DumpFidsResult.Success("FID_A=1\n")
@@ -1804,6 +1814,8 @@ class SettingsViewModelTest {
             assertTrue("status must name the saved file, was: $status", status.contains(files.single().name))
         } finally {
             publicDir.setWritable(true)
+            hostStorage.delete()
+            if (hostStorageWasDir) hostStorage.mkdirs()
         }
     }
 

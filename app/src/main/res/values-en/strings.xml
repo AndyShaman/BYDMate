@@ -1389,6 +1389,7 @@
     <string name="settings_emulator_panel_desc">The car remote in a browser: open this address on any device in the same Wi-Fi network</string>
     <string name="settings_emulator_panel_button">Show address</string>
     <string name="settings_emulator_panel_no_wifi">The device is not on Wi-Fi — the panel address is unavailable</string>
+    <string name="settings_emulator_section">Emulator</string>
     <string name="settings_config_restore_desc">Current data will be replaced with the archive contents.</string>
     <string name="settings_autostart_header">Autostart</string>
     <string name="settings_autostart_desc">BYDMate starts together with the car. If a firmware update broke autostart, re-enable it in the system setting</string>

@@ -91,6 +91,9 @@ class EmulatorBridge(
             } catch (_: InterruptedException) {
                 return
             }
+            // keepalive first: a static car sends no deltas, and without traffic the socket
+            // hits the NanoHTTPD read timeout (~5 s) and drops — that was the blink.
+            pingClients()
             val changed = JSONObject()
             for ((field, value) in model.snapshot()) {
                 if (lastSent[field] == value) continue
@@ -99,6 +102,21 @@ class EmulatorBridge(
             }
             if (changed.length() > 0) {
                 broadcast(JSONObject().put("type", "delta").put("v", changed))
+            }
+        }
+    }
+
+    /** Pings every open panel: browsers answer pongs automatically, keeping sockets alive. */
+    private fun pingClients() {
+        for (client in clients.toList()) {
+            runCatching {
+                if (client.isOpen) {
+                    client.ping(KEEPALIVE_PAYLOAD)
+                } else {
+                    clients.remove(client)
+                }
+            }.onFailure {
+                clients.remove(client)
             }
         }
     }
@@ -224,6 +242,8 @@ class EmulatorBridge(
                         .put("transact", entry.transact)
                         .put("decoder", entry.decoder)
                         .put("scale", entry.scale),
+                    // TODO(описания полей): пробросить entry.description, когда он появится
+                    //  в FieldCatalogEntry (см. TODO у fieldCatalog() в EmulatorCarModel)
                 )
             }
             return array
@@ -244,6 +264,7 @@ class EmulatorBridge(
 
         private const val NANO_START_TIMEOUT = 5_000
         private const val PUMP_TICK_MS = 500L
+        private val KEEPALIVE_PAYLOAD = ByteArray(0)
 
         /** http://&lt;lan-ip&gt;:[port] — what the QR code and the settings row print. Null offline. */
         fun panelUrl(): String? = localIpv4()?.let { "http://$it:$DEFAULT_PORT" }

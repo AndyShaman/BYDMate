@@ -557,7 +557,61 @@ internal fun ServiceSection(
                     clusterPrefs.edit().putBoolean(com.bydmate.app.service.TrackingService.KEY_QUIET_NOTIFICATION, it).apply()
                 },
             )
-            // The tablet emulator: a virtual car instead of a real one, data generated
+            SettingDivider()
+            SettingSubhead(stringResource(R.string.settings_config_header))
+            SettingActionRow(
+                title = stringResource(R.string.settings_config_save_title),
+                description = stringResource(R.string.settings_config_save_desc),
+                buttonLabel = stringResource(R.string.settings_config_save_button),
+                onClick = { showSaveDialog = true },
+                style = SettingButtonStyle.Primary,
+                enabled = !state.restoreInProgress && !state.presetInProgress,
+            )
+            SettingDivider()
+            SettingActionRow(
+                title = stringResource(R.string.settings_config_restore_button),
+                description = stringResource(R.string.settings_config_restore_desc),
+                buttonLabel = stringResource(R.string.settings_config_restore_pick_button),
+                onClick = { viewModel.openRestorePicker() },
+                enabled = !state.restoreInProgress && !state.presetInProgress,
+            )
+            if (state.configStatus != null) {
+                SettingHint(
+                    text = state.configStatus!!,
+                )
+            }
+            AutoBackupRows(state, viewModel)
+            SettingDivider()
+            SettingSubhead(stringResource(R.string.settings_preset_header))
+            SettingActionRow(
+                title = stringResource(R.string.settings_preset_save_title),
+                description = stringResource(R.string.settings_preset_save_desc),
+                buttonLabel = stringResource(R.string.settings_config_save_button),
+                onClick = { showSavePresetDialog = true },
+                enabled = !state.presetInProgress && !state.restoreInProgress,
+            )
+            SettingDivider()
+            SettingActionRow(
+                title = stringResource(R.string.settings_preset_apply_title),
+                description = stringResource(R.string.settings_preset_apply_desc),
+                buttonLabel = stringResource(R.string.settings_preset_apply_button),
+                onClick = { viewModel.openPresetPicker() },
+                enabled = !state.presetInProgress && !state.restoreInProgress,
+            )
+            state.presetStatus?.let { SettingHint(text = it) }
+            SettingDivider()
+            DiagnosticsRows(state, viewModel)
+        }
+    }
+
+    // Emulator group: all emulator settings in one place
+    SectionHeader(text = stringResource(R.string.settings_emulator_section))
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
             // in-process. Hidden on real head units (the BYD vendor framework is present
             // there), so the toggle exists only where emulation can actually engage.
             if (!com.bydmate.app.emulator.EmulatorPrefs.hasVendorFramework()) {
@@ -648,50 +702,6 @@ internal fun ServiceSection(
                     )
                 }
             }
-            SettingDivider()
-            SettingSubhead(stringResource(R.string.settings_config_header))
-            SettingActionRow(
-                title = stringResource(R.string.settings_config_save_title),
-                description = stringResource(R.string.settings_config_save_desc),
-                buttonLabel = stringResource(R.string.settings_config_save_button),
-                onClick = { showSaveDialog = true },
-                style = SettingButtonStyle.Primary,
-                enabled = !state.restoreInProgress && !state.presetInProgress,
-            )
-            SettingDivider()
-            SettingActionRow(
-                title = stringResource(R.string.settings_config_restore_button),
-                description = stringResource(R.string.settings_config_restore_desc),
-                buttonLabel = stringResource(R.string.settings_config_restore_pick_button),
-                onClick = { viewModel.openRestorePicker() },
-                enabled = !state.restoreInProgress && !state.presetInProgress,
-            )
-            if (state.configStatus != null) {
-                SettingHint(
-                    text = state.configStatus!!,
-                )
-            }
-            AutoBackupRows(state, viewModel)
-            SettingDivider()
-            SettingSubhead(stringResource(R.string.settings_preset_header))
-            SettingActionRow(
-                title = stringResource(R.string.settings_preset_save_title),
-                description = stringResource(R.string.settings_preset_save_desc),
-                buttonLabel = stringResource(R.string.settings_config_save_button),
-                onClick = { showSavePresetDialog = true },
-                enabled = !state.presetInProgress && !state.restoreInProgress,
-            )
-            SettingDivider()
-            SettingActionRow(
-                title = stringResource(R.string.settings_preset_apply_title),
-                description = stringResource(R.string.settings_preset_apply_desc),
-                buttonLabel = stringResource(R.string.settings_preset_apply_button),
-                onClick = { viewModel.openPresetPicker() },
-                enabled = !state.presetInProgress && !state.restoreInProgress,
-            )
-            state.presetStatus?.let { SettingHint(text = it) }
-            SettingDivider()
-            DiagnosticsRows(state, viewModel)
         }
     }
 

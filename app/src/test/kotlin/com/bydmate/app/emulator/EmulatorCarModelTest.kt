@@ -138,6 +138,35 @@ class EmulatorCarModelTest {
         assertEquals(EmulatorCarModel.CommandResult.ACTED, events[1].result)
     }
 
+    @Test
+    fun `wiper service raise answers the set write and the state read`() {
+        val model = model()
+        // Parked by seed; the app's automation (CommandTranslator wiper_service_up) writes the
+        // SET carve-out address, and the STATE read-back mirrors it.
+        assertEquals(2.0, model.value("wiperService"), 0.01)
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1023, 1330642972, 1))
+        assertEquals(1.0, model.value("wiperService"), 0.01)
+        assertEquals(1, model.rawWord(1023, 1196425244))
+        // The panel drives the same field by name.
+        assertTrue(model.setSemantic("wiperService", 2.0))
+        assertEquals(2, model.rawWord(1023, 1196425244))
+    }
+
+    @Test
+    fun `cabin lights write through the 1023 carve-out`() {
+        val model = model()
+        // Плафон: 1=off 2=on (CommandTranslator interior_light_on/off).
+        assertEquals(1.0, model.value("interiorLight"), 0.01)
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1023, 1330643002, 2))
+        assertEquals(2.0, model.value("interiorLight"), 0.01)
+        // Ambient: raw carries the +1 shift — 1=off, 5 = on at max level.
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1023, 1069547536, 5))
+        assertEquals(5.0, model.value("ambientLight"), 0.01)
+        // The panel drives both by name.
+        assertTrue(model.setSemantic("ambientLight", 3.0))
+        assertTrue(model.setSemantic("interiorLight", 1.0))
+    }
+
     private fun decoderOf(field: String) =
         (com.bydmate.app.data.nativestack.FidMap.byField[field]
             ?: com.bydmate.app.data.nativestack.FidMap.hybrid.associateBy { it.field }[field]
