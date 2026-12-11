@@ -144,11 +144,11 @@ class AgentToolsControlTest {
         for (i in 0 until arr.length()) {
             val fn = arr.getJSONObject(i).getJSONObject("function")
             if (fn.getString("name") == "vehicle_control") {
-                val commandProp = fn.getJSONObject("parameters").getJSONObject("properties").getJSONObject("command")
-                val enum = commandProp.getJSONArray("enum")
-                val ids = (0 until enum.length()).map { enum.getString(it) }
-                assertTrue(ids.contains("windows_close_all"))
-                assertTrue(ids.none { it.contains("车窗") })
+                val deviceProp = fn.getJSONObject("parameters").getJSONObject("properties").getJSONObject("device")
+                val enum = deviceProp.getJSONArray("enum")
+                val devices = (0 until enum.length()).map { enum.getString(it) }
+                assertTrue(devices.contains("window"))
+                assertTrue(devices.none { it.contains("车窗") })
                 assertTrue(!fn.getString("description").contains("车窗"))
                 found = true
             }
@@ -275,6 +275,7 @@ class AgentToolsControlTest {
         )
         for (c in cases) {
             clearMocks(dispatcher)
+            coEvery { dispatcher.readFreshSpeed() } returns 0
             coEvery { dispatcher.dispatch(any(), any()) } returns DispatchResult(true)
             val out = JSONObject(tools().execute(call(c.tool, c.args)))
             if (c.payload != null) {

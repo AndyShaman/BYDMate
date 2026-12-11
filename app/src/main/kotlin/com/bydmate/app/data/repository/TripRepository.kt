@@ -151,6 +151,9 @@ class TripRepository @Inject constructor(
 
     fun observeCounterStats(from: Long, sessionStart: Long) = tripDao.observeCounterStats(from, sessionStart)
 
+    fun observeHasDrivingTripInRange(from: Long, to: Long, minKm: Double = 0.1): Flow<Boolean> =
+        tripDao.observeHasDrivingTripInRange(from, to, minKm)
+
     companion object {
         /**
          * Plausible EV consumption bounds, kWh/100km. Shared with LiveTripBuffer and

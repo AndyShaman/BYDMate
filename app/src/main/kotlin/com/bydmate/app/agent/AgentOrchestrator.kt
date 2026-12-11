@@ -9,6 +9,7 @@ import com.bydmate.app.voice.AgentIdentity
 import com.bydmate.app.voice.AgentPersona
 import com.bydmate.app.voice.AgentPersonaPrompt
 import com.bydmate.app.voice.VoiceLanguage
+import com.bydmate.app.voice.VoiceOverlayText
 import com.bydmate.app.voice.VoiceText
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -19,6 +20,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
+import javax.inject.Named
 import javax.inject.Singleton
 
 /**
@@ -30,7 +32,7 @@ import javax.inject.Singleton
  */
 @Singleton
 @Suppress("TooManyFunctions") // the turn loop plus its small prompt/history helpers
-class AgentOrchestrator @Inject constructor(
+class AgentOrchestrator @Inject @Suppress("LongParameterList") constructor(
     private val backend: AgentBackend,
     private val tools: AgentTools,
     private val settingsRepository: SettingsRepository,
@@ -38,6 +40,11 @@ class AgentOrchestrator @Inject constructor(
     private val identity: () -> AgentIdentity = { AgentIdentity("", AgentPersona.NAVIGATOR) },
     private val memoryBlock: () -> String = { "" },
     private val dayMemory: DayMemory = DayMemory(prefs = null),
+    @param:Named("carPassport") private val carPassport: () -> String? = { null },
+    @param:Named("liveVehicleTag") private val liveVehicleTag: () -> String? = { null },
+    @param:Named("carPassportDetached") private val carPassportDetached: () -> String? = {
+        CarPassportBuilder.stripPersonalLists(carPassport().orEmpty()).takeIf { it.isNotEmpty() }
+    },
 ) {
     // Method injection keeps every existing constructor call intact. Null until Hilt injects it;
     // the car then counts as not a hybrid and gets the EV prompt.
@@ -59,7 +66,19 @@ class AgentOrchestrator @Inject constructor(
 
     private val mutex = Mutex()
     private val history = mutableListOf<AgentMessage>()
+    private val pendingNotes = ArrayDeque<String>()
     private var lastAnswerAt = 0L
+    private var sessionStartedAtMs = 0L
+    private var sessionDateStr: String? = null
+    private var sessionDayMemoryBlock: String? = null
+    private var forgotAllInTurn = false
+
+    init {
+        // Safe on non-relaxed mockk<AgentTools>() in unit tests that do not stub this property.
+        runCatching {
+            tools.onForgetAllHistory = { forgotAllInTurn = true }
+        }
+    }
 
     /** Warms the model host on push-to-talk, before the utterance is even recognized. */
     suspend fun prewarm() {
@@ -84,24 +103,47 @@ class AgentOrchestrator @Inject constructor(
             if (text.isEmpty()) return AgentResult.Disabled
 
             clearStaleHistory()
+            ensureSessionFrozen()
+            forgotAllInTurn = false
             val snapshot = history.toList()
-            history += AgentMessage.User(withTimeTag(text) + if (isMoving()) " $MOVING_TAG" else "")
+            val notesSnapshot = pendingNotes.toList()
+            val notesPrefix = if (pendingNotes.isEmpty()) "" else {
+                "[выполнено ранее: ${pendingNotes.joinToString("; ")}]\n"
+            }
+            pendingNotes.clear()
+            val movingSuffix = if (isMoving()) " $MOVING_TAG" else ""
+            val liveSuffix = liveVehicleTag()?.trim()?.takeIf { it.isNotEmpty() }?.let { " $it" }.orEmpty()
+            history += AgentMessage.User(notesPrefix + withTimeTag(text) + movingSuffix + liveSuffix)
             try {
                 trimHistory()
+                compactOldToolResults(history)
                 val result = runLoop(
                     history, systemMessages(), tools.schemas(),
                     allowAutomationTools = true, onSentence, onFiller,
                     onTerminal = { lastAnswerAt = nowMs() },
                 )
-                // Only finished exchanges are worth keeping: an error or a disabled agent is
-                // not something the driver referred to and must not come back tomorrow.
-                if (result is AgentResult.Answer) dayMemory.record(text, result.text, nowMs())
+                if (forgotAllInTurn) {
+                    clearSessionState()
+                    dayMemory.forgetAll()
+                } else if (result is AgentResult.Answer) {
+                    // Only finished exchanges are worth keeping: an error or a disabled agent is
+                    // not something the driver referred to and must not come back tomorrow.
+                    dayMemory.record(text, result.text, nowMs())
+                }
                 return result
             } catch (ce: kotlin.coroutines.cancellation.CancellationException) {
                 // Roll history back to the entry snapshot: a cancelled turn must not leave an
                 // unpaired tool_calls Assistant (the next ask would be rejected by the provider).
-                history.clear()
-                history.addAll(snapshot)
+                if (forgotAllInTurn) {
+                    clearSessionState()
+                    dayMemory.forgetAll()
+                } else {
+                    history.clear()
+                    history.addAll(snapshot)
+                    pendingNotes.clear()
+                    pendingNotes.addAll(notesSnapshot)
+                    if (history.isEmpty() && pendingNotes.isEmpty()) resetSessionFreeze()
+                }
                 throw ce
             }
         }
@@ -112,36 +154,50 @@ class AgentOrchestrator @Inject constructor(
      *  окно" it refers to. Call this right after a successful fast-path dispatch to backfill
      *  history with a synthetic note and refresh the TTL so the note (and the follow-up) survive. */
     suspend fun noteAction(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
         mutex.withLock {
             clearStaleHistory()
-            history += AgentMessage.Assistant("[выполнено: $text]")
-            trimHistory()
+            ensureSessionFrozen()
+            if (pendingNotes.size >= MAX_PENDING_NOTES) pendingNotes.removeFirst()
+            pendingNotes.addLast(trimmed)
             lastAnswerAt = nowMs()
         }
     }
 
     /** True while the agent's LAST reply was a clarifying question ("Какое окно?")
      *  asked within [FOLLOW_UP_WINDOW_MS]: the driver's next utterance is the ANSWER
-     *  and must go straight to [ask], not through NLU (which would turn "водителя"
-     *  into a seat command or a NotUnderstood and lose the pending question).
-     *
-     *  A trailing "?" alone is not enough: the agent also asks rhetorical questions AFTER
-     *  it already acted ("Приоткрыл окно. Опять в форточку дышать собрался?"), and those
-     *  must not open the window. So this walks [history] backwards from the last message to
-     *  the most recent User message (the current turn); if any Assistant reply in that span
-     *  carried a tool call, the turn already acted and the trailing "?" is rhetorical. */
+     *  and must go straight to [ask], not through NLU. Read-only lookup tools in
+     *  [FOLLOW_UP_ALLOWED_TOOLS] (plus navigate_to with a charge_note warning) still allow
+     *  follow-up questions ("Построить маршрут на эту зарядку?"), whereas action/state tools
+     *  do not. */
     suspend fun expectsFollowUp(): Boolean = mutex.withLock {
+        if (pendingNotes.isNotEmpty()) return false
         if (nowMs() - lastAnswerAt > FOLLOW_UP_WINDOW_MS) return false
         val last = history.lastOrNull() as? AgentMessage.Assistant ?: return false
         if (last.content?.let(VoiceText::isQuestion) != true) return false
+        val toolResults = mutableMapOf<String, String>()
         for (i in history.indices.reversed()) {
             when (val msg = history[i]) {
                 is AgentMessage.User -> return@withLock true
-                is AgentMessage.Assistant -> if (msg.toolCalls.isNotEmpty()) return@withLock false
-                is AgentMessage.Tool, is AgentMessage.System -> {}
+                is AgentMessage.Tool -> toolResults[msg.toolCallId] = msg.content
+                is AgentMessage.Assistant -> {
+                    if (msg.toolCalls.any { !isFollowUpAllowedTool(it, toolResults[it.id]) }) {
+                        return@withLock false
+                    }
+                }
+                is AgentMessage.System -> {}
             }
         }
         true
+    }
+
+    private fun isFollowUpAllowedTool(call: AgentToolCall, resultJson: String?): Boolean {
+        if (call.name in FOLLOW_UP_ALLOWED_TOOLS) return true
+        if (call.name == "navigate_to" && resultJson != null) {
+            return runCatching { JSONObject(resultJson).has("charge_note") }.getOrDefault(false)
+        }
+        return false
     }
 
     /** Automation-origin agent turn: single prompt, throwaway message list. Never touches the
@@ -155,10 +211,21 @@ class AgentOrchestrator @Inject constructor(
             notReady()?.let { return it }
             val text = userText.trim()
             if (text.isEmpty()) return AgentResult.Disabled
+            forgotAllInTurn = false
             val messages = mutableListOf<AgentMessage>(AgentMessage.User(withTimeTag(text)))
-            return runLoop(messages, systemMessages(includeMemory = false), tools.schemas(includeAutomationTools = false),
-                allowAutomationTools = false, onSentence = null, onFiller = null, onTerminal = {})
+            val result = runLoop(
+                messages,
+                systemMessages(includeMemory = false, includePersonalLists = false),
+                tools.schemas(includeAutomationTools = false),
+                allowAutomationTools = false, onSentence = null, onFiller = null, onTerminal = {},
+            )
+            if (forgotAllInTurn) {
+                clearSessionState()
+                dayMemory.forgetAll()
+            }
+            return result
         } finally {
+            forgotAllInTurn = false
             mutex.unlock()
         }
     }
@@ -186,17 +253,56 @@ class AgentOrchestrator @Inject constructor(
      * [MOVING_TAG]). A detached turn (automation rule, not the driver) carries no memory —
      * neither the driver facts nor today's exchanges.
      */
-    private fun systemMessages(includeMemory: Boolean = true): List<AgentMessage> {
+    private fun ensureSessionFrozen() {
+        if (sessionStartedAtMs == 0L) {
+            sessionStartedAtMs = nowMs()
+        }
+        if (sessionDateStr == null) {
+            sessionDateStr = formatSessionDate(sessionStartedAtMs)
+        }
+        if (sessionDayMemoryBlock == null) {
+            sessionDayMemoryBlock = dayMemory.promptBlock(sessionStartedAtMs, beforeMs = sessionStartedAtMs)
+        }
+    }
+
+    private fun resetSessionFreeze() {
+        sessionStartedAtMs = 0L
+        sessionDateStr = null
+        sessionDayMemoryBlock = null
+    }
+
+    private fun formatSessionDate(tsMs: Long): String =
+        "Сегодня " + SimpleDateFormat("d MMMM yyyy 'года,' EEEE", Locale("ru")).format(Date(tsMs)) + "."
+
+    private fun systemMessages(
+        includeMemory: Boolean = true,
+        includePersonalLists: Boolean = true,
+    ): List<AgentMessage> {
         val id = identity()
         val langBlock = if (id.language == VoiceLanguage.RU) "" else
             "\nЯЗЫК: водитель говорит на языке ${id.language.promptName}. " +
                 "Отвечай только на этом языке, это важнее указания отвечать по-русски."
-        val dynamic = "Сегодня " + SimpleDateFormat("d MMMM yyyy 'года,' EEEE", Locale("ru"))
-            .format(Date(nowMs())) + "." +
+        val passportText = if (includePersonalLists) {
+            carPassport()?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            carPassportDetached()?.trim()?.takeIf { it.isNotEmpty() }
+        }
+        val passportBlock = passportText?.let { "\n$it" }.orEmpty()
+        val dateStr = if (includeMemory) sessionDateStr ?: formatSessionDate(nowMs()) else formatSessionDate(nowMs())
+        val dayBlock = if (includeMemory) {
+            sessionDayMemoryBlock ?: dayMemory.promptBlock(nowMs(), beforeMs = sessionStartedAtMs.takeIf { it > 0L })
+        } else ""
+        val dynamic = dateStr +
+            passportBlock +
             AgentPersonaPrompt.block(id) +
-            (if (includeMemory) memoryBlock() + dayMemory.promptBlock(nowMs()) else "") +
+            (if (includeMemory) memoryBlock() + dayBlock else "") +
             langBlock
-        val static = if (vehicleKindMonitor?.kind?.value == VehicleKind.HYBRID) HYBRID_SYSTEM_PROMPT else SYSTEM_PROMPT
+        val baseStatic = if (vehicleKindMonitor?.kind?.value == VehicleKind.HYBRID) HYBRID_SYSTEM_PROMPT else SYSTEM_PROMPT
+        val static = if (id.language == VoiceLanguage.RU) {
+            baseStatic
+        } else {
+            baseStatic.replace("отвечай по-русски", "отвечай на языке ${id.language.promptName}")
+        }
         return listOf(AgentMessage.System(static), AgentMessage.System(dynamic))
     }
 
@@ -306,12 +412,14 @@ class AgentOrchestrator @Inject constructor(
             val slowCall = reply.toolCalls.firstOrNull { it.name in SLOW_TOOLS }
             if (onFiller != null && !spoken && slowCall != null) {
                 val id = identity()
-                if (id.language == VoiceLanguage.RU) {
-                    val phrase = id.persona.fillerPhrase()
-                    tracer.filler(phrase, slowCall.name)
-                    spoken = true
-                    onFiller(phrase)
+                val phrase = if (id.language == VoiceLanguage.RU) {
+                    id.persona.fillerPhrase()
+                } else {
+                    VoiceOverlayText.filler(id.language, slowCall.name)
                 }
+                tracer.filler(phrase, slowCall.name)
+                spoken = true
+                onFiller(phrase)
             }
             var allCleanOk = true
             var hitLoopGuard = false
@@ -337,19 +445,25 @@ class AgentOrchestrator @Inject constructor(
                         onTerminal()
                         return AgentResult.Error(LOOP_TEXT)
                     }
-                    continue
+                } else {
+                    callCounts[key] = seen + 1
+                    val toolStart = nowMs()
+                    val toolEvent = tracer.toolStarted(call)
+                    val res = withContext(Trace.causedBy(toolEvent)) { tools.execute(call, allowAutomationTools) }
+                    // ok = the tool JSON has no "error" key; unparseable output counts as ok
+                    // (free-form success payloads like web_search results are not errors).
+                    val ok = runCatching { !JSONObject(res).has("error") }.getOrDefault(true)
+                    if (!isCleanOk(res)) allCleanOk = false
+                    tracer.tool(call, if (ok) "ok" else "error", nowMs() - toolStart, res)
+                    outcomes += AgentToolOutcome(call.name, ok)
+                    messages += AgentMessage.Tool(call.id, res)
+                    if (forgotAllInTurn) break
                 }
-                callCounts[key] = seen + 1
-                val toolStart = nowMs()
-                val toolEvent = tracer.toolStarted(call)
-                val res = withContext(Trace.causedBy(toolEvent)) { tools.execute(call, allowAutomationTools) }
-                // ok = the tool JSON has no "error" key; unparseable output counts as ok
-                // (free-form success payloads like web_search results are not errors).
-                val ok = runCatching { !JSONObject(res).has("error") }.getOrDefault(true)
-                if (!isCleanOk(res)) allCleanOk = false
-                tracer.tool(call, if (ok) "ok" else "error", nowMs() - toolStart, res)
-                outcomes += AgentToolOutcome(call.name, ok)
-                messages += AgentMessage.Tool(call.id, res)
+            }
+            if (forgotAllInTurn) {
+                val done = VoiceOverlayText.forgotAllDone(identity().language)
+                tracer.shortCircuit(done, outcomes.size)
+                return AgentResult.Answer(done, outcomes.toList())
             }
             if (canSkipSecondRound(rounds[0], spoken, reply, hitLoopGuard, allCleanOk)) {
                 val id = identity()
@@ -383,7 +497,13 @@ class AgentOrchestrator @Inject constructor(
 
     private fun isCleanOk(res: String): Boolean = runCatching {
         val obj = JSONObject(res)
-        obj.length() == 1 && obj.opt("ok") == true
+        obj.opt("ok") == true &&
+            !obj.has("error") &&
+            !obj.has("status") &&
+            !obj.has("note") &&
+            !obj.has("warning") &&
+            !obj.has("playing") &&
+            !obj.has("title")
     }.getOrDefault(false)
 
     /** Shared by [ask] and [noteAction] (both run under [mutex]) so they can't drift: a history
@@ -391,8 +511,88 @@ class AgentOrchestrator @Inject constructor(
      *  otherwise a fast-path note after the TTL expired would both resurrect the old conversation
      *  and refresh [lastAnswerAt], hiding the staleness from the next [ask]. */
     private fun clearStaleHistory() {
-        if (nowMs() - lastAnswerAt > SESSION_TTL_MS) history.clear()
+        if (nowMs() - lastAnswerAt > SESSION_TTL_MS) {
+            history.clear()
+            pendingNotes.clear()
+            resetSessionFreeze()
+        }
     }
+
+    private fun clearSessionState() {
+        history.clear()
+        pendingNotes.clear()
+        resetSessionFreeze()
+        lastAnswerAt = 0L
+        forgotAllInTurn = false
+    }
+
+    /** Shrinks large Tool payloads from EARLIER turns (strictly older than the last
+     *  [KEEP_UNCOMPACTED_USER_TURNS] User messages) so multi-turn history does not replay
+     *  kilobytes of old charger/search JSON while keeping immediate follow-ups (e.g.
+     *  "поехали во вторую" after `find_chargers`) verbatim with coordinates and names intact.
+     *  Already-compacted entries (<= 320 UTF-8 bytes) stay untouched for prefix caching. */
+    private fun compactOldToolResults(messages: MutableList<AgentMessage>) {
+        val userIndices = messages.indices.filter { messages[it] is AgentMessage.User }
+        if (userIndices.size <= KEEP_UNCOMPACTED_USER_TURNS) return
+        val cutoffIdx = userIndices[userIndices.size - KEEP_UNCOMPACTED_USER_TURNS]
+        for (i in 0 until cutoffIdx) {
+            val msg = messages[i]
+            if (msg is AgentMessage.Tool && utf8Size(msg.content) > COMPACT_TOOL_THRESHOLD_BYTES) {
+                messages[i] = msg.copy(content = compactToolContent(msg.content))
+            }
+        }
+    }
+
+    private fun utf8Size(text: String): Int = text.toByteArray(Charsets.UTF_8).size
+
+    private fun compactToolContent(raw: String): String {
+        val parsed = runCatching { JSONObject(raw) }.getOrNull()
+        val ok = parsed?.has("error") != true
+        val base = JSONObject().put("ok", ok).put("compacted", true)
+        if (parsed != null) {
+            putCappedField(base, "error", parsed.optString("error"), 80)
+            putCappedField(base, "status", parsed.optString("status"), 60)
+            putCappedField(base, "note", parsed.optString("note"), 80)
+        }
+        val snippet = raw.replace(COMPACT_WHITESPACE, " ").trim().takeUtf16Safe(MAX_COMPACTED_TOOL_BYTES)
+        return fitSummary(base, snippet) ?: base.toString()
+    }
+
+    private fun putCappedField(base: JSONObject, key: String, rawValue: String, maxChars: Int) {
+        val value = rawValue.trim().takeUtf16Safe(maxChars)
+        if (value.isEmpty()) return
+        val cut = maxFittingPrefix(base, key, value)
+        if (cut > 0) base.put(key, value.substring(0, cut))
+    }
+
+    private fun String.takeUtf16Safe(maxChars: Int): String {
+        if (maxChars <= 0) return ""
+        if (length <= maxChars) return this
+        val end = if (Character.isHighSurrogate(this[maxChars - 1])) maxChars - 1 else maxChars
+        return substring(0, end)
+    }
+
+    private fun fitSummary(base: JSONObject, snippet: String): String? {
+        if (snippet.isEmpty()) return null
+        val cut = maxFittingPrefix(base, "summary", snippet)
+        if (cut <= 0) return null
+        return JSONObject(base.toString()).put("summary", snippet.substring(0, cut)).toString()
+    }
+
+    private fun maxFittingPrefix(base: JSONObject, key: String, value: String): Int {
+        val baseStr = base.toString()
+        var lo = 0
+        var hi = value.length
+        while (lo < hi) {
+            val mid = (lo + hi + 1) / 2
+            val candidate = JSONObject(baseStr).put(key, value.substring(0, mid)).toString()
+            if (utf8Size(candidate) <= MAX_COMPACTED_TOOL_BYTES) lo = mid else hi = mid - 1
+        }
+        return adjustSurrogateBoundary(value, lo)
+    }
+
+    private fun adjustSurrogateBoundary(text: String, end: Int): Int =
+        if (end > 0 && end < text.length && Character.isHighSurrogate(text[end - 1])) end - 1 else end
 
     /** Trim from the front to at most [MAX_HISTORY]; when possible, cut exactly at the next User
      *  message so no orphan Assistant/Tool head remains (providers reject a tool message whose
@@ -433,11 +633,47 @@ class AgentOrchestrator @Inject constructor(
         private const val FOLLOW_UP_WINDOW_MS = 60_000L
         private const val MAX_ITERATIONS = 8
         private const val MAX_HISTORY = 20
+        private const val MAX_PENDING_NOTES = 8
+        private const val KEEP_UNCOMPACTED_USER_TURNS = 3
+        private const val COMPACT_TOOL_THRESHOLD_BYTES = 400
+        private const val MAX_COMPACTED_TOOL_BYTES = 320
+        private val COMPACT_WHITESPACE = Regex("\\s+")
         private const val MAX_IDENTICAL_CALLS = 2
         private const val MAX_LOOP_STRIKES = 2
 
+        /** Read-only / lookup tools after which a trailing "?" from the agent is a real follow-up. */
+        private val FOLLOW_UP_ALLOWED_TOOLS = setOf(
+            "find_chargers",
+            "list_places",
+            "list_automations",
+            "show_on_map",
+            "get_car_health",
+            "get_app_status",
+            "get_app_changelog",
+            "search_app_help",
+            "where_am_i",
+            "get_weather",
+            "query_trips",
+            "query_charges",
+            "get_stats_summary",
+        )
+
         /** Fast car-control tools whose clean `{"ok":true}` result needs no second LLM round. */
-        private val SHORT_CIRCUIT_TOOLS = setOf("vehicle_control", "media_volume")
+        internal val SHORT_CIRCUIT_TOOLS = setOf(
+            "vehicle_control",
+            "media_volume",
+            "media_control",
+            "headunit_control",
+            "set_automation_enabled",
+            "launch_app",
+            "split_screen",
+            "go_home",
+            "go_back",
+            "set_sentry",
+            "set_hotspot",
+            "set_screen",
+            "set_cluster_projection",
+        )
 
         /** Tool calls slow enough (network round-trip) that a filler phrase ahead of the result
          *  is worth speaking; fast, local calls (vehicle_control etc.) never get one. */

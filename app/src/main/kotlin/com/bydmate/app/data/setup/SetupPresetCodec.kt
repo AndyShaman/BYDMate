@@ -18,6 +18,7 @@ import com.bydmate.app.split.SplitPair
 import com.bydmate.app.split.SplitPreferencesImpl
 import com.bydmate.app.split.SplitSide
 import com.bydmate.app.ui.widget.WidgetPreferences
+import com.bydmate.app.ui.widget.WidgetVisibilityMode
 import com.bydmate.app.util.APP_LANGUAGES
 import com.bydmate.app.voice.AgentPersona
 import com.bydmate.app.voice.VoiceLanguage
@@ -36,6 +37,11 @@ object SetupPresetCodec {
     const val MAX_HIDE_IN_APPS = 64
 
     internal const val FLOAT_EPS = 1e-3f
+
+    internal val WIDGET_APP_LIST_FIELDS: Set<SetupField> = setOf(
+        SetupField.WIDGET_HIDE_IN_APPS,
+        SetupField.WIDGET_SHOW_IN_APPS,
+    )
 
     private val SECTION_BY_KEY: Map<String, SetupSection> =
         SetupSection.entries.associateBy { it.jsonKey }
@@ -131,8 +137,32 @@ object SetupPresetCodec {
                 return SetupPresetParseResult.Invalid
             }
         }
+        normalizeLegacyWidgetVisibility(values)
         if (values.isEmpty() || !crossFieldValid(values)) return SetupPresetParseResult.Invalid
         return SetupPresetParseResult.Ok(SetupPreset(name = name, values = values, ignoredKeys = ignoredKeys))
+    }
+
+    private fun normalizeLegacyWidgetVisibility(values: MutableMap<SetupField, SetupValue>) {
+        if (SetupField.WIDGET_VISIBILITY_MODE in values) return
+        val homeOnly = (values[SetupField.WIDGET_HOME_ONLY] as? SetupValue.Bool)?.value
+        val hideInApps = (values[SetupField.WIDGET_HIDE_IN_APPS] as? SetupValue.StrList)?.values
+        when {
+            homeOnly == true -> {
+                values[SetupField.WIDGET_VISIBILITY_MODE] = SetupValue.Str(WidgetVisibilityMode.WHITELIST.key)
+                if (SetupField.WIDGET_WHITELIST_HOME !in values) {
+                    values[SetupField.WIDGET_WHITELIST_HOME] = SetupValue.Bool(true)
+                }
+                if (SetupField.WIDGET_SHOW_IN_APPS !in values) {
+                    values[SetupField.WIDGET_SHOW_IN_APPS] = SetupValue.StrList(emptyList())
+                }
+            }
+            !hideInApps.isNullOrEmpty() -> {
+                values[SetupField.WIDGET_VISIBILITY_MODE] = SetupValue.Str(WidgetVisibilityMode.BLACKLIST.key)
+            }
+            homeOnly == false && hideInApps != null && hideInApps.isEmpty() -> {
+                values[SetupField.WIDGET_VISIBILITY_MODE] = SetupValue.Str(WidgetVisibilityMode.ALL.key)
+            }
+        }
     }
 
     private fun parseSectionFields(
@@ -185,7 +215,7 @@ object SetupPresetCodec {
             )
             is SetupValue.Str -> sectionObj.put(field.jsonKey, value.value)
             is SetupValue.StrList -> {
-                val items = if (field == SetupField.WIDGET_HIDE_IN_APPS) {
+                val items = if (field in WIDGET_APP_LIST_FIELDS) {
                     value.values.distinct().sorted()
                 } else {
                     value.values
@@ -301,7 +331,7 @@ private class SetupPreviewPlanner(
     }
 
     private fun evaluateSingleField(field: SetupField, requested: SetupValue) {
-        if (field == SetupField.WIDGET_HIDE_IN_APPS) {
+        if (field in SetupPresetCodec.WIDGET_APP_LIST_FIELDS) {
             val rawList = (requested as SetupValue.StrList).values.distinct().sorted()
             val (installed, missing) = rawList.partition { env.isPackageInstalled(it) }
             missing.forEach { warnings.add(SetupWarning.MissingPackage(field, it)) }
@@ -390,7 +420,7 @@ private object SetupExportSanitizer {
         val out = LinkedHashMap<SetupField, SetupValue>()
         for (field in SetupField.entries) {
             val raw = values[field] ?: continue
-            if (field == SetupField.WIDGET_HIDE_IN_APPS) {
+            if (field in SetupPresetCodec.WIDGET_APP_LIST_FIELDS) {
                 if (raw is SetupValue.StrList) {
                     val cleaned = raw.values
                         .filter { SetupFieldValidators.PACKAGE_REGEX.matches(it) }
@@ -608,6 +638,11 @@ private object SetupFieldValidators {
         SetupField.WIDGET_LEFT_TAP_MODE to strIn(setOf("APP", "SPLIT")),
         SetupField.WIDGET_LEFT_TAP_APP_PKG to pkgParser,
         SetupField.WIDGET_BUTTONS_ENABLED to boolParser,
+        SetupField.WIDGET_VISIBILITY_MODE to { raw ->
+            (raw as? String)?.takeIf { WidgetVisibilityMode.fromKey(it) != null }?.let(SetupValue::Str)
+        },
+        SetupField.WIDGET_SHOW_IN_APPS to ::parseHideInApps,
+        SetupField.WIDGET_WHITELIST_HOME to boolParser,
         SetupField.CLUSTER_MIRROR_ENABLED to boolParser,
         SetupField.CLUSTER_DIRECT_PROJECTION to boolParser,
         SetupField.CLUSTER_AUTO_CONTAINER to boolParser,

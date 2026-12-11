@@ -16,9 +16,11 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URI
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.Locale
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
@@ -31,7 +33,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Tiny single-session HTTP/1.1 server bound to `0.0.0.0` on an ephemeral port so the driver
+ * Tiny single-session HTTP/1.1 server bound to [bindHost] on an ephemeral port so the driver
  * can scan a QR code and enter an API key from a phone on the same Wi-Fi or hotspot.
  */
 @Suppress("LongParameterList")
@@ -44,12 +46,14 @@ class KeyPageServer(
     private val readTimeoutMs: Int = DEFAULT_READ_TIMEOUT_MS,
     private val texts: KeyPageTexts = KeyPageTexts(),
     private val requestDeadlineMs: Long = DEFAULT_REQUEST_DEADLINE_MS,
+    private val bindHost: String = DEFAULT_BIND_HOST,
 ) {
     val token: String = generateToken()
 
     private val running = AtomicBoolean(false)
     private val ended = AtomicBoolean(false)
     private val wrongTokens = AtomicInteger(0)
+    private val submitState = AtomicInteger(SUBMIT_IDLE)
     private val submitScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeSockets: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
 
@@ -66,39 +70,57 @@ class KeyPageServer(
         get() = running.get()
 
     /** Starts listening on an ephemeral port and returns the bound port number. */
+    @Suppress("TooGenericExceptionCaught") // clean up socket and executors on any startup failure before rethrowing
     fun start(): Int {
         check(running.compareAndSet(false, true)) { "KeyPageServer is already running" }
-        val ss = ServerSocket()
-        ss.bind(InetSocketAddress(InetAddress.getByName("0.0.0.0"), 0), BACKLOG)
-        serverSocket = ss
+        var ss: ServerSocket? = null
+        var workers: ThreadPoolExecutor? = null
+        var scheduler: ScheduledExecutorService? = null
+        try {
+            val boundSocket = ServerSocket()
+            ss = boundSocket
+            boundSocket.bind(InetSocketAddress(InetAddress.getByName(bindHost), 0), BACKLOG)
+            serverSocket = boundSocket
 
-        val workers = ThreadPoolExecutor(
-            WORKER_THREADS,
-            WORKER_THREADS,
-            0L,
-            TimeUnit.MILLISECONDS,
-            ArrayBlockingQueue(WAIT_QUEUE_CAPACITY),
-            { runnable -> Thread(runnable, "KeyPageWorker").apply { isDaemon = true } },
-            ThreadPoolExecutor.AbortPolicy(),
-        )
-        pool = workers
+            val createdWorkers = ThreadPoolExecutor(
+                WORKER_THREADS,
+                WORKER_THREADS,
+                0L,
+                TimeUnit.MILLISECONDS,
+                ArrayBlockingQueue(WAIT_QUEUE_CAPACITY),
+                { runnable -> Thread(runnable, "KeyPageWorker").apply { isDaemon = true } },
+                ThreadPoolExecutor.AbortPolicy(),
+            )
+            workers = createdWorkers
+            pool = createdWorkers
 
-        if (sessionTimeoutMs > 0L) {
-            val scheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
-                Thread(runnable, "KeyPageTimer").apply { isDaemon = true }
+            if (sessionTimeoutMs > 0L) {
+                val createdScheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
+                    Thread(runnable, "KeyPageTimer").apply { isDaemon = true }
+                }
+                scheduler = createdScheduler
+                timer = createdScheduler
+                createdScheduler.schedule({ end(EndReason.TIMEOUT) }, sessionTimeoutMs, TimeUnit.MILLISECONDS)
             }
-            timer = scheduler
-            scheduler.schedule({ end(EndReason.TIMEOUT) }, sessionTimeoutMs, TimeUnit.MILLISECONDS)
-        }
 
-        Thread({ acceptLoop(ss, workers) }, "KeyPageAccept").apply {
-            isDaemon = true
-            start()
-        }
+            Thread({ acceptLoop(boundSocket, createdWorkers) }, "KeyPageAccept").apply {
+                isDaemon = true
+                start()
+            }
 
-        val port = ss.localPort
-        Log.i(TAG, "session start slot=$slot port=$port")
-        return port
+            val port = boundSocket.localPort
+            Log.i(TAG, "session start slot=$slot port=$port")
+            return port
+        } catch (t: Throwable) {
+            scheduler?.shutdownNow()
+            timer = null
+            workers?.shutdownNow()
+            pool = null
+            KeyPageHttp.closeQuietly(ss)
+            serverSocket = null
+            running.set(false)
+            throw t
+        }
     }
 
     /** Stops the server cleanly and invokes [onEnded] with [EndReason.CLOSED] if not already ended. */
@@ -244,6 +266,23 @@ class KeyPageServer(
         head: HttpRequestHead,
         deadlineNs: Long,
     ): EndReason? {
+        if (!isOriginAllowed(head)) {
+            KeyPageHttp.respondEarly(socket, input, HTTP_FORBIDDEN, "Forbidden", "Forbidden")
+            Log.i(TAG, "POST origin mismatch -> $HTTP_FORBIDDEN")
+            return null
+        }
+        if (!isFormContentTypeAllowed(head)) {
+            KeyPageHttp.respondEarly(
+                socket,
+                input,
+                HTTP_UNSUPPORTED_MEDIA_TYPE,
+                "Unsupported Media Type",
+                "Unsupported Media Type",
+            )
+            Log.i(TAG, "POST unsupported content-type -> $HTTP_UNSUPPORTED_MEDIA_TYPE")
+            return null
+        }
+
         val rawLen = head.headers["content-length"]
         if (rawLen == null) {
             KeyPageHttp.respondEarly(socket, input, HTTP_LENGTH_REQUIRED, "Length Required", "Length Required")
@@ -284,46 +323,69 @@ class KeyPageServer(
     }
 
     private fun awaitDecisionAndRespond(socket: Socket, submission: KeySubmission): EndReason? {
-        val deferred = submitScope.async {
-            withTimeout(decisionTimeoutMs) {
-                onSubmit(submission)
+        if (!submitState.compareAndSet(SUBMIT_IDLE, SUBMIT_IN_FLIGHT)) {
+            val body = if (submitState.get() == SUBMIT_ACCEPTED) {
+                "Already accepted"
+            } else {
+                "Submission already in progress"
             }
-        }
-        val decision = try {
-            runBlocking { deferred.await() }
-        } catch (_: TimeoutCancellationException) {
-            KeyPageHttp.respondHtml(
-                socket,
-                KeyPageHtml.renderForm(slot, texts, texts.errorTimeout, submission.baseUrl, submission.model),
-            )
-            Log.i(TAG, "POST token ok -> $HTTP_OK")
-            return null
-        } catch (_: CancellationException) {
+            KeyPageHttp.respondPlain(socket, HTTP_CONFLICT, "Conflict", body)
+            Log.i(TAG, "POST token ok -> $HTTP_CONFLICT")
             return null
         }
 
-        return when (decision) {
-            is KeyDecision.Accepted -> {
-                try {
-                    KeyPageHttp.respondHtml(socket, KeyPageHtml.renderAccepted(texts, decision.message))
-                    Log.i(TAG, "POST token ok -> $HTTP_OK")
-                } catch (_: IOException) {
-                    Log.i(TAG, "POST token ok -> accepted (client closed)")
+        var holdsSlot = true
+        var accepted = false
+        return try {
+            val deferred = submitScope.async {
+                withTimeout(decisionTimeoutMs) {
+                    onSubmit(submission)
                 }
-                EndReason.ACCEPTED
             }
-            is KeyDecision.Rejected -> {
+            val decision = try {
+                runBlocking { deferred.await() }
+            } catch (_: TimeoutCancellationException) {
                 KeyPageHttp.respondHtml(
                     socket,
-                    KeyPageHtml.renderForm(slot, texts, decision.message, submission.baseUrl, submission.model),
+                    KeyPageHtml.renderForm(slot, texts, texts.errorTimeout, submission.baseUrl, submission.model),
                 )
                 Log.i(TAG, "POST token ok -> $HTTP_OK")
-                null
+                return null
+            } catch (_: CancellationException) {
+                return null
+            }
+
+            when (decision) {
+                is KeyDecision.Accepted -> {
+                    accepted = true
+                    holdsSlot = false
+                    submitState.set(SUBMIT_ACCEPTED)
+                    try {
+                        KeyPageHttp.respondHtml(socket, KeyPageHtml.renderAccepted(texts, decision.message))
+                        Log.i(TAG, "POST token ok -> $HTTP_OK")
+                    } catch (_: IOException) {
+                        Log.i(TAG, "POST token ok -> accepted (client closed)")
+                    }
+                    EndReason.ACCEPTED
+                }
+                is KeyDecision.Rejected -> {
+                    KeyPageHttp.respondHtml(
+                        socket,
+                        KeyPageHtml.renderForm(slot, texts, decision.message, submission.baseUrl, submission.model),
+                    )
+                    Log.i(TAG, "POST token ok -> $HTTP_OK")
+                    null
+                }
+            }
+        } finally {
+            if (holdsSlot && !accepted) {
+                submitState.compareAndSet(SUBMIT_IN_FLIGHT, SUBMIT_IDLE)
             }
         }
     }
 
     companion object {
+        internal const val DEFAULT_BIND_HOST = "127.0.0.1"
         private const val TAG = "KeyPageServer"
         private const val TOKEN_BYTES = 16
         private const val TOKEN_PATH_PREFIX = "/k/"
@@ -335,16 +397,55 @@ class KeyPageServer(
         private const val DEFAULT_DECISION_TIMEOUT_MS = 20_000L
         private const val DEFAULT_READ_TIMEOUT_MS = 5_000
         private const val DEFAULT_REQUEST_DEADLINE_MS = 10_000L
+        private const val HTTP_DEFAULT_PORT = 80
+
+        private const val SUBMIT_IDLE = 0
+        private const val SUBMIT_IN_FLIGHT = 1
+        private const val SUBMIT_ACCEPTED = 2
 
         private const val HTTP_OK = 200
         private const val HTTP_BAD_REQUEST = 400
+        private const val HTTP_FORBIDDEN = 403
         private const val HTTP_NOT_FOUND = 404
         private const val HTTP_METHOD_NOT_ALLOWED = 405
+        private const val HTTP_CONFLICT = 409
         private const val HTTP_LENGTH_REQUIRED = 411
         private const val HTTP_PAYLOAD_TOO_LARGE = 413
+        private const val HTTP_UNSUPPORTED_MEDIA_TYPE = 415
         private const val HTTP_HEADERS_TOO_LARGE = 431
+        private const val FORM_CONTENT_TYPE = "application/x-www-form-urlencoded"
 
         private val secureRandom = SecureRandom()
+
+        private fun isFormContentTypeAllowed(head: HttpRequestHead): Boolean {
+            val raw = head.headers["content-type"]?.trim()
+            if (raw.isNullOrEmpty()) return true
+            val mediaType = raw.substringBefore(';').trim()
+            return mediaType.equals(FORM_CONTENT_TYPE, ignoreCase = true)
+        }
+
+        private fun isOriginAllowed(head: HttpRequestHead): Boolean {
+            val rawOrigin = head.headers["origin"]?.trim()
+            if (rawOrigin.isNullOrEmpty() || rawOrigin.equals("null", ignoreCase = true)) return true
+            val rawHost = head.headers["host"]?.trim()
+            if (rawHost.isNullOrEmpty()) return false
+            val origin = parseHttpOrigin(rawOrigin) ?: return false
+            val expected = parseHttpOrigin("http://$rawHost") ?: return false
+            return origin == expected
+        }
+
+        private fun parseHttpOrigin(rawUri: String): Pair<String, Int>? {
+            val uri = runCatching { URI(rawUri) }.getOrNull() ?: return null
+            if (!isBareOriginUri(uri)) return null
+            val scheme = uri.scheme?.lowercase(Locale.ROOT)
+            val host = uri.host?.lowercase(Locale.ROOT)
+            if (scheme != "http" || host == null) return null
+            val port = if (uri.port == -1) HTTP_DEFAULT_PORT else uri.port
+            return host to port
+        }
+
+        private fun isBareOriginUri(uri: URI): Boolean =
+            uri.rawPath.isNullOrEmpty() && uri.rawQuery == null && uri.rawFragment == null && uri.rawUserInfo == null
 
         private fun safeLogMethod(method: String): String = when (method) {
             "GET", "POST" -> method

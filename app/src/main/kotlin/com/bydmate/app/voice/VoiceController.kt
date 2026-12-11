@@ -6,6 +6,9 @@ import com.bydmate.app.agent.AgentOrchestrator
 import com.bydmate.app.agent.AgentResult
 import com.bydmate.app.agent.AgentTools
 import com.bydmate.app.agent.AgentTrace
+import com.bydmate.app.agent.DriverMemory
+import com.bydmate.app.voice.online.TtsRouter
+import com.bydmate.app.voice.online.effectiveTtsSource
 import com.bydmate.app.data.automation.ActionDispatcher
 import com.bydmate.app.data.automation.AutomationEngine
 import com.bydmate.app.data.automation.VoiceFireResult
@@ -86,6 +89,13 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
     @Inject
     internal fun injectVoiceSamples(samples: VoiceSamples) {
         voiceSamples = samples
+    }
+
+    @Volatile private var driverMemory: DriverMemory? = null
+
+    @Inject
+    internal fun injectDriverMemory(memory: DriverMemory) {
+        driverMemory = memory
     }
 
     // Process-lifetime scope (@Singleton): intentionally never cancelled.
@@ -286,7 +296,11 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             return
         }
         if (_listening.value) {
-            stopContinuousSession("ptt")
+            if (runCatching { ttsEngine.audible() }.getOrDefault(false)) {
+                bargeInPlayback(ptt)
+            } else {
+                stopContinuousSession("ptt")
+            }
             return
         }
         if (continuousAsr.isReady()) {
@@ -376,7 +390,6 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         cancellableAskJob = null
         stopRequested.set(false)
         _state.value = VoiceUiState.Listening
-        _listening.value = true
         earcon.ok()
         // Duck the music the instant the orb appears -- captureSession's own duck fires only after
         // the GigaAM recognizer is constructed (~1.3 s, field defect APK 337). duckMusic() is
@@ -390,15 +403,11 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         // turn otherwise pays DNS + TLS on both hosts inside the reply latency.
         runCatching { if (gate.ttsEnabled()) ttsEngine.prewarmNetwork() }
         scope.launch { runCatching { agentOrchestrator.prewarm() } }
-        sessionJob = scope.launch {
+        val entered = AtomicBoolean(false)
+        val launchedJob = scope.launch(start = CoroutineStart.LAZY) {
+            entered.set(true)
             val session = coroutineContext[Job]
-            // Before the orb: the duck must not wait for the overlay (bounded by the duck's
-            // budget). Applied = STREAM_MUSIC is left alone (its volume is the amp's); otherwise
-            // the duck runs the media duck as before and gives it back on deactivate.
-            val duckLease = if (askFirmwareDuck) {
-                runCatching { autoVoiceDuck.activate(audioCapture::duckMusic, audioCapture::restoreMusic) }.getOrNull()
-            } else null
-            runCatching { showListeningOverlay(appStrings.get(R.string.voice_listening)) }
+            var duckLease: AutoVoiceDuck.Lease? = null
             var lastEventMs = System.currentTimeMillis()
             var wasAudible = false   // capture thread only
             var micGated = false     // capture thread only
@@ -418,6 +427,18 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             var decodeFailures = 0
             var lastForwardedCapturedAtMs: Long? = null
             try {
+                // Bail straight into finally if stopContinuousSession() cancelled this job before
+                // it entered, so firmware duck and overlay are not touched on a dead session.
+                ensureActive()
+                // Before the orb: the duck must not wait for the overlay (bounded by the duck's
+                // budget). Applied = STREAM_MUSIC is left alone (its volume is the amp's); otherwise
+                // the duck runs the media duck as before and gives it back on deactivate.
+                duckLease = if (askFirmwareDuck) {
+                    runCatching { autoVoiceDuck.activate(audioCapture::duckMusic, audioCapture::restoreMusic) }
+                        .getOrNull()
+                } else null
+                ensureActive()
+                runCatching { showListeningOverlay(appStrings.get(R.string.voice_listening)) }
                 // Wave P: no session cap; silence auto-stop below is the only auto-exit.
                 // The mark runs on the capture thread when the frame is read, not when it is
                 // processed: frames pile up in the capture channel while GigaAM decodes, and a
@@ -519,6 +540,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                                 Log.i(TAG, busyDropLine(ev.text))
                                 Trace.event(TraceArea.VOICE, "dropped", "reason" to "busy", by = turn.heardId)
                                 droppedWhileBusy++
+                                earcon.busy()
                                 return@collect
                             }
                             val capturedAtMs = lastForwardedCapturedAtMs
@@ -543,9 +565,11 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                                         ?: VoiceOverlayText.internalError(lang)
                                     announce(VoiceOverlayText.error(lang, reason), "Ошибка")
                                 } finally {
-                                    routingJob = null
-                                    processingUtterance = false
-                                    runCatching { updateListeningOverlay(appStrings.get(R.string.voice_listening)) }
+                                    if (routingJob === coroutineContext[Job]) {
+                                        routingJob = null
+                                        processingUtterance = false
+                                        runCatching { updateListeningOverlay(appStrings.get(R.string.voice_listening)) }
+                                    }
                                     if (stopRequested.get()) session?.cancel()
                                 }
                             }
@@ -599,6 +623,39 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                 busy.set(false)
             }
         }
+        launchedJob.invokeOnCompletion {
+            // Cancelled before the coroutine body ever ran on its dispatcher: run the minimal
+            // teardown so _listening, overlay, syncDuck, and busy never stay wedged.
+            if (!entered.get()) {
+                runCatching { audioCapture.restoreMusic(syncDuck) }
+                _listening.value = false
+                _state.value = VoiceUiState.Idle
+                earcon.off()
+                runCatching { hideListeningOverlay() }
+                if (sessionJob === launchedJob) sessionJob = null
+                Trace.event(TraceArea.VOICE, "session-stop", "reason" to (stopReason ?: "cancel"), by = traceId)
+                busy.set(false)
+            }
+        }
+        sessionJob = launchedJob
+        _listening.value = true
+        launchedJob.start()
+    }
+
+    /** Manual PTT barge-in: cuts audible TTS and any still-streaming agent turn without tearing
+     *  down the continuous listening session, then cues the driver that the mic is open. */
+    private fun bargeInPlayback(cause: Long) {
+        Trace.event(TraceArea.VOICE, "barge-in", "by" to "ptt", by = cause)
+        runCatching { ttsEngine.stop() }
+        lastSpeakingSeenMs = 0L
+        pendingClose?.takeIf { it.job.isActive }?.job?.cancel()
+        cancellableAskJob?.cancel()
+        routingJob?.cancel()
+        routingJob = null
+        processingUtterance = false
+        _state.value = VoiceUiState.Listening
+        earcon.start()
+        runCatching { updateListeningOverlay(appStrings.get(R.string.voice_listening)) }
     }
 
     /** User contract: orb button is a hard OFF switch. Cancels everything immediately, regardless
@@ -838,14 +895,17 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         decodeMs: Long,
         label: String = VoiceCommandLabels.of(commands),
     ) {
+        val resolvedCommands = driverMemory?.let { mem ->
+            commands.flatMap { cmd -> DriverPreferenceResolver.applyToOfflineCommand(cmd, mem, transcript).split("+") }
+        } ?: commands
         val snapshot = gate.vehicleSnapshot()
-        val cmdLog = commands.joinToString("+")
+        val cmdLog = resolvedCommands.joinToString("+")
         // Fail CLOSED on unknown speed for window- and sunroof-open commands (both speed-gated
         // predicates after the T12 split): ActionDispatcher.safetyBlockReason() returns null
         // (no block) when data == null, so without this guard a voice "открой окна"/"открой люк"
         // at unknown speed would dispatch unchecked. Sunshade needs no speed and is not held.
         // Automations keep the fail-soft data==null semantics untouched.
-        if (snapshot == null && commands.any {
+        if (snapshot == null && resolvedCommands.any {
                 ActionDispatcher.isWindowOpenCommand(it) || ActionDispatcher.isSunroofOpenCommand(it)
             }) {
             earcon.fail()
@@ -863,7 +923,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         // Plural seats resolve to several commands: dispatch in order, stop at the first
         // failure so the announce never claims success for a half-done utterance (#98).
         var failReason: String? = null
-        for (command in commands) {
+        for (command in resolvedCommands) {
             val result = actionDispatcher.dispatch(
                 ActionDef(command = command, displayName = command, kind = "param"),
                 data = snapshot
@@ -1123,8 +1183,9 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                     // non-suspend, so it must check for itself (the TTS queue is already
                     // superseded by tts.stop(), but the orb dialog repaint is not).
                     if (stopRequested.get() || askJob.isCancelled) return@ask
-                    if (queue != null && runCatching { queue.enqueue(sentence) }.getOrDefault(false)) {
-                        noteOwnSpeech(sentence)
+                    val spoken = sanitizeForTts(sentence)
+                    if (queue != null && spoken.isNotEmpty() && runCatching { queue.enqueue(spoken) }.getOrDefault(false)) {
+                        noteOwnSpeech(spoken)
                         queuedAny = true
                     }
                     if (streamed.isNotEmpty()) streamed.append(' ')
@@ -1183,8 +1244,9 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                 if (!queuedAny && gate.ttsEnabled()) {
                     // See announce() for why this is stamped at call time, not only per-frame,
                     // and only when speak() actually enqueued playback.
-                    if (runCatching { ttsEngine.speak(result.text) }.getOrDefault(false)) {
-                        noteOwnSpeech(result.text)
+                    val spoken = sanitizeForTts(result.text)
+                    if (spoken.isNotEmpty() && runCatching { ttsEngine.speak(spoken) }.getOrDefault(false)) {
+                        noteOwnSpeech(spoken)
                         didSpeak = true
                     }
                 }
@@ -1227,6 +1289,17 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             }
         }
     }
+
+    private fun sanitizeForTts(text: String): String {
+        val identity = agentIdentity()
+        return SpokenTextSanitizer.sanitize(text, language = identity.language, expandUnits = isOfflineTts(identity))
+    }
+
+    private fun isOfflineTts(identity: AgentIdentity): Boolean = runCatching {
+        val prefs = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        val stored = prefs?.getString("tts_source", TtsRouter.OFFLINE)?.takeIf { it.isNotBlank() } ?: TtsRouter.OFFLINE
+        effectiveTtsSource(stored, identity.gender, identity.language) == TtsRouter.OFFLINE
+    }.getOrDefault(true)
 
     /** A resolved, actionable command. Decoupled from ParseResult/automation so a transcript can be
      *  resolved once (side-effect-free) and applied later — the basis of early-fire vs final routing. */

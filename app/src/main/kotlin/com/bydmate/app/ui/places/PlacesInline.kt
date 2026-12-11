@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,16 +39,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bydmate.app.R
 import com.bydmate.app.data.local.entity.PlaceEntity
 import com.bydmate.app.ui.settings.SettingHint
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.CardSurface
-import com.bydmate.app.ui.theme.NavyDark
-import com.bydmate.app.ui.theme.SocRed
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.ui.theme.BydTheme
 
 @Composable
 fun PlacesInlineContent(viewModel: PlacesViewModel = hiltViewModel()) {
+    val colors = BydTheme.colors
     val places by viewModel.places.collectAsStateWithLifecycle()
     val usageCounts by viewModel.usageCounts.collectAsStateWithLifecycle()
     val tileSource by viewModel.mapTileSource.collectAsStateWithLifecycle()
@@ -100,7 +96,7 @@ fun PlacesInlineContent(viewModel: PlacesViewModel = hiltViewModel()) {
     if (places.isEmpty()) {
         Text(
             text = stringResource(R.string.places_empty),
-            color = TextMuted,
+            color = colors.textMuted,
             fontSize = 14.sp,
             textAlign = TextAlign.Center,
             modifier = Modifier
@@ -124,11 +120,12 @@ fun PlacesInlineContent(viewModel: PlacesViewModel = hiltViewModel()) {
         onClick = { showAddDialog = true },
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp),
+            .padding(top = 12.dp)
+            .heightIn(min = 48.dp),
         shape = RoundedCornerShape(8.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = AccentGreen,
-            contentColor = NavyDark
+            containerColor = colors.accentGreen,
+            contentColor = colors.onAccent
         )
     ) {
         Text(stringResource(R.string.places_add_button), fontSize = 14.sp, fontWeight = FontWeight.Medium)
@@ -142,10 +139,11 @@ private fun PlaceRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val colors = BydTheme.colors
     val inUse = usageCount > 0
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurface),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurface),
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onEdit() }
@@ -160,19 +158,19 @@ private fun PlaceRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = place.name,
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     text = stringResource(R.string.places_row_coords, place.lat, place.lon, place.radiusM),
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 12.sp
                 )
                 if (inUse) {
                     Text(
                         text = stringResource(R.string.places_row_in_use, usageCount),
-                        color = TextMuted,
+                        color = colors.textMuted,
                         fontSize = 11.sp
                     )
                 }
@@ -180,25 +178,25 @@ private fun PlaceRow(
             Row {
                 IconButton(
                     onClick = onEdit,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Edit,
                         contentDescription = stringResource(R.string.places_edit_content_description),
-                        tint = AccentGreen,
-                        modifier = Modifier.size(18.dp)
+                        tint = colors.accentGreen,
+                        modifier = Modifier.size(24.dp)
                     )
                 }
                 IconButton(
                     onClick = onDelete,
                     enabled = !inUse,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Delete,
                         contentDescription = stringResource(R.string.places_delete_content_description),
-                        tint = if (inUse) TextMuted else SocRed,
-                        modifier = Modifier.size(18.dp)
+                        tint = if (inUse) colors.textMuted else colors.socRed,
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }

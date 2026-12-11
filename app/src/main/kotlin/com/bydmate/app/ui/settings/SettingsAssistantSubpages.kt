@@ -54,12 +54,7 @@ import com.bydmate.app.ui.setup.SetupSecondaryButton
 import com.bydmate.app.ui.setup.SetupStatusBanner
 import com.bydmate.app.ui.setup.VoiceChooser
 import com.bydmate.app.ui.setup.VoiceLanguageGrid
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.CardSurface
-import com.bydmate.app.ui.theme.CardSurfaceElevated
-import com.bydmate.app.ui.theme.SocRed
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.ui.theme.BydTheme
 import com.bydmate.app.voice.AsrModelSpec
 import com.bydmate.app.voice.GigaAmModelManager
 import com.bydmate.app.voice.VoiceLanguage
@@ -211,9 +206,10 @@ private fun LanguageNeedCard(
     errorText: String?,
     onAction: () -> Unit,
 ) {
+    val colors = BydTheme.colors
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -230,7 +226,7 @@ private fun LanguageNeedCard(
             ) {
                 Text(
                     text = text,
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
                     lineHeight = 20.sp,
@@ -238,8 +234,8 @@ private fun LanguageNeedCard(
                 if (progress != null) {
                     LinearProgressIndicator(
                         progress = { (progress / 100f).coerceIn(0f, 1f) },
-                        color = AccentGreen,
-                        trackColor = CardSurface,
+                        color = colors.accentGreen,
+                        trackColor = colors.cardSurface,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(6.dp)
@@ -251,13 +247,13 @@ private fun LanguageNeedCard(
                     }
                     Text(
                         text = stringResource(phaseRes, progress),
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                         fontSize = 13.sp,
                     )
                 } else if (errorText != null) {
                     Text(
                         text = errorText,
-                        color = SocRed,
+                        color = colors.socRed,
                         fontSize = 13.sp,
                     )
                 }
@@ -280,6 +276,7 @@ internal fun AssistantVoicePage(
     onOpenConnection: () -> Unit,
     keyEntryVm: KeyEntryViewModel = hiltViewModel(),
 ) {
+    val colors = BydTheme.colors
     var minimaxKeyOpen by remember { mutableStateOf(false) }
 
     AssistantBackRow(onBack = onBack)
@@ -287,7 +284,7 @@ internal fun AssistantVoicePage(
 
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp)) {
@@ -365,9 +362,10 @@ internal fun AssistantVoicePage(
 
 @Composable
 private fun VoiceTuningCard(state: SettingsUiState, viewModel: SettingsViewModel) {
+    val colors = BydTheme.colors
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp)) {
@@ -417,16 +415,17 @@ private fun MiniMaxSettingsCard(
     onStored: () -> Unit,
     onCloseKeyPanel: () -> Unit,
 ) {
+    val colors = BydTheme.colors
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("MiniMax", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text("MiniMax", color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             val providerIds = listOf("official", "fal", "replicate")
             SettingChipRow(
                 title = stringResource(R.string.settings_minimax_provider_label),
@@ -448,7 +447,7 @@ private fun MiniMaxSettingsCard(
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = stringResource(R.string.settings_conn_api_key_label),
-                        color = TextPrimary,
+                        color = colors.textPrimary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                     )
@@ -457,7 +456,7 @@ private fun MiniMaxSettingsCard(
                             if (state.minimaxKeySet) R.string.setup_key_saved
                             else R.string.settings_conn_key_not_set,
                         ),
-                        color = if (state.minimaxKeySet) AccentGreen else TextSecondary,
+                        color = if (state.minimaxKeySet) colors.accentGreen else colors.textSecondary,
                         fontSize = 13.sp,
                     )
                 }
@@ -503,6 +502,7 @@ internal fun AssistantButtonPage(
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
 ) {
+    val colors = BydTheme.colors
     val context = LocalContext.current
     var learning by remember { mutableStateOf(false) }
     var savedInSession by remember(learning) { mutableStateOf(false) }
@@ -513,7 +513,7 @@ internal fun AssistantButtonPage(
 
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -527,19 +527,19 @@ internal fun AssistantButtonPage(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = stringResource(R.string.setup_btn_current_label),
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
                 )
                 Text(
                     text = stringResource(R.string.setup_btn_hint),
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 13.sp,
                 )
             }
             Text(
                 text = steeringButtonLabel(effectiveKeycode),
-                color = TextPrimary,
+                color = colors.textPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -586,12 +586,12 @@ internal fun AssistantButtonPage(
             Icon(
                 imageVector = Icons.Outlined.RadioButtonChecked,
                 contentDescription = null,
-                tint = AccentGreen,
+                tint = colors.accentGreen,
                 modifier = Modifier.size(24.dp),
             )
             Text(
                 text = stringResource(R.string.settings_btn_assign_hint),
-                color = TextSecondary,
+                color = colors.textSecondary,
                 fontSize = 15.sp,
                 lineHeight = 21.sp,
             )
@@ -608,6 +608,7 @@ internal fun AssistantMorePage(
     onNavigateToVoiceJournal: () -> Unit,
     onNavigateToAgentChat: () -> Unit,
 ) {
+    val colors = BydTheme.colors
     AssistantBackRow(onBack = onBack)
     SectionHeader(text = stringResource(R.string.settings_assistant_more_title))
 
@@ -621,7 +622,7 @@ internal fun AssistantMorePage(
 
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp)) {
@@ -655,7 +656,7 @@ internal fun AssistantMorePage(
                 secondButtonEnabled = state.agentEnabled,
             )
             state.modelTestResult?.let {
-                Text(it, color = TextSecondary, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                Text(it, color = colors.textSecondary, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
             }
             SettingDivider()
             SettingHint(stringResource(R.string.agent_model_shared_caption))
@@ -668,6 +669,7 @@ internal fun AssistantMorePage(
 
 @Composable
 private fun GigaAmModelCard(spec: AsrModelSpec, state: SettingsUiState, viewModel: SettingsViewModel) {
+    val colors = BydTheme.colors
     val ready = spec.id in state.asrReady
     val progress = state.asrDownloadProgress[spec.id] ?: -1
     val phase = state.asrDownloadPhase[spec.id]
@@ -681,7 +683,7 @@ private fun GigaAmModelCard(spec: AsrModelSpec, state: SettingsUiState, viewMode
     val sizeLabel = stringResource(R.string.settings_asr_size_mb, spec.sizeMb)
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp)) {
@@ -692,13 +694,13 @@ private fun GigaAmModelCard(spec: AsrModelSpec, state: SettingsUiState, viewMode
                 }
                 Text(
                     stringResource(phaseLabel, progress),
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(vertical = 8.dp),
                 )
                 CircularProgressIndicator(
                     modifier = Modifier.size(20.dp),
-                    color = AccentGreen,
+                    color = colors.accentGreen,
                 )
             } else {
                 SettingStatusRow(
@@ -725,7 +727,7 @@ private fun GigaAmModelCard(spec: AsrModelSpec, state: SettingsUiState, viewMode
                             } else {
                                 stringResource(R.string.settings_asr_gigaam_download_failed)
                             },
-                            color = SocRed,
+                            color = colors.socRed,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(vertical = 4.dp),
                         )
@@ -744,9 +746,10 @@ private fun GigaAmModelCard(spec: AsrModelSpec, state: SettingsUiState, viewMode
 
 @Composable
 private fun NativeAssistantCard(state: SettingsUiState, viewModel: SettingsViewModel) {
+    val colors = BydTheme.colors
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp)) {
@@ -763,27 +766,33 @@ private fun NativeAssistantCard(state: SettingsUiState, viewModel: SettingsViewM
     if (state.showDisableNativeAssistantDialog) {
         AppAlertDialog(
             onDismissRequest = { viewModel.dismissDisableNativeAssistantDialog() },
-            containerColor = CardSurface,
+            containerColor = colors.cardSurface,
             title = {
-                Text(stringResource(R.string.settings_voice_disable_native_confirm_title), color = TextPrimary)
+                Text(stringResource(R.string.settings_voice_disable_native_confirm_title), color = colors.textPrimary)
             },
             text = {
                 Text(
                     stringResource(R.string.settings_voice_disable_native_confirm_body),
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 14.sp,
                     lineHeight = 19.sp,
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                 )
             },
             confirmButton = {
-                TextButton(onClick = { viewModel.confirmDisableNativeAssistant() }) {
-                    Text(stringResource(R.string.settings_voice_disable_native_confirm_button), color = AccentGreen)
+                TextButton(
+                    onClick = { viewModel.confirmDisableNativeAssistant() },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.settings_voice_disable_native_confirm_button), color = colors.accentGreen)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { viewModel.dismissDisableNativeAssistantDialog() }) {
-                    Text(stringResource(R.string.settings_cancel_button), color = TextSecondary)
+                TextButton(
+                    onClick = { viewModel.dismissDisableNativeAssistantDialog() },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.settings_cancel_button), color = colors.textSecondary)
                 }
             },
         )

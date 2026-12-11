@@ -11,17 +11,18 @@
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack_Compose-Material3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
 [![License](https://img.shields.io/badge/License-PolyForm_Noncommercial-blue?style=flat-square)](LICENSE)
 [![GitHub release](https://img.shields.io/github/v/release/AndyShaman/BYDMate?style=flat-square)](https://github.com/AndyShaman/BYDMate/releases)
+[![Website](https://img.shields.io/badge/Website-bydmate.app-4ADE80?style=flat-square)](https://bydmate.app/en/)
 [![Sponsor](https://img.shields.io/badge/Sponsor-FF69B4?style=flat-square&logo=githubsponsors&logoColor=white)](SUPPORT.md)
 
 **English** | [中文](README.zh.md) | [Русский](README.md)
 
 **Real consumption, GPS routes, automation, local AI analytics.**
 
-Split screen 1/3 and 2/3, navigation on the instrument cluster, Yandex Navigator guidance on the windshield, turn-signal blind-spot cameras, a voice assistant in ten languages, ABRP telemetry.
+Split screen 1/3 and 2/3, navigation on the instrument cluster, Yandex Navigator guidance on the windshield, turn-signal blind-spot cameras, a voice assistant in eleven languages, Light/Dark Day/Night theme, ABRP telemetry.
 
 Tested on Leopard 3 (Fangchengbao Tai 3), with support for Sea Lion 07, Song, Atto 3, Seal, Han and the DM-i and DM-o hybrids (Song Pro DM-i, Leopard 5, Leopard 8, Sealion 06). DiLink 3.0, 4.0, 5.0, 5.1, and firmware with the new UI7 interface (OTA V1.6).
 
-[Safety](#safety-do-no-harm) | [Features](#features) | [Screenshots](#screenshots) | [Automation](#automation) | [Projection to cluster](#projection-to-cluster) | [HUD](#hud) | [Split screen](#split-screen) | [Voice AI Agent](#voice-ai-agent) | [Car](#the-car-screen) | [Diagnostics](#diagnostics-module-faults) | [Firmware](#ecu-firmware) | [Tyre sensors](#tyre-sensors) | [AI Insights](#ai-insights) | [ABRP](#abrp-live-telemetry) | [Install](#install) | [Build](#build-from-source) | [What's new](CHANGELOG.md) | [Releases](https://github.com/AndyShaman/BYDMate/releases) | [Sponsor](SUPPORT.md)
+[Safety](#safety-do-no-harm) | [Features](#features) | [Screenshots](#screenshots) | [Automation](#automation) | [Projection to cluster](#projection-to-cluster) | [HUD](#hud) | [Split screen](#split-screen) | [Voice AI Agent](#voice-ai-agent) | [Car](#the-car-screen) | [Diagnostics](#diagnostics-module-faults) | [Firmware](#ecu-firmware) | [Tyre sensors](#tyre-sensors) | [AI Insights](#ai-insights) | [ABRP](#abrp-live-telemetry) | [Install](#install) | [Build](#build-from-source) | [What's new](CHANGELOG.en.md) | [Releases](https://github.com/AndyShaman/BYDMate/releases) | [Sponsor](SUPPORT.md)
 
 </div>
 
@@ -95,8 +96,10 @@ The limits are the same for automation, the voice agent and quick voice commands
 | **HUD** | Windshield projection | Maneuvers, distance, and the speed limit sign from Yandex Navigator on the factory head-up display |
 | **Split** | Split screen | Two apps at once: BYDMate windows in a 1/3 and 2/3 layout, or the firmware's own split |
 | **Cam** | Blind-spot cameras | The camera of the matching side while the turn signal is on: on the cluster or in a small window on the screen |
-| **Voice** | Voice agent | Assistant in ten languages, offline in Russian and English: on-device speech recognition, AI agent (over 30 tools), neural TTS |
-| **Widget** | Floating widget | 7 fields over other apps: SOC, range, consumption + trend, time, cabin t°, battery t°, 12V; on a hybrid the fuel range and tank level replace consumption |
+| **Voice** | Voice agent | Assistant in eleven languages, offline in Russian, English, and Spanish: on-device speech recognition, AI agent (over 35 tools: vehicle control, media player, strictly read-only car health, theme switch, app status, offline user guide search), neural TTS |
+| **Widget** | Floating widget | 7 fields over other apps: SOC, range, consumption + trend, time, cabin t°, battery t°, 12V; on a hybrid the fuel range and tank level replace consumption. Three visibility modes: Everywhere, Hide in selected (blacklist), or Only in selected (whitelist) |
+| **Theme** | Theme & visual backdrop | Light and Dark themes with automatic Day/Night switching from car display settings and headlights; adaptive left navigation rail; 18 monochrome BYD silhouettes with auto-detect or a custom car photo on Home |
+| **Status** | Status & Monitor | 7-section Settings with search, service readiness traffic light, strictly read-only head-unit resource monitor (CPU/RAM/t°/top processes), QR transfer for keys and recorded logs, built-in What's New and offline User Guide |
 | **Auto** | Autostart | WorkManager, starts on boot |
 | **Backup** | Configuration backup | Trips, charges, settings, and keys in one archive in Download, restore by parts, scheduled auto-save with a copy in your Telegram bot |
 | **Share** | Automation sharing | A rule saved to a file without phone numbers, contacts, or your places; import someone else's rule with a preview |
@@ -156,7 +159,7 @@ On a hybrid the list has an “l” column. In the “/100” column a trip with
 
 <img src="docs/screenshots/settings.jpg" alt="Settings" width="800">
 
-*Sections: Assistant, Widget, Display, Split screen, Car and battery, Integrations, Service & Data, App*
+*7 sections: Status & Monitor, Appearance, Car & Tariffs, Assistant, Screens & Widget, Data & Services, Help & About*
 
 **Split Screen**
 
@@ -282,17 +285,17 @@ The right star turns on the projection by default. You can reassign the button, 
 
 ### Enabling
 
-Open **Settings → Display** and in the "Cluster projection" card turn on the "Projection to cluster via wheel button" toggle. The app enables the needed service itself (this requires the ADB activation done during install, see "Install") and switches the cluster into projection mode by itself: that is what the "Auto-switch the cluster" toggle does, on by default. Nothing needs to be set up by hand on the head unit.
+Open **Settings → Screens & Widget** and in the "Cluster projection" card turn on the "Projection to cluster via wheel button" toggle. The app enables the needed service itself (this requires the ADB activation done during install, see "Install") and switches the cluster into projection mode by itself: that is what the "Auto-switch the cluster" toggle does, on by default. Nothing needs to be set up by hand on the head unit.
 
 After that, a short press of the chosen steering-wheel button (right star by default) moves the chosen app to the cluster and back.
 
 If you turn "Auto-switch the cluster" off, you will need to put the cluster into projection mode once yourself: the projection icon on the head unit's home screen, then the **IPC** button on the map that appears. It is worth turning off if, after projecting, ADAS or the native widget disappears from the cluster and does not come back by itself (on some DiLink 5.0 firmware the projection screen lives inside the native mini-map): with the toggle off the app does not touch the cluster mode at all, including for blind-spot cameras, and the picture is visible in the mini-map.
 
-<img src="docs/screenshots/settings-display-en.jpg" alt="Settings → Display: cluster projection, what each option does" width="800">
+<img src="docs/screenshots/settings-display-en.jpg" alt="Settings → Screens & Widget: cluster projection, what each option does" width="800">
 
 ### Cluster Output Modes: Factory and Extended
 
-In **Settings → Display**, next to the projection toggle, you choose the cluster output mode. There are two, and they differ in whether the app touches the car's system settings.
+In **Settings → Screens & Widget**, next to the projection toggle, you choose the cluster output mode. There are two, and they differ in whether the app touches the car's system settings.
 
 **"Factory" (default).** The app does not change a single system setting: the projection works through a virtual display (the picture is mirrored onto the cluster), and the window adjustment sliders work more precisely. Installs and uninstalls without a trace. Limitation: the voice agent and the HUD cannot see the navigator screen during projection, the agent gets maneuver hints only from the Navigator notification.
 
@@ -316,7 +319,7 @@ Yandex Navigator projects to the cluster by default. Below the enable toggle the
 
 ### Window Size and Position
 
-**Settings → Display → "Cluster window"** has five sliders. If the projection already fills the whole cluster on your car (Leopard 3, for example), there is nothing to adjust: the defaults give the same full-screen behavior as before.
+**Settings → Screens & Widget → "Cluster window"** has five sliders. If the projection already fills the whole cluster on your car (Leopard 3, for example), there is nothing to adjust: the defaults give the same full-screen behavior as before.
 
 - **Width** and **Height** (20-100%): the window size as a percentage of the cluster. A smaller window frees up space, and the native cluster shows through around it.
 - **Horizontal offset** (0-100%): window position: 0 = left edge, 50 = center, 100 = right edge. Only applies when width is below 100%.
@@ -327,7 +330,7 @@ Changes apply right away, during the projection itself: move a slider and watch 
 
 ### Track on the Cluster
 
-The "Track on the cluster" toggle in **Settings → Display** shows the title and artist on the cluster music card for players the stock firmware skips: Yandex Navigator (Alice), Yandex Music, Spotify, internet radio and others. The firmware fills in the stock players and Bluetooth by itself.
+The "Track on the cluster" toggle in **Settings → Screens & Widget** shows the title and artist on the cluster music card for players the stock firmware skips: Yandex Navigator (Alice), Yandex Music, Spotify, internet radio and others. The firmware fills in the stock players and Bluetooth by itself.
 
 If the player provides the track's cover, the card shows it instead of the stock note. The cover comes from the player itself, no internet needed. A track without a cover keeps the note.
 
@@ -353,11 +356,11 @@ The projection runs in one of the two modes described above. In "Factory" mode, 
 
 If the car has a factory head-up display, BYDMate draws Yandex Navigator guidance on the windshield: the maneuver icon, the distance to it, the street name and the arrival time. A separate toggle adds the speed limit sign, sent as a number. While the Navigator warns about a speed camera, the camera icon and the distance to it replace the maneuver arrow. Guidance keeps running even when the Navigator is minimized or projected to the cluster; Yandex Maps works as a guidance source alongside the Navigator.
 
-Enable it in **Settings → Display**, the "Windshield projection (HUD)" card: the toggle on the card itself and, separately, "Speed sign under the arrow". In the same card, the "Glass output method" line picks the method: Method 1 is the default, Methods 2 and 3 are for cars where the glass is empty in Method 1. Guidance travels over the HUD's own factory channel, so a car equipped with a head-up display is required. If the car has no head-up display, the app says so in the card. On some of these cars, with the toggle on, the hints go to the stock navigation card on the cluster, and the status says so: "This car has no HUD: hints go to the stock navigation card on the cluster". Where there is no such path either, the feature does not turn on.
+Enable it in **Settings → Screens & Widget**, the "Windshield projection (HUD)" card: the toggle on the card itself and, separately, "Speed sign under the arrow". In the same card, the "Glass output method" line picks the method: Method 1 is the default, Methods 2 and 3 are for cars where the glass is empty in Method 1. Guidance travels over the HUD's own factory channel, so a car equipped with a head-up display is required. If the car has no head-up display, the app says so in the card. On some of these cars, with the toggle on, the hints go to the stock navigation card on the cluster, and the status says so: "This car has no HUD: hints go to the stock navigation card on the cluster". Where there is no such path either, the feature does not turn on.
 
 **What the app changes in the car.** In Method 1, nothing: hints go over the HUD's own channel. In Methods 2 and 3, while the windshield output is on and the navigator is guiding a route, BYDMate turns on the car's navigation mode and writes the arrow, the meters and the street to the navigation card on the cluster. In Method 3 the remaining time and distance to the end of the route and the arrival time go there too. Once the route ends, the method is changed or the toggle is off, everything returns to how it was. With the toggle off, the app does not touch anything in the car.
 
-**If nothing shows up on the glass.** Open **Settings → Display**, the "Windshield projection (HUD)" card, and tap **"Start"** in the "HUD check" line. The car needs to be parked, with no route running in the navigator. The check takes about a minute and a half and shows the numbers 111, 222, 333 and 444 on the glass one after another: 111 is Method 1, 222 and 333 are Method 2, 444 is Method 3. At the end it asks which number you saw and sets the right method itself. If the glass showed nothing, record a log with the log recording button and send it in a GitHub issue along with your car model.
+**If nothing shows up on the glass.** Open **Settings → Screens & Widget**, the "Windshield projection (HUD)" card, and tap **"Start"** in the "HUD check" line. The car needs to be parked, with no route running in the navigator. The check takes about a minute and a half and shows the numbers 111, 222, 333 and 444 on the glass one after another: 111 is Method 1, 222 and 333 are Method 2, 444 is Method 3. At the end it asks which number you saw and sets the right method itself. If the glass showed nothing, record a log with the log recording button and send it in a GitHub issue along with your car model.
 
 **Which navigator.** The maneuver arrow comes from Yandex Navigator 31.0.2 or newer. Older versions (24.5.1) give only the distance and the street, without the arrow. Yandex Maps gives the arrow intermittently, so use Navigator for the HUD and the cluster.
 
@@ -367,15 +370,15 @@ Enable it in **Settings → Display**, the "Windshield projection (HUD)" card: t
 
 With the turn signal on, BYDMate shows the side camera picture by itself: the left turn signal puts the left camera on the cluster, the right one shows a small window on the main screen. If the sensor sees a car behind and to the side, the window lights up with an orange frame.
 
-<img src="docs/screenshots/settings-blindspot-en.jpg" alt="Settings → Display → Blind spots" width="800">
+<img src="docs/screenshots/settings-blindspot-en.jpg" alt="Settings → Screens & Widget → Blind spots" width="800">
 
-Enable it in **Settings → Display**, "Blind spots" section (off by default). The same place has the speed threshold below which the camera does not show, the window width, and its position: the "Adjust position" button shows an empty window you drag with a finger to where the camera should be. The "Hide the camera after" slider (5 to 60 seconds, "no limit" by default) is for a turn signal that stays on for a long time: the camera leaves the screen after that time and comes back the next time the turn signal goes on, and the warning frame leaves with it. If the left camera on the cluster gets in the way, turn on "Both cameras on the main screen" there too: both pictures show on the tablet, the cluster is left alone. The opposite option is "Both cameras on the instrument cluster": the left and right cameras show on the cluster, and the main screen stays free. The orange frame is turned on with the "Highlight when an object is in the blind spot" toggle. The left window mirrors the right one by default, and the "Left camera position" button under the toggle gives it its own spot. The "Vertical camera window" toggle turns the window vertical and rotates the picture 90 degrees, like a mirror: if the picture ends up facing the wrong way after turning it on, open an issue. Requires a car equipped with a surround-view system. On some cars with DiLink 4.0 the firmware does not let apps access the cameras, the feature does not work there.
+Enable it in **Settings → Screens & Widget**, "Blind spots" section (off by default). The same place has the speed threshold below which the camera does not show, the window width, and its position: the "Adjust position" button shows an empty window you drag with a finger to where the camera should be. The "Hide the camera after" slider (5 to 60 seconds, "no limit" by default) is for a turn signal that stays on for a long time: the camera leaves the screen after that time and comes back the next time the turn signal goes on, and the warning frame leaves with it. If the left camera on the cluster gets in the way, turn on "Both cameras on the main screen" there too: both pictures show on the tablet, the cluster is left alone. The opposite option is "Both cameras on the instrument cluster": the left and right cameras show on the cluster, and the main screen stays free. The orange frame is turned on with the "Highlight when an object is in the blind spot" toggle. The left window mirrors the right one by default, and the "Left camera position" button under the toggle gives it its own spot. The "Vertical camera window" toggle turns the window vertical and rotates the picture 90 degrees, like a mirror: if the picture ends up facing the wrong way after turning it on, open an issue. Requires a car equipped with a surround-view system. On some cars with DiLink 4.0 the firmware does not let apps access the cameras, the feature does not work there.
 
 ---
 
 ## Voice AI Agent
 
-A voice assistant built into BYDMate that speaks ten languages. In Russian and English, speech is recognized right on the head unit, with no internet: one neural network, GigaAM v4, listens in both. In the other eight languages, speech is recognized in the cloud with an OpenRouter key. Simple commands run instantly through local parsing, the AI agent handles everything else: a language model with a set of tools (over 30 of them) that reads the car's data itself, controls body functions, builds routes, runs automations, and answers by voice.
+A voice assistant built into BYDMate that speaks eleven languages. In Russian, English, and Spanish, speech is recognized right on the head unit with no internet (GigaAM v4 for Russian and English, Canary 180M for Spanish). In the other eight languages, speech is recognized in the cloud with an OpenRouter key. Simple commands run instantly through local parsing, and the AI agent handles everything else: a language model with over 35 tools that reads vehicle data and read-only diagnostics, controls body functions and media playback, builds routes, runs automations, searches the built-in guide, and answers by voice.
 
 ### Languages
 
@@ -458,22 +461,23 @@ Everything chosen in the wizard shows up in **Settings → Assistant**. The "Lan
 - Speak in normal phrases. The session stays open: after the agent answers, you can keep talking right away, no need to press the button again.
 - The session ends by itself after 30 seconds of silence, with its own sound cue. There is no limit on how long the conversation runs: while the dialog continues, the agent keeps listening. Short beeps confirm a command was received and signal an error.
 - **Agent name.** If you give the agent a name (the "Agent name" field in Settings), a name at the start of a phrase is dropped ("Штурман, открой окна" is understood as "открой окна", open the windows). This is not a wake word like Alice's: the agent does not listen to the microphone without a button press.
-- **Stopping an answer.** Press the wheel button again: the agent goes quiet and the session ends.
+- **Stopping or interrupting an answer.** Press the wheel button while the agent speaks: it goes quiet and is ready for your next phrase (or ends the session).
 
 ### What the Agent Can Do
 
-The agent has over 30 tools. Example phrases:
+The agent has over 35 tools. Example phrases:
 
-**Car and climate**
-- "Сколько заряда?" (How much charge is left?), "Какая температура за бортом?" (What's the temperature outside?), "Какой запас хода?" (What's my range?) (live vehicle status)
+**Car, climate, and diagnostics**
+- "Сколько заряда?" (How much charge is left?), "Какая мощность зарядки?" (What is the charging power?), "Какое давление в шинах?" (What is the tire pressure in bar/psi?), "Закрыт ли передний багажник?" (Is the front trunk closed?) (live vehicle status)
+- "Сколько осталось до ТО?" (How long until service?), "Есть ли ошибки в блоках?" (Any saved fault codes?), "Как батарейки в датчиках колёс?" (How are the TPMS sensor batteries?), "Какая температура моторов?" (What are the motor temperatures?), "Какое качество воздуха PM2.5?" (What is the PM2.5 air quality?) (strictly read-only diagnostics: reads saved scans only and never starts scanning or erases codes)
 - "Открой окна" (Open the windows), "Включи подогрев сиденья" (Turn on seat heating), "Поставь климат на 22" (Set the climate to 22) (the catalog has over 100 commands, see below)
 - "Сделай музыку громче" (Turn the music up), "Потише" (Quieter) (media volume)
 
 **Trips, charges, statistics**
-- "Покажи поездки за неделю" (Show my trips for the week), "Сколько я проехал за месяц?" (How far did I drive this month?)
+- "Покажи последние три поездки" (Show my last three trips), "Сколько на счётчике TRIP 1?" (What's on TRIP 1?), "Какие сейчас тарифы?" (What are the current tariffs?), "Покажи поездки за неделю" (Show my trips for the week)
 - "Когда я последний раз заряжался?" (When did I last charge?)
 - "Запиши зарядку на 30 киловатт-часов за 200 рублей" (Log a charge of 30 kWh for 200 rubles) (manual entry in the charging log)
-- "Какой у меня средний расход?" (What's my average consumption?)
+- "Какой у меня средний расход и какие советы за неделю?" (What's my average consumption and weekly insights?) (dynamics plus local insight findings)
 
 **Navigation and places**
 - "Поехали домой" (Let's go home), "Поехали на работу" (Let's go to work), "Поехали на дачу" (Let's go to the dacha) (saved places). On "поехали" (let's go) the assistant taps "Go" in Yandex Navigator by itself, on "построй маршрут домой" (build a route home) it only builds the route
@@ -485,6 +489,7 @@ The agent has over 30 tools. Example phrases:
 - "Выведи навигацию на приборку" (Put navigation on the cluster), "Убери с приборки" (Take it off the cluster) (Yandex Navigator projection)
 
 **Media and apps**
+- "Поставь на паузу" (Pause), "Продолжи музыку" (Resume), "Следующий трек" (Next track), "Предыдущий трек" (Previous track), "Что сейчас играет?" (What's playing?) (active media player control)
 - "Включи мою волну" (Turn on my wave), "Включи джаз" (Play jazz) (Yandex Music)
 - "Включи на ютубе лекции по истории" (Play history lectures on YouTube)
 - "Открой навигатор" (Open the navigator), "Открой камеры" (Open the cameras), "Открой регистратор" (Open the dash cam app), "Открой браузер" (Open the browser), and other apps by their Russian names
@@ -503,6 +508,9 @@ The agent has over 30 tools. Example phrases:
 - "Поставь на охрану" (Arm the car), "Сними с охраны" (Disarm the car) (BYD sentry mode). Before disarming the agent shows a confirmation window
 - "Включи точку доступа" (Turn on the hotspot), "Выключи раздачу" (Turn off internet sharing) (sharing the internet from the car)
 - "Погаси экран" (Turn off the screen), "Включи экран" (Turn on the screen) (only the center screen backlight goes off, music and apps keep running, a touch lights the screen up again)
+- "Включи светлую тему" (Switch to light theme), "Включи тёмную тему" (Switch to dark theme), "Поставь автотему" (Set auto theme) (BYDMate appearance mode)
+- "Всё ли работает в приложении?" (Is everything working in the app?), "Какая сейчас нагрузка на магнитолу?" (How busy is the head unit?) (service readiness and strictly read-only head-unit load)
+- "Как настроить HUD?" (How do I set up HUD?), "Что нового в приложении?" (What's new in the app?) (offline search in the built-in User Guide and changelog)
 - "Назад", "Вернись" (Back) (the system Back button: the app's previous screen)
 
 ### Vehicle Control: Command Catalog
@@ -677,7 +685,7 @@ The number on the right is the current trip's consumption in kWh/100km. It is th
 
 **Range** `~N km` is figured from a blend: 50% weight from the last completed trip, 30% from the one before it, and 20% from the one before that (trips under 3 km do not count, they are not representative mileage). On a long drive, consumption over the last 10 km of the current trip is added to this blend: its share grows from zero in the first three kilometers to half by 25 kilometers. This way the forecast quickly picks up a change in driving style (a city tail before the highway, or back from the highway into the city), but does not jump around on short trips or on standstills with the climate running.
 
-This is the automatic calculation. If it does not suit you, **Settings → Car and Battery → "Range calculation method"** has a "Manual" method: your own table of 5 points, battery temperature from +20 to -20 °C and the consumption at each, optionally with the range at 100% charge.
+This is the automatic calculation. If it does not suit you, **Settings → Car & Tariffs → "Range calculation method"** has a "Manual" method: your own table of 5 points, battery temperature from +20 to -20 °C and the consumption at each, optionally with the range at 100% charge.
 
 **The trend arrow** appears after 2 km of driving and compares a rolling 25-kilometer average against your usual style (the average of your last 10 trips):
 
@@ -695,12 +703,12 @@ The arrow does not jump around at every red light, there is some inertia built i
 - **Long tap (1.5 sec)**: hide until BYDMate opens next
 - **Drag to the trash**: turn off completely
 
-Everything else is in **Settings → Widget**:
+Everything else is in **Settings → Screens & Widget**:
 
-- **"Show SOC widget"**: turns the widget on and off. Next to it are "Opacity", "Size" and "Reset position".
+- **"Show SOC widget"**: turns the widget on and off. Next to it are "Opacity", "Size", live preview, and "Reset position".
 - **"Tap zoning"**: a tap on the left third of the widget opens the chosen app or split screen (the "Left tap action" item), a tap on the rest opens BYDMate. Off by default; the default app on the left is Yandex Navigator.
 - **"Widget buttons"**: off by default. When on, a single tap slides out a button panel, and BYDMate opens with a double tap. A button runs an automation rule with the "Button press" trigger; if there is no rule for the button, the app says so. You pick the button icon in the rule itself.
-- **"Hide over YouTube"**, **"Show only on the home screen"**, **"Hide in apps"**: when the button panel hides by itself.
+- **Widget visibility mode**: **"Everywhere"**, **"Hide in selected"** (blacklist, including hiding over YouTube), or **"Only in selected"** (whitelist with an optional **"Show on home screen"** toggle).
 
 ---
 
@@ -712,12 +720,12 @@ Two apps on screen at once: one takes two thirds, the other takes a third. A typ
 
 ### Enabling
 
-1. Open **Settings → Split screen** and turn on the "Split screen 1/3 + 2/3" toggle.
+1. Open **Settings → Screens & Widget → Split screen** and turn on the "Split screen 1/3 + 2/3" toggle.
 2. If a note about rebooting shows up under the toggle, reboot the head unit once (long-press the volume wheel). If you already use "Extended" output mode, no reboot is needed: everything required is already running.
 
 While the feature is off, the app does not touch the car's system settings. Turning the toggle off restores the setting to its factory value, unless the window mode is also needed by "Extended" projection: then it returns to factory once you turn that off too.
 
-<img src="docs/screenshots/settings-split-en.jpg" alt="Settings → Split screen" width="800">
+<img src="docs/screenshots/settings-split-en.jpg" alt="Settings → Screens & Widget → Split screen" width="800">
 
 ### Split Mechanism
 
@@ -792,7 +800,7 @@ BYDMate figures the cost of every charge and every trip itself. For the numbers 
 
 ### Where to Set the Tariff
 
-**Settings → Car and Battery → "Tariffs and periods" → "Open"**. A separate window opens with the list of periods, it does not clutter Settings.
+**Settings → Car & Tariffs → "Tariffs and periods" → "Open"**. A separate window opens with the list of periods, it does not clutter Settings.
 
 A period is "the date a price starts applying". A period has a start date, a home (AC) price, a fast-charging (DC) price, on a hybrid the litre price, losses, and a trip cost rule. A period has no end: it applies until the next period, or until today if there is no next one. The very first period covers all the history before it, so old trips never end up without a price.
 
@@ -855,7 +863,7 @@ This is deliberate: you saw the receipt and the meter, the app did not. Such rec
 
 Everything you set up and collected is saved as one archive. It can bring your data back after a reinstall, move BYDMate to another head unit, or just keep a copy in Telegram.
 
-Everything is in **Settings → Service & Data → Data → "Configuration"**.
+Everything is in **Settings → Data & Services → "Configuration"**.
 
 ### Save Configuration
 
@@ -890,7 +898,7 @@ If a Telegram bot is connected, every copy is sent to your chat with the bot. If
 You need your own bot: copies arrive only in your chat with the bot or in your group where you added it.
 
 1. In Telegram, open **@BotFather**, send it `/newbot`, and pick a name and address for the bot. BotFather sends back a token, a long string like `123456789:AA...`.
-2. In BYDMate open **Settings → Service & Data → Data**, the **"Telegram bot"** block. Paste the token into the "Bot token" field and tap **"Check"**.
+2. In BYDMate open **Settings → Data & Services**, the **"Telegram bot"** block. Paste the token into the "Bot token" field (or transfer it from your phone via QR code) and tap **"Check"**.
 3. The app shows a short code made of digits. Open the chat with your bot in Telegram and send it this code. You can copy the code with the "Copy code" button. To get reports and copies in a shared chat, for example for everyone who drives the car, add the bot to your private group and send `/start@your_bot CODE` there.
 4. Go back to BYDMate and tap **"Check"** again. The bot sends a message to the chat, "BYDMate connected. Backups will arrive here.", and the block shows a "Connected" mark with the bot's and chat's name.
 
@@ -1100,12 +1108,12 @@ BYDMate is developed and tested on BYD Leopard 3 (Fangchengbao Tai 3). On other 
 
 - **Trip history**: on Leopard 3 (Fangchengbao Tai 3) BYDMate reads trips from the built-in BMS database `energydata`. On models without this database (Song, Yuan, and similar) trips are now recorded natively, by polling the car's parameters in the background (source NATIVE_POLLING), so the list is no longer empty. Consumption in such trips is figured from the SoC delta, so it is a bit coarser than on Leopard 3, where the data comes from the BMS.
 - **DM-i and DM-o hybrids**: the app detects them by itself from the engine mileage and the tank level, there are no settings; until the type is confirmed, the screen is the same as on an EV. This is the first version of the support, built from the dumps of two cars: some values may show a dash. If you see a dash where the car knows the number, attach the parameter catalog (below) to the Issue, and a photo of the cluster with the battery and fuel ranges.
-- **Battery capacity**: defaults to 72.9 kWh for Leopard 3. Go to **Settings → Car and Battery** and set your own capacity. For example, Atto 3 is 60.5 kWh, Seal AWD is 82.5 kWh, Han EV is 85.4 kWh. Without this, range and trip cost calculations will be off.
+- **Battery capacity**: defaults to 72.9 kWh for Leopard 3. Go to **Settings → Car & Tariffs** and set your own capacity. For example, Atto 3 is 60.5 kWh, Seal AWD is 82.5 kWh, Han EV is 85.4 kWh. Without this, range and trip cost calculations will be off.
 - **SoH**: confirmed on Leopard 3 and on DiLink 3.0 (Yuan UP). On other models the "Battery health" card works without the SoH field.
 - **Charges**: the AC and DC algorithm was designed around Leopard 3. On other models a record may appear late or with imprecise power, especially for DC. Use manual add and edit when the automation misses.
 - **Automation and the floating widget**: work the same on any model, because they use the car's system interface.
 
-If something does not work or shows something odd, open an [Issue](https://github.com/AndyShaman/BYDMate/issues) with your car model and DiLink firmware version, and attach your car's parameter catalog: **Settings → Service & Data → "Save fid catalog"**. A `fid-dump-….txt` file appears in the Download folder. It only holds technical parameter identifiers, no VIN, no location, no personal data.
+If something does not work or shows something odd, open an [Issue](https://github.com/AndyShaman/BYDMate/issues) with your car model and DiLink firmware version, and attach your car's parameter catalog: **Settings → Status & Monitor → "Save fid catalog"**. A `fid-dump-….txt` file appears in the Download folder. It only holds technical parameter identifiers, no VIN, no location, no personal data.
 
 Why this matters. Different BYD models have different parameter sets: a command that turns on seat ventilation on a Leopard 3 may have a different number on a Song, or may not exist at all. That is exactly why some features fail on other cars. The catalog from your car shows how the parameters are named and numbered on your exact firmware, and we fix things using that data instead of guessing.
 
@@ -1156,11 +1164,11 @@ autoservice (command writes) ←  AutomationEngine   ←  Rules (Room DB)
 | "Where am I" (agent) | Overpass; if it does not answer, Nominatim (nominatim.openstreetmap.org) | GPS coordinates | the agent called the tool |
 | Online TTS voices | MiniMax / fal.ai / Replicate / OpenRouter | text of the spoken reply | only if an online voice is chosen |
 | Map in trip details | OpenStreetMap tile servers (or Amap, if chosen in Settings) | coordinates of the visible map area | when the trip map or the places editor is opened |
-| Update check | GitHub API | nothing about you or the car: a request for the release list, versions are compared on the device. The update file is downloaded from GitHub only with the "Download and install" button | when the app is opened, at most once every 10 minutes; turned off with the "Check for updates" toggle in Settings → Application |
+| Update check | GitHub API | nothing about you or the car: a request for the release list, versions are compared on the device. The update file is downloaded from GitHub only with the "Download and install" button | when the app is opened, at most once every 10 minutes; turned off with the "Check for updates" toggle in Settings → Help & About |
 | Internet check | Yandex and Quad9 DNS servers (77.88.8.8, 77.88.8.1, 9.9.9.9, port 53) | nothing, only a connection attempt | when the car gets a network; needed for the "internet available" automation trigger and for Telegram reports that waited for the network |
 | ABRP live telemetry | api.iternio.com (the ABRP server) | SOC, power, speed, temperatures, odometer, tire pressure, charging status, battery capacity, SoH, kWh of the current charging session, car model (coordinates only with a separate toggle, for following the car from a phone) | only after entering a token |
 | Telegram bot | api.telegram.org, your bot | configuration copies with the chosen parts; the report when the car is turned off and reports from automations (with a map link, if "Location on the map" is checked); fault codes with the "Send to Telegram" button; the recorded log, if "Send the recorded log to Telegram" is on | only after connecting a bot |
-| Telemetry webhook | Settings → Integrations → Webhook | the same JSON as ABRP, POST to your URL every 1/8/30 s (driving/charging/parked); coordinates only with a separate toggle | off by default |
+| Telemetry webhook | Settings → Data & Services → Webhook | the same JSON as ABRP, POST to your URL every 1/8/30 s (driving/charging/parked); coordinates only with a separate toggle | off by default |
 
 Without any keys entered and without a connected bot, these leave the device: the update check (GitHub), map tiles when viewing a trip route, the internet check, and voice model downloads on your button press (github.com). API keys are stored locally in the app's database and are never sent anywhere except the provider itself.
 
@@ -1185,7 +1193,7 @@ These features turn on automatically, no separate switch is needed. The first ti
 
 #### ADB Turns Off After Every Reboot
 
-On DiLink firmware from summer 2026 ("2606" builds), the ADB port closes at every head-unit reboot, and every vehicle control feature stops working until ADB is turned on by hand. For these cars, **Settings → Service & Data → Car system** has a **"Restore ADB after a reboot"** toggle (off by default): the app brings ADB back up through Android's own built-in wireless debugging. A "?" badge next to the toggle has a detailed explanation, and there is a status line under it.
+On DiLink firmware from summer 2026 ("2606" builds), the ADB port closes at every head-unit reboot, and every vehicle control feature stops working until ADB is turned on by hand. For these cars, **Settings → Status & Monitor → Car system** has a **"Restore ADB after a reboot"** toggle (off by default): the app brings ADB back up through Android's own built-in wireless debugging. A "?" badge next to the toggle has a detailed explanation, and there is a status line under it.
 
 Things to know:
 
@@ -1212,7 +1220,7 @@ If you used earlier versions and installed D+, you can remove it from DiLink onc
 ### 4. First Launch
 
 1. Open BYDMate, a first-run wizard with four steps appears: app language, battery and tariffs, ADB check, autostart.
-2. Grant **location** and **storage** permissions. As you turn features on, the app asks for more: microphone for the voice agent, camera for blind-spot cameras, drawing over other apps for the widget and notifications, and usage access to detect the active app. The app grants itself notification access over ADB: with it, the app learns which music is playing (track on the cluster) and reads turn hints from the Yandex Navigator and Yandex Maps notification (HUD). BYDMate does not read or store notifications from other apps. BYDMate's persistent notification in the shade cannot be removed (Android requires it to run in the background), but it can be made silent: Settings → Service & Data → "Quiet tracking notification".
+2. Grant **location** and **storage** permissions. As you turn features on, the app asks for more: microphone for the voice agent, camera for blind-spot cameras, drawing over other apps for the widget and notifications, and usage access to detect the active app. The app grants itself notification access over ADB: with it, the app learns which music is playing (track on the cluster) and reads turn hints from the Yandex Navigator and Yandex Maps notification (HUD). BYDMate does not read or store notifications from other apps. BYDMate's persistent notification in the shade cannot be removed (Android requires it to run in the background), but it can be made silent: Settings → Status & Monitor → "Quiet tracking notification".
 3. Set your **electricity tariffs** (for figuring trip cost). You can change them retroactively later, see [Tariffs and Cost](#tariffs-and-cost)
 
 ### 5. Background Work
@@ -1229,21 +1237,23 @@ In **Settings** you can change:
 - **Battery capacity**: 72.9 kWh by default (Leopard 3)
 - **Tariffs and periods**: home (AC) and fast-charging (DC) prices, losses, the trip cost rule, and currency. Details in [Tariffs and Cost](#tariffs-and-cost)
 - **Consumption thresholds**: the bounds for color coding (green/yellow/red)
-- **Charging connector** (Settings → Car and battery): the voice agent looks for chargers with this connector.
-- **Units and currency** (Settings → Application): "Distance" in kilometers or miles, and "Currency".
-- **Map tile source** (Settings → Application): OpenStreetMap or Amap for the map in the trip window.
-- **Updates** (Settings → Application): the "Check for updates" toggle and the "Check for updates now" button. The app offers a new version, but downloads and installs it only with your "Download and install" button.
-- **Language** and **Text size** (Settings → Application).
-- **Autostart** (Settings → Service & Data): BYDMate starts together with the car. If autostart stopped working after a firmware update, the "Autostart setting" button opens the system setting where you turn it on.
-- **Reset seat channel** (Settings → Service & Data → Data): if seat heating or ventilation does not work after changing cars.
+- **Charging connector** (Settings → Car & Tariffs): the voice agent looks for chargers with this connector.
+- **Units and currency** (Settings → Appearance): "Distance" in kilometers or miles, and "Currency".
+- **Map tile source** (Settings → Appearance): OpenStreetMap or Amap for the map in the trip window.
+- **Updates** (Settings → Help & About): the "Check for updates" toggle and the "Check for updates now" button. The app offers a new version, but downloads and installs it only with your "Download and install" button.
+- **Language** and **Text size** (Settings → Appearance).
+- **Autostart** (Settings → Status & Monitor): BYDMate starts together with the car. If autostart stopped working after a firmware update, the "Autostart setting" button opens the system setting where you turn it on.
+- **Reset seat channel** (Settings → Help & About): if seat heating or ventilation does not work after changing cars.
 - **Reset trip source detection** (same place): if trips are not recorded. The app checks again whether the car keeps its own trip database and turns on its own recording if needed.
-- **Send the recorded log to Telegram** (same place): after log recording stops, the file goes to your bot.
+- **Send the recorded log to Telegram** (Settings → Data & Services → Telegram): after log recording stops, the file goes to your bot.
+- **Theme, car backdrop, and text size** (Settings → Appearance): Light/Dark/Auto Day/Night theme, 18 BYD silhouettes with auto-detect or a custom Home photo.
+- **User Guide & What's New** (Settings → Help & About): offline searchable guide and version history right on the head unit.
 
 ---
 
 ## Vehicle System
 
-**Settings → Service & Data → Car system** has items that change the car's own behavior, not the app's.
+**Settings → Status & Monitor → Car system** has items that change the car's own behavior, not the app's.
 
 **Steering wheel volume knob.** A toggle that makes a press pause and resume playback instead of switching the audio source. Needed after a firmware update that made the press switch the source. Off by default.
 
@@ -1329,7 +1339,7 @@ Full rules and thresholds are in `LocalInsightEngine.kt` and the `LocalInsightEn
 
 BYDMate can send live vehicle data to [A Better Route Planner](https://abetterrouteplanner.com/) (ABRP) through the official Iternio Telemetry API. ABRP uses this data so the route plan and the remaining-range estimate update from your battery's real state, instead of average book values.
 
-<img src="docs/screenshots/settings-integrations-en.jpg" alt="Settings → Integrations: ABRP" width="800">
+<img src="docs/screenshots/settings-integrations-en.jpg" alt="Settings → Data & Services: ABRP" width="800">
 
 The feature is **optional**, off by default, and turned on by hand in Settings.
 
@@ -1348,7 +1358,7 @@ ABRP uses a "Generic Live Data Token", a separate token for each car in the gara
 
 ### Setup in BYDMate
 
-1. **Settings → Integrations** → the **"ABRP - telemetry"** block.
+1. **Settings → Data & Services** → the **"ABRP - telemetry"** block.
 2. Paste the token you got into the **"Live data token from ABRP"** field.
 3. There is nothing else to set up: the send interval picks itself, once a second while driving, every 8 seconds while charging, every 30 seconds while parked. The old "interval" and "model code" fields from earlier versions are gone.
 4. Tap **"Save ABRP"**, then turn on the **"Live data -> A Better Route Planner"** toggle. Without a saved token the toggle stays off and unusable.
@@ -1386,7 +1396,7 @@ The same JSON that goes to ABRP can be POSTed to your own address: Home Assistan
 
 **Setup**
 
-1. **Settings → Integrations** → the **"Webhook - telemetry"** block.
+1. **Settings → Data & Services** → the **"Webhook - telemetry"** block.
 2. **URL**: `https://` only. Plain `http://` will not work (Android blocks unencrypted traffic, it is allowed only for `localhost`). If your server has no certificate, put Caddy or nginx with Let's Encrypt in front of it, or use a tunnel like Cloudflare Tunnel.
 3. **Secret** (optional): a string sent in the `Authorization: Bearer <secret>` header. It lets your server tell your car apart from someone else's requests.
 4. **"Send coordinates to the webhook"**: off by default. Turn it on only if the server is yours: `lat`, `lon`, `heading` are added to the JSON.
@@ -1437,9 +1447,9 @@ If something does not work, go through these steps, most of the time the first o
 
 **1. Reboot the head unit.** Press and hold the volume wheel until the screen reboots. Some features (split screen, for example) flip a system flag that only applies at boot, without a reboot the feature looks "broken" while everything is actually fine.
 
-**2. Record logs.** Settings, "Service & Data" section, the **"Record logs"** button. Reproduce the problem (tap whatever does not work), then tap **"Stop recording"**. A `bydmate_logs_<date>.txt` file appears in `Download` (recording stops on its own after 2 hours if you forget).
+**2. Record logs.** Settings, "Status & Monitor" section, the **"Record logs"** button. Reproduce the problem (tap whatever does not work), then tap **"Stop recording"**. A `bydmate_logs_<date>.txt` file appears in `Download` (recording stops on its own after 2 hours if you forget). You can download the recorded file to your phone via a one-time local Wi-Fi QR code, and tap **"Copy summary"** for a PII-free technical support summary.
 
-**3. Save the fid catalog.** Settings, "Service & Data" section, the **"Save fid catalog"** button. A `fid-dump-<date>.txt` file appears in `Download`. Different BYD models have different command catalogs, this file is how we adapt the app to your car.
+**3. Save the fid catalog.** Settings, "Status & Monitor" section, the **"Save fid catalog"** button. A `fid-dump-<date>.txt` file appears in `Download`. Different BYD models have different command catalogs, this file is how we adapt the app to your car.
 
 **4. Send it to us.** Open a ticket in [GitHub Issues](https://github.com/AndyShaman/BYDMate/issues) and attach: your car model and DiLink generation, the BYDMate version, what you tapped and what you expected to see, and the files from steps 2-3.
 
@@ -1471,7 +1481,9 @@ Common cases:
 
 ## Sponsor the Project
 
-The project is non-commercial, built as a hobby. If you want to say thanks, the details are in [SUPPORT.md](SUPPORT.md). If not, thanks anyway for your trust.
+The project is non-commercial, built as a hobby. If you want to say thanks, the primary and easiest way is **Lava.top**: https://app.lava.top/ai-handler (international cards $/€, Apple Pay, PayPal, RU cards & SBP).
+
+Other options (USDT EVM and YooMoney) and QR codes are in [SUPPORT.md](SUPPORT.md). If not, thanks anyway for your trust.
 
 ---
 

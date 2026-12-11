@@ -24,10 +24,7 @@ import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.ui.settings.SettingsUiState
 import com.bydmate.app.ui.settings.SettingsViewModel
 import com.bydmate.app.ui.settings.SpaceShortfall
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.NavyMid
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.ui.theme.BydTheme
 import com.bydmate.app.voice.AsrModelSpec
 import com.bydmate.app.voice.GigaAmModelManager
 import com.bydmate.app.voice.VoiceLanguage
@@ -86,6 +83,7 @@ fun RecognitionPanel(
     readySubtitle: String = stringResource(R.string.settings_asr_gigaam_ready),
     genericErrorText: String = stringResource(R.string.settings_asr_gigaam_download_failed),
 ) {
+    val colors = BydTheme.colors
     val downloading = downloadProgress >= 0
 
     Column(
@@ -94,7 +92,7 @@ fun RecognitionPanel(
     ) {
         Text(
             text = description,
-            color = TextPrimary,
+            color = colors.textPrimary,
             fontSize = 17.sp,
             lineHeight = 24.sp,
         )
@@ -103,8 +101,8 @@ fun RecognitionPanel(
             downloading -> {
                 LinearProgressIndicator(
                     progress = { (downloadProgress / 100f).coerceIn(0f, 1f) },
-                    color = AccentGreen,
-                    trackColor = NavyMid,
+                    color = colors.accentGreen,
+                    trackColor = colors.navyMid,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(10.dp)
@@ -116,7 +114,7 @@ fun RecognitionPanel(
                 }
                 Text(
                     text = stringResource(phaseRes, downloadProgress),
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 15.sp,
                 )
                 SetupStatusBanner(

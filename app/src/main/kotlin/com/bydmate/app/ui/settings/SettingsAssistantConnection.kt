@@ -58,15 +58,7 @@ import com.bydmate.app.ui.setup.KeyEntryViewModel
 import com.bydmate.app.ui.setup.SetupGhostButton
 import com.bydmate.app.ui.setup.SetupSecondaryButton
 import com.bydmate.app.ui.setup.maskApiKey
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.CardSurfaceElevated
-import com.bydmate.app.ui.theme.NavyMid
-import com.bydmate.app.ui.theme.SocRed
-import com.bydmate.app.ui.theme.SocYellow
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.ui.theme.BydTheme
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -82,6 +74,7 @@ internal fun AssistantConnectionPage(
     onBack: () -> Unit,
     keyEntryVm: KeyEntryViewModel = hiltViewModel(),
 ) {
+    val colors = BydTheme.colors
     var openPanel by remember { mutableStateOf(ConnectionPanel.NONE) }
     var promoteOnStore by remember { mutableStateOf<String?>(null) }
 
@@ -113,7 +106,7 @@ internal fun AssistantConnectionPage(
 
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp)) {
@@ -274,6 +267,7 @@ private fun ConnectionSlotCards(
     onTest: (String) -> Unit,
     onDeleteKey: (String) -> Unit,
 ) {
+    val colors = BydTheme.colors
     val primaryId = state.primaryConn.ifBlank { LlmConnectionResolver.ID_OPENROUTER }
     val wrap = LocalDensity.current.fontScale >= 1.25f
 
@@ -288,7 +282,7 @@ private fun ConnectionSlotCards(
         ConnectionSlotCard(
             title = "OpenRouter",
             statusText = statusText,
-            statusColor = if (hasKey) checkColor else TextMuted,
+            statusColor = if (hasKey) checkColor else colors.textMuted,
             warningText = null,
             testResult = state.connTestResults[LlmConnectionResolver.ID_OPENROUTER],
             selected = primaryId == LlmConnectionResolver.ID_OPENROUTER,
@@ -326,7 +320,7 @@ private fun ConnectionSlotCards(
         ConnectionSlotCard(
             title = stringResource(R.string.setup_conn_google_title),
             statusText = statusText,
-            statusColor = if (hasKey) checkColor else TextMuted,
+            statusColor = if (hasKey) checkColor else colors.textMuted,
             warningText = stringResource(R.string.setup_conn_google_warn),
             testResult = state.connTestResults[LlmConnectionResolver.ID_GOOGLE],
             selected = primaryId == LlmConnectionResolver.ID_GOOGLE,
@@ -364,7 +358,7 @@ private fun ConnectionSlotCards(
         ConnectionSlotCard(
             title = state.customName.ifBlank { stringResource(R.string.settings_conn_custom_title) },
             statusText = statusText,
-            statusColor = if (configured) checkColor else TextMuted,
+            statusColor = if (configured) checkColor else colors.textMuted,
             warningText = null,
             testResult = state.connTestResults[LlmConnectionResolver.ID_CUSTOM],
             selected = primaryId == LlmConnectionResolver.ID_CUSTOM,
@@ -407,12 +401,13 @@ private fun ConnectionSlotCards(
 
 @Composable
 private fun connCheckSummary(status: CheckStatus?): Pair<String, Color> {
+    val colors = BydTheme.colors
     val locale = activeLocale()
     return when (val line = KeyCheckLine.of(status ?: CheckStatus.Unchecked, locale = locale)) {
-        is KeyCheckLine.Today -> stringResource(R.string.settings_conn_status_ok_today, line.time) to AccentGreen
-        is KeyCheckLine.OnDate -> stringResource(R.string.settings_conn_status_ok_date, line.date) to AccentGreen
-        KeyCheckLine.Failed -> stringResource(R.string.settings_conn_status_failed) to SocYellow
-        KeyCheckLine.Unchecked -> stringResource(R.string.settings_conn_status_unchecked) to TextSecondary
+        is KeyCheckLine.Today -> stringResource(R.string.settings_conn_status_ok_today, line.time) to colors.accentGreen
+        is KeyCheckLine.OnDate -> stringResource(R.string.settings_conn_status_ok_date, line.date) to colors.accentGreen
+        KeyCheckLine.Failed -> stringResource(R.string.settings_conn_status_failed) to colors.socYellow
+        KeyCheckLine.Unchecked -> stringResource(R.string.settings_conn_status_unchecked) to colors.textSecondary
     }
 }
 
@@ -436,8 +431,9 @@ private fun ConnectionSlotCard(
     onDeleteKey: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val borderColor = if (selected) AccentGreen else CardBorder
-    val bgColor = if (selected) AccentGreen.copy(alpha = 0.07f) else NavyMid
+    val colors = BydTheme.colors
+    val borderColor = if (selected) colors.accentGreen else colors.cardBorder
+    val bgColor = if (selected) colors.accentGreen.copy(alpha = 0.07f) else colors.navyMid
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = bgColor,
@@ -459,13 +455,13 @@ private fun ConnectionSlotCard(
                         .size(20.dp)
                         .border(
                             width = if (selected) 6.dp else 2.dp,
-                            color = if (selected) AccentGreen else TextMuted,
+                            color = if (selected) colors.accentGreen else colors.textMuted,
                             shape = CircleShape,
                         ),
                 )
                 Text(
                     text = title,
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
@@ -480,7 +476,7 @@ private fun ConnectionSlotCard(
             if (!warningText.isNullOrBlank()) {
                 Text(
                     text = warningText,
-                    color = SocYellow,
+                    color = colors.socYellow,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                 )
@@ -488,7 +484,7 @@ private fun ConnectionSlotCard(
             if (!testResult.isNullOrBlank()) {
                 Text(
                     text = testResult,
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                 )
@@ -552,10 +548,11 @@ internal fun ExpandableKeyPanelCard(
     connTestResult: String? = null,
     onTestSaved: (() -> Unit)? = null,
 ) {
+    val colors = BydTheme.colors
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = CardSurfaceElevated,
-        border = BorderStroke(1.dp, CardBorder),
+        color = colors.cardSurfaceElevated,
+        border = BorderStroke(1.dp, colors.cardBorder),
         modifier = Modifier.fillMaxWidth().revealWhenOpened(),
     ) {
         Column(
@@ -568,7 +565,7 @@ internal fun ExpandableKeyPanelCard(
             ) {
                 Text(
                     text = title,
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
@@ -580,7 +577,7 @@ internal fun ExpandableKeyPanelCard(
                     Icon(
                         imageVector = Icons.Outlined.Close,
                         contentDescription = stringResource(R.string.setup_close_cd),
-                        tint = TextSecondary,
+                        tint = colors.textSecondary,
                         modifier = Modifier.size(24.dp),
                     )
                 }
@@ -606,10 +603,11 @@ private fun CustomConnectionFormCard(
     viewModel: SettingsViewModel,
     onClose: () -> Unit,
 ) {
+    val colors = BydTheme.colors
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = CardSurfaceElevated,
-        border = BorderStroke(1.dp, CardBorder),
+        color = colors.cardSurfaceElevated,
+        border = BorderStroke(1.dp, colors.cardBorder),
         modifier = Modifier.fillMaxWidth().revealWhenOpened(),
     ) {
         Column(
@@ -622,7 +620,7 @@ private fun CustomConnectionFormCard(
             ) {
                 Text(
                     text = stringResource(R.string.settings_conn_custom_title),
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
@@ -634,7 +632,7 @@ private fun CustomConnectionFormCard(
                     Icon(
                         imageVector = Icons.Outlined.Close,
                         contentDescription = stringResource(R.string.setup_close_cd),
-                        tint = TextSecondary,
+                        tint = colors.textSecondary,
                         modifier = Modifier.size(24.dp),
                     )
                 }
@@ -688,7 +686,7 @@ private fun CustomConnectionFormCard(
                 enabled = state.customBaseUrl.isNotBlank() && state.customApiKey.isNotBlank(),
             )
             state.customModelsError?.let {
-                Text(it, color = SocRed, fontSize = 12.sp, lineHeight = 16.sp)
+                Text(it, color = colors.socRed, fontSize = 12.sp, lineHeight = 16.sp)
             }
             SettingsTextField(
                 label = stringResource(R.string.settings_custom_extra_json_label),
@@ -703,7 +701,7 @@ private fun CustomConnectionFormCard(
             ) {
                 Text(
                     stringResource(R.string.settings_custom_extra_json_invalid),
-                    color = SocRed,
+                    color = colors.socRed,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                 )
@@ -723,10 +721,11 @@ private fun ExaKeyCard(
     onStored: () -> Unit,
     onClosePanel: () -> Unit,
 ) {
+    val colors = BydTheme.colors
     val hasKey = state.exaApiKey.isNotBlank()
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -741,14 +740,14 @@ private fun ExaKeyCard(
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = stringResource(R.string.settings_exa_section_header),
-                        color = TextPrimary,
+                        color = colors.textPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
                         text = if (hasKey) maskApiKey(state.exaApiKey)
                         else stringResource(R.string.settings_exa_search_hint),
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                         fontSize = 13.sp,
                         lineHeight = 18.sp,
                     )

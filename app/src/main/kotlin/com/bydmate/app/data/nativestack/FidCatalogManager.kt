@@ -147,7 +147,7 @@ class FidCatalogManager @Inject constructor(
         // seconds to answer before giving up on this attempt.
         var outcome = FidResolver.resolve(FidMap.all, catalog, probe, "$source $fingerprint")
         var attempt = 1
-        while (outcome.probeTransportDead && attempt < PROBE_ATTEMPTS) {
+        while ((outcome.probeTransportDead || outcome.preferredTransportSilent) && attempt < PROBE_ATTEMPTS) {
             Log.i(TAG, "fid resolve: probe transport silent, retry $attempt in ${PROBE_RETRY_DELAY_MS}ms")
             delay(PROBE_RETRY_DELAY_MS)
             attempt++
@@ -167,28 +167,35 @@ class FidCatalogManager @Inject constructor(
         FidAddresses.install(outcome.table)
         resolved = true
         Log.i(TAG, "fid resolve: ${outcome.table.summary()}")
-        resolveHybrid(catalog, "$source $fingerprint")
+        resolveSecondary("hybrid", FidMap.hybrid, catalog, "$source $fingerprint", onlyWhereConstantFails = true, FidAddresses::installHybrid)
+        resolveSecondary("theme", FidMap.theme, catalog, "$source $fingerprint", onlyWhereConstantFails = false, FidAddresses::installTheme)
     }
 
     /**
-     * DM-i set (#394), after the main table is in: a field moves to its catalog address only
-     * where the compiled one answers an error. Anything going wrong here keeps the hybrid
-     * constants and never touches the main install.
+     * Auxiliary tables resolved alongside the main table (DM-i hybrid #394, Day/Night theme).
+     * Anything going wrong here keeps the compiled constants and never touches the main install.
      */
-    @Suppress("TooGenericExceptionCaught") // a hybrid failure must not fail the main resolution
-    private suspend fun resolveHybrid(catalog: FidCatalog, source: String) {
+    @Suppress("TooGenericExceptionCaught", "LongParameterList") // an auxiliary failure must not fail the main resolution
+    private suspend fun resolveSecondary(
+        label: String,
+        entries: List<FidEntry>,
+        catalog: FidCatalog,
+        source: String,
+        onlyWhereConstantFails: Boolean,
+        install: (ResolvedFidTable) -> Unit,
+    ) {
         try {
-            val outcome = FidResolver.resolve(FidMap.hybrid, catalog, probe, source, onlyWhereConstantFails = true)
+            val outcome = FidResolver.resolve(entries, catalog, probe, source, onlyWhereConstantFails = onlyWhereConstantFails)
             if (outcome.probeTransportDead) {
-                Log.w(TAG, "fid resolve hybrid: probe transport silent, staying on constants")
+                Log.w(TAG, "fid resolve $label: probe transport silent, staying on constants")
                 return
             }
-            FidAddresses.installHybrid(outcome.table)
-            Log.i(TAG, "fid resolve hybrid: ${outcome.table.summary()}")
+            install(outcome.table)
+            Log.i(TAG, "fid resolve $label: ${outcome.table.summary()}")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "fid resolve hybrid: failed (${e.message}), staying on constants")
+            Log.w(TAG, "fid resolve $label: failed (${e.message}), staying on constants")
         }
     }
 
@@ -223,8 +230,12 @@ class FidCatalogManager @Inject constructor(
             val text = file.readText()
             val header = text.lineSequence().firstOrNull().orEmpty()
             if (!FidCatalogCache.isCurrent(header, fingerprint, BuildConfig.VERSION_CODE)) {
-                Log.i(TAG, "fid catalog: cache is stale (other firmware or app version), re-reading from the daemon")
-                file.delete()
+                if (FidCatalogCache.matchesFirmware(header, fingerprint)) {
+                    Log.i(TAG, "fid catalog: cache is from an older build/schema, re-reading from the daemon")
+                } else {
+                    Log.i(TAG, "fid catalog: cache is stale (other firmware), re-reading from the daemon")
+                    file.delete()
+                }
                 return null
             }
             val parsed = FidCatalog.parse(text)
@@ -266,19 +277,21 @@ class FidCatalogManager @Inject constructor(
         const val TAG = "FidCatalog"
 
         /**
-         * Every symbol this app looks up by name: READ entries with the hybrid set, the WRITE symbols the dump
-         * prints, the ADAS states the push channel confirms, the cluster music card's write fids, the rear seat
-         * heat symbols and the battery current probe's candidates. A flat-only dump is mapped onto exactly these.
+         * Every symbol this app looks up by name: READ entries with the hybrid set (including the
+         * preferred source of an entry), the WRITE symbols the dump prints, the ADAS states the push
+         * channel confirms, the cluster music card's write fids, the rear seat heat symbols and the
+         * battery current probe's candidates. A flat-only dump is mapped onto exactly these.
          */
         fun wantedSymbols(): Set<String> = (
-            (FidMap.all + FidMap.hybrid).mapNotNull { it.symbol } + WriteFidSymbols.byFid.values +
+            (FidMap.all + FidMap.hybrid + FidMap.theme).flatMap { listOfNotNull(it.symbol, it.preferredSymbol) } +
+                WriteFidSymbols.byFid.values +
                 PushStateTrace.ADAS_STATES.map { it.symbol } + com.bydmate.app.media.ClusterMusicFids.SYMBOLS +
                 com.bydmate.app.data.vehicle.RearSeatHeat.SYMBOLS +
                 com.bydmate.app.data.vehicle.FrontSeatHeatState.SYMBOLS +
                 BatteryCurrentProbe.SYMBOLS
         ).toSortedSet()
 
-        /** Read-only load of the cached catalog for the current firmware and app build, or null. */
+        /** Read-only load of the cached catalog for the current firmware (any build/schema), or null. */
         internal fun readCachedCatalog(context: Context): FidCatalog? {
             val file = File(context.filesDir, CACHE_FILE)
             if (!file.exists()) return null
@@ -286,7 +299,7 @@ class FidCatalogManager @Inject constructor(
             return try {
                 val text = file.readText()
                 val header = text.lineSequence().firstOrNull().orEmpty()
-                if (!FidCatalogCache.isCurrent(header, fingerprint, BuildConfig.VERSION_CODE)) return null
+                if (!FidCatalogCache.matchesFirmware(header, fingerprint)) return null
                 val parsed = FidCatalog.parse(text)
                 val total = FidCatalogCache.totalSymbols(header) ?: parsed.symbols.size
                 if (parsed.symbols.isEmpty()) null else parsed.copy(totalSymbols = total)
@@ -316,21 +329,36 @@ class FidCatalogManager @Inject constructor(
  *
  * The app version is part of the key because the file keeps only the symbols the app can
  * use: a build that adds entries would otherwise read an older build's trimmed file and
- * silently resolve the new ones as "symbol absent" until the firmware changed.
+ * silently resolve the new ones as "symbol absent" until the firmware changed. [SCHEMA]
+ * covers the same change inside one app version (a test build or a patch that adds a wanted
+ * symbol without bumping [com.bydmate.app.BuildConfig.VERSION_CODE]).
  */
 internal object FidCatalogCache {
 
+    /**
+     * Bumped whenever [FidCatalogManager.wantedSymbols] gains a symbol. The file keeps only
+     * those symbols, so a cache written before the addition does not contain the new lines
+     * and must be re-read from the daemon once.
+     */
+    const val SCHEMA = 2
+
     private const val FINGERPRINT_KEY = "fingerprint="
     private const val APP_KEY = "app="
+    private const val SCHEMA_KEY = "schema="
     private const val TOTAL_KEY = "symbols_total="
 
     fun header(fingerprint: String, appVersion: Int, totalSymbols: Int): String =
-        "$FINGERPRINT_KEY$fingerprint $APP_KEY$appVersion $TOTAL_KEY$totalSymbols"
+        "$FINGERPRINT_KEY$fingerprint $APP_KEY$appVersion $SCHEMA_KEY$SCHEMA $TOTAL_KEY$totalSymbols"
+
+    fun matchesFirmware(header: String, fingerprint: String): Boolean =
+        header.startsWith(FINGERPRINT_KEY) &&
+            value(header, FINGERPRINT_KEY) == fingerprint
 
     fun isCurrent(header: String, fingerprint: String, appVersion: Int): Boolean =
         header.startsWith(FINGERPRINT_KEY) &&
             value(header, FINGERPRINT_KEY) == fingerprint &&
-            value(header, APP_KEY) == appVersion.toString()
+            value(header, APP_KEY) == appVersion.toString() &&
+            value(header, SCHEMA_KEY) == SCHEMA.toString()
 
     fun totalSymbols(header: String): Int? = value(header, TOTAL_KEY)?.toIntOrNull()
 

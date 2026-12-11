@@ -62,8 +62,8 @@ internal fun columnWeights(kind: VehicleKind): List<Float> =
  * A hybrid gets the «л» column and a wider «/100» that holds «4.4 л».
  */
 internal fun tripsColumnWidthsDp(kind: VehicleKind): List<Int> =
-    if (kind == VehicleKind.HYBRID) listOf(44, 48, 58, 44, 44, 56, 56)
-    else listOf(44, 48, 58, 44, 44, 56)
+    if (kind == VehicleKind.HYBRID) listOf(44, 48, 58, 58, 44, 56, 56)
+    else listOf(44, 48, 58, 62, 44, 56)
 
 /** Sum of the trips' litres, null when none of them carries a litre figure. */
 internal fun sumLiters(trips: List<TripEntity>): Double? =

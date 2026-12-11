@@ -48,10 +48,10 @@ class HybridTripCellsTest {
 
     @Test
     fun `EV and unconfirmed cars keep today's trip list widths`() {
-        val today = listOf(44, 48, 58, 44, 44, 56)
+        val today = listOf(44, 48, 58, 62, 44, 56)
         assertEquals(today, tripsColumnWidthsDp(VehicleKind.EV))
         assertEquals(today, tripsColumnWidthsDp(VehicleKind.UNKNOWN))
-        assertEquals(listOf(44, 48, 58, 44, 44, 56, 56), tripsColumnWidthsDp(VehicleKind.HYBRID))
+        assertEquals(listOf(44, 48, 58, 58, 44, 56, 56), tripsColumnWidthsDp(VehicleKind.HYBRID))
     }
 
     @Test

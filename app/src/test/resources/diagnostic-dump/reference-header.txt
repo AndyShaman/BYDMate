@@ -6,6 +6,8 @@ android: 10 (SDK 29)
 fingerprint: robolectric
 locale: jvm=en-US app=en
 font_scale: 1.0
+process: pid=0 running_pids=0 multi_pid=false pss_mb=0 ram_avail_mb=0/0 low_mem=false
+theme: <snapshot>
 apps: yandexnavi=absent yandexmaps=absent music=absent dublgis=absent spotify=absent
 --- settings ---
 data_source: ENERGYDATA
@@ -136,11 +138,14 @@ trip2: reset_ts=0 corr_km=0 corr_kwh=0 corr_ms=0 excl=0
 a11y_connected: false
 a11y_framework_bound: false
 a11y_secure_setting: (null)
+a11y_desync_dump: (skipped — in sync)
 a11y_auto_allow_last: (none)
 voice_ptt: enabled=true keycode=321 companions=-
 mirror_enabled: false
 split_key: enabled=true keycode=322
 keys: rx=0 matched=0 passed=0 by_code={}
+--- input devices ---
+<input-devices>
 --- autostart ---
 chain_log:
   boot>worker>service

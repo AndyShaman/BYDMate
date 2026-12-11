@@ -36,4 +36,13 @@ internal class SpeechPreRoll(sampleCount: Int) {
         prefix = FloatArray(0)
         return result
     }
+
+    /** Clears history and resets the sample timeline to 0 to match [VadHandle.reset]. */
+    fun reset() {
+        position = 0L
+        retained = 0
+        consumedThrough = 0L
+        prefix = FloatArray(0)
+        prefixStart = 0L
+    }
 }

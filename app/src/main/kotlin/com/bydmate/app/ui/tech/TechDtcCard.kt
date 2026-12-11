@@ -37,12 +37,7 @@ import com.bydmate.app.data.dtc.DtcScanPhase
 import com.bydmate.app.data.dtc.FirmwareChange
 import com.bydmate.app.data.dtc.FirmwarePhase
 import com.bydmate.app.data.dtc.FirmwareUiState
-import com.bydmate.app.ui.theme.AccentBlue
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.SocYellow
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.ui.theme.BydTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -60,6 +55,7 @@ internal fun DiagnosticsCard(
     onOpenFirmware: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = BydTheme.colors
     TechCard(
         stringResource(R.string.tech_card_diagnostics),
         hintKey = "diagnostics",
@@ -72,7 +68,7 @@ internal fun DiagnosticsCard(
                 TechRow(
                     stringResource(R.string.tech_label_dash_warnings),
                     if (n == 0) stringResource(R.string.tech_value_none) else n.toString(),
-                    valueColor = if (n == 0) AccentGreen else SocYellow,
+                    valueColor = if (n == 0) colors.accentGreen else colors.socYellow,
                 )
             }
             if (state.hasServiceRow) {
@@ -84,7 +80,7 @@ internal fun DiagnosticsCard(
                         days?.let { stringResource(R.string.tech_value_service_days, it) },
                         km?.let { stringResource(R.string.tech_value_service_km, it) },
                     ).joinToString(" / "),
-                    valueColor = if (days == 0 || km == 0) SocYellow else TextPrimary,
+                    valueColor = if (days == 0 || km == 0) colors.socYellow else colors.textPrimary,
                 )
             }
             Hint(state.openHint, "diagnostics", R.string.tech_hint_diagnostics)
@@ -101,6 +97,7 @@ internal fun DiagnosticsCard(
 @Composable
 private fun ColumnScope.DtcScanBlock(state: TechPanelUiState, onScan: () -> Unit, onOpen: () -> Unit, onOpenFirmware: () -> Unit) {
     val context = LocalContext.current
+    val colors = BydTheme.colors
     val summary = state.dtcSummary
     val scanning = state.dtcScan.phase == DtcScanPhase.SCANNING
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
@@ -108,7 +105,7 @@ private fun ColumnScope.DtcScanBlock(state: TechPanelUiState, onScan: () -> Unit
         Box(modifier = Modifier.weight(1f))
         val at = state.dtcCheckedAt
         if (summary != null && at != null && !scanning) {
-            Text(stringResource(R.string.tech_dtc_checked_card, dtcWhen(context, at)), color = TextMuted, fontSize = 10.sp)
+            Text(stringResource(R.string.tech_dtc_checked_card, dtcWhen(context, at)), color = colors.textMuted, fontSize = 10.sp)
         }
     }
     val error = dtcErrorText(state.dtcScan.error)
@@ -138,13 +135,13 @@ private fun ColumnScope.DtcScanBlock(state: TechPanelUiState, onScan: () -> Unit
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
                     Text(
                         groups[codes.first().addr].orEmpty().joinToString(", ") { "0x%X".format(it) },
-                        color = TextMuted,
+                        color = colors.textMuted,
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
                     )
                     Text(
                         codes.first().block.let { if (it.block == DtcBlock.UNKNOWN) "" else dtcBlockShort(context, it) },
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -155,13 +152,13 @@ private fun ColumnScope.DtcScanBlock(state: TechPanelUiState, onScan: () -> Unit
                         buildAnnotatedString {
                             codes.take(DTC_CARD_CODES).forEachIndexed { i, f ->
                                 if (i > 0) append(", ")
-                                withStyle(SpanStyle(color = if (f.row.kind == DtcKind.NOW) SocYellow else TextMuted)) {
+                                withStyle(SpanStyle(color = if (f.row.kind == DtcKind.NOW) colors.socYellow else colors.textMuted)) {
                                     append(f.row.code)
                                 }
                             }
                             if (codes.size > DTC_CARD_CODES) append(" +${codes.size - DTC_CARD_CODES}")
                         },
-                        color = TextMuted,
+                        color = colors.textMuted,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = FontFamily.Monospace,
@@ -171,7 +168,7 @@ private fun ColumnScope.DtcScanBlock(state: TechPanelUiState, onScan: () -> Unit
             }
             val more = blocks.size - DTC_CARD_BLOCKS
             if (more > 0) {
-                Text(stringResource(R.string.tech_dtc_more, more), color = TextMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
+                Text(stringResource(R.string.tech_dtc_more, more), color = colors.textMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
             }
         }
     }
@@ -182,7 +179,7 @@ private fun ColumnScope.DtcScanBlock(state: TechPanelUiState, onScan: () -> Unit
     if (state.scanLabel == DtcScanLabel.ONLY_PARK) {
         Text(
             stringResource(R.string.tech_dtc_only_on_p),
-            color = TextMuted,
+            color = colors.textMuted,
             fontSize = 10.sp,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
@@ -190,7 +187,7 @@ private fun ColumnScope.DtcScanBlock(state: TechPanelUiState, onScan: () -> Unit
     }
     DialogButton(
         text = stringResource(if (scanning) R.string.tech_dtc_scanning else R.string.tech_dtc_scan),
-        icon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
+        icon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(24.dp)) },
         enabled = state.canScan,
         accent = true,
         onClick = onScan,
@@ -230,9 +227,10 @@ private fun FirmwareRow(fw: FirmwareUiState, onOpen: () -> Unit) {
         val date = last?.takeIf { fw.phase == FirmwarePhase.IDLE }?.let { SimpleDateFormat("dd.MM", Locale.getDefault()).format(Date(it.at)) }
         listOfNotNull(stringResource(R.string.tech_fw_row_title), date, status).joinToString(" · ")
     }
+    val colors = BydTheme.colors
     Text(
         "$text ›",
-        color = if (fw.huChanged && fw.phase == FirmwarePhase.IDLE) AccentBlue else TextSecondary,
+        color = if (fw.huChanged && fw.phase == FirmwarePhase.IDLE) colors.accentBlue else colors.textSecondary,
         fontSize = 12.sp,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -249,7 +247,7 @@ private fun DtcNote(res: Int) = DtcNote(stringResource(res))
 
 @Composable
 private fun DtcNote(text: String) {
-    Text(text, color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
+    Text(text, color = BydTheme.colors.textMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
 }
 
 /** Blocks the card lists before «+N ещё», and codes per block before «+N». */

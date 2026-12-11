@@ -6,7 +6,10 @@ import android.media.ToneGenerator
 /** Short non-spoken confirmation/failure beeps. TTS responses are Spec 2. */
 class VoiceEarcon(private val volume: Int = 70) {
     fun ok() = beep(ToneGenerator.TONE_PROP_ACK, 150)
+    fun start() = ok()
     fun fail() = beep(ToneGenerator.TONE_PROP_NACK, 250)
+    /** Soft double-beep cue when an utterance is dropped while another turn is still running. */
+    fun busy() = beep(ToneGenerator.TONE_PROP_BEEP2, 80)
     /** Session-stop cue: distinct from ok() so switching the agent on and off are
      *  tellable apart by ear. */
     fun off() = beep(ToneGenerator.TONE_PROP_BEEP, 150)

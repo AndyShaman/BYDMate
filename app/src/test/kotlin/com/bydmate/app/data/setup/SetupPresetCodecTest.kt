@@ -11,10 +11,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@Suppress("LargeClass") // flat codec + preview contract covering all 63 allowlisted fields
 class SetupPresetCodecTest {
 
-    @Suppress("LongMethod") // flat fixture table covering all 60 allowlisted setup fields
-    private fun full60Values(): Map<SetupField, SetupValue> = mapOf(
+    @Suppress("LongMethod") // flat fixture table covering all 63 allowlisted setup fields
+    private fun full63Values(): Map<SetupField, SetupValue> = mapOf(
         SetupField.APP_LANGUAGE to SetupValue.Str("ru"),
         SetupField.APP_FONT_SCALE to SetupValue.FloatVal(1.15f),
         SetupField.APP_UNITS to SetupValue.Str("km"),
@@ -40,6 +41,11 @@ class SetupPresetCodecTest {
         SetupField.WIDGET_LEFT_TAP_MODE to SetupValue.Str("APP"),
         SetupField.WIDGET_LEFT_TAP_APP_PKG to SetupValue.Str("ru.yandex.yandexnavi"),
         SetupField.WIDGET_BUTTONS_ENABLED to SetupValue.Bool(true),
+        SetupField.WIDGET_VISIBILITY_MODE to SetupValue.Str("whitelist"),
+        SetupField.WIDGET_SHOW_IN_APPS to SetupValue.StrList(
+            listOf("ru.yandex.yandexnavi", "com.two.gis"),
+        ),
+        SetupField.WIDGET_WHITELIST_HOME to SetupValue.Bool(true),
         SetupField.CLUSTER_MIRROR_ENABLED to SetupValue.Bool(true),
         SetupField.CLUSTER_DIRECT_PROJECTION to SetupValue.Bool(true),
         SetupField.CLUSTER_AUTO_CONTAINER to SetupValue.Bool(true),
@@ -101,8 +107,8 @@ class SetupPresetCodecTest {
 
     // --- Export & Round-trip ---
 
-    @Test fun `export header and full 60-field round-trip`() {
-        val input = SetupPreset(name = "Трасса", values = full60Values())
+    @Test fun `export header and full 63-field round-trip`() {
+        val input = SetupPreset(name = "Трасса", values = full63Values())
         assertEquals(SetupField.entries.size, input.values.size)
 
         val json = SetupPresetCodec.exportJson(input, "4.6.0")
@@ -116,12 +122,20 @@ class SetupPresetCodecTest {
         val parsed = SetupPresetCodec.parse(json) as SetupPresetParseResult.Ok
         assertEquals("Трасса", parsed.preset.name)
         assertTrue(parsed.preset.ignoredKeys.isEmpty())
-        assertEquals(60, parsed.preset.values.size)
+        assertEquals(63, parsed.preset.values.size)
 
         assertEquals(
             SetupValue.StrList(listOf("com.example.a", "com.example.b")),
             parsed.preset.values[SetupField.WIDGET_HIDE_IN_APPS],
         )
+        assertEquals(SetupValue.Str("whitelist"), parsed.preset.values[SetupField.WIDGET_VISIBILITY_MODE])
+        assertTrue(
+            SetupPresetCodec.valuesEqual(
+                SetupValue.StrList(listOf("ru.yandex.yandexnavi", "com.two.gis")),
+                parsed.preset.values[SetupField.WIDGET_SHOW_IN_APPS],
+            ),
+        )
+        assertEquals(SetupValue.Bool(true), parsed.preset.values[SetupField.WIDGET_WHITELIST_HOME])
         assertEquals(SetupValue.Str("CUSTOM"), parsed.preset.values[SetupField.APP_CURRENCY])
         assertEquals(SetupValue.Str("Br"), parsed.preset.values[SetupField.APP_CURRENCY_CUSTOM])
         assertEquals(SetupValue.Bool(true), parsed.preset.values[SetupField.BLIND_SPOT_BOTH_ON_MAIN])
@@ -155,8 +169,8 @@ class SetupPresetCodecTest {
 
     // --- Security / Exclusion Invariant ---
 
-    @Test fun `security exclusion invariant holds for all 60 fields`() {
-        assertEquals(60, SetupField.entries.size)
+    @Test fun `security exclusion invariant holds for all 63 fields`() {
+        assertEquals(63, SetupField.entries.size)
         val forbiddenKeys = setOf(
             "battery_capacity_kwh",
             "home_tariff",
@@ -310,6 +324,38 @@ class SetupPresetCodecTest {
             },
         )
         assertInvalid(singleSectionJson(SetupSection.WIDGET) { put("left_tap_mode", "OTHER") })
+        assertInvalid(singleSectionJson(SetupSection.WIDGET) { put("visibility_mode", "custom") })
+        assertInvalid(singleSectionJson(SetupSection.WIDGET) { put("visibility_mode", 123) })
+        assertInvalid(singleSectionJson(SetupSection.WIDGET) { put("show_in_apps", tooManyApps) })
+        assertInvalid(
+            singleSectionJson(SetupSection.WIDGET) {
+                put("show_in_apps", JSONArray().put("not a pkg"))
+            },
+        )
+        assertInvalid(singleSectionJson(SetupSection.WIDGET) { put("whitelist_home", "yes") })
+    }
+
+    @Test fun `accepts all valid widget visibility_mode values and export drops invalid ones`() {
+        for (mode in listOf("all", "blacklist", "whitelist")) {
+            val parsed = SetupPresetCodec.parse(
+                singleSectionJson(SetupSection.WIDGET) { put("visibility_mode", mode) },
+            ) as SetupPresetParseResult.Ok
+            assertEquals(SetupValue.Str(mode), parsed.preset.values[SetupField.WIDGET_VISIBILITY_MODE])
+        }
+
+        val exported = SetupPresetCodec.exportJson(
+            SetupPreset(
+                name = "BadMode",
+                values = mapOf(
+                    SetupField.WIDGET_VISIBILITY_MODE to SetupValue.Str("bogus"),
+                    SetupField.WIDGET_ENABLED to SetupValue.Bool(true),
+                ),
+            ),
+            "4.6.0",
+        )
+        val reparsed = SetupPresetCodec.parse(exported) as SetupPresetParseResult.Ok
+        assertNull(reparsed.preset.values[SetupField.WIDGET_VISIBILITY_MODE])
+        assertEquals(SetupValue.Bool(true), reparsed.preset.values[SetupField.WIDGET_ENABLED])
     }
 
     @Test fun `rejects invalid cluster and hud fields`() {
@@ -507,6 +553,53 @@ class SetupPresetCodecTest {
         )
         assertTrue(previewSame.applicableChanges.isEmpty())
         assertTrue(SetupWarning.MissingPackage(SetupField.WIDGET_HIDE_IN_APPS, "com.gone") in previewSame.warnings)
+    }
+
+    @Test fun `preview filters uninstalled packages from widget show_in_apps`() {
+        val preset = SetupPreset(
+            name = "ShowApps",
+            values = mapOf(
+                SetupField.WIDGET_SHOW_IN_APPS to SetupValue.StrList(listOf("com.keep", "com.gone")),
+            ),
+        )
+        val env = SetupEnvironment(isPackageInstalled = { it == "com.keep" })
+
+        val previewChanged = SetupPresetCodec.preview(
+            preset,
+            mapOf(SetupField.WIDGET_SHOW_IN_APPS to SetupValue.StrList(emptyList())),
+            env,
+        )
+        assertEquals(
+            listOf(
+                SetupChange(
+                    SetupField.WIDGET_SHOW_IN_APPS,
+                    SetupValue.StrList(emptyList()),
+                    SetupValue.StrList(listOf("com.keep")),
+                ),
+            ),
+            previewChanged.applicableChanges,
+        )
+        assertTrue(SetupWarning.MissingPackage(SetupField.WIDGET_SHOW_IN_APPS, "com.gone") in previewChanged.warnings)
+
+        val previewSame = SetupPresetCodec.preview(
+            preset,
+            mapOf(SetupField.WIDGET_SHOW_IN_APPS to SetupValue.StrList(listOf("com.keep"))),
+            env,
+        )
+        assertTrue(previewSame.applicableChanges.isEmpty())
+        assertTrue(SetupWarning.MissingPackage(SetupField.WIDGET_SHOW_IN_APPS, "com.gone") in previewSame.warnings)
+
+        val allMissing = SetupPresetCodec.preview(
+            SetupPreset(
+                name = "ShowAppsAllGone",
+                values = mapOf(SetupField.WIDGET_SHOW_IN_APPS to SetupValue.StrList(listOf("com.gone"))),
+            ),
+            mapOf(SetupField.WIDGET_SHOW_IN_APPS to SetupValue.StrList(listOf("com.keep"))),
+            env,
+        )
+        assertTrue(SetupField.WIDGET_SHOW_IN_APPS in allMissing.skippedFields)
+        assertTrue(allMissing.applicableChanges.isEmpty())
+        assertTrue(SetupWarning.MissingPackage(SetupField.WIDGET_SHOW_IN_APPS, "com.gone") in allMissing.warnings)
     }
 
     @Test fun `preview gates widget_enabled, adb_restore_enabled and direct_projection by environment`() {

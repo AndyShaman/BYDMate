@@ -6,10 +6,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.OutlinedTextField
@@ -27,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -41,12 +45,8 @@ import com.bydmate.app.R
 import com.bydmate.app.data.local.entity.PlaceEntity
 import com.bydmate.app.data.repository.parseNumericSetting
 import com.bydmate.app.service.TrackingService
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.CardSurface
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.ui.components.BydModalHeader
+import com.bydmate.app.ui.theme.BydTheme
 import com.bydmate.app.BYDMateApp
 import com.bydmate.app.util.Gcj02Converter
 import org.osmdroid.events.MapEventsReceiver
@@ -134,14 +134,15 @@ fun PlaceEditDialog(
     val effLon = parseCoordinate(lonText) ?: fbLon
     val effR = radiusText.toIntOrNull()?.coerceIn(20, 500) ?: 50
 
+    val colors = BydTheme.colors
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = TextPrimary,
-        unfocusedTextColor = TextPrimary,
-        focusedBorderColor = AccentGreen,
-        unfocusedBorderColor = CardBorder,
-        focusedLabelColor = AccentGreen,
-        unfocusedLabelColor = TextSecondary,
-        cursorColor = AccentGreen
+        focusedTextColor = colors.textPrimary,
+        unfocusedTextColor = colors.textPrimary,
+        focusedBorderColor = colors.accentGreen,
+        unfocusedBorderColor = colors.cardBorder,
+        focusedLabelColor = colors.accentGreen,
+        unfocusedLabelColor = colors.textSecondary,
+        cursorColor = colors.accentGreen
     )
 
     Dialog(
@@ -151,19 +152,26 @@ fun PlaceEditDialog(
         ScaledDialogContent {
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = CardSurface),
+                colors = CardDefaults.cardColors(containerColor = colors.cardSurface),
                 modifier = Modifier.fillMaxWidth(0.9f),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = if (initial == null) stringResource(R.string.place_edit_dialog_title_new) else stringResource(R.string.place_edit_dialog_title_edit),
-                        color = TextPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    BydModalHeader(
+                        title = if (initial == null) {
+                            stringResource(R.string.place_edit_dialog_title_new)
+                        } else {
+                            stringResource(R.string.place_edit_dialog_title_edit)
+                        },
+                        onClose = onDismiss,
                     )
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         // Name field
                         OutlinedTextField(
                             value = nameText,
@@ -237,8 +245,8 @@ fun PlaceEditDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End,
                     ) {
-                        TextButton(onClick = onDismiss) {
-                            Text(stringResource(R.string.settings_cancel_button), color = TextSecondary)
+                        TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(stringResource(R.string.settings_cancel_button), color = colors.textSecondary)
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         TextButton(
@@ -252,9 +260,13 @@ fun PlaceEditDialog(
                                     onSave(initial?.id, nameText.trim(), latValue!!, lonValue!!, radius)
                                 }
                             },
-                            enabled = canSave
+                            enabled = canSave,
+                            modifier = Modifier.heightIn(min = 48.dp),
                         ) {
-                            Text(stringResource(R.string.charges_edit_save_button), color = if (canSave) AccentGreen else TextMuted)
+                            Text(
+                                stringResource(R.string.charges_edit_save_button),
+                                color = if (canSave) colors.accentGreen else colors.textMuted,
+                            )
                         }
                     }
                 }
@@ -272,6 +284,9 @@ private fun PlacePickerMap(
     onPick: (Double, Double) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = BydTheme.colors
+    val geofenceFillArgb = colors.accentGreen.copy(alpha = 0.24f).toArgb()
+    val geofenceOutlineArgb = colors.accentGreen.copy(alpha = 0.72f).toArgb()
     val context = LocalContext.current
     val isAmap = tileSource == "amap"
 
@@ -321,12 +336,12 @@ private fun PlacePickerMap(
             }
             map.overlays.add(MapEventsOverlay(receiver))
 
-            // Radius ring (polygon approximation of a circle)
+            // Radius ring (polygon approximation of a circle), re-styled on theme changes.
             if (radiusM > 0) {
                 val circle = Polygon().apply {
                     points = Polygon.pointsAsCircle(center, radiusM.toDouble())
-                    fillPaint.color = android.graphics.Color.argb(60, 64, 220, 120)
-                    outlinePaint.color = android.graphics.Color.argb(180, 64, 220, 120)
+                    fillPaint.color = geofenceFillArgb
+                    outlinePaint.color = geofenceOutlineArgb
                     outlinePaint.strokeWidth = 3f
                     outlinePaint.isAntiAlias = true
                 }

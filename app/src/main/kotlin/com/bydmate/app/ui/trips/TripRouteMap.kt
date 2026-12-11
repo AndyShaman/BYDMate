@@ -1,25 +1,22 @@
 package com.bydmate.app.ui.trips
 
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
-import com.bydmate.app.R
-import com.bydmate.app.ui.theme.*
 import com.bydmate.app.BYDMateApp
+import com.bydmate.app.R
+import com.bydmate.app.ui.theme.BydColors
+import com.bydmate.app.ui.theme.BydTheme
+import com.bydmate.app.ui.theme.DarkBydColors
 import com.bydmate.app.util.Gcj02Converter
-import androidx.compose.foundation.layout.size
-import android.util.Log
-import androidx.compose.ui.graphics.Path
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
@@ -62,7 +59,8 @@ internal fun TripRouteMap(
         }
     }
     val fontScale = LocalDensity.current.fontScale
-    val overlay = remember(mapView) { TripRouteOverlay(context.resources.displayMetrics.density, fontScale) }
+    val themeColors = BydTheme.colors
+    val overlay = remember(mapView) { TripRouteOverlay(context.resources.displayMetrics.density, fontScale, themeColors) }
     val speedLabel = data.maxSpeedIndex?.let {
         stringResource(R.string.trip_scrub_map_max_speed, Math.round(points[it].speedKmh ?: 0.0))
     }
@@ -87,6 +85,7 @@ internal fun TripRouteMap(
             },
             modifier = modifier,
             update = { map ->
+                overlay.applyTheme(themeColors, fontScale)
                 overlay.geoPoints = geoPoints
                 overlay.colors = if (state.metric == ScrubMetric.CONSUMPTION) data.consumptionColors else data.speedColors
                 overlay.maxSpeedIndex = data.maxSpeedIndex
@@ -134,7 +133,11 @@ private fun fitRoute(map: MapView, geoPoints: List<GeoPoint>, topInsetPx: Int) {
  * max speed / max regen markers and the cursor arrow. Much cheaper than two Polyline
  * overlays per segment; drags stay with the map (pan/zoom), only a tap is taken.
  */
-private class TripRouteOverlay(private val density: Float, fontScale: Float) : Overlay() {
+private class TripRouteOverlay(
+    private val density: Float,
+    fontScale: Float,
+    initialColors: BydColors = DarkBydColors,
+) : Overlay() {
     var geoPoints: List<GeoPoint> = emptyList()
     var colors: IntArray = IntArray(0)
     var cursor = 0
@@ -148,6 +151,7 @@ private class TripRouteOverlay(private val density: Float, fontScale: Float) : O
     var onTouch: () -> Unit = {}
     var fittedFor: List<GeoPoint>? = null
 
+    private var themeColors: BydColors = initialColors
     private var xy = FloatArray(0)
     private val screen = android.graphics.Point()
     private val trackPath = android.graphics.Path()
@@ -164,13 +168,13 @@ private class TripRouteOverlay(private val density: Float, fontScale: Float) : O
         strokeJoin = android.graphics.Paint.Join.ROUND
     }
     private val pinTextPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        color = NavyDark.toArgb()
+        color = initialColors.onAccent.toArgb()
         textSize = 12f * density * fontScale
         textAlign = android.graphics.Paint.Align.CENTER
         typeface = android.graphics.Typeface.DEFAULT_BOLD
     }
     private val labelPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        color = TextPrimary.toArgb()
+        color = initialColors.textPrimary.toArgb()
         textSize = 12f * density * fontScale
         textAlign = android.graphics.Paint.Align.CENTER
         typeface = android.graphics.Typeface.MONOSPACE
@@ -182,6 +186,13 @@ private class TripRouteOverlay(private val density: Float, fontScale: Float) : O
         lineTo(-5f * density, 0f)
         lineTo(-10f * density, 10f * density)
         close()
+    }
+
+    fun applyTheme(colors: BydColors, fontScale: Float) {
+        themeColors = colors
+        labelPaint.color = colors.textPrimary.toArgb()
+        pinTextPaint.textSize = 12f * density * fontScale
+        labelPaint.textSize = 12f * density * fontScale
     }
 
     private fun strokePaint(width: Float, color: Int) =
@@ -205,10 +216,10 @@ private class TripRouteOverlay(private val density: Float, fontScale: Float) : O
         }
 
         drawTrack(canvas, n)
-        drawPin(canvas, 0, AccentGreen.toArgb(), "A")
-        drawPin(canvas, n - 1, TextPrimary.toArgb(), "B")
-        maxSpeedIndex?.let { i -> speedLabel?.let { drawMarker(canvas, i, it, AccentOrange.toArgb(), below = false) } }
-        maxRegenIndex?.let { i -> regenLabel?.let { drawMarker(canvas, i, it, AccentBlue.toArgb(), below = true) } }
+        drawPin(canvas, 0, themeColors.accentGreen.toArgb(), themeColors.onAccent.toArgb(), "A")
+        drawPin(canvas, n - 1, themeColors.textPrimary.toArgb(), themeColors.cardSurface.toArgb(), "B")
+        maxSpeedIndex?.let { i -> speedLabel?.let { drawMarker(canvas, i, it, themeColors.accentOrange.toArgb(), below = false) } }
+        maxRegenIndex?.let { i -> regenLabel?.let { drawMarker(canvas, i, it, themeColors.accentBlue.toArgb(), below = true) } }
 
         if (!rangeMode) drawCursor(canvas, cursor.coerceIn(0, n - 1))
     }
@@ -234,14 +245,15 @@ private class TripRouteOverlay(private val density: Float, fontScale: Float) : O
         for (i in from + 1..to) path.lineTo(xy[2 * i], xy[2 * i + 1])
     }
 
-    private fun drawPin(canvas: android.graphics.Canvas, i: Int, color: Int, letter: String) {
+    private fun drawPin(canvas: android.graphics.Canvas, i: Int, fillColor: Int, textColor: Int, letter: String) {
         val x = xy[2 * i]
         val y = xy[2 * i + 1]
-        fillPaint.color = color
+        fillPaint.color = fillColor
         canvas.drawCircle(x, y, 11f * density, fillPaint)
-        ringPaint.color = NavyDark.toArgb()
+        ringPaint.color = themeColors.cardSurface.toArgb()
         ringPaint.strokeWidth = 3f * density
         canvas.drawCircle(x, y, 11f * density, ringPaint)
+        pinTextPaint.color = textColor
         canvas.drawText(letter, x, y + 4.5f * density, pinTextPaint)
     }
 
@@ -255,7 +267,7 @@ private class TripRouteOverlay(private val density: Float, fontScale: Float) : O
         val left = if (below) x - 8f * density - w else x + 8f * density
         val top = if (below) y + 6f * density else y - 26f * density
         rect.set(left, top, left + w, top + 20f * density)
-        fillPaint.color = NavyDark.toArgb()
+        fillPaint.color = themeColors.cardSurface.toArgb()
         canvas.drawRoundRect(rect, 5f * density, 5f * density, fillPaint)
         ringPaint.color = color
         ringPaint.strokeWidth = 1f * density
@@ -273,14 +285,14 @@ private class TripRouteOverlay(private val density: Float, fontScale: Float) : O
         if (dx * dx + dy * dy > 1f) heading = Math.toDegrees(Math.atan2(dy.toDouble(), dx.toDouble())).toFloat()
         val x = xy[2 * i]
         val y = xy[2 * i + 1]
-        fillPaint.color = AccentGreen.copy(alpha = 0.18f).toArgb()
+        fillPaint.color = themeColors.accentGreen.copy(alpha = 0.18f).toArgb()
         canvas.drawCircle(x, y, 22f * density, fillPaint)
         canvas.save()
         canvas.translate(x, y)
         canvas.rotate(heading)
         fillPaint.color = android.graphics.Color.WHITE
         canvas.drawPath(arrow, fillPaint)
-        ringPaint.color = NavyDark.toArgb()
+        ringPaint.color = android.graphics.Color.BLACK
         ringPaint.strokeWidth = 2.5f * density
         canvas.drawPath(arrow, ringPaint)
         canvas.restore()

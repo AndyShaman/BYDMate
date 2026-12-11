@@ -51,7 +51,9 @@ import androidx.compose.ui.unit.sp
 import com.bydmate.app.R
 import com.bydmate.app.data.local.entity.TripEntity
 import com.bydmate.app.domain.BatteryThresholds
-import com.bydmate.app.ui.theme.*
+import com.bydmate.app.ui.theme.BydColors
+import com.bydmate.app.ui.theme.BydTheme
+import com.bydmate.app.ui.theme.DarkBydColors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -59,10 +61,10 @@ import java.util.concurrent.TimeUnit
 
 // -- Helper functions --
 
-fun socColor(soc: Int): Color = when {
-    soc < BatteryThresholds.SOC_CRIT -> SocRed
-    soc < BatteryThresholds.SOC_WARN -> SocYellow
-    else -> SocGreen
+fun socColor(soc: Int, colors: BydColors = DarkBydColors): Color = when {
+    soc < BatteryThresholds.SOC_CRIT -> colors.socRed
+    soc < BatteryThresholds.SOC_WARN -> colors.socYellow
+    else -> colors.socGreen
 }
 
 data class ConsumptionThresholds(val good: Double, val bad: Double) {
@@ -76,19 +78,24 @@ data class ConsumptionThresholds(val good: Double, val bad: Double) {
 val LocalConsumptionThresholds = compositionLocalOf { ConsumptionThresholds.Default }
 
 // Pure helper — testable without Compose runtime.
-fun consumptionColor(kwhPer100km: Double, good: Double, bad: Double): Color = when {
-    kwhPer100km < good -> ConsumptionGood
-    kwhPer100km <= bad -> ConsumptionMid
-    else -> ConsumptionBad
+fun consumptionColor(
+    kwhPer100km: Double,
+    good: Double,
+    bad: Double,
+    colors: BydColors = DarkBydColors,
+): Color = when {
+    kwhPer100km < good -> colors.consumptionGood
+    kwhPer100km <= bad -> colors.consumptionMid
+    else -> colors.consumptionBad
 }
 
-// Composable overload — reads thresholds from CompositionLocal so existing
-// `consumptionColor(value)` callsites pick up the user-configured values.
+// Composable overload — reads thresholds and theme colors from CompositionLocals so existing
+// `consumptionColor(value)` callsites pick up user-configured thresholds and active theme.
 @Composable
 @ReadOnlyComposable
 fun consumptionColor(kwhPer100km: Double): Color {
     val t = LocalConsumptionThresholds.current
-    return consumptionColor(kwhPer100km, t.good, t.bad)
+    return consumptionColor(kwhPer100km, t.good, t.bad, BydTheme.colors)
 }
 
 fun formatTime(ts: Long): String {
@@ -96,8 +103,9 @@ fun formatTime(ts: Long): String {
     return sdf.format(Date(ts))
 }
 
-fun formatDateTime(ts: Long): String {
-    val sdf = SimpleDateFormat("dd.MM  HH:mm", Locale.getDefault())
+/** [datePattern] is the per-locale short date (see `trip_row_date_pattern`), e.g. `dd.MM`. */
+fun formatDateTime(ts: Long, datePattern: String = "dd.MM"): String {
+    val sdf = SimpleDateFormat("$datePattern  HH:mm", Locale.getDefault())
     return sdf.format(Date(ts))
 }
 
@@ -115,17 +123,19 @@ fun formatDurationCompact(startTs: Long, endTs: Long): String {
     return "%d:%02d".format(totalMin / 60, totalMin % 60)
 }
 
-// Единый стиль Switch по всему приложению:
-// включён — зелёный track + тёмный thumb, выключен — серый track + тёмный thumb.
+// Unified Switch style across the app, contrast-safe in both Dark and Light themes.
 @Composable
-fun bydSwitchColors(): SwitchColors = SwitchDefaults.colors(
-    checkedThumbColor = NavyMid,
-    checkedTrackColor = AccentGreen,
-    checkedBorderColor = Color.Transparent,
-    uncheckedThumbColor = NavyMid,
-    uncheckedTrackColor = TextMuted,
-    uncheckedBorderColor = Color.Transparent,
-)
+fun bydSwitchColors(): SwitchColors {
+    val colors = BydTheme.colors
+    return SwitchDefaults.colors(
+        checkedThumbColor = colors.onAccent,
+        checkedTrackColor = colors.accentGreen,
+        checkedBorderColor = Color.Transparent,
+        uncheckedThumbColor = colors.cardSurface,
+        uncheckedTrackColor = colors.cardBorder,
+        uncheckedBorderColor = colors.textMuted,
+    )
+}
 
 // ============================================================================
 // SocGauge - Premium circular arc gauge with gradient and glow
@@ -143,8 +153,9 @@ fun SocGauge(
     modifier: Modifier = Modifier,
     isCharging: Boolean = false,
 ) {
+    val colors = BydTheme.colors
     val clampedSoc = soc.coerceIn(0, 100)
-    val color = socColor(clampedSoc)
+    val color = socColor(clampedSoc, colors)
     val startAngle = 150f
     val totalSweep = 240f
     val animatedSoc by animateFloatAsState(
@@ -175,7 +186,7 @@ fun SocGauge(
             if (clampedSoc > 0) {
                 val glowStroke = Stroke(width = strokeWidth.toPx() * 2.5f, cap = StrokeCap.Round)
                 drawArc(
-                    color = color.copy(alpha = 0.1f),
+                    color = color.copy(alpha = if (colors.isLight) 0.14f else 0.1f),
                     startAngle = startAngle,
                     sweepAngle = socSweep,
                     useCenter = false,
@@ -187,7 +198,7 @@ fun SocGauge(
 
             // Background track arc
             drawArc(
-                color = CardBorder.copy(alpha = 0.4f),
+                color = colors.barTrack,
                 startAngle = startAngle,
                 sweepAngle = totalSweep,
                 useCenter = false,
@@ -215,21 +226,22 @@ fun SocGauge(
                 Icon(
                     imageVector = Icons.Outlined.Bolt,
                     contentDescription = stringResource(R.string.battery_health_charging_cd),
-                    tint = AccentGreen,
+                    tint = colors.accentGreen,
                     modifier = Modifier.size(SocGaugeIconSize)
                 )
             }
             Text(
                 text = "$clampedSoc",
-                color = TextPrimary,
+                color = colors.textPrimary,
                 fontSize = SocGaugeNumberSize,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
+                style = TextStyle(fontFeatureSettings = "tnum"),
                 textAlign = TextAlign.Center
             )
             Text(
                 text = SOC_GAUGE_LABEL,
-                color = TextMuted,
+                color = colors.textMuted,
                 fontSize = SocGaugeLabelSize,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center
@@ -324,29 +336,35 @@ fun TripCard(
     // DM-i (#184): adds the «л» column and the litre rule of «/100»; off draws today's row.
     showFuel: Boolean = false,
 ) {
+    val colors = BydTheme.colors
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    val tabularStyle = TextStyle(fontFeatureSettings = "tnum")
     // Compact single-row trip card with weight-based columns
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(CardSurface, RoundedCornerShape(8.dp))
+            .background(colors.cardSurface, RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Time range
+        // Time range. The date follows the app language: zh reads month-day (12.05),
+        // the rest of the app's languages read day-month (05.12).
+        val rowDatePattern = stringResource(R.string.trip_row_date_pattern)
         val timeRange = buildString {
-            append(formatDateTime(trip.startTs))
+            append(formatDateTime(trip.startTs, rowDatePattern))
             append(" – ")
             append(trip.endTs?.let { formatTime(it) } ?: "…")
         }
-        Text(text = timeRange, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium,
-            fontFamily = FontFamily.Monospace, modifier = Modifier.weight(2.5f))
+        Text(text = timeRange, color = colors.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+            fontFamily = FontFamily.Monospace, style = tabularStyle, modifier = Modifier.weight(2.5f))
 
         // Duration (2nd column): always one line. The worded form while the cell fits it,
         // h:mm once a large text size leaves the cell too narrow, ellipsized if even that is
         // too wide so a cut «24:00» never reads as a shorter time.
-        val durationStyle = LocalTextStyle.current.merge(TextStyle(fontSize = 12.sp, fontFamily = FontFamily.Monospace))
+        val durationStyle = LocalTextStyle.current.merge(
+            TextStyle(fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum")
+        )
         val measurer = rememberTextMeasurer()
         BoxWithConstraints(modifier = Modifier.weight(1f)) {
             val durationText = if (trip.endTs != null) {
@@ -356,7 +374,8 @@ fun TripCard(
             } else "…"
             Text(
                 text = durationText,
-                color = TextMuted, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                color = colors.textMuted, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                style = tabularStyle,
                 textAlign = TextAlign.End, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -365,8 +384,8 @@ fun TripCard(
         // Distance
         Text(
             text = trip.distanceKm?.let { "%.1f".format(it) } ?: "—",
-            color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-            fontFamily = FontFamily.Monospace,
+            color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+            fontFamily = FontFamily.Monospace, style = tabularStyle,
             textAlign = TextAlign.End,
             modifier = Modifier.weight(1f)
         )
@@ -374,7 +393,8 @@ fun TripCard(
         // kWh
         Text(
             text = trip.kwhConsumed?.let { "%.1f".format(it) } ?: "—",
-            color = AccentBlue, fontSize = 14.sp, fontFamily = FontFamily.Monospace,
+            color = colors.accentBlue, fontSize = 14.sp, fontFamily = FontFamily.Monospace,
+            style = tabularStyle,
             textAlign = TextAlign.End,
             modifier = Modifier.weight(1f)
         )
@@ -383,8 +403,8 @@ fun TripCard(
             val liters = trip.fuelLiters
             Text(
                 text = com.bydmate.app.ui.trips.litersCell(liters),
-                color = if (liters != null && liters > 0.0) AccentOrange else TextMuted,
-                fontSize = 14.sp, fontFamily = FontFamily.Monospace,
+                color = if (liters != null && liters > 0.0) colors.accentOrange else colors.textMuted,
+                fontSize = 14.sp, fontFamily = FontFamily.Monospace, style = tabularStyle,
                 textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
@@ -395,20 +415,21 @@ fun TripCard(
                 text = cell.text,
                 color = when {
                     cell.colored && per100 != null -> consumptionColor(per100)
-                    per100 == null && cell.text == "—" -> TextSecondary
-                    else -> TextPrimary
+                    per100 == null && cell.text == "—" -> colors.textSecondary
+                    else -> colors.textPrimary
                 },
                 fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
+                style = tabularStyle,
                 textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
         } else {
             // Consumption — color-coded
             val consumptionText = trip.kwhPer100km?.let { "%.1f".format(it) } ?: "—"
-            val consumptionClr = trip.kwhPer100km?.let { consumptionColor(it) } ?: TextSecondary
+            val consumptionClr = trip.kwhPer100km?.let { consumptionColor(it) } ?: colors.textSecondary
             Text(
                 text = consumptionText, color = consumptionClr, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = FontFamily.Monospace, style = tabularStyle,
                 textAlign = TextAlign.End,
                 modifier = Modifier.weight(1f)
             )
@@ -417,7 +438,8 @@ fun TripCard(
         // Cost
         Text(
             text = trip.cost?.let { "${"%.1f".format(it)}" } ?: "",
-            color = AccentGreen, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+            color = colors.accentGreen, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+            style = tabularStyle,
             textAlign = TextAlign.End,
             modifier = Modifier.weight(1f)
         )

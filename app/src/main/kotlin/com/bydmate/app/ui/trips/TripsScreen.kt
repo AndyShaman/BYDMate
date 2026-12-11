@@ -15,33 +15,34 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.bydmate.app.ui.components.AppAlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalTextStyle
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -61,7 +62,7 @@ import com.bydmate.app.data.local.entity.TripEntity
 import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.ui.components.consumptionColor
 import com.bydmate.app.ui.components.formatTime
-import com.bydmate.app.ui.theme.*
+import com.bydmate.app.ui.theme.BydTheme
 import android.graphics.Paint as AndroidPaint
 import kotlin.math.floor
 import kotlin.math.log10
@@ -72,14 +73,32 @@ import java.util.Date
 @Composable
 fun TripsScreen(
     onOpenTemperature: () -> Unit = {},
+    pendingPeriod: TripPeriod? = null,
+    onConsumePendingPeriod: () -> Unit = {},
+    pendingTrip: TripEntity? = null,
+    onConsumePendingTrip: () -> Unit = {},
     viewModel: TripsViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val colors = BydTheme.colors
+
+    LaunchedEffect(pendingPeriod) {
+        if (pendingPeriod != null) {
+            viewModel.setPeriod(pendingPeriod)
+            onConsumePendingPeriod()
+        }
+    }
+    LaunchedEffect(pendingTrip) {
+        if (pendingTrip != null) {
+            viewModel.selectTrip(pendingTrip)
+            onConsumePendingTrip()
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(NavyDark, NavyDeep)))
+            .background(Brush.verticalGradient(listOf(colors.navyDark, colors.navyDeep)))
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         // Period chips
@@ -110,7 +129,7 @@ fun TripsScreen(
                 ) {
                     Text(
                         stringResource(emptyTripsStringRes(state.period, state.hasTripsBeforeFilter)),
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                         fontSize = 16.sp,
                         textAlign = TextAlign.Center
                     )
@@ -122,7 +141,7 @@ fun TripsScreen(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     for (month in state.months) {
-                        item(key = "month_${month.yearMonth}") {
+                        item(key = "month_${month.yearMonth}", contentType = "month") {
                             MonthHeader(
                                 month = month,
                                 expanded = month.yearMonth in state.expandedMonths,
@@ -133,22 +152,22 @@ fun TripsScreen(
                         }
                         if (month.yearMonth in state.expandedMonths) {
                             for (day in month.days) {
-                                item(key = "day_${month.yearMonth}_${day.date}") {
+                                item(key = "day_${month.yearMonth}_${day.key}", contentType = "day") {
                                     DayHeader(
                                         day = day,
-                                        expanded = day.date in state.expandedDays,
+                                        expanded = day.key in state.expandedDays,
                                         currencySymbol = state.currencySymbol,
                                         hybrid = state.vehicleKind == VehicleKind.HYBRID,
-                                        onClick = { viewModel.toggleDay(day.date) }
+                                        onClick = { viewModel.toggleDay(day.key) }
                                     )
                                 }
-                                if (day.date in state.expandedDays) {
-                                    item(key = "header_${month.yearMonth}_${day.date}") {
+                                if (day.key in state.expandedDays) {
+                                    item(key = "header_${month.yearMonth}_${day.key}", contentType = "header") {
                                         ColumnHeaders(currencySymbol = state.currencySymbol, timeColWidth = timeColWidth,
                                             kind = state.vehicleKind)
                                     }
                                     for (trip in day.trips) {
-                                        item(key = "trip_${trip.id}") {
+                                        item(key = "trip_${trip.id}", contentType = "trip") {
                                             TripRow(
                                                 trip = trip,
                                                 currencySymbol = state.currencySymbol,
@@ -171,7 +190,7 @@ fun TripsScreen(
                 modifier = Modifier
                     .fillMaxHeight()
                     .width(1.dp)
-                    .background(CardBorder.copy(alpha = 0.5f))
+                    .background(colors.cardBorder.copy(alpha = 0.5f))
             )
 
             // Right: chart panel (35%)
@@ -200,9 +219,9 @@ fun TripsScreen(
         )
     }
 
-    // Long-press action sheet
+    // Long-press action dialog
     state.selectedTripForAction?.let { trip ->
-        TripActionSheet(
+        TripActionDialog(
             trip = trip,
             onDismiss = { viewModel.onDismissActionSheet() },
             onDeletePrompt = { viewModel.onConfirmDeletePrompt() },
@@ -213,27 +232,37 @@ fun TripsScreen(
     state.deleteConfirmTrip?.let { trip ->
         AppAlertDialog(
             onDismissRequest = { viewModel.onDismissDeleteConfirm() },
-            title = { Text(stringResource(R.string.trips_delete_dialog_title)) },
+            title = { Text(stringResource(R.string.trips_delete_dialog_title), color = colors.textPrimary) },
             text = {
-                Text(stringResource(R.string.trips_delete_dialog_text, trip.distanceKm?.let { "%.1f".format(it) } ?: "-"))
+                Text(
+                    stringResource(R.string.trips_delete_dialog_text, trip.distanceKm?.let { "%.1f".format(it) } ?: "-"),
+                    color = colors.textSecondary,
+                )
             },
             confirmButton = {
-                TextButton(onClick = { viewModel.onConfirmDelete() }) {
-                    Text(stringResource(R.string.charges_action_delete), color = SocRed)
+                TextButton(
+                    onClick = { viewModel.onConfirmDelete() },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.charges_action_delete), color = colors.socRed)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { viewModel.onDismissDeleteConfirm() }) {
-                    Text(stringResource(R.string.settings_cancel_button))
+                TextButton(
+                    onClick = { viewModel.onDismissDeleteConfirm() },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.settings_cancel_button), color = colors.textSecondary)
                 }
             },
-            containerColor = CardSurface,
+            containerColor = colors.cardSurface,
         )
     }
 }
 
 @Composable
 private fun MonthHeader(month: MonthGroup, expanded: Boolean, currencySymbol: String, hybrid: Boolean, onClick: () -> Unit) {
+    val colors = BydTheme.colors
     // Reading LocalConfiguration ties this to the app language, so the label
     // recomposes on an in-place locale switch instead of staying in the old language.
     val locale = LocalConfiguration.current.locales[0]
@@ -245,70 +274,95 @@ private fun MonthHeader(month: MonthGroup, expanded: Boolean, currencySymbol: St
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(colors.cardSurface.copy(alpha = 0.7f))
             .clickable { onClick() }
-            .background(CardSurface.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
             .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row {
-            Text(if (expanded) "▼" else "▶", color = AccentGreen, fontSize = 12.sp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f),
+        ) {
+            Text(if (expanded) "▼" else "▶", color = colors.accentGreen, fontSize = 12.sp)
             Spacer(modifier = Modifier.width(6.dp))
-            Text(monthLabel, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(
+                monthLabel,
+                color = colors.textPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(stringResource(R.string.trips_km_value, month.totalKm), color = TextSecondary, fontSize = 12.sp,
+            Text(stringResource(R.string.trips_km_value, month.totalKm), color = colors.textSecondary, fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace, textAlign = TextAlign.End,
-                maxLines = 1, modifier = Modifier.width(80.dp))
-            Text(stringResource(R.string.trips_kwh_value, month.totalKwh), color = TextSecondary, fontSize = 12.sp,
+                maxLines = 1, modifier = Modifier.widthIn(min = 64.dp))
+            Text(stringResource(R.string.trips_kwh_value, month.totalKwh), color = colors.textSecondary, fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace, textAlign = TextAlign.End,
-                maxLines = 1, modifier = Modifier.width(104.dp))
+                maxLines = 1, modifier = Modifier.widthIn(min = 84.dp))
             AggregatePer100(month.avgConsumption, month.kwhPer100, month.totalLiters, month.litersKm, hybrid)
-            Text("%.2f %s".format(month.totalCost, currencySymbol), color = TextSecondary, fontSize = 12.sp,
+            Text("%.2f %s".format(month.totalCost, currencySymbol), color = colors.textSecondary, fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace, textAlign = TextAlign.End,
-                maxLines = 1, modifier = Modifier.width(80.dp))
+                maxLines = 1, modifier = Modifier.widthIn(min = 68.dp))
         }
     }
 }
 
 @Composable
 private fun DayHeader(day: DayGroup, expanded: Boolean, currencySymbol: String, hybrid: Boolean, onClick: () -> Unit) {
+    val colors = BydTheme.colors
     // See MonthHeader: format the weekday in the UI so it follows the app language.
     val locale = LocalConfiguration.current.locales[0]
-    val weekday = remember(day.date, locale) {
+    val weekday = remember(day.key, locale) {
         SimpleDateFormat("EEE", locale).format(Date(day.trips.first().startTs))
     }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(colors.cardSurface.copy(alpha = 0.4f))
             .clickable { onClick() }
-            .background(CardSurface.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
             .padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row {
-            Text(if (expanded) "▼" else "▶", color = AccentBlue, fontSize = 12.sp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f),
+        ) {
+            Text(if (expanded) "▼" else "▶", color = colors.accentBlue, fontSize = 12.sp)
             Spacer(modifier = Modifier.width(6.dp))
-            Text("${day.date} ($weekday)", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(
+                "${day.date} ($weekday)",
+                color = colors.textPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(stringResource(R.string.trips_km_decimal_value, day.totalKm), color = TextSecondary, fontSize = 12.sp,
+            Text(stringResource(R.string.trips_km_decimal_value, day.totalKm), color = colors.textSecondary, fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace, textAlign = TextAlign.End,
-                maxLines = 1, modifier = Modifier.width(80.dp))
-            Text(stringResource(R.string.trips_kwh_decimal_value, day.totalKwh), color = TextSecondary, fontSize = 12.sp,
+                maxLines = 1, modifier = Modifier.widthIn(min = 64.dp))
+            Text(stringResource(R.string.trips_kwh_decimal_value, day.totalKwh), color = colors.textSecondary, fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace, textAlign = TextAlign.End,
-                maxLines = 1, modifier = Modifier.width(104.dp))
+                maxLines = 1, modifier = Modifier.widthIn(min = 84.dp))
             AggregatePer100(day.avgConsumption, day.kwhPer100, day.totalLiters, day.litersKm, hybrid)
-            Text("%.2f %s".format(day.totalCost, currencySymbol), color = TextSecondary, fontSize = 12.sp,
+            Text("%.2f %s".format(day.totalCost, currencySymbol), color = colors.textSecondary, fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace, textAlign = TextAlign.End,
-                maxLines = 1, modifier = Modifier.width(80.dp))
+                maxLines = 1, modifier = Modifier.widthIn(min = 68.dp))
         }
     }
 }
@@ -326,12 +380,13 @@ private fun AggregatePer100(
     litersKm: Double?,
     hybrid: Boolean,
 ) {
+    val colors = BydTheme.colors
     if (hybrid) {
         val cell = periodPer100Cell(kwhPer100, totalLiters, litersKm, stringResource(R.string.dashboard_unit_liters))
         if (!cell.colored) {
             Text(
                 if (cell.text == "—") cell.text else "${cell.text}/100",
-                color = TextPrimary, fontSize = 12.sp,
+                color = colors.textPrimary, fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace, textAlign = TextAlign.End,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(min = 72.dp),
@@ -344,7 +399,7 @@ private fun AggregatePer100(
         color = consumptionColor(avgConsumption), fontSize = 12.sp,
         fontFamily = FontFamily.Monospace, textAlign = TextAlign.End,
         fontWeight = FontWeight.Medium,
-        maxLines = 1, modifier = Modifier.width(72.dp),
+        maxLines = 1, modifier = Modifier.widthIn(min = 72.dp),
     )
 }
 
@@ -365,29 +420,30 @@ private fun rememberTimeColumnWidth(): Dp {
 
 @Composable
 private fun ColumnHeaders(currencySymbol: String, timeColWidth: Dp, kind: VehicleKind) {
+    val colors = BydTheme.colors
     val w = tripsColumnWidthsDp(kind)
     val hybrid = kind == VehicleKind.HYBRID
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 36.dp, end = 12.dp, top = 4.dp, bottom = 2.dp),
+            .padding(start = 24.dp, end = 12.dp, top = 4.dp, bottom = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(stringResource(R.string.trips_col_time), color = TextMuted, fontSize = 11.sp, modifier = Modifier.width(timeColWidth))
-        Text(stringResource(R.string.trips_col_duration), color = TextMuted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.width(w[0].dp))
-        Text(stringResource(R.string.trips_col_km), color = TextMuted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.width(w[1].dp))
-        Text(stringResource(R.string.trips_col_soc), color = TextMuted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.width(w[2].dp))
-        Text(stringResource(R.string.trips_col_kwh), color = TextMuted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.width(w[3].dp))
+        Text(stringResource(R.string.trips_col_time), color = colors.textMuted, fontSize = 11.sp, maxLines = 1, softWrap = false, modifier = Modifier.width(timeColWidth))
+        Text(stringResource(R.string.trips_col_duration), color = colors.textMuted, fontSize = 11.sp, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(w[0].dp))
+        Text(stringResource(R.string.trips_col_km), color = colors.textMuted, fontSize = 11.sp, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(w[1].dp))
+        Text(stringResource(R.string.trips_col_soc), color = colors.textMuted, fontSize = 11.sp, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(w[2].dp))
+        Text(stringResource(R.string.trips_col_kwh), color = colors.textMuted, fontSize = 11.sp, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(w[3].dp))
         if (hybrid) {
-            Text(stringResource(R.string.dashboard_unit_liters), color = TextMuted, fontSize = 11.sp, textAlign = TextAlign.End,
-                maxLines = 1, modifier = Modifier.width(w[4].dp))
+            Text(stringResource(R.string.dashboard_unit_liters), color = colors.textMuted, fontSize = 11.sp, textAlign = TextAlign.End,
+                maxLines = 1, softWrap = false, modifier = Modifier.width(w[4].dp))
         }
-        Text("/100", color = TextMuted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.width(w[w.size - 2].dp))
-        Text(currencySymbol.lowercase(), color = TextMuted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.width(w.last().dp))
+        Text("/100", color = colors.textMuted, fontSize = 11.sp, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(w[w.size - 2].dp))
+        Text(currencySymbol.lowercase(), color = colors.textMuted, fontSize = 11.sp, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(w.last().dp))
     }
-    HorizontalDivider(color = CardBorder.copy(alpha = 0.5f), thickness = 0.5.dp,
-        modifier = Modifier.padding(start = 36.dp, end = 12.dp))
+    HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.5f), thickness = 0.5.dp,
+        modifier = Modifier.padding(start = 24.dp, end = 12.dp))
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -400,6 +456,7 @@ private fun TripRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
+    val colors = BydTheme.colors
     val w = tripsColumnWidthsDp(kind)
     val hybrid = kind == VehicleKind.HYBRID
     val isStop = (trip.distanceKm ?: 0.0) == 0.0
@@ -410,7 +467,7 @@ private fun TripRow(
     val kwh = trip.kwhConsumed?.let { "%.1f".format(it) } ?: "—"
     val per100 = trip.kwhPer100km?.let { "%.1f".format(it) } ?: "—"
     val cost = trip.cost?.let { "%.2f".format(it) } ?: "—"
-    val consColor = trip.kwhPer100km?.let { consumptionColor(it) } ?: TextSecondary
+    val consColor = trip.kwhPer100km?.let { consumptionColor(it) } ?: colors.textSecondary
     val hasSoc = !isStop && trip.socStart != null && trip.socEnd != null
     val socText = if (hasSoc) "${trip.socStart}→${trip.socEnd}" else "—"
 
@@ -419,27 +476,27 @@ private fun TripRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-                .padding(start = 36.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                .padding(start = 24.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Time range
             Text(
                 "$time – $endTime",
-                color = if (isStop) TextMuted else TextSecondary,
+                color = if (isStop) colors.textMuted else colors.textSecondary,
                 fontSize = TimeColumnStyle.fontSize, fontFamily = TimeColumnStyle.fontFamily,
                 maxLines = 1,
                 modifier = Modifier.width(timeColWidth)
             )
             // Duration (compact H:MM, language-neutral so it never wraps the cell)
-            Text(dur, color = if (isStop) TextMuted else TextSecondary,
+            Text(dur, color = if (isStop) colors.textMuted else colors.textSecondary,
                 fontSize = 12.sp, fontFamily = FontFamily.Monospace,
                 maxLines = 1,
                 textAlign = TextAlign.End, modifier = Modifier.width(w[0].dp))
             // Distance
             Text(
                 if (isStop) "0.0" else dist,
-                color = if (isStop) TextMuted else TextPrimary,
+                color = if (isStop) colors.textMuted else colors.textPrimary,
                 fontSize = 14.sp, fontFamily = FontFamily.Monospace,
                 fontWeight = if (!isStop) FontWeight.Medium else FontWeight.Normal,
                 textAlign = TextAlign.End,
@@ -448,14 +505,14 @@ private fun TripRow(
             // SOC start→end (— when no session bookmark matched, or this is a stop)
             Text(
                 socText,
-                color = if (hasSoc) TextSecondary else TextMuted,
+                color = if (hasSoc) colors.textSecondary else colors.textMuted,
                 fontSize = 13.sp, fontFamily = FontFamily.Monospace,
                 maxLines = 1,
                 textAlign = TextAlign.End,
                 modifier = Modifier.width(w[2].dp)
             )
             // kWh
-            Text(kwh, color = if (isStop) TextMuted else TextSecondary,
+            Text(kwh, color = if (isStop) colors.textMuted else colors.textSecondary,
                 fontSize = 14.sp, fontFamily = FontFamily.Monospace,
                 textAlign = TextAlign.End, modifier = Modifier.width(w[3].dp))
             if (hybrid) {
@@ -464,35 +521,36 @@ private fun TripRow(
                 // /100
                 Text(
                     if (isStop) "—" else per100,
-                    color = if (isStop) TextMuted else consColor,
+                    color = if (isStop) colors.textMuted else consColor,
                     fontSize = 14.sp, fontFamily = FontFamily.Monospace,
                     fontWeight = if (!isStop) FontWeight.Medium else FontWeight.Normal,
                     textAlign = TextAlign.End,
                     modifier = Modifier.width(w[4].dp)
                 )
             }
-            // Cost (без кода валюты — он в заголовке дня/месяца)
+            // Cost (currency code is shown in day/month headers)
             Text(
                 cost,
-                color = if (isStop) TextMuted else TextSecondary,
+                color = if (isStop) colors.textMuted else colors.textSecondary,
                 fontSize = 12.sp, fontFamily = FontFamily.Monospace,
                 textAlign = TextAlign.End,
                 modifier = Modifier.width(w.last().dp)
             )
         }
-        HorizontalDivider(color = CardBorder.copy(alpha = 0.3f), thickness = 0.5.dp,
-            modifier = Modifier.padding(start = 36.dp, end = 12.dp))
+        HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.3f), thickness = 0.5.dp,
+            modifier = Modifier.padding(start = 24.dp, end = 12.dp))
     }
 }
 
 /** DM-i: the «л» cell and the «/100» cell with the litre rule ([per100Cell]). */
 @Composable
 private fun HybridTripCells(trip: TripEntity, isStop: Boolean, litersWidth: Dp, per100Width: Dp) {
+    val colors = BydTheme.colors
     val liters = trip.fuelLiters
     val burned = liters != null && liters > 0.0
     Text(
         litersCell(liters),
-        color = if (burned) AccentOrange else TextMuted,
+        color = if (burned) colors.accentOrange else colors.textMuted,
         fontSize = 14.sp, fontFamily = FontFamily.Monospace,
         maxLines = 1, overflow = TextOverflow.Ellipsis,
         textAlign = TextAlign.End, modifier = Modifier.width(litersWidth)
@@ -502,10 +560,10 @@ private fun HybridTripCells(trip: TripEntity, isStop: Boolean, litersWidth: Dp, 
     Text(
         if (isStop) "—" else cell.text,
         color = when {
-            isStop -> TextMuted
+            isStop -> colors.textMuted
             cell.colored && per100 != null -> consumptionColor(per100)
-            burned -> TextPrimary
-            else -> TextSecondary
+            burned -> colors.textPrimary
+            else -> colors.textSecondary
         },
         fontSize = 14.sp, fontFamily = FontFamily.Monospace,
         fontWeight = if (!isStop) FontWeight.Medium else FontWeight.Normal,
@@ -515,40 +573,46 @@ private fun HybridTripCells(trip: TripEntity, isStop: Boolean, litersWidth: Dp, 
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TripActionSheet(
+private fun TripActionDialog(
     trip: TripEntity,
     onDismiss: () -> Unit,
     onDeletePrompt: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState()
-    ModalBottomSheet(
+    val colors = BydTheme.colors
+    AppAlertDialog(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = CardSurface,
-    ) {
-        ScaledDialogContent {
-            Column(
+        containerColor = colors.cardSurface,
+        title = {
+            Text(
+                "${formatTime(trip.startTs)} • ${trip.distanceKm?.let { "%.1f".format(it) } ?: "-"} ${stringResource(R.string.trips_col_km)}",
+                color = colors.textPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onDeletePrompt)
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    "${formatTime(trip.startTs)} • ${trip.distanceKm?.let { "%.1f".format(it) } ?: "-"} ${stringResource(R.string.trips_col_km)}",
-                    color = TextSecondary, fontSize = 12.sp
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth().clickable(onClick = onDeletePrompt).padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(stringResource(R.string.charges_action_delete), color = SocRed, fontSize = 16.sp)
-                }
-                Spacer(modifier = Modifier.height(8.dp))
+                Text(stringResource(R.string.charges_action_delete), color = colors.socRed, fontSize = 16.sp)
             }
-        }
-    }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(stringResource(R.string.settings_cancel_button), color = colors.textSecondary)
+            }
+        },
+    )
 }
 
 // Trip-list duration as compact H:MM (e.g. 1:40, 0:34). Language-neutral and
@@ -563,16 +627,17 @@ private fun formatDurationHm(startTs: Long, endTs: Long): String {
 
 @Composable
 private fun TripsChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = BydTheme.colors
     FilterChip(
         selected = selected,
         onClick = onClick,
         label = { Text(label, fontSize = 12.sp) },
         shape = RoundedCornerShape(8.dp),
         colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = AccentGreen,
-            selectedLabelColor = Color.White,
-            containerColor = CardSurface,
-            labelColor = TextSecondary
+            selectedContainerColor = colors.accentGreen,
+            selectedLabelColor = colors.onAccent,
+            containerColor = colors.cardSurface,
+            labelColor = colors.textSecondary
         ),
         border = FilterChipDefaults.filterChipBorder(
             borderColor = Color.Transparent,
@@ -586,17 +651,18 @@ private fun TripsChip(label: String, selected: Boolean, onClick: () -> Unit) {
 /** Same chip shape as the period row, outlined green to read as a door, not a filter. */
 @Composable
 private fun TemperatureChip(onClick: () -> Unit) {
+    val colors = BydTheme.colors
     FilterChip(
         selected = false,
         onClick = onClick,
         label = { Text(stringResource(R.string.trips_temp_chip), fontSize = 12.sp) },
         shape = RoundedCornerShape(8.dp),
         colors = FilterChipDefaults.filterChipColors(
-            containerColor = CardSurface,
-            labelColor = AccentGreen,
+            containerColor = colors.cardSurface,
+            labelColor = colors.accentGreen,
         ),
         border = FilterChipDefaults.filterChipBorder(
-            borderColor = AccentGreen,
+            borderColor = colors.accentGreen,
             enabled = true,
             selected = false
         )
@@ -614,6 +680,7 @@ private fun ChartPanel(
     onBarSelect: (Int?) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = BydTheme.colors
     Column(
         modifier = modifier.padding(start = 12.dp, end = 8.dp, top = 4.dp, bottom = 8.dp)
     ) {
@@ -637,7 +704,7 @@ private fun ChartPanel(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
-                Text(stringResource(R.string.trips_chart_no_data), color = TextMuted, fontSize = 13.sp)
+                Text(stringResource(R.string.trips_chart_no_data), color = colors.textMuted, fontSize = 13.sp)
             }
         } else {
             BarChart(
@@ -660,6 +727,7 @@ private fun MetricChip(
     enabled: Boolean,
     onClick: (ChartMetric) -> Unit
 ) {
+    val colors = BydTheme.colors
     val selected = metric == current
     FilterChip(
         selected = selected,
@@ -668,16 +736,16 @@ private fun MetricChip(
         label = { Text(label, fontSize = 11.sp) },
         shape = RoundedCornerShape(8.dp),
         colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = AccentGreen.copy(alpha = 0.15f),
-            selectedLabelColor = AccentGreen,
-            containerColor = CardSurface,
-            labelColor = TextSecondary,
-            disabledContainerColor = CardSurface.copy(alpha = 0.3f),
-            disabledLabelColor = TextMuted.copy(alpha = 0.4f)
+            selectedContainerColor = colors.accentGreen.copy(alpha = 0.15f),
+            selectedLabelColor = colors.accentGreen,
+            containerColor = colors.cardSurface,
+            labelColor = colors.textSecondary,
+            disabledContainerColor = colors.cardSurface.copy(alpha = 0.3f),
+            disabledLabelColor = colors.textMuted.copy(alpha = 0.4f)
         ),
         border = FilterChipDefaults.filterChipBorder(
             borderColor = Color.Transparent,
-            selectedBorderColor = AccentGreen.copy(alpha = 0.5f),
+            selectedBorderColor = colors.accentGreen.copy(alpha = 0.5f),
             enabled = enabled,
             selected = selected
         )
@@ -693,47 +761,48 @@ private fun BarChart(
     onBarSelect: (Int?) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    val colors = BydTheme.colors
+    val density = LocalDensity.current.density
 
     // Hoist localized strings for use inside Canvas (non-composable scope)
     val tooltipCountFormat = stringResource(R.string.trips_chart_tooltip_count)
     val kwhLabel = stringResource(R.string.trips_chart_kwh_chip)
 
-    val yLabelPaint = remember {
+    val yLabelPaint = remember(colors) {
         AndroidPaint().apply {
-            color = 0xFF64748B.toInt()
+            color = colors.textMuted.toArgb()
             textSize = 26f
             textAlign = AndroidPaint.Align.RIGHT
             isAntiAlias = true
             typeface = android.graphics.Typeface.MONOSPACE
         }
     }
-    val tooltipBgPaint = remember {
+    val tooltipBgPaint = remember(colors) {
         AndroidPaint().apply {
-            color = 0xFF1D2940.toInt()
+            color = colors.cardSurfaceElevated.toArgb()
             isAntiAlias = true
         }
     }
-    val tooltipTextPaint = remember {
+    val tooltipTextPaint = remember(colors) {
         AndroidPaint().apply {
-            color = 0xFF4ADE80.toInt()
+            color = colors.accentGreen.toArgb()
             textSize = 30f
             textAlign = AndroidPaint.Align.CENTER
             isAntiAlias = true
             typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
         }
     }
-    val tooltipSubPaint = remember {
+    val tooltipSubPaint = remember(colors) {
         AndroidPaint().apply {
-            color = 0xFF94A3B8.toInt()
+            color = colors.textSecondary.toArgb()
             textSize = 24f
             textAlign = AndroidPaint.Align.CENTER
             isAntiAlias = true
         }
     }
-    val tooltipBorderPaint = remember {
+    val tooltipBorderPaint = remember(colors) {
         AndroidPaint().apply {
-            color = 0xFF2A3A52.toInt()
+            color = colors.cardBorder.toArgb()
             style = AndroidPaint.Style.STROKE
             strokeWidth = 2f
             isAntiAlias = true
@@ -779,7 +848,7 @@ private fun BarChart(
             for (i in 0..gridSteps) {
                 val y = topPadding + chartHeight * (1f - i.toFloat() / gridSteps)
                 drawLine(
-                    color = ChartGrid,
+                    color = colors.chartGrid,
                     start = Offset(chartLeft, y),
                     end = Offset(size.width, y),
                     strokeWidth = 1f
@@ -810,7 +879,7 @@ private fun BarChart(
                 else if (i == selectedIndex) 1.0f else 0.35f
 
                 drawRoundRect(
-                    color = AccentGreen.copy(alpha = alpha),
+                    color = colors.accentGreen.copy(alpha = alpha),
                     topLeft = Offset(x, y),
                     size = Size(barWidth, barH),
                     cornerRadius = CornerRadius(3f * d, 3f * d)

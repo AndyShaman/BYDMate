@@ -25,28 +25,23 @@ import com.bydmate.app.data.dtc.DtcBlockName
 import com.bydmate.app.data.dtc.DtcEraseState
 import com.bydmate.app.data.dtc.dtcEraseVerdict
 import com.bydmate.app.ui.components.AppAlertDialog
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.CardSurface
-import com.bydmate.app.ui.theme.SocYellow
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.ui.theme.BydTheme
 
 /** Progress of a running erase, as the daemon counts the requested blocks. */
 @Composable
 internal fun DtcEraseProgress(erase: DtcEraseState) {
+    val colors = BydTheme.colors
     Text(
         stringResource(R.string.tech_dtc_erasing, erase.done, erase.total),
-        color = TextMuted,
+        color = colors.textMuted,
         fontSize = 12.sp,
         modifier = Modifier.padding(vertical = 4.dp),
     )
     if (erase.total > 0) {
         LinearProgressIndicator(
             progress = { (erase.done.toFloat() / erase.total).coerceIn(0f, 1f) },
-            color = AccentGreen,
-            trackColor = CardBorder,
+            color = colors.accentGreen,
+            trackColor = colors.cardBorder,
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         )
     }
@@ -65,9 +60,10 @@ internal sealed interface EraseTarget {
 @Composable
 internal fun EraseConfirm(target: EraseTarget, enabled: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val colors = BydTheme.colors
     AppAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CardSurface,
+        containerColor = colors.cardSurface,
         title = {
             Text(
                 when (target) {
@@ -77,7 +73,7 @@ internal fun EraseConfirm(target: EraseTarget, enabled: Boolean, onConfirm: () -
                         dtcEraseTitleName(dtcBlockFull(context, target.name), target.addrs),
                     )
                 },
-                color = TextPrimary,
+                color = colors.textPrimary,
             )
         },
         text = {
@@ -86,13 +82,13 @@ internal fun EraseConfirm(target: EraseTarget, enabled: Boolean, onConfirm: () -
                     stringResource(
                         if (target is EraseTarget.Block) R.string.tech_dtc_erase_text_block else R.string.tech_dtc_erase_text_all,
                     ),
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 14.sp,
                     lineHeight = 19.sp,
                 )
                 Text(
                     stringResource(R.string.tech_dtc_erase_warning),
-                    color = SocYellow,
+                    color = colors.socYellow,
                     fontSize = 14.sp,
                     lineHeight = 19.sp,
                     modifier = Modifier.padding(top = 12.dp),
@@ -102,7 +98,7 @@ internal fun EraseConfirm(target: EraseTarget, enabled: Boolean, onConfirm: () -
         confirmButton = {
             DialogButton(
                 text = stringResource(R.string.tech_dtc_erase_confirm),
-                icon = { Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                icon = { Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(24.dp)) },
                 enabled = enabled,
                 accent = true,
                 onClick = onConfirm,
@@ -111,7 +107,7 @@ internal fun EraseConfirm(target: EraseTarget, enabled: Boolean, onConfirm: () -
         dismissButton = {
             DialogButton(
                 text = stringResource(R.string.settings_cancel_button),
-                icon = { Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                icon = { Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(24.dp)) },
                 enabled = true,
                 accent = false,
                 onClick = onDismiss,
@@ -127,6 +123,7 @@ internal fun EraseConfirm(target: EraseTarget, enabled: Boolean, onConfirm: () -
 @Composable
 internal fun EraseResults(erase: DtcEraseState, names: Map<Int, DtcBlockName>) {
     val context = LocalContext.current
+    val colors = BydTheme.colors
     dtcEraseErrorText(erase.error)?.let { NoneText(it) }
     if (erase.results.isEmpty()) return
     val verdicts = erase.results.map { it to dtcEraseVerdict(it) }
@@ -134,14 +131,14 @@ internal fun EraseResults(erase: DtcEraseState, names: Map<Int, DtcBlockName>) {
     Column(modifier = Modifier.padding(vertical = 4.dp)) {
         verdicts.forEach { (r, verdict) ->
             Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(vertical = 3.dp)) {
-                Text("0x%X".format(r.addr), color = TextMuted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                Text("0x%X".format(r.addr), color = colors.textMuted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                 Text(
                     dtcBlockShort(context, names[r.addr] ?: DtcBlockName(DtcBlock.UNKNOWN, r.addr)),
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 10.dp),
                 )
-                Text(stringResource(dtcEraseVerdictText(verdict)), color = dtcEraseVerdictColor(verdict), fontSize = 12.sp)
+                Text(stringResource(dtcEraseVerdictText(verdict)), color = dtcEraseVerdictColor(verdict, colors), fontSize = 12.sp)
             }
         }
     }

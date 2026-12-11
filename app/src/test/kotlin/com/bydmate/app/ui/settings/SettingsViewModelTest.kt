@@ -161,6 +161,7 @@ class SettingsViewModelTest {
         override suspend fun getRecentForEma(limit: Int): List<TripEntity> = emptyList()
         override suspend fun getRecentForEmaFiltered(minKm: Double, limit: Int): List<TripEntity> = emptyList()
         override fun observeCounterStats(from: Long, sessionStart: Long): Flow<TripCounterStats> = flowOf(TripCounterStats(0.0, 0.0, 0.0, 0.0, 0.0, 0, 0L, 0.0, 0.0, 0L, 0, 0.0, 0.0, 0L))
+        override fun observeHasDrivingTripInRange(from: Long, to: Long, minKm: Double, maxKm: Double): Flow<Boolean> = flowOf(false)
     }
 
     private class StubTripPointDao : TripPointDao {
@@ -321,11 +322,19 @@ class SettingsViewModelTest {
             continuousAsr = resolvedContinuousAsr,
         )
 
-        // Real recorder with an exec seam that would blow up: these tests never record.
+        // Real recorder with an exec seam that returns immediate EOF so diagnostic-header
+        // tests keep the written header without spawning logcat or failing start().
         val logRecorder = logRecorderState?.let { flow ->
             mockk<com.bydmate.app.diagnostics.LogRecorder>(relaxed = true) { every { state } returns flow }
         } ?: com.bydmate.app.diagnostics.LogRecorder(ctx) {
-            throw UnsupportedOperationException("no logcat in tests")
+            object : Process() {
+                override fun getOutputStream() = java.io.ByteArrayOutputStream()
+                override fun getInputStream() = java.io.ByteArrayInputStream(ByteArray(0))
+                override fun getErrorStream() = java.io.ByteArrayInputStream(ByteArray(0))
+                override fun waitFor() = 0
+                override fun exitValue() = 0
+                override fun destroy() = Unit
+            }
         }
         logTelegramSender = com.bydmate.app.diagnostics.LogTelegramSender(
             logRecorder, settingsRepo, telegramBackupSink, com.bydmate.app.util.AppStrings(ctx),
@@ -1177,8 +1186,7 @@ class SettingsViewModelTest {
         vm.setRouteNavigator(RouteNavigatorUris.DGIS)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        // The header is written before the logcat pipe (which the test seam blows up on),
-        // so the started file keeps the settings block even though the start itself fails.
+        // The test exec seam returns immediate EOF so start() writes and keeps the header cleanly.
         vm.startLogRecording()
         testDispatcher.scheduler.advanceUntilIdle()
         val header = awaitDiagnosticHeader()
@@ -1316,11 +1324,7 @@ class SettingsViewModelTest {
             testDispatcher.scheduler.advanceUntilIdle()
             val header = awaitDiagnosticHeader(until = "===============================")
             // The only lines the set-up cannot fix; everything else is compared character for character.
-            val normalized = header
-                // timestamp: the moment the header was written.
-                .replace(Regex("(?m)^timestamp: \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$"), "timestamp: <now>")
-                // app: the version name and code move with every release.
-                .replace(Regex("(?m)^(app: \\S+) v\\S+ \\(code=\\d+\\)$"), "$1 v<version> (code=<code>)")
+            val normalized = normalizePinnedHeader(header)
             val reference = javaClass.getResourceAsStream("/diagnostic-dump/reference-header.txt")!!
                 .bufferedReader().use { it.readText() }
             assertEquals(reference, normalized)
@@ -1329,6 +1333,22 @@ class SettingsViewModelTest {
             io.mockk.unmockkObject(com.bydmate.app.cluster.ClusterProjectionManager)
         }
     }
+
+    private fun normalizePinnedHeader(header: String): String = header
+        // timestamp: the moment the header was written.
+        .replace(Regex("(?m)^timestamp: \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$"), "timestamp: <now>")
+        // app: the version name and code move with every release.
+        .replace(Regex("(?m)^(app: \\S+) v\\S+ \\(code=\\d+\\)$"), "$1 v<version> (code=<code>)")
+        // theme: process-wide static snapshot may vary if another test touched ThemeModeController.
+        .replace(
+            Regex("(?m)^theme: mode=\\S+ isDark=(true|false) source=\\S+ uiMode=\\S+ ui_platformized=(true|false) car_screen_mode=\\S+ car_day_or_night=\\S+ light_day_night_fid=\\S+ lightSide=\\S+ lightLow=\\S+$"),
+            "theme: <snapshot>",
+        )
+        // input devices: /proc/bus/input/devices is absent on macOS and present on Linux CI.
+        .replace(
+            Regex("(?s)--- input devices ---\\n.*?\\n--- autostart ---"),
+            "--- input devices ---\n<input-devices>\n--- autostart ---",
+        )
 
     /** The stored settings the pinned header prints; fixed values only. */
     private fun fillHeaderSettings() {

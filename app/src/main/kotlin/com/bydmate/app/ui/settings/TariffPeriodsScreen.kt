@@ -1,7 +1,6 @@
 package com.bydmate.app.ui.settings
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,11 +11,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -25,6 +24,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -53,17 +53,9 @@ import com.bydmate.app.data.local.entity.TariffPeriodEntity.Companion.TRIP_RULE_
 import com.bydmate.app.data.local.entity.TariffPeriodEntity.Companion.TRIP_RULE_DC
 import com.bydmate.app.data.local.entity.TariffPeriodEntity.Companion.TRIP_RULE_HOME
 import com.bydmate.app.domain.cost.MeasuredLosses
+import com.bydmate.app.ui.components.BydBackButton
 import com.bydmate.app.ui.tech.TechCard
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.AccentOrange
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.CardSurface
-import com.bydmate.app.ui.theme.CardSurfaceElevated
-import com.bydmate.app.ui.theme.NavyDark
-import com.bydmate.app.ui.theme.NavyDeep
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.ui.theme.BydTheme
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -74,9 +66,9 @@ import com.bydmate.app.ui.theme.ScaledDialogContent
 /** Width of the period column; the form takes the rest of the screen. */
 private val LIST_WIDTH = 260.dp
 
-/** Every field of the form: the label column, then the input next to it. */
-private val FIELD_LABEL_WIDTH = 150.dp
-private val FIELD_INPUT_WIDTH = 120.dp
+/** Minimum width of the label column so text stays flexible at large font scales. */
+private val FIELD_LABEL_MIN_WIDTH = 140.dp
+private val FIELD_INPUT_MIN_WIDTH = 120.dp
 
 /** Rates carry three decimals, the loss percentages are whole numbers. */
 private const val RATE_DECIMALS = 3
@@ -94,6 +86,7 @@ fun TariffPeriodsScreen(
     onBack: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
+    val colors = BydTheme.colors
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val vehicleKind by viewModel.vehicleKind.collectAsStateWithLifecycle()
     val hybrid = vehicleKind == com.bydmate.app.data.nativestack.VehicleKind.HYBRID
@@ -116,34 +109,25 @@ fun TariffPeriodsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(NavyDark, NavyDeep)))
+            .background(Brush.verticalGradient(listOf(colors.navyDark, colors.navyDeep)))
             .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
-        // Header in the «Техника» shape; the hint sits where that screen keeps its status.
+        // Header with standard top-left back button; the hint sits on the trailing side.
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .border(1.5.dp, TextMuted, CircleShape)
-                    .clickable { onBack() },
-                contentAlignment = Alignment.Center
-            ) {
-                Text("‹", color = TextSecondary, fontSize = 16.sp)
-            }
+            BydBackButton(onClick = onBack)
             Text(
                 stringResource(R.string.settings_tariff_periods_title),
-                color = AccentGreen,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
+                color = colors.textPrimary,
+                style = MaterialTheme.typography.headlineLarge,
                 modifier = Modifier.padding(start = 14.dp)
             )
             Box(modifier = Modifier.weight(1f))
             Text(
                 stringResource(R.string.settings_tariff_periods_hint),
-                color = TextMuted,
+                color = colors.textMuted,
                 fontSize = 11.sp
             )
         }
@@ -160,54 +144,62 @@ fun TariffPeriodsScreen(
             )
             Spacer(modifier = Modifier.width(20.dp))
             Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                draft?.let { current ->
-                    PeriodForm(
-                        period = current,
-                        formKey = formKey,
-                        currencySymbol = state.currencySymbol,
-                        hybrid = hybrid,
-                        onChange = { draft = it },
-                        onPickDate = { showDatePicker = true },
-                    )
+                Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    draft?.let { current ->
+                        PeriodForm(
+                            period = current,
+                            formKey = formKey,
+                            currencySymbol = state.currencySymbol,
+                            hybrid = hybrid,
+                            onChange = { draft = it },
+                            onPickDate = { showDatePicker = true },
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.weight(1f))
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // The earliest period covers everything before itself, so it stays.
                     if (sorted.size > 1 && draft?.id?.let { it != 0L } == true) {
-                        TextButton(onClick = {
-                            draft?.let { viewModel.deleteTariffPeriod(it) }
-                            draft = null
-                        }) {
+                        TextButton(
+                            onClick = {
+                                draft?.let { viewModel.deleteTariffPeriod(it) }
+                                draft = null
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
                             Text(
                                 stringResource(R.string.settings_tariff_period_delete),
-                                color = AccentOrange,
+                                color = colors.accentOrange,
                                 fontSize = 13.sp,
                             )
                         }
                     }
                     state.tariffRecalcStatus?.let {
-                        Text(it, color = AccentGreen, fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp))
+                        Text(it, color = colors.accentGreen, fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp))
                     }
                     state.tariffPeriodError?.let {
-                        Text(it, color = AccentOrange, fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp))
+                        Text(it, color = colors.accentOrange, fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp))
                     }
                     Spacer(modifier = Modifier.weight(1f))
-                    TextButton(onClick = onBack) {
-                        Text(stringResource(R.string.settings_cancel_button), color = TextSecondary, fontSize = 14.sp)
+                    TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.settings_cancel_button), color = colors.textSecondary, fontSize = 14.sp)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(
                         onClick = { draft?.let { viewModel.saveTariffPeriod(it) } },
                         enabled = draft != null,
                         shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accentGreen,
+                            contentColor = colors.onAccent,
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Text(
                             stringResource(R.string.charges_edit_save_button),
-                            color = NavyDark,
+                            color = colors.onAccent,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -224,20 +216,26 @@ fun TariffPeriodsScreen(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
                 ScaledDialogContent {
-                    TextButton(onClick = {
-                        dpState.selectedDateMillis?.let { picked ->
-                            draft = editing.copy(startTs = utcMidnightAsLocalMidnight(picked))
-                        }
-                        showDatePicker = false
-                    }) {
-                        Text(stringResource(R.string.charges_edit_save_button), color = AccentGreen, fontSize = 14.sp)
+                    TextButton(
+                        onClick = {
+                            dpState.selectedDateMillis?.let { picked ->
+                                draft = editing.copy(startTs = utcMidnightAsLocalMidnight(picked))
+                            }
+                            showDatePicker = false
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.charges_edit_save_button), color = colors.accentGreen, fontSize = 14.sp)
                     }
                 }
             },
             dismissButton = {
                 ScaledDialogContent {
-                    TextButton(onClick = { showDatePicker = false }) {
-                        Text(stringResource(R.string.settings_cancel_button), color = TextSecondary, fontSize = 14.sp)
+                    TextButton(
+                        onClick = { showDatePicker = false },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.settings_cancel_button), color = colors.textSecondary, fontSize = 14.sp)
                     }
                 }
             },
@@ -260,6 +258,7 @@ private fun PeriodList(
     onAdd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = BydTheme.colors
     Column(modifier = modifier.fillMaxHeight()) {
         // The scrolling block takes the whole column, so the measured-losses line under it sits
         // at the bottom of the screen however many periods there are.
@@ -272,16 +271,18 @@ private fun PeriodList(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .background(
-                            if (selected) CardSurfaceElevated else CardSurface,
+                            if (selected) colors.cardSurfaceElevated else colors.cardSurface,
                             RoundedCornerShape(8.dp)
                         )
                         .clickable { onSelect(period) }
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.Center,
                 ) {
                     Text(
                         periodDateLabel(period.startTs),
-                        color = if (selected) AccentGreen else TextPrimary,
+                        color = if (selected) colors.accentGreen else colors.textPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -293,13 +294,13 @@ private fun PeriodList(
                         ) + fuelPriceSuffix(
                             period.fuelPricePerLiter, hybrid, stringResource(R.string.dashboard_unit_liters),
                         ),
-                        color = TextMuted,
+                        color = colors.textMuted,
                         fontSize = 11.sp,
                     )
                 }
             }
-            TextButton(onClick = onAdd, modifier = Modifier.padding(top = 4.dp)) {
-                Text(stringResource(R.string.settings_tariff_period_add), color = AccentGreen, fontSize = 13.sp)
+            TextButton(onClick = onAdd, modifier = Modifier.padding(top = 4.dp).heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.settings_tariff_period_add), color = colors.accentGreen, fontSize = 13.sp)
             }
         }
         measuredLosses?.takeIf { it.hasAny }?.let { losses ->
@@ -309,7 +310,7 @@ private fun PeriodList(
                     losses.acPct?.let { "%.0f".format(it) } ?: "—", losses.acSamples,
                     losses.dcPct?.let { "%.0f".format(it) } ?: "—", losses.dcSamples,
                 ),
-                color = TextSecondary,
+                color = colors.textSecondary,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(top = 8.dp, start = 4.dp),
             )
@@ -330,25 +331,33 @@ private fun PeriodForm(
     onChange: (TariffPeriodEntity) -> Unit,
     onPickDate: () -> Unit,
 ) {
+    val colors = BydTheme.colors
     TechCard(stringResource(R.string.settings_tariff_card_period)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable { onPickDate() },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 stringResource(R.string.settings_tariff_period_start_label),
-                color = TextSecondary,
+                color = colors.textSecondary,
                 fontSize = 13.sp,
-                modifier = Modifier.width(FIELD_LABEL_WIDTH),
+                modifier = Modifier.widthIn(min = FIELD_LABEL_MIN_WIDTH).padding(end = 12.dp),
             )
             Text(
                 periodDateLabel(period.startTs),
-                color = TextPrimary,
+                color = colors.textPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .clickable { onPickDate() }
-                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
             )
         }
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             NumberField(
                 formKey = formKey,
                 label = stringResource(R.string.settings_tariff_home_label, currencySymbol),
@@ -367,7 +376,11 @@ private fun PeriodForm(
             )
         }
         if (hybrid) {
-            Row(modifier = Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 NumberField(
                     formKey = formKey,
                     label = stringResource(R.string.settings_fuel_price_label),
@@ -379,13 +392,16 @@ private fun PeriodForm(
                 )
                 Text(
                     stringResource(R.string.settings_fuel_price_hint),
-                    color = TextMuted,
+                    color = colors.textMuted,
                     fontSize = 11.sp,
                     modifier = Modifier.weight(1f),
                 )
             }
         }
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             NumberField(
                 formKey = formKey,
                 label = stringResource(R.string.settings_tariff_loss_ac_label),
@@ -405,7 +421,7 @@ private fun PeriodForm(
         }
         Text(
             stringResource(R.string.settings_tariff_loss_hint),
-            color = TextMuted,
+            color = colors.textMuted,
             fontSize = 11.sp,
             modifier = Modifier.padding(top = 10.dp),
         )
@@ -439,12 +455,12 @@ private fun PeriodForm(
                 value = period.tripRule.replace(',', '.').toDoubleOrNull() ?: period.homeRate,
                 decimals = RATE_DECIMALS,
                 onValue = { onChange(period.copy(tripRule = "%.3f".format(Locale.US, it))) },
-                modifier = Modifier.padding(top = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
         }
         Text(
             stringResource(R.string.settings_tariff_trip_desc),
-            color = TextMuted,
+            color = colors.textMuted,
             fontSize = 11.sp,
             modifier = Modifier.padding(top = 10.dp),
         )
@@ -453,15 +469,22 @@ private fun PeriodForm(
 
 @Composable
 private fun RuleChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    Text(
-        label,
-        color = if (selected) NavyDark else TextSecondary,
-        fontSize = 12.sp,
+    val colors = BydTheme.colors
+    Box(
         modifier = Modifier
-            .background(if (selected) AccentGreen else CardSurfaceElevated, RoundedCornerShape(8.dp))
+            .heightIn(min = 48.dp)
+            .background(if (selected) colors.accentGreen else colors.cardSurfaceElevated, RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-    )
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (selected) colors.onAccent else colors.textSecondary,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        )
+    }
 }
 
 /**
@@ -479,11 +502,17 @@ private fun NumberField(
     modifier: Modifier = Modifier,
     onBlank: (() -> Unit)? = null,
 ) {
+    val colors = BydTheme.colors
     var text by remember(formKey, label) {
         mutableStateOf(value?.let { "%.${decimals}f".format(Locale.US, it) } ?: "")
     }
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = TextSecondary, fontSize = 13.sp, modifier = Modifier.width(FIELD_LABEL_WIDTH))
+        Text(
+            label,
+            color = colors.textSecondary,
+            fontSize = 13.sp,
+            modifier = Modifier.weight(1f).widthIn(min = FIELD_LABEL_MIN_WIDTH).padding(end = 8.dp),
+        )
         OutlinedTextField(
             value = text,
             onValueChange = { raw ->
@@ -492,13 +521,13 @@ private fun NumberField(
                 else text.replace(',', '.').toDoubleOrNull()?.let(onValue)
             },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            modifier = Modifier.width(FIELD_INPUT_WIDTH),
+            modifier = Modifier.widthIn(min = FIELD_INPUT_MIN_WIDTH, max = 150.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = TextPrimary,
-                unfocusedTextColor = TextPrimary,
-                focusedBorderColor = AccentGreen,
-                unfocusedBorderColor = CardBorder,
-                cursorColor = AccentGreen,
+                focusedTextColor = colors.textPrimary,
+                unfocusedTextColor = colors.textPrimary,
+                focusedBorderColor = colors.accentGreen,
+                unfocusedBorderColor = colors.cardBorder,
+                cursorColor = colors.accentGreen,
             ),
             singleLine = true,
         )

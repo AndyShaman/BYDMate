@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,6 +40,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -48,19 +52,15 @@ import androidx.compose.ui.window.DialogProperties
 import com.bydmate.app.R
 import com.bydmate.app.data.local.entity.ChargeEntity
 import com.bydmate.app.domain.cost.TariffSchedule
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.CardSurface
-import com.bydmate.app.ui.theme.NavyDark
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.ui.components.BydModalHeader
+import com.bydmate.app.ui.theme.BydColors
+import com.bydmate.app.ui.theme.BydTheme
+import com.bydmate.app.ui.theme.ScaledDialogContent
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import com.bydmate.app.ui.theme.ScaledDialogContent
 
 /**
  * Edit dialog for a charge row (long-press → bottom sheet → "Изменить").
@@ -124,6 +124,9 @@ fun ChargeEditDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         ScaledDialogContent {
+            val colors = BydTheme.colors
+            val largeFont = LocalDensity.current.fontScale >= LARGE_FONT_SCALE
+            val fieldColors = chargeFieldColors(colors)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -135,258 +138,281 @@ fun ChargeEditDialog(
             ) {
                 Card(
                     shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = CardSurface),
-                    border = BorderStroke(1.dp, CardBorder),
+                    colors = CardDefaults.cardColors(containerColor = colors.cardSurface),
+                    border = BorderStroke(1.dp, colors.cardBorder),
                     modifier = Modifier
                         .padding(start = 22.dp, end = 16.dp)
-                        .fillMaxWidth(0.5f)
+                        .fillMaxWidth(if (largeFont) 0.6f else 0.5f)
                         .clickable(
                             indication = null,
                             interactionSource = remember { MutableInteractionSource() }
                         ) { /* absorb clicks so scrim dismissal doesn't fire — form has inputs */ }
                 ) {
                     Column(
-                        modifier = Modifier
-                            .padding(20.dp)
-                            .verticalScroll(rememberScrollState()),
+                        modifier = Modifier.padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(
-                            stringResource(R.string.charges_edit_dialog_title),
-                            color = TextPrimary,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
+                        BydModalHeader(
+                            title = stringResource(R.string.charges_edit_dialog_title),
+                            onClose = onDismiss,
                         )
 
-                        // Date (start_ts) — editable so manual entries can be backdated
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                stringResource(R.string.charges_edit_date_label),
-                                color = TextSecondary,
-                                fontSize = 13.sp,
-                                modifier = Modifier.width(80.dp)
-                            )
-                            Text(
-                                remember(startTs) {
-                                    SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(startTs))
-                                },
-                                color = TextPrimary,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .clickable { showDatePicker = true }
-                                    .padding(vertical = 8.dp, horizontal = 4.dp)
-                            )
-                        }
-
-                        // Type radio
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                stringResource(R.string.charges_edit_type_label),
-                                color = TextSecondary,
-                                fontSize = 13.sp,
-                                modifier = Modifier.width(80.dp)
-                            )
-                            TypeRadio("AC", type == "AC") { type = "AC" }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            TypeRadio("DC", type == "DC") { type = "DC" }
-                        }
-
-                        // Derived values — SOC drives kWh, kWh × tariff drives cost
-                        val socStart = socStartText.toIntOrNull()
-                        val socEnd = socEndText.toIntOrNull()
-                        val computedKwh = if (socStart != null && socEnd != null && socEnd > socStart)
-                            (socEnd - socStart) / 100.0 * batteryCapacityKwh else null
-                        val kwhEditable = computedKwh == null
-                        val kwhDisplay = computedKwh?.let { "%.2f".format(it) } ?: kwhText
-                        val tariff = tariffText.replace(',', '.').toDoubleOrNull()
-                        val finalKwh = computedKwh ?: kwhText.replace(',', '.').toDoubleOrNull()
-                        val meterKwh = meterText.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 }
-                        // Paid energy: the meter beats the estimate, the estimate grosses the pack
-                        // intake up by the period's losses.
-                        val paidKwh = meterKwh ?: finalKwh?.let { it / (1.0 - lossPct / 100.0) }
-                        val computedCost = if (paidKwh != null && tariff != null) paidKwh * tariff else null
-
-                        // SOC start / end
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "SOC %:",
-                                color = TextSecondary,
-                                fontSize = 13.sp,
-                                modifier = Modifier.width(80.dp)
-                            )
-                            OutlinedTextField(
-                                value = socStartText,
-                                onValueChange = { socStartText = it.filter { ch -> ch.isDigit() }.take(3) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.width(80.dp),
-                                colors = darkFieldColors(),
-                                singleLine = true,
-                            )
-                            Text(
-                                " → ",
-                                color = TextMuted,
-                                fontSize = 13.sp,
-                                modifier = Modifier.padding(horizontal = 4.dp)
-                            )
-                            OutlinedTextField(
-                                value = socEndText,
-                                onValueChange = { socEndText = it.filter { ch -> ch.isDigit() }.take(3) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.width(80.dp),
-                                colors = darkFieldColors(),
-                                singleLine = true,
-                            )
-                        }
-
-                        // kWh — computed from SOC × battery capacity when both SOC are filled,
-                        // otherwise editable (DC fallback when station shows kWh but SOC is unknown).
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                stringResource(R.string.charges_edit_kwh_label),
-                                color = TextSecondary,
-                                fontSize = 13.sp,
-                                modifier = Modifier.width(80.dp)
-                            )
-                            OutlinedTextField(
-                                value = kwhDisplay,
-                                onValueChange = {
-                                    if (kwhEditable) {
-                                        kwhText = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }
-                                    }
-                                },
-                                enabled = kwhEditable,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                modifier = Modifier.width(120.dp),
-                                colors = darkFieldColors(),
-                                singleLine = true,
-                            )
-                            if (!kwhEditable) {
-                                Text(
-                                    stringResource(R.string.charges_edit_kwh_from_soc, batteryCapacityKwh),
-                                    color = TextMuted,
-                                    fontSize = 11.sp,
-                                    modifier = Modifier.padding(start = 8.dp)
-                                )
-                            }
-                        }
-
-                        // Meter reading — optional; what the wall socket actually billed.
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                stringResource(R.string.charges_edit_meter_label),
-                                color = TextSecondary,
-                                fontSize = 13.sp,
-                                modifier = Modifier.width(80.dp)
-                            )
-                            OutlinedTextField(
-                                value = meterText,
-                                onValueChange = {
-                                    meterText = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }
-                                    if (meterText.isNotBlank()) costManual = true
-                                },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                modifier = Modifier.width(120.dp),
-                                colors = darkFieldColors(),
-                                singleLine = true,
-                            )
-                            Text(
-                                if (meterKwh != null) stringResource(R.string.charges_edit_meter_used)
-                                else stringResource(R.string.charges_edit_loss_estimate, lossPct),
-                                color = TextMuted,
-                                fontSize = 11.sp,
-                                modifier = Modifier.padding(start = 8.dp)
-                            )
-                        }
-
-                        // Tariff per kWh
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                stringResource(R.string.charges_edit_tariff_label, currencySymbol),
-                                color = TextSecondary,
-                                fontSize = 13.sp,
-                                modifier = Modifier.width(80.dp)
-                            )
-                            OutlinedTextField(
-                                value = tariffText,
-                                onValueChange = {
-                                    tariffText = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }
-                                    costManual = true
-                                },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                modifier = Modifier.width(120.dp),
-                                colors = darkFieldColors(),
-                                singleLine = true,
-                            )
-                        }
-
-                        // Cost — computed read-only preview
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                stringResource(R.string.charges_edit_cost_label),
-                                color = TextSecondary,
-                                fontSize = 13.sp,
-                                modifier = Modifier.width(80.dp)
-                            )
-                            Text(
-                                computedCost?.let { "%.2f $currencySymbol".format(it) } ?: "—",
-                                color = TextPrimary,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-
-                        // Action buttons
-                        Row(
+                        Column(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp),
-                            horizontalArrangement = Arrangement.End
+                                .weight(1f, fill = false)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            if (costManual) {
-                                TextButton(onClick = {
-                                    costManual = false
-                                    meterText = ""
-                                    tariffText = "%.3f".format(periodRate)
-                                }) {
+                            // Date (start_ts) — editable so manual entries can be backdated
+                            ChargeFieldRow(
+                                label = stringResource(R.string.charges_edit_date_label),
+                                stacked = largeFont,
+                                colors = colors,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { showDatePicker = true }
+                                        .padding(horizontal = 8.dp),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
                                     Text(
-                                        stringResource(R.string.charges_edit_follow_period),
-                                        color = AccentGreen,
-                                        fontSize = 14.sp
+                                        remember(startTs) {
+                                            SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(startTs))
+                                        },
+                                        color = colors.textPrimary,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(8.dp))
                             }
-                            TextButton(onClick = onDismiss) {
-                                Text(stringResource(R.string.settings_cancel_button), color = TextSecondary, fontSize = 14.sp)
+
+                            // Type radio
+                            ChargeFieldRow(
+                                label = stringResource(R.string.charges_edit_type_label),
+                                stacked = largeFont,
+                                colors = colors,
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TypeRadio("AC", type == "AC", colors) { type = "AC" }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    TypeRadio("DC", type == "DC", colors) { type = "DC" }
+                                }
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Button(
-                                onClick = {
-                                    onSave(
-                                        charge.copy(
-                                            startTs = startTs,
-                                            endTs = charge.endTs?.plus(startTs - charge.startTs),
-                                            type = type,
-                                            socStart = socStart,
-                                            socEnd = socEnd,
-                                            kwhCharged = finalKwh,
-                                            kwhChargedSoc = computedKwh,
-                                            cost = computedCost,
-                                            meterKwh = meterKwh,
-                                            costManual = costManual,
-                                        )
+
+                            // Derived values — SOC drives kWh, kWh × tariff drives cost
+                            val socStart = socStartText.toIntOrNull()
+                            val socEnd = socEndText.toIntOrNull()
+                            val computedKwh = if (socStart != null && socEnd != null && socEnd > socStart)
+                                (socEnd - socStart) / 100.0 * batteryCapacityKwh else null
+                            val kwhEditable = computedKwh == null
+                            val kwhDisplay = computedKwh?.let { "%.2f".format(it) } ?: kwhText
+                            val tariff = tariffText.replace(',', '.').toDoubleOrNull()
+                            val finalKwh = computedKwh ?: kwhText.replace(',', '.').toDoubleOrNull()
+                            val meterKwh = meterText.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 }
+                            // Paid energy: the meter beats the estimate, the estimate grosses the pack
+                            // intake up by the period's losses.
+                            val paidKwh = meterKwh ?: finalKwh?.let { it / (1.0 - lossPct / 100.0) }
+                            val computedCost = if (paidKwh != null && tariff != null) paidKwh * tariff else null
+
+                            // SOC start / end
+                            ChargeFieldRow(
+                                label = "SOC %:",
+                                stacked = largeFont,
+                                colors = colors,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    OutlinedTextField(
+                                        value = socStartText,
+                                        onValueChange = { socStartText = it.filter { ch -> ch.isDigit() }.take(3) },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier.weight(1f).widthIn(min = 72.dp),
+                                        colors = fieldColors,
+                                        singleLine = true,
                                     )
-                                },
-                                shape = RoundedCornerShape(8.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = AccentGreen)
+                                    Text(
+                                        " → ",
+                                        color = colors.textMuted,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.padding(horizontal = 4.dp)
+                                    )
+                                    OutlinedTextField(
+                                        value = socEndText,
+                                        onValueChange = { socEndText = it.filter { ch -> ch.isDigit() }.take(3) },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier.weight(1f).widthIn(min = 72.dp),
+                                        colors = fieldColors,
+                                        singleLine = true,
+                                    )
+                                }
+                            }
+
+                            // kWh — computed from SOC × battery capacity when both SOC are filled,
+                            // otherwise editable (DC fallback when station shows kWh but SOC is unknown).
+                            ChargeFieldRow(
+                                label = stringResource(R.string.charges_edit_kwh_label),
+                                stacked = largeFont,
+                                colors = colors,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    OutlinedTextField(
+                                        value = kwhDisplay,
+                                        onValueChange = {
+                                            if (kwhEditable) {
+                                                kwhText = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }
+                                            }
+                                        },
+                                        enabled = kwhEditable,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        modifier = Modifier.weight(1f).widthIn(min = 100.dp),
+                                        colors = fieldColors,
+                                        singleLine = true,
+                                    )
+                                    if (!kwhEditable) {
+                                        Text(
+                                            stringResource(R.string.charges_edit_kwh_from_soc, batteryCapacityKwh),
+                                            color = colors.textMuted,
+                                            fontSize = 11.sp,
+                                            modifier = Modifier.padding(start = 8.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Meter reading — optional; what the wall socket actually billed.
+                            ChargeFieldRow(
+                                label = stringResource(R.string.charges_edit_meter_label),
+                                stacked = largeFont,
+                                colors = colors,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    OutlinedTextField(
+                                        value = meterText,
+                                        onValueChange = {
+                                            meterText = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }
+                                            if (meterText.isNotBlank()) costManual = true
+                                        },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        modifier = Modifier.weight(1f).widthIn(min = 100.dp),
+                                        colors = fieldColors,
+                                        singleLine = true,
+                                    )
+                                    Text(
+                                        if (meterKwh != null) stringResource(R.string.charges_edit_meter_used)
+                                        else stringResource(R.string.charges_edit_loss_estimate, lossPct),
+                                        color = colors.textMuted,
+                                        fontSize = 11.sp,
+                                        modifier = Modifier.padding(start = 8.dp)
+                                    )
+                                }
+                            }
+
+                            // Tariff per kWh
+                            ChargeFieldRow(
+                                label = stringResource(R.string.charges_edit_tariff_label, currencySymbol),
+                                stacked = largeFont,
+                                colors = colors,
+                            ) {
+                                OutlinedTextField(
+                                    value = tariffText,
+                                    onValueChange = {
+                                        tariffText = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }
+                                        costManual = true
+                                    },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    modifier = Modifier.fillMaxWidth().widthIn(min = 120.dp),
+                                    colors = fieldColors,
+                                    singleLine = true,
+                                )
+                            }
+
+                            // Cost — computed read-only preview
+                            ChargeFieldRow(
+                                label = stringResource(R.string.charges_edit_cost_label),
+                                stacked = largeFont,
+                                colors = colors,
                             ) {
                                 Text(
-                                    stringResource(R.string.charges_edit_save_button),
-                                    color = NavyDark,
+                                    computedCost?.let { "%.2f $currencySymbol".format(it) } ?: "—",
+                                    color = colors.textPrimary,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
+                            }
+
+                            // Action buttons
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (costManual) {
+                                    TextButton(
+                                        onClick = {
+                                            costManual = false
+                                            meterText = ""
+                                            tariffText = "%.3f".format(periodRate)
+                                        },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.charges_edit_follow_period),
+                                            color = colors.accentGreen,
+                                            fontSize = 14.sp
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                }
+                                TextButton(
+                                    onClick = onDismiss,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Text(stringResource(R.string.settings_cancel_button), color = colors.textSecondary, fontSize = 14.sp)
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Button(
+                                    onClick = {
+                                        onSave(
+                                            charge.copy(
+                                                startTs = startTs,
+                                                endTs = charge.endTs?.plus(startTs - charge.startTs),
+                                                type = type,
+                                                socStart = socStart,
+                                                socEnd = socEnd,
+                                                kwhCharged = finalKwh,
+                                                kwhChargedSoc = computedKwh,
+                                                cost = computedCost,
+                                                meterKwh = meterKwh,
+                                                costManual = costManual,
+                                            )
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colors.accentGreen,
+                                        contentColor = colors.onAccent,
+                                    ),
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Text(
+                                        stringResource(R.string.charges_edit_save_button),
+                                        color = colors.onAccent,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
                         }
                     }
@@ -396,31 +422,72 @@ fun ChargeEditDialog(
     }
 
     if (showDatePicker) {
+        val colors = BydTheme.colors
         val dpState = rememberDatePickerState(initialSelectedDateMillis = localDateAsUtcMidnight(startTs))
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
                 ScaledDialogContent {
-                    TextButton(onClick = {
-                        dpState.selectedDateMillis?.let { picked ->
-                            startTs = combineDateKeepingTime(picked, startTs)
-                        }
-                        showDatePicker = false
-                    }) {
-                        Text(stringResource(R.string.charges_edit_save_button), color = AccentGreen, fontSize = 14.sp)
+                    TextButton(
+                        onClick = {
+                            dpState.selectedDateMillis?.let { picked ->
+                                startTs = combineDateKeepingTime(picked, startTs)
+                            }
+                            showDatePicker = false
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.charges_edit_save_button), color = colors.accentGreen, fontSize = 14.sp)
                     }
                 }
             },
             dismissButton = {
                 ScaledDialogContent {
-                    TextButton(onClick = { showDatePicker = false }) {
-                        Text(stringResource(R.string.settings_cancel_button), color = TextSecondary, fontSize = 14.sp)
+                    TextButton(
+                        onClick = { showDatePicker = false },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.settings_cancel_button), color = colors.textSecondary, fontSize = 14.sp)
                     }
                 }
             }
         ) {
             ScaledDialogContent {
                 DatePicker(state = dpState)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChargeFieldRow(
+    label: String,
+    stacked: Boolean,
+    colors: BydColors,
+    content: @Composable () -> Unit,
+) {
+    if (stacked) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(label, color = colors.textSecondary, fontSize = 13.sp)
+            content()
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                label,
+                color = colors.textSecondary,
+                fontSize = 13.sp,
+                modifier = Modifier.widthIn(min = 80.dp),
+            )
+            Box(modifier = Modifier.weight(1f)) {
+                content()
             }
         }
     }
@@ -454,32 +521,36 @@ private fun combineDateKeepingTime(pickedUtcMidnightMs: Long, originalTs: Long):
 }
 
 @Composable
-private fun TypeRadio(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun TypeRadio(label: String, selected: Boolean, colors: BydColors, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(end = 4.dp)
+            .padding(end = 8.dp)
     ) {
         RadioButton(
             selected = selected,
             onClick = onClick,
             colors = RadioButtonDefaults.colors(
-                selectedColor = AccentGreen,
-                unselectedColor = TextMuted
+                selectedColor = colors.accentGreen,
+                unselectedColor = colors.textMuted
             ),
         )
-        Text(label, color = TextPrimary, fontSize = 13.sp)
+        Text(label, color = colors.textPrimary, fontSize = 13.sp)
     }
 }
 
 @Composable
-private fun darkFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = TextPrimary,
-    unfocusedTextColor = TextPrimary,
-    disabledTextColor = TextMuted,
-    focusedBorderColor = AccentGreen,
-    unfocusedBorderColor = CardBorder,
-    disabledBorderColor = CardBorder,
-    cursorColor = AccentGreen,
+private fun chargeFieldColors(colors: BydColors) = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = colors.textPrimary,
+    unfocusedTextColor = colors.textPrimary,
+    disabledTextColor = colors.textMuted,
+    focusedBorderColor = colors.accentGreen,
+    unfocusedBorderColor = colors.cardBorder,
+    disabledBorderColor = colors.cardBorder,
+    cursorColor = colors.accentGreen,
 )
+
+private const val LARGE_FONT_SCALE = 1.25f

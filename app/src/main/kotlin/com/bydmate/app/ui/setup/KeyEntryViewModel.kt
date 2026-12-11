@@ -37,6 +37,7 @@ data class KeyEntryState(
     val slot: KeySlot? = null,
     val qrUrl: String? = null,
     val noWifi: Boolean = false,
+    val startFailed: Boolean = false,
     val busy: Boolean = false,
     val result: KeyEntryResult? = null,
     val ended: EndReason? = null,
@@ -63,6 +64,7 @@ class KeyEntryViewModel @Inject constructor(
 
     private val sessionLock = Any()
     private var activeSession: KeyPageSession? = null
+    private var activeBoundIp: String? = null
     private val sessionGen = AtomicLong(0L)
     private var manualSubmitJob: Job? = null
     private var wifiPollJob: Job? = null
@@ -81,31 +83,45 @@ class KeyEntryViewModel @Inject constructor(
             return
         }
         val url = startSession(slot, ip)
-        _state.value = KeyEntryState(slot = slot, qrUrl = url, noWifi = false)
+        if (url == null) {
+            _state.value = KeyEntryState(slot = slot, noWifi = false, startFailed = true)
+            return
+        }
+        _state.value = KeyEntryState(slot = slot, qrUrl = url, noWifi = false, startFailed = false)
     }
 
     fun refreshAddress() {
         val cur = _state.value
         val slot = cur.slot ?: return
         if (cur.ended != null) return
-        val running = synchronized(sessionLock) { activeSession?.isRunning == true }
-        if (running) return
 
         val ip = address.current()?.trim()?.takeIf { it.isNotEmpty() }
+        val (running, boundIp) = synchronized(sessionLock) {
+            (activeSession?.isRunning == true) to activeBoundIp
+        }
+        if (running && ip != null && ip == boundIp) return
+        if (running) {
+            stopOwnedSession(invalidateGen = true)
+        }
+
         if (ip == null) {
-            _state.update { it.copy(noWifi = true, qrUrl = null) }
+            _state.update { it.copy(noWifi = true, startFailed = false, qrUrl = null) }
             if (wifiPollJob?.isActive != true) startWifiPoll(slot)
             return
         }
         wifiPollJob?.cancel()
         wifiPollJob = null
         val url = startSession(slot, ip)
-        _state.update { it.copy(noWifi = false, qrUrl = url, ended = null) }
+        if (url == null) {
+            _state.update { it.copy(noWifi = false, startFailed = true, qrUrl = null) }
+            return
+        }
+        _state.update { it.copy(noWifi = false, startFailed = false, qrUrl = url, ended = null) }
     }
 
     fun submitManual(fields: Map<String, String>) {
         val slot = _state.value.slot ?: return
-        val texts = buildKeyPageTexts(appStrings)
+        val texts = buildKeyPageTexts(appStrings, slot)
         val validated = KeyFormValidator.validate(slot, fields)
         val submission = validated.getOrElse { err ->
             val reason = (err as? KeyFormException)?.let { texts.messageFor(it.error) } ?: texts.errorEmpty
@@ -132,6 +148,7 @@ class KeyEntryViewModel @Inject constructor(
                             busy = false,
                             result = mapped.result,
                             qrUrl = null,
+                            startFailed = false,
                             ended = EndReason.ACCEPTED,
                         )
                     }
@@ -168,37 +185,51 @@ class KeyEntryViewModel @Inject constructor(
                 val ip = address.current()?.trim()?.takeIf { it.isNotEmpty() }
                 if (ip != null) {
                     val url = startSession(slot, ip)
-                    _state.update { it.copy(noWifi = false, qrUrl = url, ended = null) }
+                    if (url != null) {
+                        _state.update { it.copy(noWifi = false, startFailed = false, qrUrl = url, ended = null) }
+                    } else {
+                        _state.update { it.copy(noWifi = false, startFailed = true, qrUrl = null) }
+                    }
                     return@launch
                 }
             }
         }
     }
 
-    private fun startSession(slot: KeySlot, ip: String): String {
+    private fun startSession(slot: KeySlot, ip: String): String? {
         val gen = sessionGen.incrementAndGet()
-        val texts = buildKeyPageTexts(appStrings)
-        val session = sessions.start(
-            slot = slot,
-            texts = texts,
-            onSubmit = { submission ->
-                withContext(Dispatchers.Main) {
-                    handlePhoneSubmit(slot, gen, submission)
-                }
-            },
-            onEnded = { reason ->
-                if (sessionGen.get() == gen) {
-                    synchronized(sessionLock) {
-                        if (sessionGen.get() == gen) activeSession = null
+        val texts = buildKeyPageTexts(appStrings, slot)
+        val session = runCatching {
+            sessions.start(
+                slot = slot,
+                texts = texts,
+                onSubmit = { submission ->
+                    withContext(Dispatchers.Main) {
+                        handlePhoneSubmit(slot, gen, submission)
                     }
-                    Log.i(TAG, "session end slot=$slot reason=$reason")
-                    _state.update { it.copy(ended = reason, qrUrl = null) }
-                }
-            },
-        )
+                },
+                onEnded = { reason ->
+                    if (sessionGen.get() == gen) {
+                        synchronized(sessionLock) {
+                            if (sessionGen.get() == gen) {
+                                activeSession = null
+                                activeBoundIp = null
+                            }
+                        }
+                        Log.i(TAG, "session end slot=$slot reason=$reason")
+                        _state.update { it.copy(ended = reason, qrUrl = null, startFailed = false) }
+                    }
+                },
+                bindHost = ip,
+            )
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
+            Log.w(TAG, "session start failed slot=$slot host=$ip: ${err.message}")
+        }.getOrNull() ?: return null
         synchronized(sessionLock) {
             if (sessionGen.get() == gen && session.isRunning) {
                 activeSession = session
+                activeBoundIp = ip
             }
         }
         Log.i(TAG, "session start slot=$slot port=${session.port}")
@@ -230,6 +261,7 @@ class KeyEntryViewModel @Inject constructor(
     private fun stopOwnedSession(invalidateGen: Boolean) {
         if (invalidateGen) sessionGen.incrementAndGet()
         val toStop = synchronized(sessionLock) {
+            activeBoundIp = null
             activeSession.also { activeSession = null }
         }
         if (toStop != null) {
@@ -305,19 +337,35 @@ private fun formatFailReason(
     KeyFailReason.SERVER_BUSY -> appStrings.get(R.string.keypage_reason_server_busy)
 }
 
-private fun buildKeyPageTexts(appStrings: AppStrings): KeyPageTexts = KeyPageTexts(
-    title = appStrings.get(R.string.keypage_title),
-    keyLabel = appStrings.get(R.string.keypage_key_label),
-    urlLabel = appStrings.get(R.string.keypage_url_label),
-    modelLabel = appStrings.get(R.string.keypage_model_label),
-    submitButton = appStrings.get(R.string.keypage_submit),
-    errorEmpty = appStrings.get(R.string.keypage_error_empty),
-    errorHasSpaces = appStrings.get(R.string.keypage_error_has_spaces),
-    errorTooLong = appStrings.get(R.string.keypage_error_too_long),
-    errorNotAscii = appStrings.get(R.string.keypage_error_not_ascii),
-    errorUrlNotHttps = appStrings.get(R.string.keypage_error_url_not_https),
-    errorUrlInvalid = appStrings.get(R.string.keypage_error_url_invalid),
-    errorModelEmpty = appStrings.get(R.string.keypage_error_model_empty),
-    errorTimeout = appStrings.get(R.string.keypage_error_timeout),
-    lang = appStrings.languageTag,
-)
+private fun buildKeyPageTexts(appStrings: AppStrings, slot: KeySlot): KeyPageTexts {
+    val titleRes = when (slot) {
+        KeySlot.TELEGRAM_BOT -> R.string.keypage_title_telegram
+        KeySlot.ABRP_TOKEN -> R.string.keypage_title_abrp
+        KeySlot.WEBHOOK_URL -> R.string.keypage_title_webhook
+        else -> R.string.keypage_title
+    }
+    val keyLabelRes = when (slot) {
+        KeySlot.TELEGRAM_BOT -> R.string.settings_tg_backup_token_label
+        KeySlot.ABRP_TOKEN -> R.string.settings_abrp_token_label
+        KeySlot.WEBHOOK_URL -> R.string.settings_webhook_url_label
+        else -> R.string.keypage_key_label
+    }
+    return KeyPageTexts(
+        title = appStrings.get(titleRes),
+        keyLabel = appStrings.get(keyLabelRes),
+        urlLabel = appStrings.get(R.string.keypage_url_label),
+        modelLabel = appStrings.get(R.string.keypage_model_label),
+        submitButton = appStrings.get(R.string.keypage_submit),
+        errorEmpty = appStrings.get(R.string.keypage_error_empty),
+        errorHasSpaces = appStrings.get(R.string.keypage_error_has_spaces),
+        errorTooLong = appStrings.get(R.string.keypage_error_too_long),
+        errorNotAscii = appStrings.get(
+            if (slot == KeySlot.TELEGRAM_BOT) R.string.settings_tg_error_bad_token else R.string.keypage_error_not_ascii,
+        ),
+        errorUrlNotHttps = appStrings.get(R.string.keypage_error_url_not_https),
+        errorUrlInvalid = appStrings.get(R.string.keypage_error_url_invalid),
+        errorModelEmpty = appStrings.get(R.string.keypage_error_model_empty),
+        errorTimeout = appStrings.get(R.string.keypage_error_timeout),
+        lang = appStrings.languageTag,
+    )
+}

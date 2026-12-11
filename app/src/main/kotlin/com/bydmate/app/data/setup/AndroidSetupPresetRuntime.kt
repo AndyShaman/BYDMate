@@ -28,6 +28,7 @@ import com.bydmate.app.split.SplitPreferences
 import com.bydmate.app.ui.widget.LeftTapMode
 import com.bydmate.app.ui.widget.WidgetController
 import com.bydmate.app.ui.widget.WidgetPreferences
+import com.bydmate.app.ui.widget.WidgetVisibilityMode
 import com.bydmate.app.util.applyAppLanguage as applyRuntimeAppLanguage
 import com.bydmate.app.voice.AgentPersona
 import com.bydmate.app.voice.TtsEngine
@@ -188,25 +189,42 @@ class AndroidSetupPresetRuntime(
 
     override fun writeWidgetPrefs(mutations: Map<SetupField, SetupValue>, leftTapLabel: String?) {
         for ((field, value) in mutations) {
-            when (field) {
-                SetupField.WIDGET_ALPHA -> widgetPreferences.setAlpha((value as SetupValue.FloatVal).value)
-                SetupField.WIDGET_SCALE -> widgetPreferences.setScale((value as SetupValue.FloatVal).value)
-                SetupField.WIDGET_HIDE_ON_YOUTUBE -> widgetPreferences.setHideOnYoutube((value as SetupValue.Bool).value)
-                SetupField.WIDGET_HOME_ONLY -> widgetPreferences.setHomeOnly((value as SetupValue.Bool).value)
-                SetupField.WIDGET_HIDE_IN_APPS ->
-                    widgetPreferences.setHideInApps((value as SetupValue.StrList).values.toSet())
-                SetupField.WIDGET_LEFT_TAP_ZONING ->
-                    widgetPreferences.setLeftTapZoningEnabled((value as SetupValue.Bool).value)
-                SetupField.WIDGET_LEFT_TAP_MODE ->
-                    widgetPreferences.setLeftTapMode(LeftTapMode.valueOf((value as SetupValue.Str).value))
-                SetupField.WIDGET_LEFT_TAP_APP_PKG -> {
-                    val pkg = (value as SetupValue.Str).value
-                    widgetPreferences.setLeftTapApp(pkg, leftTapLabel ?: resolveAppLabel(pkg))
-                }
-                SetupField.WIDGET_BUTTONS_ENABLED ->
-                    widgetPreferences.setButtonsEnabled((value as SetupValue.Bool).value)
-                else -> Unit
+            writeWidgetField(field, value, leftTapLabel)
+        }
+    }
+
+    private fun writeWidgetField(field: SetupField, value: SetupValue, leftTapLabel: String?) {
+        when (field) {
+            SetupField.WIDGET_ALPHA -> widgetPreferences.setAlpha((value as SetupValue.FloatVal).value)
+            SetupField.WIDGET_SCALE -> widgetPreferences.setScale((value as SetupValue.FloatVal).value)
+            SetupField.WIDGET_LEFT_TAP_ZONING ->
+                widgetPreferences.setLeftTapZoningEnabled((value as SetupValue.Bool).value)
+            SetupField.WIDGET_LEFT_TAP_MODE ->
+                widgetPreferences.setLeftTapMode(LeftTapMode.valueOf((value as SetupValue.Str).value))
+            SetupField.WIDGET_LEFT_TAP_APP_PKG -> {
+                val pkg = (value as SetupValue.Str).value
+                widgetPreferences.setLeftTapApp(pkg, leftTapLabel ?: resolveAppLabel(pkg))
             }
+            SetupField.WIDGET_BUTTONS_ENABLED ->
+                widgetPreferences.setButtonsEnabled((value as SetupValue.Bool).value)
+            else -> writeWidgetVisibilityField(field, value)
+        }
+    }
+
+    private fun writeWidgetVisibilityField(field: SetupField, value: SetupValue) {
+        when (field) {
+            SetupField.WIDGET_HIDE_ON_YOUTUBE -> widgetPreferences.setHideOnYoutube((value as SetupValue.Bool).value)
+            SetupField.WIDGET_HOME_ONLY -> widgetPreferences.setHomeOnly((value as SetupValue.Bool).value)
+            SetupField.WIDGET_HIDE_IN_APPS ->
+                widgetPreferences.setHideInApps((value as SetupValue.StrList).values.toSet())
+            SetupField.WIDGET_VISIBILITY_MODE ->
+                WidgetVisibilityMode.fromKey((value as SetupValue.Str).value)
+                    ?.let { widgetPreferences.setVisibilityMode(it) }
+            SetupField.WIDGET_SHOW_IN_APPS ->
+                widgetPreferences.setShowInApps((value as SetupValue.StrList).values.toSet())
+            SetupField.WIDGET_WHITELIST_HOME ->
+                widgetPreferences.setWhitelistHome((value as SetupValue.Bool).value)
+            else -> Unit
         }
     }
 
@@ -355,6 +373,9 @@ class AndroidSetupPresetRuntime(
         out[SetupField.WIDGET_LEFT_TAP_MODE] = SetupValue.Str(widgetPreferences.getLeftTapMode().name)
         out[SetupField.WIDGET_LEFT_TAP_APP_PKG] = SetupValue.Str(widgetPreferences.getLeftTapAppPackage())
         out[SetupField.WIDGET_BUTTONS_ENABLED] = SetupValue.Bool(widgetPreferences.isButtonsEnabled())
+        out[SetupField.WIDGET_VISIBILITY_MODE] = SetupValue.Str(widgetPreferences.getVisibilityMode().key)
+        out[SetupField.WIDGET_SHOW_IN_APPS] = SetupValue.StrList(widgetPreferences.getShowInApps().sorted())
+        out[SetupField.WIDGET_WHITELIST_HOME] = SetupValue.Bool(widgetPreferences.isWhitelistHome())
     }
 
     private fun readClusterAndHudSnapshot(out: MutableMap<SetupField, SetupValue>) {

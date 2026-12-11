@@ -72,13 +72,16 @@ object VoiceModule {
     fun provideTtsLoadGuard(@ApplicationContext ctx: Context): AsrLoadGuard =
         AsrLoadGuard(ctx.getSharedPreferences("tts_load_guard", Context.MODE_PRIVATE))
 
+    // Enabled on every Android SDK so Silero VAD's onset latency never clips the first syllable.
+    private const val SPEECH_PRE_ROLL_MS = 400
+
     /** Direct offline-engine builder, kept as a non-Hilt entry point for the Android 10 head-unit tests. */
     fun provideContinuousAsr(mm: GigaAmModelManager, guard: AsrLoadGuard): ContinuousAsr =
         GigaAmAsrEngine(
             mm,
             loadGuard = guard,
             warmVad = LegacyHeadUnit.isAndroid10,
-            preRollMs = if (LegacyHeadUnit.isAndroid10) 400 else 0,
+            preRollMs = SPEECH_PRE_ROLL_MS,
         )
 
     @Provides @Singleton
@@ -101,7 +104,7 @@ object VoiceModule {
                         modelManager = models.vadManager(),
                         loadGuard = guard,
                         warmVad = LegacyHeadUnit.isAndroid10,
-                        preRollMs = if (LegacyHeadUnit.isAndroid10) 400 else 0,
+                        preRollMs = SPEECH_PRE_ROLL_MS,
                         cloudDecode = { samples -> stt.transcribe(samples, GigaAmAsrEngine.SAMPLE_RATE, language()) },
                         cloudReady = { stt.lastKnownConfigured },
                     )

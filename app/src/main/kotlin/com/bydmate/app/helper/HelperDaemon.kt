@@ -3,6 +3,7 @@ package com.bydmate.app.helper
 
 import com.bydmate.app.BuildConfig
 import com.bydmate.app.data.vehicle.NativeAssistant
+import com.bydmate.app.diagnostics.DumpDiagnostics
 import com.bydmate.app.helper.push.FidPushRegistry
 import com.bydmate.app.helper.push.FidRecorder
 import com.bydmate.app.helper.offreport.OffReport
@@ -942,6 +943,12 @@ fun main(args: Array<String>) {
 
                 HelperBinderProtocol.TX_OFF_WIPER_ARM -> handleOffWiperTransact(data, reply)
 
+                HelperBinderProtocol.TX_DUMP_DIAG_EXTRAS -> handleDumpDiagExtrasTransact(data, reply)
+
+                HelperBinderProtocol.TX_READ_HU_METRICS -> handleReadHuMetricsTransact(reply)
+
+                HelperBinderProtocol.TX_READ_TOP_PROCS -> handleReadTopProcsTransact(reply)
+
                 HelperBinderProtocol.TX_HUD_NAVI_STATUS,
                 HelperBinderProtocol.TX_HUD_SDK,
                 HelperBinderProtocol.TX_WRITE_BUFFER -> handleHudTransact(code, data, reply, svc, autoIface)
@@ -1469,4 +1476,156 @@ internal fun dumpFidsChunkBytes(
     if (offset >= dumpUtf8Bytes.size) return ByteArray(0)
     val end = minOf(offset + chunkMax, dumpUtf8Bytes.size)
     return dumpUtf8Bytes.copyOfRange(offset, end)
+}
+
+private const val DUMP_DUMPSYS_TIMEOUT_MS = 3_000L
+
+/**
+ * Handles [HelperBinderProtocol.TX_DUMP_DIAG_EXTRAS]: strictly read-only, bounded diagnostic
+ * extras for the dump header and sections (running app PIDs, filtered `/proc/bus/input/devices`,
+ * and — ONLY when `includeA11y == 1` — filtered `dumpsys accessibility` and
+ * `dumpsys activity services` lines). Never kills or modifies anything.
+ */
+private fun handleDumpDiagExtrasTransact(data: Parcel, reply: Parcel?): Boolean = runCatching {
+    val includeA11y = data.dataAvail() >= 4 && data.readInt() == 1
+    val pidsRaw = runCatching {
+        shExecBounded(
+            "pidof ${HelperBinderProtocol.APP_PACKAGE}",
+            timeoutMs = 1_500L,
+            maxBytes = 4 * 1024,
+        )
+    }.getOrDefault("")
+    val inputDevicesRaw = DumpDiagnostics.readFileBounded(DumpDiagnostics.INPUT_DEVICES_PATH)
+        ?.let { DumpDiagnostics.filterInputDevices(it).joinToString("\n") }
+        .orEmpty()
+    val a11yLinesRaw = if (includeA11y) {
+        val a11yDump = runCatching {
+            shExecBounded(
+                "dumpsys accessibility",
+                timeoutMs = DUMP_DUMPSYS_TIMEOUT_MS,
+                maxBytes = 128 * 1024,
+            )
+        }.getOrDefault("")
+        val servicesDump = runCatching {
+            shExecBounded(
+                "dumpsys activity services ${HelperBinderProtocol.APP_PACKAGE}",
+                timeoutMs = DUMP_DUMPSYS_TIMEOUT_MS,
+                maxBytes = 128 * 1024,
+            )
+        }.getOrDefault("")
+        DumpDiagnostics.filterA11yDumpsys(a11yDump, servicesDump).joinToString("\n")
+    } else {
+        ""
+    }
+    android.util.Log.i(
+        "bydmate_helper",
+        "TX_DUMP_DIAG_EXTRAS includeA11y=$includeA11y " +
+            "pids=${DumpDiagnostics.parsePidofOutput(pidsRaw).size} " +
+            "input=${if (inputDevicesRaw.isEmpty()) 0 else inputDevicesRaw.lines().size} " +
+            "a11y=${if (a11yLinesRaw.isEmpty()) 0 else a11yLinesRaw.lines().size}",
+    )
+    reply?.writeInt(0)
+    reply?.writeString(pidsRaw)
+    reply?.writeString(inputDevicesRaw)
+    reply?.writeString(a11yLinesRaw)
+    true
+}.getOrElse {
+    reply?.writeInt(-1)
+    reply?.writeString("")
+    reply?.writeString("")
+    reply?.writeString("")
+    true
+}
+
+private const val HU_PROC_STAT_MAX_BYTES = 512
+private const val HU_PROC_STAT_MAX_LINE_CHARS = 256
+private const val HU_PROC_MEMINFO_MAX_BYTES = 2 * 1024
+private const val HU_PROC_MEMINFO_MAX_LINES = 16
+private const val HU_THERMAL_MAX_ZONES = 64
+private const val HU_THERMAL_FIELD_MAX_BYTES = 128
+private const val HU_TOP_PROCS_TIMEOUT_MS = 2_500L
+private const val HU_TOP_PROCS_MAX_CHARS = 16 * 1024
+private const val HU_TOP_PROCS_CMD =
+    "toybox top -b -n 1 -d 0.5 -m 40 2>/dev/null || top -b -n 1 -d 1 2>/dev/null || top -b -n 1 2>/dev/null"
+private val HU_MEMINFO_PREFIXES = listOf("MemTotal:", "MemFree:", "MemAvailable:", "Buffers:", "Cached:")
+
+/**
+ * Handles [HelperBinderProtocol.TX_READ_HU_METRICS]: strictly read-only, zero-fork bounded reads
+ * of `/proc/stat`, `/proc/meminfo`, and `/sys/class/thermal/thermal_zone*`.
+ */
+private fun handleReadHuMetricsTransact(reply: Parcel?): Boolean = runCatching {
+    val procStatLine = DumpDiagnostics.readFileBounded("/proc/stat", HU_PROC_STAT_MAX_BYTES)
+        ?.lineSequence()
+        ?.firstOrNull()
+        ?.take(HU_PROC_STAT_MAX_LINE_CHARS)
+        .orEmpty()
+    val procMeminfoRaw = DumpDiagnostics.readFileBounded("/proc/meminfo", HU_PROC_MEMINFO_MAX_BYTES)
+        ?.lineSequence()
+        ?.take(HU_PROC_MEMINFO_MAX_LINES)
+        ?.filter { line -> HU_MEMINFO_PREFIXES.any { prefix -> line.startsWith(prefix) } }
+        ?.joinToString("\n")
+        .orEmpty()
+    val thermalZonesRaw = readThermalZonesBounded()
+    reply?.writeInt(0)
+    reply?.writeString(procStatLine)
+    reply?.writeString(procMeminfoRaw)
+    reply?.writeString(thermalZonesRaw)
+    true
+}.getOrElse {
+    reply?.writeInt(-1)
+    reply?.writeString("")
+    reply?.writeString("")
+    reply?.writeString("")
+    true
+}
+
+private fun readThermalZonesBounded(): String = runCatching {
+    val thermalDir = File("/sys/class/thermal")
+    val zones = thermalDir.listFiles { entry ->
+        entry.isDirectory && entry.name.startsWith("thermal_zone")
+    }?.sortedWith(
+        compareBy(
+            { it.name.removePrefix("thermal_zone").toIntOrNull() ?: Int.MAX_VALUE },
+            { it.name },
+        ),
+    )?.take(HU_THERMAL_MAX_ZONES).orEmpty()
+
+    buildString {
+        for (zone in zones) {
+            val type = DumpDiagnostics.readFileBounded(File(zone, "type").path, HU_THERMAL_FIELD_MAX_BYTES)
+                ?.lineSequence()?.firstOrNull()?.trim()
+                ?.takeIf { it.isNotEmpty() }
+            val temp = if (type != null) {
+                DumpDiagnostics.readFileBounded(File(zone, "temp").path, HU_THERMAL_FIELD_MAX_BYTES)
+                    ?.lineSequence()?.firstOrNull()?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+            } else {
+                null
+            }
+            if (type != null && temp != null) {
+                append(type).append('=').append(temp).append('\n')
+            }
+        }
+    }
+}.getOrDefault("")
+
+/**
+ * Handles [HelperBinderProtocol.TX_READ_TOP_PROCS]: strictly read-only bounded `top` snapshot.
+ * Never kills, stops, or signals any process.
+ */
+private fun handleReadTopProcsTransact(reply: Parcel?): Boolean = runCatching {
+    val topRaw = runCatching {
+        shExecBounded(
+            script = HU_TOP_PROCS_CMD,
+            timeoutMs = HU_TOP_PROCS_TIMEOUT_MS,
+            maxBytes = HU_TOP_PROCS_MAX_CHARS,
+        )
+    }.getOrDefault("")
+    reply?.writeInt(0)
+    reply?.writeString(topRaw)
+    true
+}.getOrElse {
+    reply?.writeInt(-1)
+    reply?.writeString("")
+    true
 }

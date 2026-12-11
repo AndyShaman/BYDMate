@@ -29,6 +29,7 @@ class KeyPageSessions @Inject constructor() {
         texts: KeyPageTexts,
         onSubmit: suspend (KeySubmission) -> KeyDecision,
         onEnded: (EndReason) -> Unit,
+        bindHost: String = KeyPageServer.DEFAULT_BIND_HOST,
     ): KeyPageSession = synchronized(lock) {
         val previous = current
         current = null
@@ -45,6 +46,7 @@ class KeyPageSessions @Inject constructor() {
                 onEnded(reason)
             },
             texts = texts,
+            bindHost = bindHost,
         )
         createdServer = server
         val port = server.start()

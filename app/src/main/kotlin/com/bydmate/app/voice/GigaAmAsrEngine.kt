@@ -13,6 +13,7 @@ import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import java.util.concurrent.Executor
@@ -40,8 +41,14 @@ internal interface VadHandle {
     /** Ends the speech segment in progress now, as if silence had followed (road noise, see
      *  NoiseEndpointer). Default no-op so test fakes need not implement it. */
     fun flush() {}
+    /** Clears lingering triggered state and resets the native sample index to 0 after [flush].
+     *  Default no-op so test fakes need not implement it. */
+    fun reset() {}
     fun close()
 }
+
+// Minimum Kaldi fbank window: 25 ms at 16 kHz. Shorter inputs produce an empty feature tensor in JNI.
+private const val MIN_FBANK_SAMPLES = 400
 
 private class RealRecognizerHandle(modelManager: GigaAmModelManager) : RecognizerHandle {
     private val recognizer = OfflineRecognizer(
@@ -73,6 +80,7 @@ private class RealRecognizerHandle(modelManager: GigaAmModelManager) : Recognize
     )
 
     override fun decode(samples: FloatArray): String {
+        if (samples.size < MIN_FBANK_SAMPLES) return ""
         val stream = recognizer.createStream()
         return try {
             stream.acceptWaveform(samples, GigaAmAsrEngine.SAMPLE_RATE)
@@ -109,6 +117,7 @@ private class RealVadHandle(modelManager: GigaAmModelManager) : VadHandle {
     override fun frontWithStart(): Pair<Long, FloatArray> = vad.front().let { it.start.toLong() to it.samples }
     override fun pop() = vad.pop()
     override fun flush() = vad.flush()
+    override fun reset() = vad.reset()
     override fun close() = vad.release()
 }
 
@@ -317,38 +326,8 @@ internal class GigaAmAsrEngine @Suppress("LongParameterList") constructor(
             Log.i(TAG, "vad ready: ms=$vadMs prebuilt=${spare != null}")
             Trace.event(TraceArea.VOICE, "vad-ready", "ms" to vadMs, "prebuilt" to (spare != null))
             if (warmVad) prewarmNextVad()
-            var speaking = false
-            var silentMs = 0L
             val preRoll = if (preRollMs > 0) SpeechPreRoll(preRollMs * SAMPLE_RATE / 1000) else null
-            pcm.collect { shorts ->
-                val frame = FloatArray(shorts.size) { i -> shorts[i] / 32768f }
-                vad.acceptWaveform(frame)
-                preRoll?.append(frame)
-                val inSpeech = vad.isSpeechDetected()
-                if (noise.endsPhrase(shorts, inSpeech)) vad.flush()
-                if (inSpeech) {
-                    if (!speaking) {
-                        preRoll?.speechStart()
-                        speaking = true
-                        silentMs = 0L
-                        emit(ContinuousAsrEvent.SpeechStart)
-                    }
-                } else {
-                    silentMs += (shorts.size * 1000L) / SAMPLE_RATE
-                    emit(ContinuousAsrEvent.SilenceTick(silentMs))
-                }
-                while (!vad.empty()) {
-                    val segment = if (preRoll == null) vad.front() else {
-                        val (start, samples) = vad.frontWithStart()
-                        preRoll.finish(start, samples)
-                    }
-                    vad.pop()
-                    speaking = false
-                    val event = decodeSegment(segment, recognizer, cloud)
-                    noise.onSegment()
-                    if (event != null) emit(event)
-                }
-            }
+            collectFrames(pcm, vad, preRoll, noise) { segment -> decodeSegment(segment, recognizer, cloud) }
         } finally {
             noise.summary()
             vad.close()   // recognizer intentionally NOT closed: cached for the next session
@@ -369,6 +348,63 @@ internal class GigaAmAsrEngine @Suppress("LongParameterList") constructor(
         internal const val VAD_MIN_SPEECH_SEC = 0.25f
         internal const val VAD_MAX_SPEECH_SEC = 15.0f
     }
+}
+
+/** Drives per-frame VAD segmentation, road-noise flushing, and pre-roll alignment for one session. */
+private suspend fun FlowCollector<ContinuousAsrEvent>.collectFrames(
+    pcm: Flow<ShortArray>,
+    vad: VadHandle,
+    preRoll: SpeechPreRoll?,
+    noise: NoiseGate,
+    decode: suspend (FloatArray) -> ContinuousAsrEvent?,
+) {
+    var speaking = false
+    var silentMs = 0L
+    pcm.collect { shorts ->
+        val frame = FloatArray(shorts.size) { i -> shorts[i] / 32768f }
+        vad.acceptWaveform(frame)
+        preRoll?.append(frame)
+        val inSpeech = vad.isSpeechDetected()
+        val flushed = noise.endsPhrase(shorts, inSpeech)
+        if (flushed) vad.flush()
+        if (inSpeech) {
+            if (!speaking) {
+                preRoll?.speechStart()
+                speaking = true
+                silentMs = 0L
+                emit(ContinuousAsrEvent.SpeechStart)
+            }
+        } else {
+            silentMs += (shorts.size * 1000L) / GigaAmAsrEngine.SAMPLE_RATE
+            emit(ContinuousAsrEvent.SilenceTick(silentMs))
+        }
+        while (!vad.empty()) {
+            val segment = popSegment(vad, preRoll)
+            speaking = false
+            if (segment.isEmpty()) continue
+            val event = decode(segment)
+            noise.onSegment()
+            if (event != null) emit(event)
+        }
+        if (flushed) {
+            vad.reset()
+            preRoll?.reset()
+            speaking = false
+        }
+    }
+}
+
+/** Pops one queued VAD segment, skipping [SpeechPreRoll.finish] for empty native slices. */
+private fun popSegment(vad: VadHandle, preRoll: SpeechPreRoll?): FloatArray {
+    if (preRoll == null) {
+        val raw = vad.front()
+        vad.pop()
+        return raw
+    }
+    val (start, raw) = vad.frontWithStart()
+    vad.pop()
+    if (raw.isEmpty()) return raw
+    return preRoll.finish(start, raw)
 }
 
 private suspend fun decodeSegment(

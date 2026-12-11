@@ -65,13 +65,8 @@ import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.domain.BatteryThresholds
 import com.bydmate.app.domain.calculator.Trend
 import com.bydmate.app.ui.components.socColor as componentsSocColor
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.AccentOrange
-import com.bydmate.app.ui.theme.CardSurface
-import com.bydmate.app.ui.theme.SocRed
-import com.bydmate.app.ui.theme.SocYellow
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
+import com.bydmate.app.ui.theme.BydColors
+import com.bydmate.app.ui.theme.BydTheme
 import kotlinx.coroutines.delay
 
 /**
@@ -106,13 +101,14 @@ fun FloatingWidgetView(
     fuelPercent: Int? = null,
     fuelRangeKm: Int? = null,
 ) {
+    val colors = BydTheme.colors
     val showFuel = widgetShowsFuel(kind)
     val status = widgetStatus(soc, voltage12v)
     val borderColor = when (status) {
-        Status.OK -> AccentGreen
-        Status.WARN -> SocYellow
-        Status.CRIT -> SocRed
-        Status.NO_DATA -> TextMuted.copy(alpha = 0.4f)
+        Status.OK -> colors.accentGreen
+        Status.WARN -> colors.socYellow
+        Status.CRIT -> colors.socRed
+        Status.NO_DATA -> colors.textMuted.copy(alpha = 0.4f)
     }
 
     val baseDensity = LocalDensity.current
@@ -136,7 +132,7 @@ fun FloatingWidgetView(
                 .alpha(alpha.coerceIn(0.3f, 1.0f))
                 .size(width = WidgetButtonLayout.PANEL_WIDTH_DP.dp, height = WidgetButtonLayout.PANEL_HEIGHT_DP.dp)
                 .shadow(elevation = 8.dp, shape = RoundedCornerShape(14.dp))
-                .background(CardSurface, RoundedCornerShape(14.dp))
+                .background(colors.cardSurface, RoundedCornerShape(14.dp))
                 .then(borderModifier)
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.SpaceBetween,
@@ -242,11 +238,12 @@ private fun RowEnergy(
     fuelRangeKm: Int? = null,
     showFuel: Boolean = false,
 ) {
+    val colors = BydTheme.colors
     val trendColor = when (trend) {
-        Trend.DOWN -> AccentGreen
-        Trend.UP -> SocYellow
-        Trend.FLAT -> TextPrimary
-        Trend.NONE -> TextMuted
+        Trend.DOWN -> colors.accentGreen
+        Trend.UP -> colors.socYellow
+        Trend.FLAT -> colors.textPrimary
+        Trend.NONE -> colors.textMuted
     }
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -258,7 +255,7 @@ private fun RowEnergy(
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
-            color = socColor(soc),
+            color = socColor(soc, colors),
         )
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
@@ -266,7 +263,7 @@ private fun RowEnergy(
                 fontSize = 28.sp,
                 fontWeight = FontWeight.ExtraBold,
                 fontFamily = FontFamily.Monospace,
-                color = TextPrimary,
+                color = colors.textPrimary,
             )
             Spacer(Modifier.width(3.dp))
             Text(
@@ -274,7 +271,7 @@ private fun RowEnergy(
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = FontFamily.Monospace,
-                color = TextPrimary,
+                color = colors.textPrimary,
                 modifier = Modifier.padding(bottom = 2.dp),
             )
         }
@@ -283,7 +280,7 @@ private fun RowEnergy(
                 Icon(
                     imageVector = Icons.Outlined.LocalGasStation,
                     contentDescription = null,
-                    tint = AccentOrange,
+                    tint = colors.accentOrange,
                     modifier = Modifier.size(14.dp),
                 )
                 Spacer(Modifier.width(3.dp))
@@ -292,7 +289,7 @@ private fun RowEnergy(
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = FontFamily.Monospace,
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                     maxLines = 1,
                 )
             }
@@ -316,7 +313,7 @@ private fun RowEnergy(
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = FontFamily.Monospace,
-                    color = if (trend == Trend.NONE) TextMuted else trendColor,
+                    color = if (trend == Trend.NONE) colors.textMuted else trendColor,
                 )
             }
         }
@@ -386,11 +383,12 @@ private fun RowService(
 /** Icon muted gray, value white, 13sp. */
 @Composable
 private fun IconText(icon: ImageVector, text: String) {
+    val colors = BydTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = TextMuted,
+            tint = colors.textMuted,
             modifier = Modifier.size(13.dp),
         )
         Spacer(Modifier.width(5.dp))
@@ -398,7 +396,7 @@ private fun IconText(icon: ImageVector, text: String) {
             text = text,
             fontSize = 13.sp,
             fontFamily = FontFamily.Monospace,
-            color = TextPrimary,
+            color = colors.textPrimary,
         )
     }
 }
@@ -409,7 +407,7 @@ private fun WidgetDivider() {
         modifier = Modifier
             .fillMaxWidth()
             .height(1.dp)
-            .background(TextMuted.copy(alpha = 0.22f)),
+            .background(BydTheme.colors.divider),
     )
 }
 
@@ -491,5 +489,5 @@ private fun severity(s: Status): Int = when (s) {
 }
 
 // Same coloring as DashboardScreen's SOC ring and the widget border (BatteryThresholds).
-private fun socColor(soc: Int?): Color =
-    if (soc == null) TextMuted else componentsSocColor(soc)
+private fun socColor(soc: Int?, colors: BydColors): Color =
+    if (soc == null) colors.textMuted else componentsSocColor(soc, colors)

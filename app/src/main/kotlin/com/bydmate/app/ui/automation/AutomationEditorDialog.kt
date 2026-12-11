@@ -1,7 +1,6 @@
 package com.bydmate.app.ui.automation
 
 import android.util.Log
-import android.app.TimePickerDialog
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,7 +55,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.Bluetooth
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Gamepad
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
@@ -69,14 +67,22 @@ import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimeInput
+import androidx.compose.material3.TimePickerDefaults
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -108,8 +114,11 @@ import com.bydmate.app.data.local.entity.ActionDef
 import com.bydmate.app.data.local.entity.PlaceEntity
 import com.bydmate.app.data.local.entity.TriggerDef
 import com.bydmate.app.ui.settings.LearnButtonDialog
+import com.bydmate.app.ui.components.AppAlertDialog
+import com.bydmate.app.ui.components.BydModalHeader
 import com.bydmate.app.ui.components.bydSwitchColors
-import com.bydmate.app.ui.theme.*
+import com.bydmate.app.ui.theme.BydTheme
+import com.bydmate.app.ui.theme.ScaledDialogContent
 import com.bydmate.app.ui.widget.WidgetButtonIcons
 import com.bydmate.app.ui.widget.WidgetPreferences
 
@@ -157,6 +166,7 @@ internal fun EditorDialog(
     onTestAction: (ActionDef) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val colors = BydTheme.colors
     // The draft as the editor opened: leaving with anything else asks first.
     val original = remember { editing }
     var askUnsaved by remember { mutableStateOf(false) }
@@ -188,26 +198,17 @@ internal fun EditorDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(NavyDeep, RoundedCornerShape(16.dp))
-                        .border(1.5.dp, CardBorder, RoundedCornerShape(16.dp))
+                        .background(colors.navyDeep, RoundedCornerShape(16.dp))
+                        .border(1.5.dp, colors.cardBorder, RoundedCornerShape(16.dp))
                 ) {
                     // Title bar
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            if (editing.isNew) stringResource(R.string.automation_editor_new_rule_title) else editing.name,
-                            fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(onClick = requestClose, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Outlined.Close, stringResource(R.string.automation_cancel_button), tint = TextSecondary)
-                        }
-                    }
-                    HorizontalDivider(color = CardBorder)
+                    BydModalHeader(
+                        title = if (editing.isNew) stringResource(R.string.automation_editor_new_rule_title) else editing.name,
+                        onClose = requestClose,
+                        closeContentDescription = stringResource(R.string.automation_cancel_button),
+                        modifier = Modifier.padding(start = 8.dp, end = 20.dp, top = 4.dp, bottom = 4.dp),
+                    )
+                    HorizontalDivider(color = colors.cardBorder)
 
                     // Two columns
                     Row(modifier = Modifier.weight(1f)) {
@@ -225,7 +226,7 @@ internal fun EditorDialog(
                                 placeholder = stringResource(R.string.automation_rule_name_placeholder),
                                 highlight = Missing.Name in missing,
                                 enabled = !editing.saving,
-                                textStyle = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary),
+                                textStyle = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary),
                                 modifier = Modifier.fillMaxWidth().anchor(true, "name"),
                             )
                             Spacer(Modifier.height(14.dp))
@@ -303,7 +304,7 @@ internal fun EditorDialog(
                             modifier = Modifier
                                 .fillMaxHeight()
                                 .width(1.dp)
-                                .background(CardBorder)
+                                .background(colors.cardBorder)
                         )
 
                         // Right: Actions + Settings
@@ -362,7 +363,7 @@ internal fun EditorDialog(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(stringResource(R.string.auto_ui_cooldown), fontSize = EDITOR_TEXT, color = TextPrimary)
+                                Text(stringResource(R.string.auto_ui_cooldown), fontSize = EDITOR_TEXT, color = colors.textPrimary)
                                 Spacer(Modifier.width(12.dp))
                                 // The field owns its text: binding it to cooldownSeconds.toString() made an
                                 // empty field unrepresentable, so Backspace on the last digit was reverted
@@ -386,7 +387,7 @@ internal fun EditorDialog(
                                     modifier = Modifier.width(96.dp),
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.auto_ui_unit_s), fontSize = EDITOR_TEXT, color = TextSecondary)
+                                Text(stringResource(R.string.auto_ui_unit_s), fontSize = EDITOR_TEXT, color = colors.textSecondary)
                             }
                             Spacer(Modifier.height(4.dp))
 
@@ -423,7 +424,7 @@ internal fun EditorDialog(
                     }
 
                     // Footer
-                    HorizontalDivider(color = CardBorder)
+                    HorizontalDivider(color = colors.cardBorder)
                     val reason = remember(missing, context) { saveReason(missing, context) }
                     val complete = missing.isEmpty()
                     Row(
@@ -442,7 +443,7 @@ internal fun EditorDialog(
                             )
                             Text(
                                 stringResource(R.string.automation_test_run_hint),
-                                fontSize = 14.sp, color = TextSecondary, lineHeight = 18.sp,
+                                fontSize = 14.sp, color = colors.textSecondary, lineHeight = 18.sp,
                                 modifier = Modifier.padding(top = 2.dp)
                             )
                         }
@@ -456,13 +457,13 @@ internal fun EditorDialog(
                             if (line != null) {
                                 Icon(
                                     Icons.Outlined.WarningAmber, null,
-                                    tint = if (editorError != null) SocRed else AccentOrange,
+                                    tint = if (editorError != null) colors.socRed else colors.accentOrange,
                                     modifier = Modifier.size(20.dp),
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     line, fontSize = EDITOR_TEXT, lineHeight = 22.sp,
-                                    color = if (editorError != null) SocRed else AccentOrange,
+                                    color = if (editorError != null) colors.socRed else colors.accentOrange,
                                 )
                             }
                         }
@@ -486,11 +487,12 @@ internal fun EditorDialog(
                                     }
                                 },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (complete) AccentGreen else CardSurfaceElevated,
-                                    contentColor = if (complete) NavyDark else TextSecondary,
+                                    containerColor = if (complete) colors.accentGreen else colors.cardSurfaceElevated,
+                                    contentColor = if (complete) colors.onAccent else colors.textSecondary,
                                 ),
                                 shape = FIELD_SHAPE,
                                 enabled = !editing.saving,
+                                modifier = Modifier.heightIn(min = MIN_TOUCH),
                             ) { Text(stringResource(R.string.automation_save_button), fontSize = EDITOR_TEXT, fontWeight = FontWeight.SemiBold) }
                         }
                     }
@@ -512,28 +514,34 @@ internal fun EditorDialog(
 /** «Сохранить изменения?»: «Не сохранять» stands alone on the left, far from «Сохранить». */
 @Composable
 private fun UnsavedChangesDialog(onDiscard: () -> Unit, onCancel: () -> Unit, onSave: () -> Unit) {
+    val colors = BydTheme.colors
     Dialog(onDismissRequest = onCancel) {
         ScaledDialogContent {
             Column(
                 modifier = Modifier
                     .widthIn(max = 560.dp)
-                    .background(CardSurface, RoundedCornerShape(24.dp))
+                    .background(colors.cardSurface, RoundedCornerShape(14.dp))
+                    .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
                     .padding(24.dp)
             ) {
-                Text(stringResource(R.string.auto_ui_unsaved_title), fontSize = 22.sp, color = TextPrimary)
+                Text(
+                    stringResource(R.string.auto_ui_unsaved_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.textPrimary,
+                )
                 Spacer(Modifier.height(12.dp))
-                Text(stringResource(R.string.auto_ui_unsaved_text), fontSize = EDITOR_TEXT, color = TextSecondary)
+                Text(stringResource(R.string.auto_ui_unsaved_text), fontSize = EDITOR_TEXT, color = colors.textSecondary)
                 Spacer(Modifier.height(20.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onDiscard) {
-                        Text(stringResource(R.string.auto_ui_unsaved_discard), fontSize = EDITOR_TEXT, color = AccentOrange)
+                    TextButton(onClick = onDiscard, modifier = Modifier.heightIn(min = MIN_TOUCH)) {
+                        Text(stringResource(R.string.auto_ui_unsaved_discard), fontSize = EDITOR_TEXT, color = colors.accentOrange)
                     }
                     Spacer(Modifier.weight(1f).widthIn(min = 24.dp))
-                    TextButton(onClick = onCancel) {
-                        Text(stringResource(R.string.automation_cancel_button), fontSize = EDITOR_TEXT, color = TextSecondary)
+                    TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = MIN_TOUCH)) {
+                        Text(stringResource(R.string.automation_cancel_button), fontSize = EDITOR_TEXT, color = colors.textSecondary)
                     }
-                    TextButton(onClick = onSave) {
-                        Text(stringResource(R.string.automation_save_button), fontSize = EDITOR_TEXT, color = AccentGreen)
+                    TextButton(onClick = onSave, modifier = Modifier.heightIn(min = MIN_TOUCH)) {
+                        Text(stringResource(R.string.automation_save_button), fontSize = EDITOR_TEXT, color = colors.accentGreen)
                     }
                 }
             }
@@ -544,6 +552,7 @@ private fun UnsavedChangesDialog(onDiscard: () -> Unit, onCancel: () -> Unit, on
 /** A widget button, a steering key or a voice phrase fires the rule at once: the other conditions are not checked. */
 @Composable
 private fun EventTriggerWarning(kind: String) {
+    val colors = BydTheme.colors
     val name = stringResource(
         when (kind) {
             "button_press" -> R.string.auto_ui_event_button
@@ -554,15 +563,15 @@ private fun EventTriggerWarning(kind: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(AccentOrange.copy(alpha = 0.08f), FIELD_SHAPE)
-            .border(1.dp, AccentOrange, FIELD_SHAPE)
+            .background(colors.accentOrange.copy(alpha = 0.08f), FIELD_SHAPE)
+            .border(1.dp, colors.accentOrange, FIELD_SHAPE)
             .padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(Icons.Outlined.WarningAmber, null, tint = AccentOrange, modifier = Modifier.size(20.dp))
+        Icon(Icons.Outlined.WarningAmber, null, tint = colors.accentOrange, modifier = Modifier.size(20.dp))
         Column {
-            Text(stringResource(R.string.auto_ui_event_warn, name), fontSize = EDITOR_TEXT, lineHeight = 22.sp, color = TextPrimary)
-            Text(stringResource(R.string.auto_ui_event_warn_hint), fontSize = 14.sp, lineHeight = 20.sp, color = TextSecondary)
+            Text(stringResource(R.string.auto_ui_event_warn, name), fontSize = EDITOR_TEXT, lineHeight = 22.sp, color = colors.textPrimary)
+            Text(stringResource(R.string.auto_ui_event_warn_hint), fontSize = 14.sp, lineHeight = 20.sp, color = colors.textSecondary)
         }
     }
 }
@@ -574,15 +583,17 @@ private fun OutlinedEditorButton(
     leadingIcon: ImageVector? = null,
     onClick: () -> Unit,
 ) {
+    val colors = BydTheme.colors
     Button(
         onClick = onClick,
         enabled = enabled,
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary, disabledContentColor = TextMuted),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.textPrimary, disabledContentColor = colors.textMuted),
         shape = FIELD_SHAPE,
-        border = androidx.compose.foundation.BorderStroke(1.5.dp, CardBorder),
+        border = androidx.compose.foundation.BorderStroke(1.5.dp, colors.cardBorder),
+        modifier = Modifier.heightIn(min = MIN_TOUCH),
     ) {
         if (leadingIcon != null) {
-            Icon(leadingIcon, null, tint = if (enabled) AccentGreen else TextMuted, modifier = Modifier.size(20.dp))
+            Icon(leadingIcon, null, tint = if (enabled) colors.accentGreen else colors.textMuted, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
         }
         Text(label, fontSize = EDITOR_TEXT)
@@ -603,8 +614,9 @@ internal fun EditorField(
     enabled: Boolean = true,
     keyboardType: KeyboardType = KeyboardType.Text,
     centered: Boolean = false,
-    textStyle: TextStyle = TextStyle(fontSize = EDITOR_TEXT, color = TextPrimary),
+    textStyle: TextStyle = TextStyle(fontSize = EDITOR_TEXT, color = BydTheme.colors.textPrimary),
 ) {
+    val colors = BydTheme.colors
     val focus = remember { FocusRequester() }
     val style = textStyle.merge(
         TextStyle(textAlign = if (centered) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start)
@@ -623,21 +635,21 @@ internal fun EditorField(
             enabled = enabled,
             singleLine = true,
             textStyle = style,
-            cursorBrush = SolidColor(AccentGreen),
+            cursorBrush = SolidColor(colors.accentGreen),
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
             modifier = Modifier
                 .fillMaxWidth()
                 .focusRequester(focus)
                 .heightIn(min = FIELD_HEIGHT)
-                .background(CardSurface, FIELD_SHAPE)
-                .border(if (highlight) 1.5.dp else 1.dp, if (highlight) AccentOrange else CardBorder, FIELD_SHAPE),
+                .background(colors.cardSurface, FIELD_SHAPE)
+                .border(if (highlight) 1.5.dp else 1.dp, if (highlight) colors.accentOrange else colors.cardBorder, FIELD_SHAPE),
             decorationBox = { inner ->
                 Box(
                     Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     contentAlignment = if (centered) Alignment.Center else Alignment.CenterStart,
                 ) {
                     if (value.isEmpty() && placeholder.isNotEmpty()) {
-                        Text(placeholder, style = style.copy(color = TextSecondary, fontWeight = FontWeight.Normal))
+                        Text(placeholder, style = style.copy(color = colors.textSecondary, fontWeight = FontWeight.Normal))
                     }
                     inner()
                 }
@@ -649,13 +661,14 @@ internal fun EditorField(
 /** A selectable chip: green filled when selected, 40dp to see, 48dp to touch. */
 @Composable
 private fun ChoiceChip(label: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    val colors = BydTheme.colors
     Box(
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .heightIn(min = FIELD_HEIGHT)
             .clip(FIELD_SHAPE)
-            .background(if (selected) AccentGreen else CardSurface)
-            .border(if (selected) 0.dp else 1.dp, CardBorder, FIELD_SHAPE)
+            .background(if (selected) colors.accentGreen else colors.cardSurface)
+            .border(if (selected) 0.dp else 1.dp, colors.cardBorder, FIELD_SHAPE)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
@@ -663,9 +676,9 @@ private fun ChoiceChip(label: String, selected: Boolean, enabled: Boolean = true
         Text(
             label, fontSize = EDITOR_TEXT, fontWeight = FontWeight.SemiBold,
             color = when {
-                selected -> NavyDark
-                enabled -> TextSecondary
-                else -> TextMuted
+                selected -> colors.onAccent
+                enabled -> colors.textSecondary
+                else -> colors.textMuted
             },
         )
     }
@@ -677,19 +690,20 @@ internal fun DropdownField(
     text: String,
     modifier: Modifier = Modifier,
     highlight: Boolean = false,
-    color: Color = TextPrimary,
+    color: Color = BydTheme.colors.textPrimary,
     fillWidth: Boolean = false,
     items: List<String>,
     onSelect: (Int) -> Unit,
 ) {
+    val colors = BydTheme.colors
     var expanded by remember { mutableStateOf(false) }
     Box(modifier.minimumInteractiveComponentSize()) {
         Row(
             modifier = (if (fillWidth) Modifier.fillMaxWidth() else Modifier)
                 .heightIn(min = FIELD_HEIGHT)
                 .clip(FIELD_SHAPE)
-                .background(CardSurface)
-                .border(if (highlight) 1.5.dp else 1.dp, if (highlight) AccentOrange else CardBorder, FIELD_SHAPE)
+                .background(colors.cardSurface)
+                .border(if (highlight) 1.5.dp else 1.dp, if (highlight) colors.accentOrange else colors.cardBorder, FIELD_SHAPE)
                 .clickable { expanded = true }
                 .padding(start = 12.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -699,13 +713,17 @@ internal fun DropdownField(
                 modifier = if (fillWidth) Modifier.weight(1f) else Modifier,
             )
             Spacer(Modifier.width(4.dp))
-            Icon(Icons.Outlined.KeyboardArrowDown, null, tint = TextSecondary, modifier = Modifier.size(20.dp))
+            Icon(Icons.Outlined.KeyboardArrowDown, null, tint = colors.textSecondary, modifier = Modifier.size(20.dp))
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = colors.cardSurfaceElevated,
+        ) {
             ScaledDialogContent {
                 items.forEachIndexed { i, item ->
                     DropdownMenuItem(
-                        text = { Text(item, fontSize = EDITOR_TEXT) },
+                        text = { Text(item, fontSize = EDITOR_TEXT, color = colors.textPrimary) },
                         onClick = {
                             expanded = false
                             onSelect(i)
@@ -720,23 +738,25 @@ internal fun DropdownField(
 /** Up/down reorder arrows shared by trigger and action rows. A null callback = boundary, shown dimmed and disabled. */
 @Composable
 private fun ReorderArrows(onMoveUp: (() -> Unit)?, onMoveDown: (() -> Unit)?) {
+    val colors = BydTheme.colors
     IconButton(onClick = { onMoveUp?.invoke() }, enabled = onMoveUp != null, modifier = Modifier.size(MIN_TOUCH)) {
         Icon(Icons.Outlined.KeyboardArrowUp, stringResource(R.string.auto_a11y_move_up),
-            tint = TextSecondary.copy(alpha = if (onMoveUp != null) 1f else 0.25f), modifier = Modifier.size(20.dp))
+            tint = colors.textSecondary.copy(alpha = if (onMoveUp != null) 1f else 0.25f), modifier = Modifier.size(20.dp))
     }
     IconButton(onClick = { onMoveDown?.invoke() }, enabled = onMoveDown != null, modifier = Modifier.size(MIN_TOUCH)) {
         Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.auto_a11y_move_down),
-            tint = TextSecondary.copy(alpha = if (onMoveDown != null) 1f else 0.25f), modifier = Modifier.size(20.dp))
+            tint = colors.textSecondary.copy(alpha = if (onMoveDown != null) 1f else 0.25f), modifier = Modifier.size(20.dp))
     }
 }
 
 /** The arrows (only when the list has more than one row), a thin line, then the orange bin. */
 @Composable
 internal fun RowButtons(showArrows: Boolean, onMoveUp: (() -> Unit)?, onMoveDown: (() -> Unit)?, onDelete: () -> Unit) {
+    val colors = BydTheme.colors
     if (showArrows) ReorderArrows(onMoveUp = onMoveUp, onMoveDown = onMoveDown)
-    Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(24.dp).background(CardBorder))
+    Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(24.dp).background(colors.cardBorder))
     IconButton(onClick = onDelete, modifier = Modifier.size(MIN_TOUCH)) {
-        Icon(Icons.Outlined.Delete, stringResource(R.string.automation_delete_button), tint = AccentOrange, modifier = Modifier.size(20.dp))
+        Icon(Icons.Outlined.Delete, stringResource(R.string.automation_delete_button), tint = colors.accentOrange, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -796,17 +816,18 @@ private fun TriggerRow(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = BydTheme.colors
     val context = LocalContext.current
     val n = index + 1
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(CardSurface, FIELD_SHAPE)
-            .border(1.dp, CardBorder, FIELD_SHAPE)
+            .background(colors.cardSurface, FIELD_SHAPE)
+            .border(1.dp, colors.cardBorder, FIELD_SHAPE)
             .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("$n", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TextSecondary, modifier = Modifier.width(24.dp))
+            Text("$n", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.textSecondary, modifier = Modifier.width(24.dp))
             Box(Modifier.weight(1f)) {
                 if (trigger.kind == "param") {
                     val option = TRIGGER_PARAMS.find { it.param == trigger.param }
@@ -821,9 +842,9 @@ private fun TriggerRow(
                     )
                 } else {
                     Row(Modifier.heightIn(min = MIN_TOUCH), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(triggerIcon(trigger.kind), null, tint = AccentGreen, modifier = Modifier.size(20.dp))
+                        Icon(triggerIcon(trigger.kind), null, tint = colors.accentGreen, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(10.dp))
-                        Text(triggerTitle(trigger.kind), fontSize = EDITOR_TEXT, color = TextPrimary)
+                        Text(triggerTitle(trigger.kind), fontSize = EDITOR_TEXT, color = colors.textPrimary)
                     }
                 }
             }
@@ -870,6 +891,7 @@ private fun ParamTriggerControls(
     numberMissing: Boolean,
     onUpdate: (TriggerDef) -> Unit
 ) {
+    val colors = BydTheme.colors
     val context = LocalContext.current
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -887,7 +909,7 @@ private fun ParamTriggerControls(
             DropdownField(
                 text = if (trigger.value.isBlank()) stringResource(R.string.auto_ui_pick_value)
                     else option.localizedEnumLabel(trigger.value, context),
-                color = if (trigger.value.isBlank()) TextSecondary else TextPrimary,
+                color = if (trigger.value.isBlank()) colors.textSecondary else colors.textPrimary,
                 highlight = valueMissing,
                 items = values.map { (v, _) -> option.localizedEnumLabel(v, context) },
                 // The chosen operator stays; picking a value must not reset it (VadimV).
@@ -913,52 +935,174 @@ private fun ParamTriggerControls(
             )
             val unit = option.localizedUnit(context)
             if (unit.isNotEmpty()) {
-                Text(unit, fontSize = EDITOR_TEXT, color = TextSecondary, modifier = Modifier.align(Alignment.CenterVertically))
+                Text(unit, fontSize = EDITOR_TEXT, color = colors.textSecondary, modifier = Modifier.align(Alignment.CenterVertically))
             }
         }
     }
     if (numberMissing) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-            Icon(Icons.Outlined.WarningAmber, null, tint = AccentOrange, modifier = Modifier.size(18.dp))
+            Icon(Icons.Outlined.WarningAmber, null, tint = colors.accentOrange, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.auto_ui_number_hint), fontSize = 14.sp, color = AccentOrange)
+            Text(stringResource(R.string.auto_ui_number_hint), fontSize = 14.sp, color = colors.accentOrange)
         }
     }
 }
 
 /**
- * «Один раз: дата и время»: the date opens the system calendar, the time the system clock.
+ * «Один раз: дата и время»: Material 3 date and time pickers styled with [BydTheme].
  * The rule runs once at that moment and then switches itself off.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OneShotTriggerControls(trigger: TriggerDef, onUpdate: (TriggerDef) -> Unit) {
+    val colors = BydTheme.colors
     val context = LocalContext.current
     val lc = context.appLocalizedContext()
     val at = remember(trigger.value) {
         OneShotTrigger.momentMs(trigger.value)?.let {
-            java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+            java.time.Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDateTime()
         } ?: defaultOneShotMoment()
     }
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showTimePicker by remember { mutableStateOf(false) }
     fun push(next: java.time.LocalDateTime) = onUpdate(trigger.copy(value = OneShotTrigger.format(next)))
     val dateText = at.format(
         java.time.format.DateTimeFormatter.ofPattern(lc.getString(R.string.auto_ui_date_chip_pattern), lc.resources.configuration.locales[0])
     ).replaceFirstChar { it.titlecase(lc.resources.configuration.locales[0]) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         IconChip(Icons.Outlined.CalendarMonth, dateText) {
-            android.app.DatePickerDialog(
-                context,
-                { _, y, m, d -> push(at.withYear(y).withMonth(m + 1).withDayOfMonth(d)) },
-                at.year, at.monthValue - 1, at.dayOfMonth,
-            ).show()
+            showDatePicker = true
         }
-        Text(stringResource(R.string.auto_ui_once_at), fontSize = EDITOR_TEXT, color = TextSecondary)
+        Text(stringResource(R.string.auto_ui_once_at), fontSize = EDITOR_TEXT, color = colors.textSecondary)
         IconChip(Icons.Outlined.Schedule, minuteToHHmm(at.hour * 60 + at.minute), monospace = true) {
-            TimePickerDialog(context, { _, h, m -> push(at.withHour(h).withMinute(m)) }, at.hour, at.minute, true).show()
+            showTimePicker = true
         }
     }
     Text(
-        stringResource(R.string.auto_ui_once_hint), fontSize = 14.sp, color = TextSecondary,
+        stringResource(R.string.auto_ui_once_hint), fontSize = 14.sp, color = colors.textSecondary,
         modifier = Modifier.padding(top = 2.dp),
+    )
+
+    if (showDatePicker) {
+        val initialUtcMillis = at.toLocalDate().atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+        val dpState = rememberDatePickerState(initialSelectedDateMillis = initialUtcMillis)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                ScaledDialogContent {
+                    TextButton(
+                        onClick = {
+                            dpState.selectedDateMillis?.let { picked ->
+                                val pickedDate = java.time.Instant.ofEpochMilli(picked)
+                                    .atZone(java.time.ZoneOffset.UTC)
+                                    .toLocalDate()
+                                push(at.withYear(pickedDate.year).withMonth(pickedDate.monthValue).withDayOfMonth(pickedDate.dayOfMonth))
+                            }
+                            showDatePicker = false
+                        },
+                        modifier = Modifier.heightIn(min = MIN_TOUCH),
+                    ) {
+                        Text(stringResource(R.string.automation_save_button), color = colors.accentGreen, fontSize = 14.sp)
+                    }
+                }
+            },
+            dismissButton = {
+                ScaledDialogContent {
+                    TextButton(
+                        onClick = { showDatePicker = false },
+                        modifier = Modifier.heightIn(min = MIN_TOUCH),
+                    ) {
+                        Text(stringResource(R.string.automation_cancel_button), color = colors.textSecondary, fontSize = 14.sp)
+                    }
+                }
+            },
+        ) {
+            ScaledDialogContent {
+                DatePicker(state = dpState)
+            }
+        }
+    }
+
+    if (showTimePicker) {
+        AutomationTimePickerDialog(
+            initialHour = at.hour,
+            initialMinute = at.minute,
+            onConfirm = { h, m ->
+                push(at.withHour(h).withMinute(m))
+                showTimePicker = false
+            },
+            onDismiss = { showTimePicker = false },
+        )
+    }
+}
+
+/** Shared Material 3 24-hour time picker dialog using [TimeInput] so it fits comfortably in landscape at large font scale. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AutomationTimePickerDialog(
+    initialHour: Int,
+    initialMinute: Int,
+    onConfirm: (Int, Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = BydTheme.colors
+    val state = rememberTimePickerState(
+        initialHour = initialHour,
+        initialMinute = initialMinute,
+        is24Hour = true,
+    )
+    AppAlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.cardSurface,
+        title = {
+            Text(
+                stringResource(R.string.automation_schedule_time_label),
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.textPrimary,
+            )
+        },
+        text = {
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                TimeInput(
+                    state = state,
+                    colors = TimePickerDefaults.colors(
+                        containerColor = colors.cardSurface,
+                        timeSelectorSelectedContainerColor = colors.accentGreenBg,
+                        timeSelectorUnselectedContainerColor = colors.cardSurfaceElevated,
+                        timeSelectorSelectedContentColor = colors.accentGreen,
+                        timeSelectorUnselectedContentColor = colors.textPrimary,
+                        periodSelectorBorderColor = colors.cardBorder,
+                        periodSelectorSelectedContainerColor = colors.accentGreenBg,
+                        periodSelectorUnselectedContainerColor = colors.cardSurfaceElevated,
+                        periodSelectorSelectedContentColor = colors.accentGreen,
+                        periodSelectorUnselectedContentColor = colors.textSecondary,
+                        clockDialColor = colors.cardSurfaceElevated,
+                        selectorColor = colors.accentGreen,
+                        clockDialSelectedContentColor = colors.onAccent,
+                        clockDialUnselectedContentColor = colors.textPrimary,
+                    ),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(state.hour, state.minute) },
+                modifier = Modifier.heightIn(min = MIN_TOUCH),
+            ) {
+                Text(stringResource(R.string.automation_save_button), color = colors.accentGreen, fontSize = EDITOR_TEXT)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = MIN_TOUCH),
+            ) {
+                Text(stringResource(R.string.automation_cancel_button), color = colors.textSecondary, fontSize = EDITOR_TEXT)
+            }
+        },
     )
 }
 
@@ -978,21 +1122,22 @@ internal fun newOneShotTrigger(context: Context): TriggerDef = TriggerDef(
 /** A green value chip with an icon (date, time): 40dp to see, 48dp to touch. */
 @Composable
 private fun IconChip(icon: ImageVector, text: String, monospace: Boolean = false, onClick: () -> Unit) {
+    val colors = BydTheme.colors
     Row(
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .heightIn(min = FIELD_HEIGHT)
             .clip(FIELD_SHAPE)
-            .background(CardSurface)
-            .border(1.dp, CardBorder, FIELD_SHAPE)
+            .background(colors.cardSurface)
+            .border(1.dp, colors.cardBorder, FIELD_SHAPE)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = AccentGreen, modifier = Modifier.size(20.dp))
+        Icon(icon, null, tint = colors.accentGreen, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         Text(
-            text, fontSize = EDITOR_TEXT, color = AccentGreen, fontWeight = FontWeight.Bold,
+            text, fontSize = EDITOR_TEXT, color = colors.accentGreen, fontWeight = FontWeight.Bold,
             fontFamily = if (monospace) FontFamily.Monospace else null,
         )
     }
@@ -1005,6 +1150,7 @@ private fun PlaceTriggerControls(
     places: List<PlaceEntity>,
     onUpdate: (TriggerDef) -> Unit
 ) {
+    val colors = BydTheme.colors
     val placeExists = places.any { it.id == trigger.placeId }
     val isStale = trigger.placeId != null && !placeExists
     val enterPrefix = stringResource(R.string.automation_trigger_place_enter_prefix)
@@ -1025,10 +1171,10 @@ private fun PlaceTriggerControls(
                 Text(
                     stringResource(R.string.automation_trigger_place_deleted),
                     fontSize = EDITOR_TEXT,
-                    color = SocRed,
+                    color = colors.socRed,
                     modifier = Modifier
-                        .background(SocRed.copy(alpha = 0.08f), FIELD_SHAPE)
-                        .border(1.dp, SocRed.copy(alpha = 0.3f), FIELD_SHAPE)
+                        .background(colors.socRedBg, FIELD_SHAPE)
+                        .border(1.dp, colors.socRedBorder, FIELD_SHAPE)
                         .padding(12.dp, 8.dp)
                 )
             }
@@ -1052,12 +1198,13 @@ private fun BluetoothTriggerControls(
     highlight: Boolean,
     onUpdate: (TriggerDef) -> Unit,
 ) {
+    val colors = BydTheme.colors
     val devices = remember { pairedBluetoothDevices() }
     if (devices.isEmpty()) {
         Text(
             stringResource(R.string.automation_trigger_bt_empty),
             fontSize = EDITOR_TEXT,
-            color = TextSecondary,
+            color = colors.textSecondary,
             modifier = Modifier.padding(vertical = 8.dp),
         )
         return
@@ -1070,7 +1217,7 @@ private fun BluetoothTriggerControls(
     }
     DropdownField(
         text = selectedLabel,
-        color = if (trigger.value.isBlank()) TextSecondary else TextPrimary,
+        color = if (trigger.value.isBlank()) colors.textSecondary else colors.textPrimary,
         highlight = highlight,
         items = devices.map { d ->
             if (d.name != d.address) "${d.name} (${d.address})" else d.address
@@ -1102,22 +1249,17 @@ private fun ScheduleTriggerControls(
     trigger: TriggerDef,
     onUpdate: (TriggerDef) -> Unit
 ) {
+    val colors = BydTheme.colors
     val context = LocalContext.current
     val spec = remember(trigger.value) {
         ScheduleSpec.fromJson(trigger.value) ?: ScheduleSpec(8 * 60, 10 * 60, emptySet())
     }
     val isExact = spec.isExact
+    // Tracks which schedule time slot is currently open in the M3 time picker ("exact", "from", "to").
+    var pickingSlot by remember { mutableStateOf<String?>(null) }
 
     fun push(newSpec: ScheduleSpec) {
         onUpdate(trigger.copy(value = newSpec.toJson(), displayName = scheduleDisplayName(context, newSpec)))
-    }
-
-    fun pickTime(currentMinute: Int, onPicked: (Int) -> Unit) {
-        TimePickerDialog(
-            context,
-            { _, h, m -> onPicked(h * 60 + m) },
-            currentMinute / 60, currentMinute % 60, true
-        ).show()
     }
 
     val dayLabels = DAY_NAMES.mapIndexed { i, name -> i + 1 to stringResource(name) }
@@ -1134,28 +1276,22 @@ private fun ScheduleTriggerControls(
             }
             Row(Modifier.heightIn(min = MIN_TOUCH), verticalAlignment = Alignment.CenterVertically) {
                 if (isExact) {
-                    Text(stringResource(R.string.automation_schedule_time_label), fontSize = EDITOR_TEXT, color = TextSecondary)
+                    Text(stringResource(R.string.automation_schedule_time_label), fontSize = EDITOR_TEXT, color = colors.textSecondary)
                     Spacer(Modifier.width(8.dp))
-                    TimeChip(minuteToHHmm(spec.fromMinute)) {
-                        pickTime(spec.fromMinute) { push(spec.copy(fromMinute = it, toMinute = it)) }
-                    }
+                    TimeChip(minuteToHHmm(spec.fromMinute)) { pickingSlot = "exact" }
                 } else {
-                    Text(stringResource(R.string.automation_schedule_from), fontSize = EDITOR_TEXT, color = TextSecondary)
+                    Text(stringResource(R.string.automation_schedule_from), fontSize = EDITOR_TEXT, color = colors.textSecondary)
                     Spacer(Modifier.width(8.dp))
-                    TimeChip(minuteToHHmm(spec.fromMinute)) {
-                        pickTime(spec.fromMinute) { push(spec.copy(fromMinute = it)) }
-                    }
+                    TimeChip(minuteToHHmm(spec.fromMinute)) { pickingSlot = "from" }
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.automation_schedule_to), fontSize = EDITOR_TEXT, color = TextSecondary)
+                    Text(stringResource(R.string.automation_schedule_to), fontSize = EDITOR_TEXT, color = colors.textSecondary)
                     Spacer(Modifier.width(8.dp))
-                    TimeChip(minuteToHHmm(spec.toMinute)) {
-                        pickTime(spec.toMinute) { push(spec.copy(toMinute = it)) }
-                    }
+                    TimeChip(minuteToHHmm(spec.toMinute)) { pickingSlot = "to" }
                 }
             }
         }
         // Days of week (none selected = every day)
-        Text(stringResource(R.string.automation_schedule_days_label), fontSize = 14.sp, color = TextSecondary)
+        Text(stringResource(R.string.automation_schedule_days_label), fontSize = 14.sp, color = colors.textSecondary)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             dayLabels.forEach { (d, label) ->
                 DayChip(
@@ -1169,35 +1305,55 @@ private fun ScheduleTriggerControls(
             }
         }
     }
+
+    pickingSlot?.let { slot ->
+        val currentMinute = if (slot == "to") spec.toMinute else spec.fromMinute
+        AutomationTimePickerDialog(
+            initialHour = currentMinute / 60,
+            initialMinute = currentMinute % 60,
+            onConfirm = { h, m ->
+                val minutes = h * 60 + m
+                when (slot) {
+                    "exact" -> push(spec.copy(fromMinute = minutes, toMinute = minutes))
+                    "from" -> push(spec.copy(fromMinute = minutes))
+                    "to" -> push(spec.copy(toMinute = minutes))
+                }
+                pickingSlot = null
+            },
+            onDismiss = { pickingSlot = null },
+        )
+    }
 }
 
 @Composable
 private fun TimeChip(text: String, onClick: () -> Unit) {
+    val colors = BydTheme.colors
     Box(
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .heightIn(min = FIELD_HEIGHT)
             .clip(FIELD_SHAPE)
-            .background(CardSurface)
-            .border(1.dp, CardBorder, FIELD_SHAPE)
+            .background(colors.cardSurface)
+            .border(1.dp, colors.cardBorder, FIELD_SHAPE)
             .clickable { onClick() }
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, fontSize = EDITOR_TEXT, color = AccentGreen, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+        Text(text, fontSize = EDITOR_TEXT, color = colors.accentGreen, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
     }
 }
 
 /** A weekday, 48x48dp. */
 @Composable
 private fun DayChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = BydTheme.colors
     Box(
         modifier = Modifier
             .padding(vertical = 2.dp)
             .size(MIN_TOUCH)
             .clip(FIELD_SHAPE)
-            .background(if (selected) AccentGreen.copy(alpha = 0.15f) else CardSurface)
-            .border(1.dp, if (selected) AccentGreen else CardBorder, FIELD_SHAPE)
+            .background(if (selected) colors.accentGreenBg else colors.cardSurface)
+            .border(1.dp, if (selected) colors.accentGreen else colors.cardBorder, FIELD_SHAPE)
             .clickable { onClick() },
         contentAlignment = Alignment.Center,
     ) {
@@ -1205,7 +1361,7 @@ private fun DayChip(label: String, selected: Boolean, onClick: () -> Unit) {
             label,
             fontSize = EDITOR_TEXT,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            color = if (selected) AccentGreen else TextSecondary,
+            color = if (selected) colors.accentGreen else colors.textSecondary,
         )
     }
 }
@@ -1272,6 +1428,7 @@ private fun ButtonPressTriggerControls(
  */
 @Composable
 private fun ButtonIconPicker(buttonNumber: Int) {
+    val colors = BydTheme.colors
     val context = LocalContext.current
     val prefs = remember(context) { WidgetPreferences(context) }
     var selectedId by remember(buttonNumber) { mutableStateOf(prefs.buttonIconId(buttonNumber)) }
@@ -1284,24 +1441,28 @@ private fun ButtonIconPicker(buttonNumber: Int) {
                 .minimumInteractiveComponentSize()
                 .size(FIELD_HEIGHT)
                 .clip(FIELD_SHAPE)
-                .background(CardSurface)
-                .border(1.dp, CardBorder, FIELD_SHAPE)
+                .background(colors.cardSurface)
+                .border(1.dp, colors.cardBorder, FIELD_SHAPE)
                 .clickable { open = true },
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = selected?.vector ?: Icons.Outlined.AddPhotoAlternate,
                 contentDescription = stringResource(R.string.widget_button_icon_hint),
-                tint = if (selected != null) AccentGreen else TextSecondary,
+                tint = if (selected != null) colors.accentGreen else colors.textSecondary,
                 modifier = Modifier.size(20.dp),
             )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            containerColor = colors.cardSurfaceElevated,
+        ) {
             ScaledDialogContent {
                 Text(
                     stringResource(R.string.widget_button_icon_hint),
                     fontSize = 14.sp,
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     modifier = Modifier.padding(12.dp, 6.dp),
                 )
                 WidgetButtonIcons.CATALOG.chunked(ICON_PICKER_COLUMNS).forEach { row ->
@@ -1311,13 +1472,15 @@ private fun ButtonIconPicker(buttonNumber: Int) {
                             Box(
                                 modifier = Modifier
                                     .padding(2.dp)
+                                    .size(MIN_TOUCH)
+                                    .clip(RoundedCornerShape(6.dp))
                                     .background(
-                                        if (isSelected) AccentGreen.copy(alpha = 0.18f) else CardSurface,
+                                        if (isSelected) colors.accentGreenBg else colors.cardSurface,
                                         RoundedCornerShape(6.dp),
                                     )
                                     .border(
                                         1.dp,
-                                        if (isSelected) AccentGreen else CardBorder,
+                                        if (isSelected) colors.accentGreen else colors.cardBorder,
                                         RoundedCornerShape(6.dp),
                                     )
                                     .clickable {
@@ -1325,16 +1488,14 @@ private fun ButtonIconPicker(buttonNumber: Int) {
                                         selectedId = next
                                         prefs.setButtonIconId(buttonNumber, next)
                                         Log.i("AutomationScreen", "button $buttonNumber icon=$next")
-                                    }
-                                    .padding(6.dp)
-                                    .size(22.dp),
+                                    },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     imageVector = entry.vector,
                                     contentDescription = stringResource(entry.labelRes),
-                                    tint = if (isSelected) AccentGreen else TextSecondary,
-                                    modifier = Modifier.size(20.dp),
+                                    tint = if (isSelected) colors.accentGreen else colors.textSecondary,
+                                    modifier = Modifier.size(24.dp),
                                 )
                             }
                         }
@@ -1352,6 +1513,7 @@ private fun SteeringKeyTriggerControls(
     highlight: Boolean,
     onUpdate: (TriggerDef) -> Unit,
 ) {
+    val colors = BydTheme.colors
     val context = LocalContext.current
     var learning by remember { mutableStateOf(false) }
     val code = trigger.value.toIntOrNull() ?: 0
@@ -1366,8 +1528,8 @@ private fun SteeringKeyTriggerControls(
                 .minimumInteractiveComponentSize()
                 .heightIn(min = FIELD_HEIGHT)
                 .clip(FIELD_SHAPE)
-                .background(CardSurface)
-                .border(if (highlight) 1.5.dp else 1.dp, if (highlight) AccentOrange else CardBorder, FIELD_SHAPE)
+                .background(colors.cardSurface)
+                .border(if (highlight) 1.5.dp else 1.dp, if (highlight) colors.accentOrange else colors.cardBorder, FIELD_SHAPE)
                 .clickable { learning = true }
                 .padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center,
@@ -1375,7 +1537,7 @@ private fun SteeringKeyTriggerControls(
             Text(
                 if (code > 0) "${steeringKeyLabel(context, code)} ($code)"
                 else stringResource(R.string.automation_trigger_steering_key_assign),
-                fontSize = EDITOR_TEXT, color = AccentGreen, fontWeight = FontWeight.Bold,
+                fontSize = EDITOR_TEXT, color = colors.accentGreen, fontWeight = FontWeight.Bold,
             )
         }
         Box(Modifier.align(Alignment.CenterVertically)) {

@@ -1,0 +1,195 @@
+package com.bydmate.app.ui.trips
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.bydmate.app.data.local.LocalePreferences
+import com.bydmate.app.data.local.dao.TripPointDao
+import com.bydmate.app.data.local.entity.TripEntity
+import com.bydmate.app.data.nativestack.VehicleKind
+import com.bydmate.app.data.nativestack.VehicleKindMonitor
+import com.bydmate.app.data.repository.SettingsRepository
+import com.bydmate.app.data.repository.TripRepository
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.util.Calendar
+
+/**
+ * Failing (RED) unit tests for PR #518 Codex Round 1 review findings Y9 & Y10:
+ * - Y9: live in-place language switch reformats day row dates and chart bar labels.
+ * - Y10: `expandedDays` uses a locale-independent ISO day key (`DayGroup.key`).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29], qualifiers = "en")
+class TripsLocaleDateOrderTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+    private val ctx: Context get() = ApplicationProvider.getApplicationContext()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    private fun localTimestamp(year: Int, month: Int, day: Int, hour: Int = 10): Long =
+        Calendar.getInstance().apply {
+            set(year, month, day, hour, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+    private fun buildViewModel(trips: List<TripEntity>): TripsViewModel {
+        val tripRepository = mockk<TripRepository> {
+            every { getTripsByDateRange(any(), any()) } returns flowOf(trips)
+        }
+        val tripPointDao = mockk<TripPointDao>(relaxed = true)
+        val settingsRepository = mockk<SettingsRepository> {
+            coEvery { getCurrencySymbol() } returns "BYN"
+            coEvery { getMapTileSource() } returns SettingsRepository.DEFAULT_MAP_TILE_SOURCE
+        }
+        val vehicleKindMonitor = mockk<VehicleKindMonitor> {
+            every { kind } returns MutableStateFlow(VehicleKind.EV)
+        }
+        return TripsViewModel(
+            ctx,
+            tripRepository,
+            tripPointDao,
+            settingsRepository,
+            vehicleKindMonitor,
+        )
+    }
+
+    private fun twoDateTrips(): List<TripEntity> = listOf(
+        TripEntity(
+            id = 1L,
+            startTs = localTimestamp(2026, Calendar.DECEMBER, 5, 10),
+            distanceKm = 15.0,
+            kwhConsumed = 3.0,
+            cost = 1.5,
+        ),
+        TripEntity(
+            id = 2L,
+            startTs = localTimestamp(2026, Calendar.MAY, 12, 10),
+            distanceKm = 10.0,
+            kwhConsumed = 2.0,
+            cost = 1.0,
+        ),
+    )
+
+    private fun tripsScreenSource(): String {
+        val relative = "ui/trips/TripsScreen.kt"
+        val candidates = listOf(
+            File("src/main/kotlin/com/bydmate/app/$relative"),
+            File("app/src/main/kotlin/com/bydmate/app/$relative"),
+        )
+        val file = candidates.firstOrNull { it.isFile }
+            ?: error("Could not locate $relative from ${File("").absolutePath}")
+        return file.readText()
+    }
+
+    @Test
+    fun `Y9 in-place language switch reformats day row dates and chart bar labels without reload`() = runTest(testDispatcher) {
+        LocalePreferences(ctx).setLanguage("zh")
+        val vm = buildViewModel(twoDateTrips())
+        advanceUntilIdle()
+
+        val zhState = vm.uiState.value
+        assertEquals("12.05", zhState.months.first { it.yearMonth == "2026-12" }.days.single().date)
+        assertEquals("05.12", zhState.months.first { it.yearMonth == "2026-05" }.days.single().date)
+        assertEquals(listOf("05.12", "12.05"), zhState.chartBars.map { it.label })
+
+        // Switch language in-place: NO setPeriod, NO DB re-emission.
+        LocalePreferences(ctx).setLanguage("en")
+        advanceUntilIdle()
+
+        val enState = vm.uiState.value
+        assertEquals(
+            "Dec 5 day date must reformat to 05.12 after switching to en",
+            "05.12",
+            enState.months.first { it.yearMonth == "2026-12" }.days.single().date,
+        )
+        assertEquals(
+            "May 12 day date must reformat to 12.05 after switching to en",
+            "12.05",
+            enState.months.first { it.yearMonth == "2026-05" }.days.single().date,
+        )
+        assertEquals(
+            "Chart bar labels must reformat in chronological order after switching to en",
+            listOf("12.05", "05.12"),
+            enState.chartBars.map { it.label },
+        )
+    }
+
+    @Test
+    fun `Y10 expandedDays uses locale-independent ISO day key across language switch`() = runTest(testDispatcher) {
+        LocalePreferences(ctx).setLanguage("zh")
+        val vm = buildViewModel(twoDateTrips())
+        advanceUntilIdle()
+
+        val zhState = vm.uiState.value
+        assertEquals("12.05", zhState.months.first { it.yearMonth == "2026-12" }.days.single().date)
+        assertEquals("05.12", zhState.months.first { it.yearMonth == "2026-05" }.days.single().date)
+        assertEquals(listOf("05.12", "12.05"), zhState.chartBars.map { it.label })
+
+        assertTrue(
+            "DayGroup must declare a locale-independent key field",
+            DayGroup::class.java.declaredFields.any { it.name == "key" },
+        )
+        assertEquals(
+            "expandedDays must hold ISO day key rather than formatted date",
+            setOf("2026-12-05"),
+            zhState.expandedDays,
+        )
+
+        LocalePreferences(ctx).setLanguage("en")
+        advanceUntilIdle()
+
+        assertEquals(setOf("2026-12-05"), vm.uiState.value.expandedDays)
+    }
+
+    @Test
+    fun `Y10 TripsScreen keys expandedDays by day key rather than formatted day date`() {
+        val source = tripsScreenSource()
+
+        assertFalse(
+            "TripsScreen.kt must not check day.date in state.expandedDays",
+            source.contains("day.date in state.expandedDays"),
+        )
+        assertFalse(
+            "TripsScreen.kt must not call toggleDay(day.date)",
+            source.contains("toggleDay(day.date)"),
+        )
+        assertTrue(
+            "TripsScreen.kt must check day.key in state.expandedDays",
+            source.contains("day.key in state.expandedDays"),
+        )
+        assertTrue(
+            "TripsScreen.kt must call toggleDay(day.key)",
+            source.contains("toggleDay(day.key)"),
+        )
+    }
+}

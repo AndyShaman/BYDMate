@@ -3,8 +3,6 @@ package com.bydmate.app.ui.trips
 import android.graphics.Paint as AndroidPaint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,11 +13,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -28,7 +26,6 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,18 +33,12 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bydmate.app.R
 import com.bydmate.app.domain.trips.TripTemperatureStats
+import com.bydmate.app.ui.components.BydBackButton
 import com.bydmate.app.ui.components.consumptionColor
 import com.bydmate.app.ui.tech.SectionHeader
 import com.bydmate.app.ui.tech.TechCard
 import com.bydmate.app.ui.tech.TechRow
-import com.bydmate.app.ui.theme.AccentBlue
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.ChartGrid
-import com.bydmate.app.ui.theme.NavyDark
-import com.bydmate.app.ui.theme.NavyDeep
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.ui.theme.BydTheme
 
 private const val DASH = "—"
 
@@ -67,11 +58,12 @@ fun TripTemperatureScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val stats = state.stats
+    val colors = BydTheme.colors
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(NavyDark, NavyDeep)))
+            .background(Brush.verticalGradient(listOf(colors.navyDark, colors.navyDeep)))
             .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
         Header(onBack = onBack)
@@ -92,33 +84,25 @@ fun TripTemperatureScreen(
     }
 }
 
-/** Same shape as the «Техника» header: back circle, title, and the sample count on the right. */
+/** Same shape as the «Техника» header: back button, title, and the sample count on the right. */
 @Composable
 private fun Header(onBack: () -> Unit) {
+    val colors = BydTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .border(1.5.dp, TextMuted, CircleShape)
-                .clickable { onBack() },
-            contentAlignment = Alignment.Center
-        ) {
-            Text("‹", color = TextSecondary, fontSize = 16.sp)
-        }
+        BydBackButton(onClick = onBack)
         Text(
             stringResource(R.string.trips_temp_title),
-            color = AccentGreen,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 14.dp)
+            color = colors.textPrimary,
+            style = MaterialTheme.typography.headlineLarge,
+            modifier = Modifier.padding(start = 12.dp)
         )
         Box(modifier = Modifier.weight(1f))
         Text(
             stringResource(R.string.trips_temp_period_all),
-            color = TextMuted,
+            color = colors.textMuted,
             fontSize = 11.sp
         )
     }
@@ -126,6 +110,7 @@ private fun Header(onBack: () -> Unit) {
 
 @Composable
 private fun ChartCard(stats: TripTemperatureStats, chartHeight: Dp) {
+    val colors = BydTheme.colors
     TechCard(stringResource(R.string.trips_temp_card_chart), modifier = Modifier.fillMaxHeight()) {
         if (stats.state == TripTemperatureStats.State.NOT_ENOUGH) {
             Text(
@@ -134,7 +119,7 @@ private fun ChartCard(stats: TripTemperatureStats, chartHeight: Dp) {
                     TripTemperatureStats.MIN_TRIPS,
                     stats.tripsWithTemp,
                 ),
-                color = TextSecondary,
+                color = colors.textSecondary,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(top = 12.dp),
             )
@@ -147,7 +132,7 @@ private fun ChartCard(stats: TripTemperatureStats, chartHeight: Dp) {
             stats.observedRange?.let { (lo, hi) ->
                 Text(
                     stringResource(R.string.trips_temp_narrow_note, signed(lo), signed(hi)),
-                    color = TextMuted,
+                    color = colors.textMuted,
                     fontSize = 11.sp,
                     modifier = Modifier.padding(top = 6.dp),
                 )
@@ -157,24 +142,27 @@ private fun ChartCard(stats: TripTemperatureStats, chartHeight: Dp) {
 }
 
 /**
- * Scatter of trip consumption against outside temperature, on the same dark grid as the trips
+ * Scatter of trip consumption against outside temperature, on the same grid as the trips
  * bar chart: monospace axis labels, one dot per trip, a median line only when the data is wide
  * enough to carry one.
  */
 @Composable
 private fun ScatterChart(stats: TripTemperatureStats) {
+    val colors = BydTheme.colors
     val density = LocalDensity.current.density
-    val labelColor = TextMuted.toArgb()
     val pointColors = stats.points.map { consumptionColor(it.kwhPer100km) }
-    val trendColor = AccentBlue
-
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        val axisPaint = AndroidPaint().apply {
-            color = labelColor
+    val trendColor = colors.accentBlue
+    val gridColor = colors.chartGrid
+    val axisPaint = remember(colors, density) {
+        AndroidPaint().apply {
+            color = colors.textMuted.toArgb()
             textSize = 11f * density
             isAntiAlias = true
             typeface = android.graphics.Typeface.MONOSPACE
         }
+    }
+
+    Canvas(modifier = Modifier.fillMaxSize()) {
         val leftPad = 40f * density
         val bottomPad = 22f * density
         val topPad = 6f * density
@@ -193,7 +181,7 @@ private fun ScatterChart(stats: TripTemperatureStats) {
         var kwh = yRange.min
         while (kwh <= yRange.max + 0.001) {
             val y = yOf(kwh)
-            drawLine(ChartGrid, Offset(leftPad, y), Offset(size.width, y), strokeWidth = 1f)
+            drawLine(gridColor, Offset(leftPad, y), Offset(size.width, y), strokeWidth = 1f)
             axisPaint.textAlign = AndroidPaint.Align.RIGHT
             drawContext.canvas.nativeCanvas.drawText(
                 "%.0f".format(kwh), leftPad - 6f * density, y + 4f * density, axisPaint
@@ -235,6 +223,7 @@ private fun ScatterChart(stats: TripTemperatureStats) {
 
 @Composable
 private fun StatsCard(stats: TripTemperatureStats) {
+    val colors = BydTheme.colors
     TechCard(stringResource(R.string.trips_temp_card_stats)) {
         TechRow(stringResource(R.string.trips_temp_count), "${stats.tripsWithTemp}")
         MedianRow(R.string.trips_temp_median_cold, stats.medianCold)
@@ -243,12 +232,12 @@ private fun StatsCard(stats: TripTemperatureStats) {
         TechRow(
             stringResource(R.string.trips_temp_winter_diff),
             stats.winterHigherPercent?.let { stringResource(R.string.trips_temp_percent, signed(it)) } ?: DASH,
-            valueColor = if (stats.winterHigherPercent != null) AccentGreen else TextPrimary,
+            valueColor = if (stats.winterHigherPercent != null) colors.accentGreen else colors.textPrimary,
         )
         Box(modifier = Modifier.padding(top = 10.dp)) {
             SectionHeader(stringResource(R.string.trips_temp_verdict_header))
         }
-        Text(verdictText(stats), color = TextSecondary, fontSize = 12.sp)
+        Text(verdictText(stats), color = colors.textSecondary, fontSize = 12.sp)
     }
 }
 
@@ -257,7 +246,7 @@ private fun MedianRow(labelRes: Int, median: Double?) {
     TechRow(
         stringResource(labelRes),
         median?.let { stringResource(R.string.trips_temp_kwh_per_100, it) } ?: DASH,
-        valueColor = median?.let { consumptionColor(it) } ?: TextPrimary,
+        valueColor = median?.let { consumptionColor(it) } ?: BydTheme.colors.textPrimary,
     )
 }
 

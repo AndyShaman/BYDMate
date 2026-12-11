@@ -33,9 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.CardSurfaceElevated
+import com.bydmate.app.ui.theme.BydTheme
 
 /** Buttons in the single bottom row. */
 private const val BUTTON_COUNT = 4
@@ -176,6 +174,7 @@ private fun ButtonCell(
     staggerIndex: Int,
     onClick: (Int) -> Unit,
 ) {
+    val colors = BydTheme.colors
     // progress: 0 = hidden behind panel edge, 1 = fully visible in position.
     val progress by animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
@@ -191,8 +190,8 @@ private fun ButtonCell(
             .size(WidgetButtonLayout.BUTTON_DP.dp)
             .offset(y = -dy)
             .alpha(progress)
-            .background(CardSurfaceElevated, RoundedCornerShape(12.dp))
-            .border(1.5.dp, CardBorder, RoundedCornerShape(12.dp))
+            .background(colors.cardSurfaceElevated, RoundedCornerShape(12.dp))
+            .border(1.5.dp, colors.cardBorder, RoundedCornerShape(12.dp))
             .clickable(enabled = expanded) { onClick(number) },
         contentAlignment = Alignment.Center,
     ) {
@@ -201,13 +200,13 @@ private fun ButtonCell(
             Icon(
                 imageVector = icon.vector,
                 contentDescription = stringResource(icon.labelRes),
-                tint = AccentGreen,
+                tint = colors.accentGreen,
                 modifier = Modifier.size(ICON_DP.dp),
             )
         } else {
             Text(
                 text = number.toString(),
-                color = AccentGreen,
+                color = colors.accentGreen,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,

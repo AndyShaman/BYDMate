@@ -7,6 +7,9 @@ import com.bydmate.app.data.vehicle.BatchReadItem
 import com.bydmate.app.data.vehicle.HelperClient
 import com.bydmate.app.util.readSystemProperty
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -25,24 +28,28 @@ object CarAutoType {
     private val UNKNOWN = setOf(0, 255, 65535)
 
     private val lock = Mutex()
+    private val _detected = MutableStateFlow<Int?>(null)
+    val detected: StateFlow<Int?> = _detected.asStateFlow()
+
     @Volatile private var known: Int? = null
     @Volatile private var source: String = "none"
 
     /** A model code, or null for a failed read, a sentinel, 0, 255, 65535 or a negative value. */
     fun parse(raw: Int?): Int? = raw?.let { SentinelDecoder.decodeInt(it) }?.takeIf { it > 0 && it !in UNKNOWN }
 
+    /**
+     * Seeds [detected] from a persisted cache before the hardware read completes.
+     * Leaves [known] untouched so [read] still queries the vehicle once per process.
+     */
+    fun seedFromCache(cached: Int?) {
+        val valid = parse(cached) ?: return
+        _detected.compareAndSet(null, valid)
+    }
+
     /** The cached code, else one read (fid, then the property), logged as `car_autotype=… source=…`. */
-    @Suppress("TooGenericExceptionCaught") // a failed read is an unknown model, never a crash
     suspend fun read(helper: HelperClient): Int? = lock.withLock {
         known?.let { return it }
-        val fidReply = try {
-            helper.readBatch(listOf(BatchReadItem(TX_GET_INT, DEV, FID)))?.firstOrNull()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "fid read failed ${e.javaClass.simpleName}")
-            null
-        }
+        val fidReply = readFid(helper)
         val fid = fidReply?.takeIf { it.first == 0 }?.let { parse(it.second) }
         val prop = if (fid == null) readSystemProperty(PROP) else null
         val fromProp = parse(prop?.trim()?.toIntOrNull())
@@ -58,7 +65,18 @@ object CarAutoType {
                 "prop=${prop ?: "-"}",
         )
         known = value
+        value?.let { _detected.value = it }
         value
+    }
+
+    @Suppress("TooGenericExceptionCaught") // a failed read is an unknown model, never a crash
+    private suspend fun readFid(helper: HelperClient): Pair<Int, Int>? = try {
+        helper.readBatch(listOf(BatchReadItem(TX_GET_INT, DEV, FID)))?.firstOrNull()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "fid read failed ${e.javaClass.simpleName}")
+        null
     }
 
     /** The dump line; reads once when nothing is cached yet. */

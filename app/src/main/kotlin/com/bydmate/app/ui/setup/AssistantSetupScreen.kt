@@ -24,11 +24,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -55,18 +53,12 @@ import com.bydmate.app.agent.LlmConnectionResolver
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.keypage.KeySlot
+import com.bydmate.app.ui.components.BydCloseButton
 import com.bydmate.app.ui.components.QrCode
 import com.bydmate.app.ui.settings.SettingsUiState
 import com.bydmate.app.ui.settings.SettingsViewModel
 import com.bydmate.app.ui.settings.splitKeyOccupiedReason
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.CardSurface
-import com.bydmate.app.ui.theme.NavyDark
-import com.bydmate.app.ui.theme.NavyMid
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.ui.theme.BydTheme
 import com.bydmate.app.voice.VoiceLanguage
 import com.bydmate.app.voice.online.TtsRouter
 
@@ -88,6 +80,7 @@ fun AssistantSetupScreen(
     val state by setupVm.state.collectAsStateWithLifecycle()
     val settings by settingsVm.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val colors = BydTheme.colors
 
     LaunchedEffect(setupVm, settingsVm) {
         setupVm.attach(settingsVm)
@@ -120,14 +113,14 @@ fun AssistantSetupScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(CardSurface),
+            .background(colors.cardSurface),
     ) {
         WizardHeader(
             stepNumber = currentIdx + 1,
             stepCount = state.steps.size,
             onClose = { closeWizard("close") },
         )
-        HorizontalDivider(color = CardBorder, thickness = 1.dp)
+        HorizontalDivider(color = colors.cardBorder, thickness = 1.dp)
 
         Row(
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -137,7 +130,7 @@ fun AssistantSetupScreen(
                 currentIndex = currentIdx,
                 modifier = Modifier.width(260.dp).fillMaxHeight(),
             )
-            VerticalDivider(color = CardBorder, thickness = 1.dp)
+            VerticalDivider(color = colors.cardBorder, thickness = 1.dp)
 
             Column(
                 modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -159,14 +152,14 @@ fun AssistantSetupScreen(
                 ) {
                     Text(
                         text = question,
-                        color = TextPrimary,
+                        color = colors.textPrimary,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
                         lineHeight = 28.sp,
                     )
                     Text(
                         text = hint,
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                         fontSize = 15.sp,
                         lineHeight = 21.sp,
                         modifier = Modifier.padding(top = 6.dp, bottom = 14.dp),
@@ -251,7 +244,7 @@ fun AssistantSetupScreen(
                     }
                 }
 
-                HorizontalDivider(color = CardBorder, thickness = 1.dp)
+                HorizontalDivider(color = colors.cardBorder, thickness = 1.dp)
                 WizardFooter(
                     showBack = !isFirst,
                     showSkip = state.step == SetupStep.KEY && !state.isOnlineOnlyLanguage,
@@ -286,6 +279,7 @@ private fun WizardHeader(
     stepCount: Int,
     onClose: () -> Unit,
 ) {
+    val colors = BydTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -294,20 +288,13 @@ private fun WizardHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        IconButton(
+        BydCloseButton(
             onClick = onClose,
-            modifier = Modifier.size(48.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Close,
-                contentDescription = stringResource(R.string.setup_close_cd),
-                tint = TextSecondary,
-                modifier = Modifier.size(24.dp),
-            )
-        }
+            contentDescription = stringResource(R.string.setup_close_cd),
+        )
         Text(
             text = stringResource(R.string.setup_title),
-            color = TextPrimary,
+            color = colors.textPrimary,
             fontSize = 18.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -316,7 +303,7 @@ private fun WizardHeader(
         )
         Text(
             text = stringResource(R.string.setup_step_counter, stepNumber, stepCount),
-            color = TextMuted,
+            color = colors.textMuted,
             fontSize = 14.sp,
             maxLines = 1,
         )
@@ -329,6 +316,7 @@ private fun WizardStepRail(
     currentIndex: Int,
     modifier: Modifier = Modifier,
 ) {
+    val colors = BydTheme.colors
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
@@ -338,11 +326,11 @@ private fun WizardStepRail(
         steps.forEachIndexed { idx, step ->
             val done = idx < currentIndex
             val active = idx == currentIndex
-            val rowBg = if (active) AccentGreen.copy(alpha = 0.13f) else Color.Transparent
+            val rowBg = if (active) colors.accentGreenBg else Color.Transparent
             val labelColor = when {
-                active -> AccentGreen
-                done -> TextSecondary
-                else -> TextMuted
+                active -> colors.accentGreen
+                done -> colors.textSecondary
+                else -> colors.textMuted
             }
             Row(
                 modifier = Modifier
@@ -359,10 +347,10 @@ private fun WizardStepRail(
                     modifier = Modifier
                         .size(28.dp)
                         .clip(CircleShape)
-                        .background(if (done) AccentGreen else Color.Transparent)
+                        .background(if (done) colors.accentGreen else Color.Transparent)
                         .border(
                             width = 1.5.dp,
-                            color = if (done || active) AccentGreen else TextMuted,
+                            color = if (done || active) colors.accentGreen else colors.textMuted,
                             shape = CircleShape,
                         ),
                 ) {
@@ -370,13 +358,13 @@ private fun WizardStepRail(
                         Icon(
                             imageVector = Icons.Outlined.Check,
                             contentDescription = null,
-                            tint = NavyDark,
+                            tint = colors.onAccent,
                             modifier = Modifier.size(16.dp),
                         )
                     } else {
                         Text(
                             text = "${idx + 1}",
-                            color = if (active) AccentGreen else TextMuted,
+                            color = if (active) colors.accentGreen else colors.textMuted,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -472,6 +460,7 @@ private fun ConnectionStepContent(
     onlineOnly: Boolean,
     onChoose: (String) -> Unit,
 ) {
+    val colors = BydTheme.colors
     var showGetKeyQr by remember { mutableStateOf(false) }
     val getKeyUrl = when (selected) {
         LlmConnectionResolver.ID_OPENROUTER -> OPENROUTER_KEYS_URL
@@ -534,12 +523,12 @@ private fun ConnectionStepContent(
                 Icon(
                     imageVector = Icons.Outlined.QrCode2,
                     contentDescription = null,
-                    tint = AccentGreen,
+                    tint = colors.accentGreen,
                     modifier = Modifier.size(24.dp),
                 )
                 Text(
                     text = stringResource(R.string.setup_conn_no_key_prompt),
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
                 )
@@ -548,8 +537,8 @@ private fun ConnectionStepContent(
             if (showGetKeyQr) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = NavyMid,
-                    border = BorderStroke(1.dp, CardBorder),
+                    color = colors.navyMid,
+                    border = BorderStroke(1.dp, colors.cardBorder),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -567,13 +556,13 @@ private fun ConnectionStepContent(
                         ) {
                             Text(
                                 text = stringResource(R.string.setup_conn_no_key_qr_hint),
-                                color = TextPrimary,
+                                color = colors.textPrimary,
                                 fontSize = 16.sp,
                                 lineHeight = 22.sp,
                             )
                             Text(
                                 text = getKeyUrl,
-                                color = TextMuted,
+                                color = colors.textMuted,
                                 fontSize = 13.sp,
                             )
                         }

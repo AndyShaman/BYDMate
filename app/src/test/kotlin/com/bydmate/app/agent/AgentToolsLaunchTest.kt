@@ -142,16 +142,17 @@ class AgentToolsLaunchTest {
         assertEquals("x", out.getString("error"))
     }
 
-    @Test fun schemas_contain_go_back_and_create_automation_lists_it() = runTest {
+    @Test fun schemas_contain_headunit_back_and_automation_guide_lists_go_back() = runTest {
         coEvery { ruleDao.getEnabled() } returns emptyList()
         coEvery { settingsRepository.getString(SettingsRepository.KEY_EXA_API_KEY, "") } returns ""
-        val schemas = tools().schemas()
+        val t = tools()
+        val schemas = t.schemas()
         val functions = (0 until schemas.length()).map { schemas.getJSONObject(it).getJSONObject("function") }
-        assertTrue("go_back" in functions.map { it.getString("name") })
-        val kinds = functions.first { it.getString("name") == "create_automation" }
-            .getJSONObject("parameters").getJSONObject("properties").getJSONObject("actions")
-            .getJSONObject("items").getJSONObject("properties").getJSONObject("kind").getJSONArray("enum")
-        assertTrue("go_back" in (0 until kinds.length()).map { kinds.getString(it) })
+        val headunitActions = functions.first { it.getString("name") == "headunit_control" }
+            .getJSONObject("parameters").getJSONObject("properties").getJSONObject("action").getJSONArray("enum")
+        assertTrue("back" in (0 until headunitActions.length()).map { headunitActions.getString(it) })
+        val guide = t.execute(AgentToolCall("1", "get_automation_builder_guide", "{}"))
+        assertTrue(guide.contains("go_back"))
     }
 
     // end_conversation only reports ok: the voice session closes itself.

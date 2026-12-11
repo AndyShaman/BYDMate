@@ -13,6 +13,9 @@ import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.navdata.NavGuidanceHub
 import com.bydmate.app.navdata.NavPackages
 import com.bydmate.app.navdata.UnknownManeuverGate
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.ConcurrentHashMap
 
 /** Listener with two narrow jobs: (1) its mere enabled existence lets
@@ -36,11 +39,18 @@ class MediaSessionListenerService : NotificationListenerService() {
             msm.getActiveSessions(component)
         }.getOrElse { emptyList() }
 
+        private val _connected = MutableStateFlow(false)
+
+        /** Reactive connection state observed by settings status UI. */
+        val connected: StateFlow<Boolean> = _connected.asStateFlow()
+
         /** Bound and connected right now, process-wide (#325): approval alone does not mean the
          *  framework bound us. Same signal as SteeringWheelKeyService.isConnected. */
-        @Volatile
-        var isConnected: Boolean = false
-            private set
+        var isConnected: Boolean
+            get() = _connected.value
+            internal set(value) {
+                _connected.value = value
+            }
 
         /** Donor media filter: session token, transport category, or MediaStyle
          *  template. Alice music playing inside Navigator posts these - guidance

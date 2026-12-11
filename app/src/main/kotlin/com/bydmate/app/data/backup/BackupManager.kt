@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.os.Environment
 import android.util.Log
 import com.bydmate.app.R
+import com.bydmate.app.agent.DayMemory
 import com.bydmate.app.camera.BlindSpotPreferences
 import com.bydmate.app.cluster.ClusterFrameUi7
 import com.bydmate.app.cluster.ClusterJournal
@@ -132,6 +133,7 @@ class BackupManager(
             AdbRestorePreferencesImpl.PREFS_NAME to setOf(
                 AdbRestorePreferencesImpl.KEY_LAST_WRITE_NETWORK,
                 AdbRestorePreferencesImpl.KEY_LAST_WRITE_AT,
+                AdbRestorePreferencesImpl.KEY_LAST_WRITE_BOOT_COUNT,
             ),
             // service_start session of this head unit's boot (#177): another car's boot id and
             // heartbeat would decide whether the first start here fires.
@@ -144,8 +146,14 @@ class BackupManager(
             ),
             // Media volume saved while the voice agent speaks: another car would get it raised
             // back to the source device's level.
-            // Same for the firmware voice duck marker and its last status (#353).
-            "voice" to setOf(AudioCapture.KEY_PRE_DUCK_VOLUME, AutoVoiceDuck.KEY_MARKER, AutoVoiceDuck.KEY_LAST),
+            // Same for the firmware voice duck marker, its last status (#353), and today's
+            // ephemeral day-memory exchanges.
+            "voice" to setOf(
+                AudioCapture.KEY_PRE_DUCK_VOLUME,
+                AutoVoiceDuck.KEY_MARKER,
+                AutoVoiceDuck.KEY_LAST,
+                DayMemory.KEY_EXCHANGES,
+            ),
         )
 
         internal fun isExcluded(patterns: Set<String>, key: String): Boolean =

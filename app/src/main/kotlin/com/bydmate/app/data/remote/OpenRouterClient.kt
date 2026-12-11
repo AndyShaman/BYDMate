@@ -1,14 +1,19 @@
 package com.bydmate.app.data.remote
 
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import okio.BufferedSource
 import org.json.JSONArray
 import org.json.JSONObject
@@ -16,6 +21,8 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /** HTTP-level failure from an OpenAI-compatible endpoint; [code] lets callers tell auth/limit/server errors apart. */
 class LlmHttpException(val code: Int) : IOException("LLM HTTP $code")
@@ -141,6 +148,7 @@ class OpenRouterClient @Inject constructor(
      * endpoint). Returns choices[0].message (content and/or tool_calls). Failures surface
      * as Result.failure — unlike [chat], the agent needs to voice the error.
      */
+    @Suppress("TooGenericExceptionCaught")
     suspend fun chatRaw(
         baseUrl: String,
         apiKey: String,
@@ -149,16 +157,43 @@ class OpenRouterClient @Inject constructor(
         tools: JSONArray?,
         extras: JSONObject? = null,
     ): Result<JSONObject> = withContext(Dispatchers.IO) {
-        runCatching {
+        val request = try {
             val payload = buildPayload(modelId, messages, tools, stream = false, extras = extras)
-            val request = buildRequest(baseUrl, apiKey, payload)
-            httpClient.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) throw LlmHttpException(resp.code)
-                val bodyStr = resp.body?.string().takeUnless { it.isNullOrBlank() }
-                    ?: throw IOException("LLM: empty body")
-                val choice = JSONObject(bodyStr).getJSONArray("choices").getJSONObject(0)
-                choice.getJSONObject("message").withFinishReason(choice)
+            buildRequest(baseUrl, apiKey, payload)
+        } catch (e: Exception) {
+            return@withContext Result.failure(e)
+        }
+        val call = httpClient.newCall(request)
+        try {
+            val message = suspendCancellableCoroutine<JSONObject> { cont ->
+                cont.invokeOnCancellation { call.cancel() }
+                call.enqueue(object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        if (cont.isActive) cont.resumeWithException(e)
+                    }
+
+                    override fun onResponse(call: Call, response: Response) {
+                        val parsed = try {
+                            response.use { resp ->
+                                if (!resp.isSuccessful) throw LlmHttpException(resp.code)
+                                val bodyStr = resp.body?.string().takeUnless { it.isNullOrBlank() }
+                                    ?: throw IOException("LLM: empty body")
+                                val choice = JSONObject(bodyStr).getJSONArray("choices").getJSONObject(0)
+                                choice.getJSONObject("message").withFinishReason(choice)
+                            }
+                        } catch (e: Exception) {
+                            if (cont.isActive) cont.resumeWithException(e)
+                            return
+                        }
+                        if (cont.isActive) cont.resume(parsed)
+                    }
+                })
             }
+            Result.success(message)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 

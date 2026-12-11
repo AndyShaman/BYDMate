@@ -103,7 +103,7 @@ class LlmAgentBackend @Inject constructor(
     }
 
     private fun interrupted(result: Result<AgentReply>): Result<AgentReply> =
-        Result.failure(LlmError("Ответ оборвался, попробуй ещё раз", result.exceptionOrNull()))
+        Result.failure(LlmError(ERR_INTERRUPTED, result.exceptionOrNull()))
 
     private suspend fun call(
         conn: LlmConnection,
@@ -143,17 +143,28 @@ class LlmAgentBackend @Inject constructor(
 
     // Not an HTTP error (network, malformed body) maps to code 0 and lands in the generic text.
     private fun userMessage(e: Throwable?): String = when ((e as? LlmHttpException)?.code ?: 0) {
-        401, 403 -> "Ключ подключения не подходит, проверь настройки"
-        429 -> "Лимит запросов исчерпан, попробуй позже"
-        in 500..Int.MAX_VALUE -> "Сервер модели недоступен, попробуй позже"
-        402 -> "У провайдера модели закончились средства: пополни баланс или лимит ключа"
-        404 -> "Провайдер не нашёл модель или она не работает с инструментами, выбери другую в настройках"
-        400 -> "Провайдер отклонил запрос: проверь название модели в настройках или выбери другую"
-        else -> "Нет связи с сервером, скажи простую команду"
+        401, 403 -> ERR_BAD_KEY
+        429 -> ERR_RATE_LIMIT
+        in 500..Int.MAX_VALUE -> ERR_SERVER_UNAVAILABLE
+        402 -> ERR_NO_FUNDS
+        404 -> ERR_MODEL_NOT_FOUND
+        400 -> ERR_BAD_REQUEST
+        else -> ERR_NO_CONNECTION
     }
 
     companion object {
         private const val TAG = "LlmAgentBackend"
+
+        internal const val ERR_BAD_KEY = "Ключ подключения не подходит, проверь настройки"
+        internal const val ERR_RATE_LIMIT = "Лимит запросов исчерпан, попробуй позже"
+        internal const val ERR_SERVER_UNAVAILABLE = "Сервер модели недоступен, попробуй позже"
+        internal const val ERR_NO_FUNDS = "У провайдера модели закончились средства: пополни баланс или лимит ключа"
+        internal const val ERR_MODEL_NOT_FOUND =
+            "Провайдер не нашёл модель или она не работает с инструментами, выбери другую в настройках"
+        internal const val ERR_BAD_REQUEST =
+            "Провайдер отклонил запрос: проверь название модели в настройках или выбери другую"
+        internal const val ERR_NO_CONNECTION = AgentOrchestrator.NO_CONNECTION_TEXT
+        internal const val ERR_INTERRUPTED = "Ответ оборвался, попробуй ещё раз"
         /** A retry only pays off while the turn is still young; past this the network is the
          *  problem, not the request. */
         internal const val RETRY_BUDGET_MS = 10_000L

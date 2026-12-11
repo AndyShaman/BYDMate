@@ -9,6 +9,18 @@ import kotlinx.coroutines.flow.callbackFlow
 /** What the left-third tap should do when zoning is enabled. */
 enum class LeftTapMode { APP, SPLIT }
 
+/** How the floating widget decides which foreground apps to stay visible over. */
+enum class WidgetVisibilityMode(val key: String) {
+    ALL("all"),
+    BLACKLIST("blacklist"),
+    WHITELIST("whitelist"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): WidgetVisibilityMode? = entries.firstOrNull { it.key == key }
+    }
+}
+
 /**
  * Thin wrapper around the "bydmate_widget" SharedPreferences file.
  * Keeps the keys in one place and exposes a Flow so Settings UI can react
@@ -274,6 +286,70 @@ class WidgetPreferences(private val prefs: SharedPreferences) {
         awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
+    /**
+     * Three-mode visibility policy with lazy migration from legacy [KEY_HOME_ONLY] and
+     * [KEY_HIDE_IN_APPS]: explicit [KEY_VISIBILITY_MODE] wins; otherwise home-only maps to
+     * [WidgetVisibilityMode.WHITELIST] and a non-empty hide list maps to
+     * [WidgetVisibilityMode.BLACKLIST].
+     */
+    fun getVisibilityMode(): WidgetVisibilityMode = when {
+        prefs.contains(KEY_VISIBILITY_MODE) ->
+            WidgetVisibilityMode.fromKey(prefs.getString(KEY_VISIBILITY_MODE, null))
+                ?: WidgetVisibilityMode.ALL
+        isHomeOnly() -> WidgetVisibilityMode.WHITELIST
+        getHideInApps().isNotEmpty() -> WidgetVisibilityMode.BLACKLIST
+        else -> WidgetVisibilityMode.ALL
+    }
+
+    fun setVisibilityMode(mode: WidgetVisibilityMode) {
+        prefs.edit().putString(KEY_VISIBILITY_MODE, mode.key).apply()
+    }
+
+    fun visibilityModeFlow(): Flow<WidgetVisibilityMode> = callbackFlow {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changedKey ->
+            if (changedKey in VISIBILITY_MODE_KEYS) trySend(getVisibilityMode())
+        }
+        trySend(getVisibilityMode())
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    /**
+     * Packages the widget shows itself over when [WidgetVisibilityMode.WHITELIST] is active.
+     * Copied defensively on read and write so callers cannot mutate SharedPreferences' live Set.
+     */
+    fun getShowInApps(): Set<String> =
+        prefs.getStringSet(KEY_SHOW_IN_APPS, null)?.toSet() ?: emptySet()
+
+    fun setShowInApps(packages: Set<String>) {
+        prefs.edit().putStringSet(KEY_SHOW_IN_APPS, packages.toSet()).apply()
+    }
+
+    fun showInAppsFlow(): Flow<Set<String>> = callbackFlow {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changedKey ->
+            if (changedKey == KEY_SHOW_IN_APPS) trySend(getShowInApps())
+        }
+        trySend(getShowInApps())
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    /** Whether [WidgetVisibilityMode.WHITELIST] also keeps the widget visible on the home launcher. */
+    fun isWhitelistHome(): Boolean = prefs.getBoolean(KEY_WHITELIST_HOME, true)
+
+    fun setWhitelistHome(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_WHITELIST_HOME, enabled).apply()
+    }
+
+    fun whitelistHomeFlow(): Flow<Boolean> = callbackFlow {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changedKey ->
+            if (changedKey == KEY_WHITELIST_HOME) trySend(isWhitelistHome())
+        }
+        trySend(isWhitelistHome())
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
     private fun migrateLegacyLeftTapKey() {
         if (!prefs.contains(LEGACY_KEY_LEFT_TAP_NAVIGATOR)) return
         val editor = prefs.edit().remove(LEGACY_KEY_LEFT_TAP_NAVIGATOR)
@@ -306,6 +382,10 @@ class WidgetPreferences(private val prefs: SharedPreferences) {
         const val KEY_HIDE_ON_YOUTUBE = "widget_hide_on_youtube"
         const val KEY_HIDE_IN_APPS = "widget_hide_in_apps"
         const val KEY_HOME_ONLY = "widget_home_only"
+        const val KEY_VISIBILITY_MODE = "widget_visibility_mode"
+        const val KEY_SHOW_IN_APPS = "widget_show_in_apps"
+        const val KEY_WHITELIST_HOME = "widget_whitelist_home"
+        private val VISIBILITY_MODE_KEYS = setOf(KEY_VISIBILITY_MODE, KEY_HOME_ONLY, KEY_HIDE_IN_APPS)
         const val KEY_BUTTON_ICON_PREFIX = "widget_button_icon_"
         fun buttonIconKey(number: Int): String = "$KEY_BUTTON_ICON_PREFIX$number"
         const val DEFAULT_LEFT_TAP_APP_PKG = "ru.yandex.yandexnavi"

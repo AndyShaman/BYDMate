@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,14 +55,7 @@ import com.bydmate.app.R
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.ui.components.bydSwitchColors
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.AccentOrange
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.CardSurfaceElevated
-import com.bydmate.app.ui.theme.NavyDark
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.ui.theme.BydTheme
 
 /** Button styles for [SettingActionRow]. */
 enum class SettingButtonStyle { Primary, Secondary, Warning }
@@ -75,11 +69,12 @@ private fun RowLabel(
     modifier: Modifier = Modifier,
     onHelp: (() -> Unit)? = null,
 ) {
+    val colors = BydTheme.colors
     Column(modifier = modifier.padding(end = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = title,
-                color = if (enabled) TextPrimary else TextMuted,
+                color = if (enabled) colors.textPrimary else colors.textMuted,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
             )
@@ -89,7 +84,7 @@ private fun RowLabel(
         if (description != null) {
             Text(
                 text = description,
-                color = if (enabled) TextSecondary else TextMuted,
+                color = if (enabled) colors.textSecondary else colors.textMuted,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
                 modifier = Modifier.padding(top = 2.dp),
@@ -159,6 +154,7 @@ fun SettingSliderRow(
     enabled: Boolean = true,
     onValueChangeFinished: (() -> Unit)? = null,
 ) {
+    val colors = BydTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -175,19 +171,19 @@ fun SettingSliderRow(
             enabled = enabled,
             onValueChangeFinished = onValueChangeFinished,
             colors = SliderDefaults.colors(
-                thumbColor = AccentGreen,
-                activeTrackColor = AccentGreen,
-                inactiveTrackColor = CardBorder,
+                thumbColor = colors.accentGreen,
+                activeTrackColor = colors.accentGreen,
+                inactiveTrackColor = colors.cardBorder,
             ),
             modifier = Modifier.width(280.dp),
         )
         Text(
             text = valueLabel,
-            color = if (enabled) AccentGreen else TextMuted,
+            color = if (enabled) colors.accentGreen else colors.textMuted,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.End,
-            modifier = Modifier.width(64.dp),
+            modifier = Modifier.widthIn(min = 64.dp),
         )
     }
 }
@@ -229,32 +225,36 @@ private fun SettingRowButton(
     style: SettingButtonStyle,
     enabled: Boolean,
 ) {
+    val colors = BydTheme.colors
     when (style) {
         SettingButtonStyle.Primary -> Button(
             onClick = onClick,
             enabled = enabled,
             shape = RoundedCornerShape(8.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = AccentGreen,
-                contentColor = NavyDark,
+                containerColor = colors.accentGreen,
+                contentColor = colors.onAccent,
             ),
+            modifier = Modifier.heightIn(min = 48.dp),
         ) { Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         SettingButtonStyle.Secondary -> Button(
             onClick = onClick,
             enabled = enabled,
             shape = RoundedCornerShape(8.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = CardSurfaceElevated,
-                contentColor = TextPrimary,
+                containerColor = colors.cardSurfaceElevated,
+                contentColor = colors.textPrimary,
             ),
-            border = BorderStroke(1.dp, CardBorder),
+            border = BorderStroke(1.dp, colors.cardBorder),
+            modifier = Modifier.heightIn(min = 48.dp),
         ) { Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         SettingButtonStyle.Warning -> OutlinedButton(
             onClick = onClick,
             enabled = enabled,
             shape = RoundedCornerShape(8.dp),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentOrange),
-            border = BorderStroke(1.dp, AccentOrange.copy(alpha = 0.45f)),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.accentOrange),
+            border = BorderStroke(1.dp, colors.accentOrange.copy(alpha = 0.45f)),
+            modifier = Modifier.heightIn(min = 48.dp),
         ) { Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
@@ -268,6 +268,7 @@ fun SettingValueRow(
     onClick: () -> Unit,
     enabled: Boolean = true,
 ) {
+    val colors = BydTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -279,13 +280,13 @@ fun SettingValueRow(
         RowLabel(title, description, enabled, Modifier.weight(1f))
         Text(
             text = value,
-            color = if (enabled) AccentGreen else TextMuted,
+            color = if (enabled) colors.accentGreen else colors.textMuted,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
         )
         Text(
             text = "›",
-            color = TextMuted,
+            color = colors.textMuted,
             fontSize = 18.sp,
             modifier = Modifier.padding(start = 8.dp),
         )
@@ -330,17 +331,22 @@ fun SettingChipRow(
 /** Small "?" badge that toggles an explanatory SettingHint below the row (BatteryHealthDialog idiom). */
 @Composable
 fun SettingHelpBadge(onClick: () -> Unit) {
+    val colors = BydTheme.colors
     val source = remember { MutableInteractionSource() }
-    // A vector icon sized in dp: the glyph never outgrows its circle at a larger text size.
-    Icon(
-        Icons.AutoMirrored.Outlined.HelpOutline,
-        contentDescription = stringResource(R.string.help_badge_content_description),
-        tint = TextMuted,
+    // A vector icon sized in dp inside a 48 dp touch target so it stays easy to tap while driving.
+    Box(
         modifier = Modifier
-            .padding(horizontal = 6.dp)
-            .size(20.dp)
+            .size(48.dp)
             .clickable(indication = null, interactionSource = source, onClick = onClick),
-    )
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.AutoMirrored.Outlined.HelpOutline,
+            contentDescription = stringResource(R.string.help_badge_content_description),
+            tint = colors.textMuted,
+            modifier = Modifier.size(20.dp),
+        )
+    }
 }
 
 /** Row with a green/orange status dot + optional button on the right. */
@@ -352,6 +358,7 @@ fun SettingStatusRow(
     buttonLabel: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
+    val colors = BydTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -362,7 +369,7 @@ fun SettingStatusRow(
         Box(
             modifier = Modifier
                 .size(8.dp)
-                .background(if (ok) AccentGreen else AccentOrange, CircleShape),
+                .background(if (ok) colors.accentGreen else colors.accentOrange, CircleShape),
         )
         Spacer(modifier = Modifier.width(10.dp))
         RowLabel(title, description, enabled = true, Modifier.weight(1f))
@@ -375,9 +382,10 @@ fun SettingStatusRow(
 /** Muted multi-line hint inside a card (replaces ad-hoc Text hints). */
 @Composable
 fun SettingHint(text: String) {
+    val colors = BydTheme.colors
     Text(
         text = text,
-        color = TextMuted,
+        color = colors.textMuted,
         fontSize = 12.sp,
         lineHeight = 16.sp,
         modifier = Modifier
@@ -389,15 +397,17 @@ fun SettingHint(text: String) {
 /** Thin divider between rows inside a settings card. */
 @Composable
 fun SettingDivider() {
-    HorizontalDivider(color = CardBorder.copy(alpha = 0.55f), thickness = 1.dp)
+    val colors = BydTheme.colors
+    HorizontalDivider(color = colors.cardBorder.copy(alpha = 0.55f), thickness = 1.dp)
 }
 
 /** Small uppercase caption that groups rows inside a card. */
 @Composable
 fun SettingSubhead(text: String) {
+    val colors = BydTheme.colors
     Text(
         text = text.uppercase(),
-        color = TextMuted,
+        color = colors.textMuted,
         fontSize = 12.sp,
         fontWeight = FontWeight.Medium,
         letterSpacing = 0.5.sp,
@@ -418,15 +428,17 @@ fun SettingCollapsibleCard(
     onCheckedChange: (Boolean) -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val colors = BydTheme.colors
     var expanded by remember { mutableStateOf(false) }
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 48.dp)
                 .clickable { expanded = !expanded }
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -435,14 +447,14 @@ fun SettingCollapsibleCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = title,
-                        color = TextPrimary,
+                        color = colors.textPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Icon(
                         imageVector = Icons.Filled.KeyboardArrowRight,
                         contentDescription = null,
-                        tint = TextMuted,
+                        tint = colors.textMuted,
                         modifier = Modifier
                             .padding(start = 2.dp)
                             .size(18.dp)
@@ -451,7 +463,7 @@ fun SettingCollapsibleCard(
                 }
                 Text(
                     text = subtitle,
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     modifier = Modifier.padding(top = 2.dp),
@@ -480,6 +492,7 @@ internal fun UnitChip(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val colors = BydTheme.colors
     FilterChip(
         selected = selected,
         onClick = onClick,
@@ -488,10 +501,10 @@ internal fun UnitChip(
         },
         shape = RoundedCornerShape(8.dp),
         colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = AccentGreen,
-            selectedLabelColor = Color.White,
-            containerColor = CardSurfaceElevated,
-            labelColor = TextSecondary
+            selectedContainerColor = colors.accentGreen,
+            selectedLabelColor = colors.onAccent,
+            containerColor = colors.cardSurfaceElevated,
+            labelColor = colors.textSecondary
         ),
         border = FilterChipDefaults.filterChipBorder(
             borderColor = Color.Transparent,

@@ -1,5 +1,7 @@
 package com.bydmate.app.agent
 
+import java.util.Locale
+
 /**
  * Readable command-id catalog for the vehicle_control agent tool. The LLM only
  * ever sees these ids and their Russian descriptions (in the tool schema and
@@ -186,9 +188,214 @@ object AgentCommandCatalog {
         return cmd.chinese(null)
     }
 
+    /** Resolve structured vehicle_control parameters (device, target, action, value) to the
+     *  internal Chinese command string, including rear seat heating, or null if invalid. */
+    fun resolveStructured(
+        device: String?,
+        target: String?,
+        action: String?,
+        value: Int?,
+    ): String? = StructuredVehicleCommandResolver.resolve(device, target, action, value)
+
     /** id — русское описание, one per line, for the vehicle_control tool description. */
     fun idsDoc(): String = ALL.joinToString("\n") { c ->
         if (c.value == null) "${c.id} — ${c.ru}"
         else "${c.id} — ${c.ru} (value=${c.value.first}..${c.value.last})"
+    }
+}
+
+private object StructuredVehicleCommandResolver {
+
+    private val DRIVE_MODES = setOf("eco", "normal", "sport", "snow", "sand", "mud", "mountain", "rock", "smart")
+    private val WINDOW_GROUPS = setOf("all", "front", "rear")
+    private val WINDOW_ACTIONS = setOf("open", "close", "half", "vent")
+    private val WINDOW_TARGETS = mapOf(
+        "all" to "all", "front" to "front", "rear" to "rear",
+        "driver" to "driver", "front_left" to "driver", "fl" to "driver",
+        "passenger" to "passenger", "front_right" to "passenger", "fr" to "passenger",
+        "rear_left" to "rear_left", "rl" to "rear_left",
+        "rear_right" to "rear_right", "rr" to "rear_right",
+    )
+    private val WIND_TARGETS = mapOf(
+        "face" to "ac_wind_face", "wind_face" to "ac_wind_face",
+        "face_feet" to "ac_wind_face_feet", "wind_face_feet" to "ac_wind_face_feet",
+        "feet" to "ac_wind_feet", "wind_feet" to "ac_wind_feet",
+        "feet_windshield" to "ac_wind_feet_windshield", "wind_feet_windshield" to "ac_wind_feet_windshield",
+        "windshield" to "ac_wind_windshield", "wind_windshield" to "ac_wind_windshield",
+    )
+    private val CLIMATE_ACTIONS = mapOf(
+        "on" to "ac_on", "off" to "ac_off",
+        "flow" to "ac_flow_on", "flow_on" to "ac_flow_on",
+        "auto" to "ac_auto_on", "auto_on" to "ac_auto_on",
+        "manual" to "ac_auto_off", "auto_off" to "ac_auto_off",
+        "recirc_inner" to "ac_recirc_inner", "inner" to "ac_recirc_inner",
+        "recirc_outer" to "ac_recirc_outer", "outer" to "ac_recirc_outer",
+        "defrost_front_on" to "defrost_front_on", "defrost_front_off" to "defrost_front_off",
+    )
+    private val CLIMATE_TOGGLE_TARGETS = mapOf(
+        "mirror" to ("mirror_heat_on" to "mirror_heat_off"),
+        "mirrors" to ("mirror_heat_on" to "mirror_heat_off"),
+        "mirror_heat" to ("mirror_heat_on" to "mirror_heat_off"),
+        "defrost_front" to ("defrost_front_on" to "defrost_front_off"),
+        "defrost" to ("defrost_front_on" to "defrost_front_off"),
+        "windshield" to ("defrost_front_on" to "defrost_front_off"),
+        "auto" to ("ac_auto_on" to "ac_auto_off"),
+        "flow" to ("ac_flow_on" to "ac_off"),
+    )
+    private val LIGHT_TARGETS = mapOf(
+        "ambient" to ("light_ambient_on" to "light_ambient_off"),
+        "drl" to ("light_drl_on" to "light_drl_off"),
+        "interior" to ("light_interior_on" to "light_interior_off"),
+        "hazard" to ("hazard_on" to "hazard_off"),
+        "rear_logo" to ("rear_logo_light_on" to "rear_logo_light_off"),
+    )
+    private val TOGGLE_DEVICES = mapOf(
+        "hud" to ("hud_on" to "hud_off"),
+        "battery_preheat" to ("battery_preheat_on" to "battery_preheat_off"),
+        "mirror" to ("mirror_heat_on" to "mirror_heat_off"),
+        "mirrors" to ("mirror_heat_on" to "mirror_heat_off"),
+    )
+    private val SIMPLE_ACTIONS: Map<String, Map<String, String>> = mapOf(
+        "sunroof" to mapOf(
+            "open" to "sunroof_open", "close" to "sunroof_close", "half" to "sunroof_half",
+            "stop" to "sunroof_stop", "vent" to "sunroof_updip", "updip" to "sunroof_updip",
+            "tilt" to "sunroof_updip", "comfort" to "sunroof_comfort",
+        ),
+        "sunshade" to mapOf(
+            "open" to "sunshade_open", "close" to "sunshade_close",
+            "half" to "sunshade_half", "stop" to "sunshade_stop",
+        ),
+        "locks" to mapOf(
+            "lock" to "doors_lock", "on" to "doors_lock", "close" to "doors_lock",
+            "unlock" to "doors_unlock", "off" to "doors_unlock", "open" to "doors_unlock",
+        ),
+        "spoiler" to mapOf(
+            "up" to "spoiler_up", "open" to "spoiler_up", "on" to "spoiler_up",
+            "down" to "spoiler_down", "close" to "spoiler_down", "off" to "spoiler_down",
+            "auto" to "spoiler_auto_on", "auto_on" to "spoiler_auto_on",
+        ),
+        "wiper" to mapOf(
+            "up" to "wiper_service_up", "service" to "wiper_service_up",
+            "service_up" to "wiper_service_up", "on" to "wiper_service_up",
+            "park" to "wiper_service_park", "down" to "wiper_service_park",
+            "service_park" to "wiper_service_park", "off" to "wiper_service_park",
+        ),
+    )
+    private val DEVICE_ALIASES = mapOf(
+        "windows" to "window", "lights" to "light", "lock" to "locks",
+        "doors" to "locks", "wipers" to "wiper",
+    )
+    private val TRUNK_ACTIONS = mapOf(
+        ("rear" to "open") to "trunk_open", ("rear" to "close") to "trunk_close",
+        ("front" to "open") to "front_trunk_open", ("front" to "close") to "front_trunk_close",
+    )
+    private val REAR_SEAT_PREFIXES = mapOf("rear_left" to "后左座椅加热", "rear_right" to "后右座椅加热")
+
+    private val RESOLVERS: Map<String, (String?, String?, Int?) -> String?> = mapOf(
+        "window" to { t, a, _ -> resolveWindow(t, a) },
+        "climate" to ::resolveClimate,
+        "seat" to ::resolveSeat,
+        "steering" to { _, a, v -> resolveSteering(a, v) },
+        "light" to { t, a, _ -> LIGHT_TARGETS[t]?.let { (onId, offId) -> resolveToggle(onId, offId, a) } },
+        "trunk" to { t, a, _ -> TRUNK_ACTIONS[(t ?: "rear") to a]?.let { AgentCommandCatalog.resolve(it, null) } },
+        "drive_mode" to { t, a, _ -> (a ?: t)?.takeIf { it in DRIVE_MODES }?.let { AgentCommandCatalog.resolve("drive_mode_$it", null) } },
+        "fridge" to { _, a, v -> resolveFridge(a, v) },
+    )
+
+    fun resolve(device: String?, target: String?, action: String?, value: Int?): String? {
+        val rawDevice = device?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: return null
+        val d = DEVICE_ALIASES[rawDevice] ?: rawDevice
+        val t = target?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+        val a = action?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+        SIMPLE_ACTIONS[d]?.let { table -> return table[a]?.let { AgentCommandCatalog.resolve(it, null) } }
+        TOGGLE_DEVICES[d]?.let { (onId, offId) -> return resolveToggle(onId, offId, a) }
+        return RESOLVERS[d]?.invoke(t, a, value)
+    }
+
+    private fun resolveToggle(onId: String, offId: String, action: String?): String? = when (action) {
+        "on" -> AgentCommandCatalog.resolve(onId, null)
+        "off" -> AgentCommandCatalog.resolve(offId, null)
+        else -> null
+    }
+
+    private fun resolveWindow(target: String?, action: String?): String? {
+        val t = WINDOW_TARGETS[target ?: "all"] ?: return null
+        val act = action?.takeIf { it in WINDOW_ACTIONS } ?: return null
+        val cmdId = if (t in WINDOW_GROUPS) "windows_${act}_$t" else "window_${t}_$act"
+        return AgentCommandCatalog.resolve(cmdId, null)
+    }
+
+    private fun resolveClimate(target: String?, action: String?, value: Int?): String? {
+        if (target != null && target != "ac" && target != "climate") {
+            return resolveClimateTarget(target, action, value)
+        }
+        CLIMATE_ACTIONS[action]?.let { return AgentCommandCatalog.resolve(it, null) }
+        WIND_TARGETS[action]?.let { return AgentCommandCatalog.resolve(it, null) }
+        return when (action) {
+            "set_temp", "temp" -> AgentCommandCatalog.resolve("ac_set_temp", value)
+            "fan", "fan_level" -> AgentCommandCatalog.resolve("ac_fan_level", value)
+            else -> null
+        }
+    }
+
+    private fun resolveClimateTarget(target: String, action: String?, value: Int?): String? {
+        CLIMATE_TOGGLE_TARGETS[target]?.let { (onId, offId) -> return resolveToggle(onId, offId, action) }
+        return when (target) {
+            "recirc", "recirculation" -> when (action) {
+                "inner", "on" -> AgentCommandCatalog.resolve("ac_recirc_inner", null)
+                "outer", "off" -> AgentCommandCatalog.resolve("ac_recirc_outer", null)
+                else -> null
+            }
+            "wind", "airflow" -> WIND_TARGETS[action]?.let { AgentCommandCatalog.resolve(it, null) }
+            "temp" -> AgentCommandCatalog.resolve("ac_set_temp", value)
+            "fan" -> AgentCommandCatalog.resolve("ac_fan_level", value)
+            else -> if (action in setOf(null, "on", "set")) WIND_TARGETS[target]?.let { AgentCommandCatalog.resolve(it, null) } else null
+        }
+    }
+
+    private fun resolveSeat(target: String?, action: String?, value: Int?): String? {
+        val seat = target ?: "driver"
+        REAR_SEAT_PREFIXES[seat]?.let { prefix -> return resolveRearSeat(prefix, action, value) }
+        if (seat != "driver" && seat != "passenger") return null
+        val kind = when (action) {
+            "heat" -> "heat"
+            "vent", "cool" -> "vent"
+            "heat_off" -> return AgentCommandCatalog.resolve("seat_heat_${seat}_off", null)
+            "vent_off", "cool_off" -> return AgentCommandCatalog.resolve("seat_vent_${seat}_off", null)
+            else -> return null
+        }
+        return when (val level = value ?: 1) {
+            0 -> AgentCommandCatalog.resolve("seat_${kind}_${seat}_off", null)
+            in 1..5 -> AgentCommandCatalog.resolve("seat_${kind}_${seat}_$level", null)
+            else -> null
+        }
+    }
+
+    private fun resolveRearSeat(prefix: String, action: String?, value: Int?): String? = when (action) {
+        "off", "heat_off" -> "${prefix}关闭"
+        "heat", "on" -> when (val level = value ?: 1) {
+            0 -> "${prefix}关闭"
+            in 1..3 -> "${prefix}${level}档"
+            else -> null
+        }
+        else -> null
+    }
+
+    private fun resolveSteering(action: String?, value: Int?): String? = when (action) {
+        "off", "heat_off" -> AgentCommandCatalog.resolve("steering_heat_off", null)
+        "heat", "on" -> when (value) {
+            null -> AgentCommandCatalog.resolve("steering_heat_on", null)
+            0 -> AgentCommandCatalog.resolve("steering_heat_off", null)
+            in 1..5 -> AgentCommandCatalog.resolve("steering_heat_level_$value", null)
+            else -> null
+        }
+        else -> null
+    }
+
+    private fun resolveFridge(action: String?, value: Int?): String? = when (action) {
+        "cool" -> AgentCommandCatalog.resolve("fridge_cool", value)
+        "heat" -> AgentCommandCatalog.resolve("fridge_heat", value)
+        "off" -> AgentCommandCatalog.resolve("fridge_off", null)
+        else -> null
     }
 }

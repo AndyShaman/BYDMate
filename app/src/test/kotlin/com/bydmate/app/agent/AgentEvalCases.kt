@@ -77,8 +77,8 @@ internal object AgentEvalCases {
         EvalCase("найди зарядку поблизости", EvalKind.ACT, "find_chargers", note = "charger search"),
         EvalCase("включи на ютубе подкаст про машины", EvalKind.ACT, "youtube", listOf("подкаст"),
             note = "media tool, query passed through"),
-        EvalCase("выведи навигатор на приборку", EvalKind.ACT, "set_cluster_projection",
-            note = "cluster projection, wave 3 made its result honest"),
+        EvalCase("выведи навигатор на приборку", EvalKind.ACT, "headunit_control", listOf("cluster_projection"),
+            note = "cluster projection, consolidated into headunit_control in v5.0"),
 
         // ── Don't act: words, doubts and take-backs ───────────────────────────────
         EvalCase("да ну что за пробки сегодня", EvalKind.NO_ACT,

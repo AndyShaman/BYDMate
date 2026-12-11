@@ -38,9 +38,10 @@ internal object KeyPageHtml {
                 .append(escapeHtml(reflectedModel))
                 .append("\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" required>")
         }
+        val inputType = if (slot == KeySlot.WEBHOOK_URL) "url" else "password"
         append("<label for=\"key\">").append(escapeHtml(texts.keyLabel)).append("</label>")
         append(
-            "<input id=\"key\" name=\"key\" type=\"password\" " +
+            "<input id=\"key\" name=\"key\" type=\"$inputType\" " +
                 "autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" required>"
         )
         append("<button type=\"submit\">").append(escapeHtml(texts.submitButton)).append("</button>")

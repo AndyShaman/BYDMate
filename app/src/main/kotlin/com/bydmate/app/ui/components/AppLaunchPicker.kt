@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -33,12 +34,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bydmate.app.R
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.CardSurface
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.ui.theme.BydTheme
 
 data class InstalledApp(val packageName: String, val label: String)
 
@@ -57,6 +53,7 @@ fun AppLaunchPickerDialog(
     onMinimizeChanged: ((Boolean) -> Unit)? = null,
     excludedPackages: Set<String> = emptySet(),
 ) {
+    val colors = BydTheme.colors
     val context = LocalContext.current
     val apps = remember { queryLaunchableApps(context) }
     var search by remember { mutableStateOf("") }
@@ -70,19 +67,19 @@ fun AppLaunchPickerDialog(
     }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = TextPrimary,
-        unfocusedTextColor = TextPrimary,
-        focusedBorderColor = AccentGreen,
-        unfocusedBorderColor = CardBorder,
-        focusedLabelColor = AccentGreen,
-        unfocusedLabelColor = TextSecondary,
-        cursorColor = AccentGreen,
+        focusedTextColor = colors.textPrimary,
+        unfocusedTextColor = colors.textPrimary,
+        focusedBorderColor = colors.accentGreen,
+        unfocusedBorderColor = colors.cardBorder,
+        focusedLabelColor = colors.accentGreen,
+        unfocusedLabelColor = colors.textSecondary,
+        cursorColor = colors.accentGreen,
     )
 
     AppAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CardSurface,
-        title = { Text(stringResource(R.string.applauncher_title), color = TextPrimary, fontSize = 16.sp) },
+        containerColor = colors.cardSurface,
+        title = { Text(stringResource(R.string.applauncher_title), color = colors.textPrimary, fontSize = 16.sp) },
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
@@ -98,6 +95,7 @@ fun AppLaunchPickerDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .clickable {
                                 minimize = !minimize
                                 onMinimizeChanged?.invoke(minimize)
@@ -112,12 +110,12 @@ fun AppLaunchPickerDialog(
                                 onMinimizeChanged?.invoke(it)
                             },
                             colors = CheckboxDefaults.colors(
-                                checkedColor = AccentGreen,
-                                uncheckedColor = CardBorder,
-                                checkmarkColor = TextPrimary,
+                                checkedColor = colors.accentGreen,
+                                uncheckedColor = colors.cardBorder,
+                                checkmarkColor = colors.onAccent,
                             ),
                         )
-                        Text(stringResource(R.string.applauncher_minimize_label), fontSize = 13.sp, color = TextPrimary)
+                        Text(stringResource(R.string.applauncher_minimize_label), fontSize = 13.sp, color = colors.textPrimary)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -126,27 +124,28 @@ fun AppLaunchPickerDialog(
                         .fillMaxWidth()
                         .height(320.dp),
                 ) {
-                    items(filtered, key = { it.packageName }) { app ->
+                    items(filtered, key = { it.packageName }, contentType = { "app" }) { app ->
                         val selected = app.packageName == currentPackage
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                                 .clickable { onSelect(app.packageName, app.label) }
-                                .background(if (selected) AccentGreen.copy(alpha = 0.1f) else Color.Transparent)
+                                .background(if (selected) colors.accentGreenBg else Color.Transparent)
                                 .padding(horizontal = 8.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(app.label, fontSize = 14.sp, color = TextPrimary, maxLines = 1)
-                                Text(app.packageName, fontSize = 11.sp, color = TextMuted, maxLines = 1)
+                                Text(app.label, fontSize = 14.sp, color = colors.textPrimary, maxLines = 1)
+                                Text(app.packageName, fontSize = 11.sp, color = colors.textMuted, maxLines = 1)
                             }
                         }
                     }
                     if (filtered.isEmpty()) {
-                        item {
+                        item(key = "empty", contentType = "empty") {
                             Text(
                                 stringResource(R.string.applauncher_empty),
-                                color = TextMuted,
+                                color = colors.textMuted,
                                 fontSize = 13.sp,
                                 modifier = Modifier.padding(8.dp),
                             )
@@ -156,7 +155,9 @@ fun AppLaunchPickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.applauncher_close_button), color = TextSecondary) }
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.applauncher_close_button), color = colors.textSecondary)
+            }
         },
     )
 }
@@ -173,6 +174,7 @@ fun MultiAppPickerDialog(
     onDismiss: () -> Unit,
     onConfirm: (Set<String>) -> Unit,
 ) {
+    val colors = BydTheme.colors
     val context = LocalContext.current
     val apps = remember { queryLaunchableApps(context) }
     var search by remember { mutableStateOf("") }
@@ -185,19 +187,19 @@ fun MultiAppPickerDialog(
     }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = TextPrimary,
-        unfocusedTextColor = TextPrimary,
-        focusedBorderColor = AccentGreen,
-        unfocusedBorderColor = CardBorder,
-        focusedLabelColor = AccentGreen,
-        unfocusedLabelColor = TextSecondary,
-        cursorColor = AccentGreen,
+        focusedTextColor = colors.textPrimary,
+        unfocusedTextColor = colors.textPrimary,
+        focusedBorderColor = colors.accentGreen,
+        unfocusedBorderColor = colors.cardBorder,
+        focusedLabelColor = colors.accentGreen,
+        unfocusedLabelColor = colors.textSecondary,
+        cursorColor = colors.accentGreen,
     )
 
     AppAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CardSurface,
-        title = { Text(title, color = TextPrimary, fontSize = 16.sp) },
+        containerColor = colors.cardSurface,
+        title = { Text(title, color = colors.textPrimary, fontSize = 16.sp) },
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
@@ -215,11 +217,12 @@ fun MultiAppPickerDialog(
                         .fillMaxWidth()
                         .height(320.dp),
                 ) {
-                    items(filtered, key = { it.packageName }) { app ->
+                    items(filtered, key = { it.packageName }, contentType = { "app" }) { app ->
                         val checked = app.packageName in selection
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                                 .clickable {
                                     if (checked) selection.remove(app.packageName)
                                     else selection.add(app.packageName)
@@ -234,22 +237,22 @@ fun MultiAppPickerDialog(
                                     else selection.remove(app.packageName)
                                 },
                                 colors = CheckboxDefaults.colors(
-                                    checkedColor = AccentGreen,
-                                    uncheckedColor = CardBorder,
-                                    checkmarkColor = TextPrimary,
+                                    checkedColor = colors.accentGreen,
+                                    uncheckedColor = colors.cardBorder,
+                                    checkmarkColor = colors.onAccent,
                                 ),
                             )
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(app.label, fontSize = 14.sp, color = TextPrimary, maxLines = 1)
-                                Text(app.packageName, fontSize = 11.sp, color = TextMuted, maxLines = 1)
+                                Text(app.label, fontSize = 14.sp, color = colors.textPrimary, maxLines = 1)
+                                Text(app.packageName, fontSize = 11.sp, color = colors.textMuted, maxLines = 1)
                             }
                         }
                     }
                     if (filtered.isEmpty()) {
-                        item {
+                        item(key = "empty", contentType = "empty") {
                             Text(
                                 stringResource(R.string.applauncher_empty),
-                                color = TextMuted,
+                                color = colors.textMuted,
                                 fontSize = 13.sp,
                                 modifier = Modifier.padding(8.dp),
                             )
@@ -259,13 +262,13 @@ fun MultiAppPickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(selection.toSet()) }) {
-                Text(stringResource(R.string.settings_datasource_done), color = AccentGreen)
+            TextButton(onClick = { onConfirm(selection.toSet()) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.settings_datasource_done), color = colors.accentGreen)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.settings_cancel_button), color = TextSecondary)
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.settings_cancel_button), color = colors.textSecondary)
             }
         },
     )

@@ -27,14 +27,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bydmate.app.data.local.entity.TripPointEntity
-import com.bydmate.app.ui.components.consumptionColor
 import com.bydmate.app.R
-import com.bydmate.app.ui.theme.*
+import com.bydmate.app.ui.theme.BydTheme
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -175,11 +175,12 @@ internal fun ColumnScope.TripScrubPane(data: ScrubData, state: ScrubState, tileS
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ScrubValuesPanel(data: ScrubData, state: ScrubState, modifier: Modifier = Modifier) {
+    val colors = BydTheme.colors
     val shape = RoundedCornerShape(10.dp)
     FlowRow(
         modifier = modifier
-            .background(NavyDark.copy(alpha = 0.88f), shape)
-            .border(1.dp, CardBorder, shape)
+            .background(colors.navyDark.copy(alpha = 0.88f), shape)
+            .border(1.dp, colors.cardBorder, shape)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(18.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -195,6 +196,7 @@ private fun ScrubValuesPanel(data: ScrubData, state: ScrubState, modifier: Modif
 
 @Composable
 private fun CursorValues(data: ScrubData, i: Int) {
+    val colors = BydTheme.colors
     val p = data.points[i]
     val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
     val dash = "—"
@@ -218,7 +220,7 @@ private fun CursorValues(data: ScrubData, i: Int) {
             stringResource(R.string.trip_scrub_power),
             if (kw < 0) "−${-kw}" else kw.toString(),
             stringResource(R.string.trip_scrub_unit_kw),
-            if (kw < 0) AccentBlue else TextPrimary
+            if (kw < 0) colors.accentBlue else colors.textPrimary
         )
     }
     val consumption = if (data.hasPower) {
@@ -229,7 +231,7 @@ private fun CursorValues(data: ScrubData, i: Int) {
             stringResource(R.string.trip_scrub_consumption_here),
             if (consumption < 0) "−" + "%.1f".format(-consumption) else "%.1f".format(consumption),
             stringResource(R.string.trip_scrub_unit_per100),
-            if (consumption < 0) AccentBlue else TextPrimary
+            if (consumption < 0) colors.accentBlue else colors.textPrimary
         )
         data.hasPower && p.speedKmh != null && p.speedKmh < TripScrub.CURSOR_MIN_KMH -> ScrubValue(
             stringResource(R.string.trip_scrub_consumption_here), dash, stringResource(R.string.trip_scrub_slow)
@@ -283,19 +285,25 @@ private fun RangeValues(data: ScrubData, range: IntRange) {
 
 /** Label above, a big monospace number and a small unit after it. */
 @Composable
-private fun ScrubValue(label: String, value: String, unit: String? = null, valueColor: Color = TextPrimary) {
+private fun ScrubValue(
+    label: String,
+    value: String,
+    unit: String? = null,
+    valueColor: Color = BydTheme.colors.textPrimary,
+) {
+    val colors = BydTheme.colors
     Column {
-        Text(label, color = TextMuted, fontSize = 11.sp, maxLines = 1)
+        Text(label, color = colors.textMuted, fontSize = 11.sp, maxLines = 1)
         Text(
             buildAnnotatedString {
                 withStyle(SpanStyle(color = valueColor)) { append(value) }
                 unit?.let {
-                    withStyle(SpanStyle(fontSize = 13.sp, color = TextSecondary, fontWeight = FontWeight.Normal)) {
+                    withStyle(SpanStyle(fontSize = 13.sp, color = colors.textSecondary, fontWeight = FontWeight.Normal)) {
                         append(" $it")
                     }
                 }
             },
-            color = TextPrimary,
+            color = colors.textPrimary,
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
@@ -351,19 +359,20 @@ private fun ScrubButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val colors = BydTheme.colors
     val shape = RoundedCornerShape(10.dp)
     Row(
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(shape)
-            .background(NavyMid, shape)
-            .border(1.dp, if (on) AccentGreen else CardBorder, shape)
+            .background(colors.navyMid, shape)
+            .border(1.dp, if (on) colors.accentGreen else colors.cardBorder, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        val color = if (on) AccentGreen else TextPrimary
+        val color = if (on) colors.accentGreen else colors.textPrimary
         Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
         Text(label, color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
@@ -372,10 +381,11 @@ private fun ScrubButton(
 /** «Скорость | Расход»: recolors the track and switches the chart. */
 @Composable
 private fun MetricSwitch(hasPower: Boolean, state: ScrubState, modifier: Modifier = Modifier) {
+    val colors = BydTheme.colors
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(NavyMid)
+            .background(colors.navyMid)
     ) {
         listOf(
             ScrubMetric.SPEED to R.string.trip_scrub_speed,
@@ -391,7 +401,7 @@ private fun MetricSwitch(hasPower: Boolean, state: ScrubState, modifier: Modifie
                         Log.d(SCRUB_TAG, "metric=$metric rangeMode=${state.rangeMode}")
                     }
                     .padding(3.dp)
-                    .background(if (selected) NavIndicator else Color.Transparent, RoundedCornerShape(8.dp))
+                    .background(if (selected) colors.navIndicator else Color.Transparent, RoundedCornerShape(8.dp))
                     .widthIn(min = 120.dp)
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center
@@ -399,9 +409,9 @@ private fun MetricSwitch(hasPower: Boolean, state: ScrubState, modifier: Modifie
                 Text(
                     stringResource(label),
                     color = when {
-                        selected -> AccentGreen
-                        enabled -> TextSecondary
-                        else -> TextMuted
+                        selected -> colors.accentGreen
+                        enabled -> colors.textSecondary
+                        else -> colors.textMuted
                     },
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -416,6 +426,7 @@ private fun MetricSwitch(hasPower: Boolean, state: ScrubState, modifier: Modifie
 @Suppress("SpreadOperator") // the ramp brush is built once per metric
 @Composable
 private fun ScrubLegend(metric: ScrubMetric, modifier: Modifier = Modifier) {
+    val colors = BydTheme.colors
     val (stops, lo, hi) = when (metric) {
         ScrubMetric.SPEED -> Triple(TripScrub.SPEED_STOPS, 0.0, TripScrub.SPEED_SCALE_MAX_KMH)
         ScrubMetric.CONSUMPTION -> Triple(
@@ -434,7 +445,7 @@ private fun ScrubLegend(metric: ScrubMetric, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        val textStyle = TextStyle(color = TextSecondary, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+        val textStyle = TextStyle(color = colors.textSecondary, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
         Text(
             stringResource(
                 if (metric == ScrubMetric.SPEED) R.string.trip_scrub_legend_speed_min else R.string.trip_scrub_legend_regen
@@ -464,13 +475,22 @@ private fun ScrubLegend(metric: ScrubMetric, modifier: Modifier = Modifier) {
 @Suppress("SpreadOperator") // the gradient is built once per (points, metric, size)
 @Composable
 private fun ScrubChart(data: ScrubData, state: ScrubState, modifier: Modifier = Modifier) {
+    val colors = BydTheme.colors
+    val density = LocalDensity.current
+    val labelPaint = remember(colors, density) {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = colors.textMuted.toArgb()
+            textSize = with(density) { 10.sp.toPx() }
+            textAlign = android.graphics.Paint.Align.RIGHT
+        }
+    }
     val metric = state.metric
     val rangeMode = state.rangeMode
     val points = data.points
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(NavyDark)
+            .background(colors.navyDark)
             .pointerInput(data, rangeMode) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
@@ -501,11 +521,8 @@ private fun ScrubChart(data: ScrubData, state: ScrubState, modifier: Modifier = 
                 fun x(i: Int) = data.fractions[i] * w
 
                 val elevation = elevationPath(data, w, h)
-                val labelPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                    color = TextMuted.toArgb()
-                    textSize = 10.sp.toPx()
-                    textAlign = android.graphics.Paint.Align.RIGHT
-                }
+                val themeColors = colors
+                val cachedLabelPaint = labelPaint
 
                 val line = Path()
                 val area = Path()
@@ -571,36 +588,36 @@ private fun ScrubChart(data: ScrubData, state: ScrubState, modifier: Modifier = 
                 val pillBottom = 2.dp.toPx()
 
                 onDrawBehind {
-                    elevation?.let { drawPath(it, Color(0xFF334155), alpha = 0.35f) }
+                    elevation?.let { drawPath(it, themeColors.textMuted, alpha = 0.35f) }
                     val range = state.range
                     if (rangeMode && range != null) {
                         drawRect(
-                            Color.White.copy(alpha = 0.08f),
+                            themeColors.textPrimary.copy(alpha = 0.08f),
                             topLeft = Offset(x(range.first), 0f),
                             size = Size(x(range.last) - x(range.first), h)
                         )
                     }
                     if (metric == ScrubMetric.SPEED) {
                         grid.forEach { (gy, label) ->
-                            drawLine(ChartGrid, Offset(0f, gy), Offset(w, gy), 1.dp.toPx())
-                            drawContext.canvas.nativeCanvas.drawText(label, w - 4.dp.toPx(), gy - 3.dp.toPx(), labelPaint)
+                            drawLine(themeColors.chartGrid, Offset(0f, gy), Offset(w, gy), 1.dp.toPx())
+                            drawContext.canvas.nativeCanvas.drawText(label, w - 4.dp.toPx(), gy - 3.dp.toPx(), cachedLabelPaint)
                         }
                         brush?.let {
                             drawPath(area, it, alpha = 0.22f)
                             drawPath(line, it, style = Stroke(width = lineWidth))
                         }
-                        dot?.let { drawCircle(AccentOrange, dotRadius, it) }
+                        dot?.let { drawCircle(themeColors.accentOrange, dotRadius, it) }
                     } else {
-                        drawLine(TextMuted, Offset(0f, zeroY), Offset(w, zeroY), 1.dp.toPx())
-                        drawPath(area, AccentOrange, alpha = 0.55f)
-                        drawPath(area2, AccentBlue, alpha = 0.7f)
-                        dot?.let { drawCircle(AccentBlue, dotRadius, it) }
+                        drawLine(themeColors.textMuted, Offset(0f, zeroY), Offset(w, zeroY), 1.dp.toPx())
+                        drawPath(area, themeColors.accentOrange, alpha = 0.55f)
+                        drawPath(area2, themeColors.accentBlue, alpha = 0.7f)
+                        dot?.let { drawCircle(themeColors.accentBlue, dotRadius, it) }
                     }
                     if (!rangeMode) {
                         val cx = x(state.cursor.coerceIn(0, points.lastIndex))
-                        drawLine(Color.White, Offset(cx, 0f), Offset(cx, h), 2.dp.toPx())
+                        drawLine(themeColors.textPrimary, Offset(cx, 0f), Offset(cx, h), 2.dp.toPx())
                         drawRoundRect(
-                            Color.White,
+                            themeColors.textPrimary,
                             topLeft = Offset(cx - pill.width / 2, h - pill.height - pillBottom),
                             size = pill,
                             cornerRadius = CornerRadius(pill.height / 2)
@@ -618,13 +635,13 @@ private fun ScrubChart(data: ScrubData, state: ScrubState, modifier: Modifier = 
         ) {
             Text(
                 stringResource(if (metric == ScrubMetric.SPEED) R.string.trip_scrub_chart_speed else R.string.trip_scrub_chart_power),
-                color = TextMuted,
+                color = colors.textMuted,
                 fontSize = 11.sp,
                 maxLines = 1
             )
             Text(
                 if (data.hasPower) "" else stringResource(R.string.trip_scrub_no_power_hint),
-                color = TextMuted,
+                color = colors.textMuted,
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

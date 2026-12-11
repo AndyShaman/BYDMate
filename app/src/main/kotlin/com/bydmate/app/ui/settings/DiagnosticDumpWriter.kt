@@ -7,7 +7,10 @@ import com.bydmate.app.agent.LlmConnectionResolver
 import com.bydmate.app.data.backup.BackupPart
 import com.bydmate.app.data.local.HistoryImporter
 import com.bydmate.app.data.local.LocalePreferences
+import com.bydmate.app.data.vehicle.DumpDiagExtras
+import com.bydmate.app.diagnostics.DumpDiagnostics
 import com.bydmate.app.diagnostics.Trace
+import com.bydmate.app.ui.theme.ThemeModeController
 import com.bydmate.app.helper.push.fidRecorderStatusLines
 import com.bydmate.app.domain.cost.CostCalculator
 import com.bydmate.app.data.repository.SettingsRepository
@@ -83,6 +86,9 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
         /** Shared budget for the daemon-backed dump sections (liveness + seat, steering heat and window reads).
          *  The dump must not hang on a wedged daemon. */
         private const val HELPER_DIAG_BUDGET_MS = 3_000L
+        /** Extended shared budget when a11y desync triggers two bounded `dumpsys` calls in the daemon. */
+        private const val HELPER_DIAG_A11Y_BUDGET_MS = 8_000L
+        private const val BYTES_PER_MIB = 1024L * 1024L
         private const val VEHICLE_WRITES_IN_DUMP = 40
 
         /**
@@ -98,6 +104,7 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
             helper: com.bydmate.app.data.vehicle.HelperClient,
             budgetMs: Long,
             dispatcher: CoroutineDispatcher = Dispatchers.IO,
+            includeA11y: Boolean = false,
         ): HelperDiagnostics {
             // Single writer (the probe), read after the wait: the reference gives visibility.
             val collected = AtomicReference(HelperDiagnostics(null, null))
@@ -120,6 +127,12 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                 // Read last: the budget is shared, and the older rows must not lose their time to it.
                 val spoiler = runCatching { helper.readBatch(SpoilerDiagnostics.batchItems()) }.getOrNull()
                 collected.set(collected.get().copy(spoiler = spoiler))
+                val diagExtras = if (alive == true) {
+                    runCatching { helper.dumpDiagExtras(includeA11y) }.getOrNull()
+                } else {
+                    null
+                }
+                collected.set(collected.get().copy(diagExtras = diagExtras))
             }
             withTimeoutOrNull(budgetMs) { probe.join() }
             return collected.get()
@@ -136,11 +149,88 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
         val hudSwitch: List<Pair<Int, Int>>? = null,
         val spoiler: List<Pair<Int, Int>>? = null,
         val batteryPreheat: List<Pair<Int, Int>>? = null,
+        val diagExtras: DumpDiagExtras? = null,
     )
 
-    /** Liveness and the seat, steering heat and window fid snapshots under ONE shared budget. */
-    private suspend fun gatherHelperDiagnostics(viewModelScope: CoroutineScope): HelperDiagnostics =
-        collectHelperDiagnostics(viewModelScope, helperClient, HELPER_DIAG_BUDGET_MS)
+    private data class A11yStateSnapshot(
+        val connected: Boolean,
+        val frameworkBound: Boolean,
+        val secureSetting: String?,
+        val desync: Boolean,
+    )
+
+    /** Liveness, fid snapshots and Wave 1B diag extras under ONE shared budget. */
+    private suspend fun gatherHelperDiagnostics(
+        viewModelScope: CoroutineScope,
+        includeA11y: Boolean = false,
+    ): HelperDiagnostics = collectHelperDiagnostics(
+        scope = viewModelScope,
+        helper = helperClient,
+        budgetMs = if (includeA11y) HELPER_DIAG_A11Y_BUDGET_MS else HELPER_DIAG_BUDGET_MS,
+        includeA11y = includeA11y,
+    )
+
+    private fun readA11yState(): A11yStateSnapshot {
+        val connected = com.bydmate.app.cluster.SteeringWheelKeyService.isConnected
+        val am = appContext.getSystemService(Context.ACCESSIBILITY_SERVICE)
+            as android.view.accessibility.AccessibilityManager
+        val component = com.bydmate.app.helper.HelperBinderProtocol.ACCESSIBILITY_SERVICE_COMPONENT
+        val ours = android.content.ComponentName.unflattenFromString(component)
+        val bound = ours != null && am.getEnabledAccessibilityServiceList(
+            android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK,
+        ).any { android.content.ComponentName.unflattenFromString(it.id ?: "") == ours }
+        val secure = android.provider.Settings.Secure.getString(
+            appContext.contentResolver,
+            "enabled_accessibility_services",
+        )
+        return A11yStateSnapshot(
+            connected = connected,
+            frameworkBound = bound,
+            secureSetting = secure,
+            desync = DumpDiagnostics.shouldCollectA11yDump(connected, bound, secure, component),
+        )
+    }
+
+    private fun buildProcessMemoryLine(daemonPids: List<Int>?): String {
+        val myPid = android.os.Process.myPid()
+        val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        var availMemMb: Long? = null
+        var totalMemMb: Long? = null
+        var lowMemory: Boolean? = null
+        if (am != null) {
+            runCatching {
+                val memInfo = android.app.ActivityManager.MemoryInfo()
+                am.getMemoryInfo(memInfo)
+                availMemMb = memInfo.availMem / BYTES_PER_MIB
+                totalMemMb = memInfo.totalMem / BYTES_PER_MIB
+                lowMemory = memInfo.lowMemory
+            }
+        }
+        val totalPssKb = runCatching {
+            val dbgMem = android.os.Debug.MemoryInfo()
+            android.os.Debug.getMemoryInfo(dbgMem)
+            dbgMem.totalPss
+        }.getOrNull()
+        val runningPids = if (!daemonPids.isNullOrEmpty()) {
+            daemonPids
+        } else {
+            runCatching {
+                val pkg = appContext.packageName
+                am?.runningAppProcesses
+                    ?.filter { it.processName == pkg || it.pkgList?.contains(pkg) == true }
+                    ?.map { it.pid }
+                    .orEmpty()
+            }.getOrDefault(emptyList())
+        }
+        return DumpDiagnostics.formatProcessMemoryLine(
+            myPid = myPid,
+            runningPids = runningPids,
+            totalPssKb = totalPssKb,
+            availMemMb = availMemMb,
+            totalMemMb = totalMemMb,
+            lowMemory = lowMemory,
+        )
+    }
 
     /** One-line trigger summary for the dump: param, operator and value only. */
     private fun describeTriggers(json: String): String {
@@ -183,6 +273,13 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
      * reachable.
      */
     suspend fun write(file: File, viewModelScope: CoroutineScope) = withContext(Dispatchers.IO) {
+        // Capture a11y state and daemon-backed sections up front under ONE bounded probe so the
+        // header (running PIDs), steering-key a11y desync dump, and input devices section share
+        // one consistent snapshot without hanging on a wedged daemon.
+        val a11yStateResult = runCatching { readA11yState() }
+        val a11yDesync = a11yStateResult.getOrNull()?.desync == true
+        val helperDiag = gatherHelperDiagnostics(viewModelScope, includeA11y = a11yDesync)
+
         // Build the header. Each piece is independently caught so a single
         // failing getter doesn't drop the whole header.
         val header = buildString {
@@ -204,6 +301,16 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                 appendLine("font_scale: ${localePreferences.getFontScale()}")
             } catch (e: Exception) {
                 appendLine("(failed to gather app/device metadata: ${e.message})")
+            }
+            try {
+                appendLine(buildProcessMemoryLine(helperDiag.diagExtras?.runningPids))
+            } catch (e: Exception) {
+                appendLine("(failed to gather process/memory info: ${e.message})")
+            }
+            try {
+                appendLine(ThemeModeController.diagnosticsLine())
+            } catch (e: Exception) {
+                appendLine("(failed to gather theme diagnostics: ${e.message})")
             }
             try {
                 val pm = appContext.packageManager
@@ -738,18 +845,17 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                 // our service's own connected flag and the framework's bound-a11y set.
                 // The raw Secure setting is listed too - on some firmwares it desyncs
                 // from the actually-bound set across ignition cycles (DiLink 4 reports).
-                appendLine("a11y_connected: ${com.bydmate.app.cluster.SteeringWheelKeyService.isConnected}")
-                val am = appContext.getSystemService(Context.ACCESSIBILITY_SERVICE)
-                    as android.view.accessibility.AccessibilityManager
-                val ours = android.content.ComponentName.unflattenFromString(
-                    com.bydmate.app.helper.HelperBinderProtocol.ACCESSIBILITY_SERVICE_COMPONENT)
-                val bound = ours != null && am.getEnabledAccessibilityServiceList(
-                    android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
-                    .any { android.content.ComponentName.unflattenFromString(it.id ?: "") == ours }
-                appendLine("a11y_framework_bound: $bound")
-                val secure = android.provider.Settings.Secure.getString(
-                    appContext.contentResolver, "enabled_accessibility_services")
-                appendLine("a11y_secure_setting: ${secure ?: "(null)"}")
+                a11yStateResult.fold(
+                    onSuccess = { a11y ->
+                        appendLine("a11y_connected: ${a11y.connected}")
+                        appendLine("a11y_framework_bound: ${a11y.frameworkBound}")
+                        appendLine("a11y_secure_setting: ${a11y.secureSetting ?: "(null)"}")
+                        appendA11yDesyncDump(a11y.desync, helperDiag.diagExtras?.a11yLines)
+                    },
+                    onFailure = { e ->
+                        appendLine("(failed to gather a11y state: ${e.message})")
+                    },
+                )
                 val autoAllowLast = appContext.getSharedPreferences(
                     com.bydmate.app.data.autoservice.AdbRestorePreferencesImpl.PREFS_NAME, Context.MODE_PRIVATE,
                 ).getString(com.bydmate.app.data.autoservice.WifiDebuggingDialogAutoAllow.KEY_LAST_OUTCOME, null)
@@ -770,6 +876,8 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                     "keycode=${splitPreferences.getSteeringKeyCode()}")
                 appendLine(com.bydmate.app.cluster.SteeringWheelKeyService.keyCounters.line())
             } catch (e: Exception) { appendLine("(failed to gather steering key state: ${e.message})") }
+
+            appendInputDevicesSection(helperDiag.diagExtras?.inputDevices)
 
             appendLine("--- autostart ---")
             try {
@@ -798,9 +906,6 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                     appendLine("$pkg: $state")
                 }
             } catch (e: Exception) { appendLine("(failed to gather assistant package state: ${e.message})") }
-
-            // Both daemon sections come from one detached probe (see gatherHelperDiagnostics).
-            val helperDiag = gatherHelperDiagnostics(viewModelScope)
 
             appendLine("--- helper daemon ---")
             try {
@@ -1043,4 +1148,32 @@ internal fun enabledSettingName(state: Int): String = when (state) {
     android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER -> "DISABLED_USER"
     android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED -> "DISABLED_UNTIL_USED"
     else -> "UNKNOWN($state)"
+}
+
+private fun StringBuilder.appendA11yDesyncDump(a11yDesync: Boolean, a11yLines: List<String>?) {
+    when {
+        !a11yDesync -> appendLine("a11y_desync_dump: (skipped — in sync)")
+        !a11yLines.isNullOrEmpty() -> {
+            appendLine("a11y_desync_dump:")
+            a11yLines.forEach { appendLine("  $it") }
+        }
+        else -> appendLine("a11y_desync_dump: (daemon unavailable)")
+    }
+}
+
+private fun StringBuilder.appendInputDevicesSection(daemonInputDevices: List<String>?) {
+    appendLine("--- input devices ---")
+    runCatching {
+        val local = DumpDiagnostics.readFileBounded(DumpDiagnostics.INPUT_DEVICES_PATH)
+            ?.let { DumpDiagnostics.filterInputDevices(it) }
+            .orEmpty()
+        val lines = local.ifEmpty { daemonInputDevices.orEmpty() }
+        if (lines.isEmpty()) {
+            appendLine("(none / unreadable)")
+        } else {
+            lines.forEach { appendLine(it) }
+        }
+    }.onFailure { e ->
+        appendLine("(failed to gather input devices: ${e.message})")
+    }
 }

@@ -36,14 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.bydmate.app.R
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.CardSurface
-import com.bydmate.app.ui.theme.NavyDark
-import com.bydmate.app.ui.theme.NavyMid
-import com.bydmate.app.ui.theme.SocRed
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.ui.theme.BydTheme
 import com.bydmate.app.voice.TtsGender
 import com.bydmate.app.voice.TtsVoiceCatalog
 import com.bydmate.app.voice.VoiceLanguage
@@ -116,6 +109,7 @@ fun VoiceChooser(
     onSelectOnlineVoice: (source: String, voiceId: String) -> Unit = { _, _ -> },
     onListenOnlineVoice: (source: String, voiceId: String) -> Unit = { _, _ -> },
 ) {
+    val colors = BydTheme.colors
     val isFemale = agentGender == "f"
     val currentGender = if (isFemale) TtsGender.FEMALE else TtsGender.MALE
     val availableSources = ttsSourcesFor(voiceLanguage, currentGender)
@@ -172,8 +166,8 @@ fun VoiceChooser(
                                     if (progress != null) {
                                         LinearProgressIndicator(
                                             progress = { (progress / 100f).coerceIn(0f, 1f) },
-                                            color = AccentGreen,
-                                            trackColor = CardSurface,
+                                            color = colors.accentGreen,
+                                            trackColor = colors.cardSurface,
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .padding(top = 6.dp)
@@ -182,13 +176,13 @@ fun VoiceChooser(
                                         )
                                         Text(
                                             text = stringResource(R.string.settings_voice_model_downloading, progress),
-                                            color = TextSecondary,
+                                            color = colors.textSecondary,
                                             fontSize = 12.sp,
                                         )
                                     } else if (failed) {
                                         Text(
                                             text = stringResource(R.string.setup_voice_download_failed),
-                                            color = SocRed,
+                                            color = colors.socRed,
                                             fontSize = 12.sp,
                                         )
                                     }
@@ -334,7 +328,7 @@ fun VoiceChooser(
                     if (showOfflineCol) {
                         Text(
                             text = stringResource(R.string.setup_voice_offline_fallback),
-                            color = TextSecondary,
+                            color = colors.textSecondary,
                             fontSize = 14.sp,
                             lineHeight = 19.sp,
                             modifier = Modifier.padding(top = 4.dp),
@@ -398,10 +392,11 @@ private fun GenderSegmentedSwitch(
     selectedFemale: Boolean,
     onSelect: (Boolean) -> Unit,
 ) {
+    val colors = BydTheme.colors
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = NavyMid,
-        border = BorderStroke(1.dp, CardBorder),
+        color = colors.navyMid,
+        border = BorderStroke(1.dp, colors.cardBorder),
     ) {
         Row(
             modifier = Modifier.padding(4.dp),
@@ -427,18 +422,19 @@ private fun GenderSegment(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val colors = BydTheme.colors
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) AccentGreen else Color.Transparent)
+            .background(if (selected) colors.accentGreen else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 10.dp),
     ) {
         Text(
             text = label,
-            color = if (selected) NavyDark else TextSecondary,
+            color = if (selected) colors.onAccent else colors.textSecondary,
             fontSize = 15.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
@@ -449,16 +445,17 @@ private fun GenderSegment(
 
 @Composable
 private fun VoiceDeleteButton(onClick: () -> Unit) {
+    val colors = BydTheme.colors
     IconButton(
         onClick = onClick,
         modifier = Modifier
             .size(48.dp)
-            .border(1.dp, CardBorder, CircleShape),
+            .border(1.dp, colors.cardBorder, CircleShape),
     ) {
         Icon(
             imageVector = Icons.Outlined.Delete,
             contentDescription = stringResource(R.string.setup_voice_delete_cd),
-            tint = SocRed,
+            tint = colors.socRed,
             modifier = Modifier.size(24.dp),
         )
     }
@@ -469,17 +466,18 @@ private fun VoicePlayButton(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
+    val colors = BydTheme.colors
     IconButton(
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier
             .size(48.dp)
-            .border(1.dp, if (enabled) CardBorder else CardBorder.copy(alpha = 0.4f), CircleShape),
+            .border(1.dp, if (enabled) colors.cardBorder else colors.cardBorder.copy(alpha = 0.4f), CircleShape),
     ) {
         Icon(
             imageVector = Icons.Filled.PlayArrow,
             contentDescription = stringResource(R.string.setup_voice_listen_cd),
-            tint = if (enabled) AccentGreen else TextMuted,
+            tint = if (enabled) colors.accentGreen else colors.textMuted,
             modifier = Modifier.size(24.dp),
         )
     }

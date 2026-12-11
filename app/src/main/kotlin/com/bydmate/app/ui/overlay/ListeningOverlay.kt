@@ -42,13 +42,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.bydmate.app.R
-import com.bydmate.app.data.local.LocalePreferences
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.CardSurface
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.WithAppFontScale
+import com.bydmate.app.ui.theme.BYDMateOverlayTheme
+import com.bydmate.app.ui.theme.BydTheme
 import com.bydmate.app.util.appLocalizedContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -239,8 +234,6 @@ object ListeningOverlay {
         val startY = if (savedY == ORB_Y_UNSET) (TOP_MARGIN_DP * density).toInt() else savedY
 
         relocale(context)
-        // The pill is a fixed drag handle; only the dialog text follows the in-app text size.
-        val fontScale = LocalePreferences(context).getFontScale()
 
         // Pill window: touchable so it can be dragged; NOT_TOUCH_MODAL lets touches outside the pill
         // still reach whatever is behind the overlay.
@@ -330,13 +323,21 @@ object ListeningOverlay {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
             setViewTreeLifecycleOwner(pillOwner)
             setViewTreeSavedStateRegistryOwner(pillOwner)
-            setContent { PillContent(onDrag, onDragEnd) }
+            setContent {
+                BYDMateOverlayTheme(context = context, applyFontScale = false) {
+                    PillContent(onDrag, onDragEnd)
+                }
+            }
         }
         dialogView.apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
             setViewTreeLifecycleOwner(dialogOwner)
             setViewTreeSavedStateRegistryOwner(dialogOwner)
-            setContent { WithAppFontScale(fontScale) { DialogContent() } }
+            setContent {
+                BYDMateOverlayTheme(context = context, applyFontScale = true) {
+                    DialogContent()
+                }
+            }
         }
 
         wm.addView(pillView, pillParams)
@@ -352,12 +353,13 @@ object ListeningOverlay {
 
     @Composable
     private fun PillContent(onDrag: (Int, Int) -> Unit, onDragEnd: () -> Unit) {
+        val colors = BydTheme.colors
         val text by textState.collectAsState()
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .background(CardSurface, RoundedCornerShape(20.dp))
-                .border(1.dp, CardBorder, RoundedCornerShape(20.dp))
+                .background(colors.cardSurface, RoundedCornerShape(20.dp))
+                .border(1.dp, colors.cardBorder, RoundedCornerShape(20.dp))
                 .padding(horizontal = 16.dp, vertical = 8.dp)
                 .pointerInput(Unit) {
                     detectDragGestures(
@@ -365,14 +367,15 @@ object ListeningOverlay {
                     ) { _, drag -> onDrag(drag.x.toInt(), drag.y.toInt()) }
                 },
         ) {
-            Icon(imageVector = Icons.Outlined.Mic, contentDescription = null, tint = AccentGreen)
+            Icon(imageVector = Icons.Outlined.Mic, contentDescription = null, tint = colors.accentGreen)
             Spacer(Modifier.width(8.dp))
-            Text(text = text, fontSize = 14.sp, color = TextPrimary)
+            Text(text = text, fontSize = 14.sp, color = colors.textPrimary)
         }
     }
 
     @Composable
     private fun DialogContent() {
+        val colors = BydTheme.colors
         val (youLabel, agentLabel) = labelsState.collectAsState().value
         val heard by heardState.collectAsState()
         val answer by answerState.collectAsState()
@@ -385,18 +388,19 @@ object ListeningOverlay {
                 modifier = Modifier
                     .widthIn(max = 480.dp)
                     .heightIn(max = maxHeight)
-                    .background(CardSurface.copy(alpha = 0.92f), RoundedCornerShape(10.dp))
-                    .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
+                    .background(colors.cardSurface.copy(alpha = 0.92f), RoundedCornerShape(10.dp))
+                    .border(1.dp, colors.cardBorder, RoundedCornerShape(10.dp))
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
-                heard?.let { DialogRow(label = youLabel, labelColor = TextMuted, text = it) }
-                answer?.let { DialogRow(label = agentLabel, labelColor = AccentGreen, text = it) }
+                heard?.let { DialogRow(label = youLabel, labelColor = colors.textMuted, text = it) }
+                answer?.let { DialogRow(label = agentLabel, labelColor = colors.accentGreen, text = it) }
             }
         }
     }
 
     @Composable
     private fun DialogRow(label: String, labelColor: Color, text: String) {
+        val colors = BydTheme.colors
         Row(verticalAlignment = Alignment.Top) {
             Text(text = label, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = labelColor)
             Spacer(Modifier.width(6.dp))
@@ -405,7 +409,7 @@ object ListeningOverlay {
             Text(
                 text = text,
                 fontSize = 13.sp,
-                color = TextPrimary,
+                color = colors.textPrimary,
                 overflow = TextOverflow.Ellipsis,
             )
         }

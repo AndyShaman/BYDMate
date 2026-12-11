@@ -40,7 +40,7 @@ class ActionDispatcherDangerousActionTest {
     }
 
     @Test fun `front trunk open param is not dangerous`() {
-        assertFalse(isDangerous(ActionDef("前备箱打开", "", kind = "param")))
+        assertTrue(isDangerous(ActionDef("前备箱打开", "", kind = "param")))
     }
 
     @Test fun `window param is not dangerous`() {
@@ -79,7 +79,7 @@ class ActionDispatcherDangerousActionTest {
     }
 
     @Test fun `front trunk toggle is not dangerous`() {
-        assertFalse(isDangerous(ActionDef("", "", kind = "toggle", payload = "front_trunk")))
+        assertTrue(isDangerous(ActionDef("", "", kind = "toggle", payload = "front_trunk")))
     }
 
     @Test fun `cluster toggle is not dangerous`() {

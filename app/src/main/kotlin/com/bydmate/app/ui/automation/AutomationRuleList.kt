@@ -113,7 +113,8 @@ import java.time.ZoneId
 import com.bydmate.app.data.local.entity.RuleEntity
 import com.bydmate.app.data.local.entity.RuleLogEntity
 import com.bydmate.app.ui.components.bydSwitchColors
-import com.bydmate.app.ui.theme.*
+import com.bydmate.app.ui.theme.BydColors
+import com.bydmate.app.ui.theme.BydTheme
 
 // --- Rule list: rows and cards ---
 
@@ -153,10 +154,10 @@ internal fun ruleActions(
     RuleAction(stringResource(R.string.automation_menu_delete), Icons.Outlined.Delete, true, true, onDelete),
 )
 
-private fun RuleAction.contentColor(): Color = when {
-    !enabled -> TextMuted
-    destructive -> AccentOrange
-    else -> AccentGreen
+private fun RuleAction.contentColor(colors: BydColors): Color = when {
+    !enabled -> colors.textMuted
+    destructive -> colors.accentOrange
+    else -> colors.accentGreen
 }
 
 /** Widths of [labels] on one line at the current text size. */
@@ -196,6 +197,7 @@ internal fun rememberToday(): Long {
 /** The card phrase: conditions in the text colour, actions in teal; a disabled rule is all grey. */
 @Composable
 private fun rulePhraseText(rule: RuleEntity): AnnotatedString {
+    val colors = BydTheme.colors
     val context = LocalContext.current
     val today = rememberToday()
     val phrase = remember(rule.triggers, rule.triggerLogic, rule.actions, today, context) { rulePhrase(rule, context) }
@@ -207,7 +209,7 @@ private fun rulePhraseText(rule: RuleEntity): AnnotatedString {
             append(full)
         } else {
             append(full.substring(0, at))
-            withStyle(SpanStyle(color = AccentTeal)) { append(phrase.actions) }
+            withStyle(SpanStyle(color = colors.accentTeal)) { append(phrase.actions) }
             append(full.substring(at + phrase.actions.length))
         }
     }
@@ -215,17 +217,19 @@ private fun rulePhraseText(rule: RuleEntity): AnnotatedString {
 
 @Composable
 private fun RulePhraseLine(rule: RuleEntity, modifier: Modifier = Modifier) {
+    val colors = BydTheme.colors
     Text(
         rulePhraseText(rule), fontSize = 16.sp, lineHeight = 22.sp,
-        color = if (rule.enabled) TextPrimary else TextSecondary, modifier = modifier,
+        color = if (rule.enabled) colors.textPrimary else colors.textSecondary, modifier = modifier,
     )
 }
 
 @Composable
 private fun RuleName(rule: RuleEntity, modifier: Modifier = Modifier) {
+    val colors = BydTheme.colors
     Text(
         rule.name, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold,
-        color = if (rule.enabled) TextPrimary else TextSecondary, modifier = modifier,
+        color = if (rule.enabled) colors.textPrimary else colors.textSecondary, modifier = modifier,
     )
 }
 
@@ -238,12 +242,12 @@ internal fun RuleStatusKind.icon(): ImageVector = when (this) {
     RuleStatusKind.PLANNED -> Icons.Outlined.CalendarMonth
 }
 
-internal fun RuleStatusKind.color(): Color = when (this) {
-    RuleStatusKind.OK -> AccentGreen
-    RuleStatusKind.CANCELLED, RuleStatusKind.SKIPPED -> AccentOrange
-    RuleStatusKind.ERROR -> SocRed
-    RuleStatusKind.NEVER -> TextSecondary
-    RuleStatusKind.PLANNED -> AccentBlue
+internal fun RuleStatusKind.color(colors: BydColors): Color = when (this) {
+    RuleStatusKind.OK -> colors.accentGreen
+    RuleStatusKind.CANCELLED, RuleStatusKind.SKIPPED -> colors.accentOrange
+    RuleStatusKind.ERROR -> colors.socRed
+    RuleStatusKind.NEVER -> colors.textSecondary
+    RuleStatusKind.PLANNED -> colors.accentBlue
 }
 
 /**
@@ -252,6 +256,7 @@ internal fun RuleStatusKind.color(): Color = when (this) {
  */
 @Composable
 private fun RuleStatusChip(rule: RuleEntity, last: RuleLogEntity?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = BydTheme.colors
     val context = LocalContext.current
     val today = rememberToday()
     val status = remember(rule, last, today, context) { ruleStatus(rule, last, context) }
@@ -260,27 +265,28 @@ private fun RuleStatusChip(rule: RuleEntity, last: RuleLogEntity?, onClick: () -
         modifier = modifier
             .minimumInteractiveComponentSize()
             .clip(shape)
-            .border(1.dp, CardBorder, shape)
+            .border(1.dp, colors.cardBorder, shape)
             .clickable(onClick = onClick)
             .heightIn(min = 32.dp)
             .padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(status.kind.icon(), null, tint = status.kind.color(), modifier = Modifier.size(18.dp))
-        Text(status.text, fontSize = 14.sp, lineHeight = 18.sp, color = TextSecondary)
-        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = TextSecondary, modifier = Modifier.size(18.dp))
+        Icon(status.kind.icon(), null, tint = status.kind.color(colors), modifier = Modifier.size(18.dp))
+        Text(status.text, fontSize = 14.sp, lineHeight = 18.sp, color = colors.textSecondary)
+        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
     }
 }
 
 @Composable
 private fun RuleDot(enabled: Boolean) {
+    val colors = BydTheme.colors
     Box(
         modifier = Modifier
             .size(8.dp)
             .clip(CircleShape)
-            .background(if (enabled) AccentGreen else Color.Transparent)
-            .border(1.5.dp, if (enabled) AccentGreen else TextSecondary, CircleShape)
+            .background(if (enabled) colors.accentGreen else Color.Transparent)
+            .border(1.5.dp, if (enabled) colors.accentGreen else colors.textSecondary, CircleShape)
     )
 }
 
@@ -302,17 +308,18 @@ private fun RuleContainer(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val colors = BydTheme.colors
     Card(
         modifier = modifier
             .fillMaxWidth()
             .clickable { onClick() },
         colors = CardDefaults.cardColors(
-            containerColor = if (rule.enabled) CardSurface else CardSurface.copy(alpha = 0.55f)
+            containerColor = if (rule.enabled) colors.cardSurface else colors.cardSurface.copy(alpha = 0.55f)
         ),
         shape = RULE_CARD_SHAPE,
         border = androidx.compose.foundation.BorderStroke(
             1.5.dp,
-            if (rule.enabled) AccentGreen.copy(alpha = 0.25f) else CardBorder
+            if (rule.enabled) colors.accentGreen.copy(alpha = 0.25f) else colors.cardBorder
         ),
         content = content,
     )
@@ -352,6 +359,7 @@ internal fun RuleListRow(
     onStatus: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = BydTheme.colors
     val padding = Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
     RuleContainer(rule, onClick, modifier) {
         when (mode) {
@@ -361,7 +369,7 @@ internal fun RuleListRow(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 RuleRowText(rule, last, onStatus, Modifier.weight(1f).padding(end = 8.dp))
-                Box(Modifier.fillMaxHeight().width(ROW_DIVIDER_SLOT).padding(horizontal = 8.dp).background(CardBorder))
+                Box(Modifier.fillMaxHeight().width(ROW_DIVIDER_SLOT).padding(horizontal = 8.dp).background(colors.cardBorder))
                 val labeled = mode == ListActionMode.LABELED
                 actions.forEachIndexed { i, action ->
                     ActionCell(action, labeled, Modifier.width(if (labeled) cellWidths[i] else MIN_TOUCH))
@@ -376,7 +384,7 @@ internal fun RuleListRow(
                     RuleRowText(rule, last, onStatus, Modifier.weight(1f).padding(end = 8.dp))
                     RuleSwitch(rule.enabled, onToggle, rule.id)
                 }
-                HorizontalDivider(color = CardBorder, modifier = Modifier.padding(end = 12.dp))
+                HorizontalDivider(color = colors.cardBorder, modifier = Modifier.padding(end = 12.dp))
                 Row(Modifier.fillMaxWidth()) {
                     val labeled = mode == ListActionMode.BELOW_LABELED
                     actions.forEach { ActionCell(it, labeled, Modifier.weight(1f)) }
@@ -389,7 +397,8 @@ internal fun RuleListRow(
 /** A rule button: the icon over its label, or the icon alone in a 48x48dp cell. */
 @Composable
 private fun ActionCell(action: RuleAction, showLabel: Boolean, modifier: Modifier, labeledHeight: Dp = ROW_CELL_HEIGHT) {
-    val color = action.contentColor()
+    val colors = BydTheme.colors
+    val color = action.contentColor(colors)
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
@@ -424,6 +433,7 @@ internal fun RuleGridCard(
     onStatus: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = BydTheme.colors
     RuleContainer(rule, onClick, modifier) {
         Box(Modifier.heightIn(min = bodyMinHeight)) {
             Column(
@@ -441,7 +451,7 @@ internal fun RuleGridCard(
                 RuleStatusChip(rule, last, onStatus)
             }
         }
-        HorizontalDivider(color = CardBorder)
+        HorizontalDivider(color = colors.cardBorder)
         Row(Modifier.fillMaxWidth()) {
             actions.forEach { ActionCell(it, showLabels, Modifier.weight(1f), labeledHeight = FOOT_CELL_HEIGHT) }
         }
@@ -479,6 +489,7 @@ internal fun HeaderLayout(content: @Composable () -> Unit) {
 /** Two-button list/grid switch at the right end of the header: 48x40dp each, 48dp to touch. */
 @Composable
 internal fun ViewModeToggle(mode: RuleViewMode, onChange: (RuleViewMode) -> Unit) {
+    val colors = BydTheme.colors
     val shape = RoundedCornerShape(8.dp)
     Box(Modifier.height(48.dp)) {
         Row {
@@ -496,41 +507,43 @@ internal fun ViewModeToggle(mode: RuleViewMode, onChange: (RuleViewMode) -> Unit
             Modifier
                 .matchParentSize()
                 .padding(vertical = 4.dp)
-                .border(1.5.dp, CardBorder, shape)
+                .border(1.5.dp, colors.cardBorder, shape)
         )
         Box(
             Modifier
                 .align(Alignment.Center)
                 .width(1.5.dp)
                 .height(40.dp)
-                .background(CardBorder)
+                .background(colors.cardBorder)
         )
     }
 }
 
 @Composable
 private fun ViewModeCell(icon: ImageVector, label: String, selected: Boolean, shape: Shape, onClick: () -> Unit) {
+    val colors = BydTheme.colors
     Box(
         modifier = Modifier
             .size(48.dp)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
             .padding(vertical = 4.dp)
-            .background(if (selected) AccentGreen.copy(alpha = 0.18f) else Color.Transparent, shape),
+            .background(if (selected) colors.accentGreenBg else Color.Transparent, shape),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, label, tint = if (selected) AccentGreen else TextSecondary, modifier = Modifier.size(22.dp))
+        Icon(icon, label, tint = if (selected) colors.accentGreen else colors.textSecondary, modifier = Modifier.size(22.dp))
     }
 }
 
 @Composable
 internal fun HeaderOutlinedButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector?, onClick: () -> Unit) {
+    val colors = BydTheme.colors
     Button(
         onClick = onClick,
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSecondary),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.textSecondary),
         shape = RoundedCornerShape(8.dp),
         contentPadding = PaddingValues(horizontal = 14.dp),
         // On the 40dp button itself, not around its 48dp touch area.
-        border = androidx.compose.foundation.BorderStroke(1.5.dp, CardBorder),
+        border = androidx.compose.foundation.BorderStroke(1.5.dp, colors.cardBorder),
     ) {
         Text(label, fontSize = 14.sp)
         if (icon != null) {

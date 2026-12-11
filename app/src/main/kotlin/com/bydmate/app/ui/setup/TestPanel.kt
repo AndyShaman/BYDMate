@@ -19,14 +19,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bydmate.app.R
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.TextPrimary
+import com.bydmate.app.ui.theme.BydTheme
 import com.bydmate.app.voice.VoiceLanguage
 
 /**
@@ -42,6 +41,7 @@ fun TestPanel(
     reason: String?,
     modifier: Modifier = Modifier,
 ) {
+    val colors = BydTheme.colors
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(28.dp),
@@ -54,9 +54,9 @@ fun TestPanel(
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            AccentGreen.copy(alpha = 0.85f),
-                            Color(0xFF16A34A),
-                            Color(0xFF14532D),
+                            colors.accentGreen.copy(alpha = 0.85f),
+                            colors.accentGreen,
+                            lerp(colors.accentGreen, colors.navyDark, 0.55f),
                         ),
                         center = Offset(44f, 38f),
                         radius = 120f,
@@ -71,7 +71,7 @@ fun TestPanel(
             SetupSectionCaption(stringResource(R.string.setup_test_say_heading))
             Text(
                 text = stringResource(R.string.setup_test_answer_quoted, samplePhrase.ifBlank { VoiceLanguage.RU.testPhrase }),
-                color = TextPrimary,
+                color = colors.textPrimary,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.SemiBold,
                 lineHeight = 29.sp,
@@ -85,7 +85,7 @@ fun TestPanel(
                 )
                 Text(
                     text = heard,
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                     fontSize = 17.sp,
                     lineHeight = 24.sp,
                 )

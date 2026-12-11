@@ -124,7 +124,7 @@ internal object KeyPageHttp {
             append("Content-Length: ").append(bodyBytes.size).append("\r\n")
             append("Connection: close\r\n")
             append("Cache-Control: no-store\r\n")
-            append("Referrer-Policy: no-referrer\r\n")
+            append("Referrer-Policy: same-origin\r\n")
             append("\r\n")
         }.toByteArray(Charsets.US_ASCII)
         val out = socket.getOutputStream()

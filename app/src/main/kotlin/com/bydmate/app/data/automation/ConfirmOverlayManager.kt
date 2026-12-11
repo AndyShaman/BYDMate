@@ -37,25 +37,18 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.bydmate.app.R
-import com.bydmate.app.data.local.LocalePreferences
 import com.bydmate.app.ui.overlay.OverlayLifecycleOwner
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.CardSurface
-import com.bydmate.app.ui.theme.NavyDark
-import com.bydmate.app.ui.theme.SocRed
-import com.bydmate.app.ui.theme.TextSecondary
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.WithAppFontScale
+import com.bydmate.app.ui.theme.BYDMateOverlayTheme
+import com.bydmate.app.ui.theme.BydTheme
 import com.bydmate.app.util.appLocalizedContext
 
 /**
@@ -163,12 +156,12 @@ object ConfirmOverlayManager {
             }
         }
 
-        val fontScale = LocalePreferences(context).getFontScale()
         val (cancelLabel, runLabel) = buttonLabels(context)
         val lc = context.appLocalizedContext()
         val seconds = ((timeoutMs + 999) / 1000).toInt().coerceAtLeast(1)
         composeView.setContent {
-            WithAppFontScale(fontScale) {
+            BYDMateOverlayTheme(context = context, applyFontScale = true) {
+                val colors = BydTheme.colors
                 // Seconds left: the bar and the line count down together, once a second.
                 var left by remember { mutableIntStateOf(seconds) }
                 LaunchedEffect(Unit) {
@@ -180,8 +173,8 @@ object ConfirmOverlayManager {
                 Column(
                     modifier = Modifier
                         .width(640.dp)
-                        .background(CardSurface, RoundedCornerShape(16.dp))
-                        .border(1.5.dp, CardBorder, RoundedCornerShape(16.dp))
+                        .background(colors.cardSurface, RoundedCornerShape(16.dp))
+                        .border(1.5.dp, colors.cardBorder, RoundedCornerShape(16.dp))
                         .padding(24.dp),
                 ) {
                     // The name and the actions scroll within a capped height and take only what the
@@ -195,7 +188,7 @@ object ConfirmOverlayManager {
                         Text(
                             text = lc.getString(R.string.auto_ui_confirm_rule, ruleName),
                             fontSize = 16.sp,
-                            color = TextSecondary,
+                            color = colors.textSecondary,
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
@@ -203,7 +196,7 @@ object ConfirmOverlayManager {
                             fontSize = 26.sp,
                             lineHeight = 32.sp,
                             fontWeight = FontWeight.Bold,
-                            color = TextPrimary,
+                            color = colors.textPrimary,
                         )
                     }
                     Spacer(Modifier.height(16.dp))
@@ -212,20 +205,21 @@ object ConfirmOverlayManager {
                             .fillMaxWidth()
                             .height(8.dp)
                             .clip(RoundedCornerShape(4.dp))
-                            .background(CardBorder)
+                            .background(colors.barTrack)
                     ) {
                         Box(
                             Modifier
                                 .fillMaxWidth(left.toFloat() / seconds)
                                 .fillMaxHeight()
-                                .background(AccentGreen)
+                                .background(colors.accentGreen)
                         )
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(
                         text = lc.getString(R.string.auto_ui_confirm_countdown, left),
                         fontSize = 18.sp,
-                        color = TextSecondary,
+                        color = colors.textSecondary,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
                     )
                     Spacer(Modifier.height(20.dp))
                     Row(
@@ -238,8 +232,8 @@ object ConfirmOverlayManager {
                             modifier = Modifier.weight(1f).heightIn(min = 64.dp),
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = SocRed,
-                                contentColor = NavyDark,
+                                containerColor = colors.socRed,
+                                contentColor = colors.onDanger,
                             ),
                         ) {
                             Text(cancelLabel, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -249,8 +243,8 @@ object ConfirmOverlayManager {
                             modifier = Modifier.weight(1f).heightIn(min = 64.dp),
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = AccentGreen,
-                                contentColor = NavyDark,
+                                containerColor = colors.accentGreen,
+                                contentColor = colors.onAccent,
                             ),
                         ) {
                             Text(runLabel, fontSize = 20.sp, fontWeight = FontWeight.Bold)

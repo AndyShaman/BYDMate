@@ -11,6 +11,7 @@ package com.bydmate.app.agent
 class SentenceChunker {
 
     private val buf = StringBuilder()
+    private var firstEmitted = false
 
     fun feed(delta: String): List<String> {
         buf.append(delta)
@@ -34,21 +35,41 @@ class SentenceChunker {
             i++
         }
         if (start > 0) buf.delete(0, start)
+        if (!firstEmitted && buf.length > FIRST_COMMA_TRIGGER_LEN) {
+            val comma = findFirstSplitComma()
+            if (comma >= 0) {
+                emit(out, 0, comma + 1)
+                buf.delete(0, comma + 1)
+            }
+        }
         return out
     }
 
     fun flush(): String? {
         val tail = buf.toString().trim()
         buf.setLength(0)
+        firstEmitted = false
         return tail.ifEmpty { null }
+    }
+
+    private fun findFirstSplitComma(): Int {
+        for (k in FIRST_COMMA_MIN_INDEX until buf.length - 1) {
+            if (buf[k] == ',' && buf[k + 1].isWhitespace()) return k
+        }
+        return -1
     }
 
     private fun emit(out: MutableList<String>, start: Int, endExclusive: Int) {
         val s = buf.substring(start, endExclusive).trim()
-        if (s.isNotEmpty()) out += s
+        if (s.isNotEmpty()) {
+            out += s
+            firstEmitted = true
+        }
     }
 
     private companion object {
         private val TERMINATORS = setOf('.', '!', '?', '؟', '…')
+        private const val FIRST_COMMA_TRIGGER_LEN = 60
+        private const val FIRST_COMMA_MIN_INDEX = 35
     }
 }

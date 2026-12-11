@@ -5,8 +5,8 @@ import com.bydmate.app.R
 import com.bydmate.app.data.dtc.DtcEraseState
 import com.bydmate.app.data.dtc.DtcEraseVerdict
 import com.bydmate.app.data.dtc.DtcScanError
-import com.bydmate.app.ui.theme.SocYellow
-import com.bydmate.app.ui.theme.TextMuted
+import com.bydmate.app.ui.theme.BydColors
+import com.bydmate.app.ui.theme.DarkBydColors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -40,8 +40,10 @@ internal fun dtcEraseVerdictText(verdict: DtcEraseVerdict): Int = when (verdict)
 }
 
 /** «есть сейчас» yellow, everything else grey; never red. */
-internal fun dtcEraseVerdictColor(verdict: DtcEraseVerdict): Color =
-    if (verdict == DtcEraseVerdict.ERASED_BUT_BACK) SocYellow else TextMuted
+internal fun dtcEraseVerdictColor(
+    verdict: DtcEraseVerdict,
+    colors: BydColors = DarkBydColors,
+): Color = if (verdict == DtcEraseVerdict.ERASED_BUT_BACK) colors.socYellow else colors.textMuted
 
 /** The line over the results of a stopped erase, from the daemon's stop reason (`not_park gear=4`…). */
 internal fun dtcEraseStopText(reason: String): Int = when (reason.substringBefore(' ')) {

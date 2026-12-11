@@ -22,14 +22,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -41,7 +39,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -60,34 +57,27 @@ import com.bydmate.app.data.dtc.DtcParser
 import com.bydmate.app.data.dtc.DtcScanPhase
 import com.bydmate.app.data.dtc.DtcScanState
 import com.bydmate.app.data.dtc.DtcTelegramText
+import com.bydmate.app.ui.components.BydModalHeader
 import com.bydmate.app.ui.settings.DonateDialog
 import com.bydmate.app.ui.settings.DonateEntry
-import com.bydmate.app.ui.theme.AccentBlue
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.CardSurface
-import com.bydmate.app.ui.theme.CardSurfaceElevated
-import com.bydmate.app.ui.theme.NavyMid
+import com.bydmate.app.ui.theme.BydTheme
 import com.bydmate.app.ui.theme.ScaledDialogContent
-import com.bydmate.app.ui.theme.SocYellow
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
 
 /** Progress of a running scan, as the daemon counts the addresses. */
 @Composable
 internal fun DtcProgress(scan: DtcScanState) {
+    val colors = BydTheme.colors
     Text(
         stringResource(R.string.tech_dtc_progress, scan.done, scan.total),
-        color = TextMuted,
+        color = colors.textMuted,
         fontSize = 12.sp,
         modifier = Modifier.padding(vertical = 4.dp),
     )
     if (scan.total > 0) {
         LinearProgressIndicator(
             progress = { (scan.done.toFloat() / scan.total).coerceIn(0f, 1f) },
-            color = AccentGreen,
-            trackColor = CardBorder,
+            color = colors.accentGreen,
+            trackColor = colors.cardBorder,
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         )
     }
@@ -116,41 +106,28 @@ internal fun DtcScanDialog(
         if (state.showErase) ({ confirm = it }) else null
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         ScaledDialogContent {
+            val colors = BydTheme.colors
+            val checkedSubtitle = if (summary != null && state.dtcCheckedAt != null) {
+                stringResource(
+                    R.string.tech_dtc_checked_dialog,
+                    dtcWhen(context, state.dtcCheckedAt),
+                    answeredText(context, summary.answered),
+                )
+            } else {
+                null
+            }
             Card(
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = CardSurface),
-                border = BorderStroke(1.dp, CardBorder),
+                colors = CardDefaults.cardColors(containerColor = colors.cardSurface),
+                border = BorderStroke(1.dp, colors.cardBorder),
                 modifier = Modifier.widthIn(max = 980.dp).fillMaxWidth().padding(24.dp),
             ) {
                 Column(modifier = Modifier.padding(horizontal = 22.dp, vertical = 16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                stringResource(R.string.tech_dtc_dialog_title),
-                                color = TextPrimary,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            if (summary != null && state.dtcCheckedAt != null) {
-                                Text(
-                                    stringResource(
-                                        R.string.tech_dtc_checked_dialog,
-                                        dtcWhen(context, state.dtcCheckedAt),
-                                        answeredText(context, summary.answered),
-                                    ),
-                                    color = TextMuted,
-                                    fontSize = 11.sp,
-                                )
-                            }
-                        }
-                        IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
-                            Icon(
-                                Icons.Outlined.Close,
-                                contentDescription = stringResource(R.string.trip_detail_close),
-                                tint = TextSecondary,
-                            )
-                        }
-                    }
+                    BydModalHeader(
+                        title = stringResource(R.string.tech_dtc_dialog_title),
+                        subtitle = checkedSubtitle,
+                        onClose = onDismiss,
+                    )
                     Column(
                         modifier = Modifier
                             .weight(1f, fill = false)
@@ -217,9 +194,10 @@ private class SectionData(
 
 @Composable
 private fun DialogSection(header: Int, sub: Int, rows: List<DtcFound>, section: SectionData) {
+    val colors = BydTheme.colors
     Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp)) {
-        Text(stringResource(header), color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Text(stringResource(sub), color = TextMuted, fontSize = 11.sp, modifier = Modifier.padding(start = 10.dp))
+        Text(stringResource(header), color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(sub), color = colors.textMuted, fontSize = 11.sp, modifier = Modifier.padding(start = 10.dp))
     }
     if (rows.isEmpty()) NoneText(R.string.tech_value_none)
     rows.groupBy { it.addr }.values.forEach { BlockBox(it, section) }
@@ -232,6 +210,7 @@ private fun DialogSection(header: Int, sub: Int, rows: List<DtcFound>, section: 
 @Composable
 private fun BlockBox(codes: List<DtcFound>, section: SectionData) {
     val context = LocalContext.current
+    val colors = BydTheme.colors
     val block = codes.first().block
     val addrs = section.groups[block.addr] ?: listOf(block.addr)
     val shape = RoundedCornerShape(12.dp)
@@ -239,23 +218,23 @@ private fun BlockBox(codes: List<DtcFound>, section: SectionData) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp)
-            .background(NavyMid, shape)
-            .border(1.dp, if (codes.any { it.row.kind == DtcKind.NOW }) SocYellow else CardBorder, shape)
+            .background(colors.navyMid, shape)
+            .border(1.dp, if (codes.any { it.row.kind == DtcKind.NOW }) colors.socYellow else colors.cardBorder, shape)
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
-            Text(addrsText(addrs), color = TextMuted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+            Text(addrsText(addrs), color = colors.textMuted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
             Text(
                 // The addresses are already on the left: an unnamed block adds no second «Блок 0x…».
                 if (block.block == DtcBlock.UNKNOWN) "" else dtcBlockFull(context, block),
-                color = TextPrimary,
+                color = colors.textPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
             )
             Text(
                 context.resources.getQuantityString(R.plurals.tech_dtc_codes, codes.size, codes.size),
-                color = TextMuted,
+                color = colors.textMuted,
                 fontSize = 11.sp,
             )
             section.onErase?.takeIf { section.erasable(block.addr) }?.let { onErase ->
@@ -270,7 +249,7 @@ private fun BlockBox(codes: List<DtcFound>, section: SectionData) {
                 ) {
                     Text(
                         stringResource(R.string.tech_dtc_erase_block),
-                        color = TextSecondary.copy(alpha = if (section.canErase) 1f else DISABLED_ALPHA),
+                        color = colors.textSecondary.copy(alpha = if (section.canErase) 1f else DISABLED_ALPHA),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -284,12 +263,13 @@ private fun BlockBox(codes: List<DtcFound>, section: SectionData) {
 /** Code | description with its source line (or «no description») | status; the key hint under U1166-87 of ADAS. */
 @Composable
 private fun CodeRow(found: DtcFound, description: DtcDescription?, zh: Boolean) {
+    val colors = BydTheme.colors
     val kind = found.row.kind
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
         Row(verticalAlignment = Alignment.Top) {
             Text(
                 found.row.code,
-                color = TextPrimary,
+                color = colors.textPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
@@ -297,19 +277,19 @@ private fun CodeRow(found: DtcFound, description: DtcDescription?, zh: Boolean) 
             Column(modifier = Modifier.weight(1f).padding(horizontal = 16.dp)) {
                 val text = description?.let { if (zh) it.zh else it.en }?.takeIf { it.isNotBlank() }
                 if (text == null) {
-                    Text(stringResource(R.string.tech_dtc_no_desc), color = TextMuted, fontSize = 13.sp)
+                    Text(stringResource(R.string.tech_dtc_no_desc), color = colors.textMuted, fontSize = 13.sp)
                 } else {
-                    Text(text, color = TextPrimary, fontSize = 13.sp)
+                    Text(text, color = colors.textPrimary, fontSize = 13.sp)
                     Text(
                         stringResource(
                             if (description.level == DtcDescLevel.EXACT) R.string.tech_dtc_src_exact else R.string.tech_dtc_src_similar,
                         ),
-                        color = TextMuted,
+                        color = colors.textMuted,
                         fontSize = 11.sp,
                     )
                 }
             }
-            Text(stringResource(dtcKindText(kind)), color = dtcKindColor(kind), fontSize = 11.sp)
+            Text(stringResource(dtcKindText(kind)), color = dtcKindColor(kind, colors), fontSize = 11.sp)
         }
         if (DtcTelegramText.isKeyCode(found)) KeyHint()
     }
@@ -318,6 +298,7 @@ private fun CodeRow(found: DtcFound, description: DtcDescription?, zh: Boolean) 
 /** The U1166-87 hint: a box with a blue bar on the left, in the UI language. */
 @Composable
 private fun KeyHint() {
+    val colors = BydTheme.colors
     val shape = RoundedCornerShape(8.dp)
     Row(
         modifier = Modifier
@@ -325,12 +306,12 @@ private fun KeyHint() {
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
             .clip(shape)
-            .background(HintSurface),
+            .background(colors.cardSurfaceElevated),
     ) {
-        Box(modifier = Modifier.width(4.dp).fillMaxHeight().background(AccentBlue))
+        Box(modifier = Modifier.width(4.dp).fillMaxHeight().background(colors.accentBlue))
         Text(
             stringResource(R.string.tech_dtc_key_hint),
-            color = TextPrimary,
+            color = colors.textPrimary,
             fontSize = 12.sp,
             lineHeight = 17.sp,
             modifier = Modifier.padding(start = 10.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
@@ -343,17 +324,18 @@ internal fun NoneText(res: Int) = NoneText(stringResource(res))
 
 @Composable
 internal fun NoneText(text: String) {
-    Text(text, color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp, horizontal = 2.dp))
+    Text(text, color = BydTheme.colors.textMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp, horizontal = 2.dp))
 }
 
 @Composable
 private fun DialogFooter(state: TechPanelUiState, onScan: () -> Unit, onSend: () -> Unit, onEraseAll: () -> Unit) {
     val context = LocalContext.current
+    val colors = BydTheme.colors
     val scanning = state.dtcScan.phase == DtcScanPhase.SCANNING
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         DialogButton(
             text = stringResource(if (scanning) R.string.tech_dtc_scanning else R.string.tech_dtc_rescan),
-            icon = { Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(20.dp)) },
+            icon = { Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(24.dp)) },
             enabled = state.canScan,
             accent = true,
             onClick = onScan,
@@ -361,7 +343,7 @@ private fun DialogFooter(state: TechPanelUiState, onScan: () -> Unit, onSend: ()
         if (state.dtcTelegramReady && state.dtcSummary != null) {
             DialogButton(
                 text = stringResource(if (state.dtcSending) R.string.tech_dtc_tg_sending else R.string.tech_dtc_send_tg),
-                icon = { Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                icon = { Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = null, modifier = Modifier.size(24.dp)) },
                 enabled = !state.dtcSending,
                 accent = false,
                 onClick = onSend,
@@ -370,7 +352,7 @@ private fun DialogFooter(state: TechPanelUiState, onScan: () -> Unit, onSend: ()
         if (state.showErase) {
             DialogButton(
                 text = stringResource(R.string.tech_dtc_erase_all),
-                icon = { Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                icon = { Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(24.dp)) },
                 enabled = state.canScan,
                 accent = false,
                 onClick = onEraseAll,
@@ -380,14 +362,14 @@ private fun DialogFooter(state: TechPanelUiState, onScan: () -> Unit, onSend: ()
             if (!scanning && state.scanLabel == DtcScanLabel.ONLY_PARK) {
                 Text(
                     stringResource(if (state.showErase) R.string.tech_dtc_only_on_p_erase else R.string.tech_dtc_only_on_p),
-                    color = TextMuted,
+                    color = colors.textMuted,
                     fontSize = 11.sp,
                 )
             }
-            sendResultText(context, state.dtcSendResult)?.let { Text(it, color = TextSecondary, fontSize = 11.sp) }
+            sendResultText(context, state.dtcSendResult)?.let { Text(it, color = colors.textSecondary, fontSize = 11.sp) }
             Text(
                 stringResource(if (state.showErase) R.string.tech_dtc_note_erase else R.string.tech_dtc_note),
-                color = TextMuted,
+                color = colors.textMuted,
                 fontSize = 11.sp,
             )
         }
@@ -404,16 +386,17 @@ internal fun DialogButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val color = if (accent) AccentGreen else TextPrimary
+    val colors = BydTheme.colors
+    val color = if (accent) colors.accentGreen else colors.textPrimary
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, if (accent) color.copy(alpha = if (enabled) 1f else DISABLED_ALPHA) else CardBorder),
+        border = BorderStroke(1.dp, if (accent) color.copy(alpha = if (enabled) 1f else DISABLED_ALPHA) else colors.cardBorder),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = CardSurfaceElevated,
+            containerColor = colors.cardSurfaceElevated,
             contentColor = color,
-            disabledContainerColor = CardSurfaceElevated,
+            disabledContainerColor = colors.cardSurfaceElevated,
             disabledContentColor = color.copy(alpha = DISABLED_ALPHA),
         ),
         modifier = modifier.heightIn(min = 48.dp),
@@ -424,6 +407,3 @@ internal fun DialogButton(
         }
     }
 }
-
-/** Background of the key hint box, as in the approved mock. */
-private val HintSurface = Color(0xFF15263A)

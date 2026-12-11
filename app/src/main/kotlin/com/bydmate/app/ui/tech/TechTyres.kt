@@ -1,6 +1,6 @@
 package com.bydmate.app.ui.tech
 
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -16,16 +16,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -34,14 +38,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bydmate.app.R
-import com.bydmate.app.ui.theme.AccentBlue
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.CardSurfaceElevated
-import com.bydmate.app.ui.theme.NavyDark
-import com.bydmate.app.ui.theme.SocYellow
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.ui.theme.BydTheme
 import kotlin.math.roundToInt
 
 /** Height of the car silhouette; its viewport is 160 x 260, so 1 viewport unit = 0.5 dp. */
@@ -114,48 +111,96 @@ internal fun TyreTopView(state: TechPanelUiState, onClick: () -> Unit) {
 /** How a wheel of the drawing is coloured: as the car, yellow for a deviating tyre, blue for one to be written. */
 internal enum class WheelTint { NORMAL, WARN, CHANGE }
 
+private class CarTopPaths {
+    val body: Path = PathParser().parsePathString(CAR_PATH_BODY).toPath()
+    val windshieldFront: Path = PathParser().parsePathString(CAR_PATH_WINDSHIELD_FRONT).toPath()
+    val windshieldRear: Path = PathParser().parsePathString(CAR_PATH_WINDSHIELD_REAR).toPath()
+    val roof: Path = PathParser().parsePathString(CAR_PATH_ROOF).toPath()
+    val lights: Path = PathParser().parsePathString(CAR_PATH_LIGHTS).toPath()
+    val mirrors: Path = PathParser().parsePathString(CAR_PATH_MIRRORS).toPath()
+}
+
 /**
  * The silhouette with the leader lines under it and the wheels over it, wheels in the tile colour;
  * [leadReach] is the line length in viewport units.
  */
 @Composable
 internal fun CarTopImage(tints: List<WheelTint>, height: Dp = CAR_HEIGHT, leadReach: Float = LEAD_REACH) {
-    Image(
-        painter = painterResource(R.drawable.ic_tech_car_top),
-        contentDescription = null,
-        modifier = Modifier
-            .size(width = height * (CAR_VIEWPORT_W / CAR_VIEWPORT_H), height = height)
-            .drawWithContent {
-                val k = size.height / CAR_VIEWPORT_H
-                val line = 2f * k
-                for (y in listOf(FRONT_LEAD_Y, REAR_LEAD_Y)) {
-                    drawLine(CardBorder, Offset(0f, y * k), Offset(-leadReach * k, y * k), line)
-                    drawLine(CardBorder, Offset(size.width, y * k), Offset(size.width + leadReach * k, y * k), line)
-                }
-                drawContent()
-                val wheels = listOf(
-                    0f to (FRONT_TOP to FRONT_BOTTOM),
-                    CAR_VIEWPORT_W - WHEEL_W to (FRONT_TOP to FRONT_BOTTOM),
-                    0f to (REAR_TOP to REAR_BOTTOM),
-                    CAR_VIEWPORT_W - WHEEL_W to (REAR_TOP to REAR_BOTTOM),
-                )
-                wheels.forEachIndexed { i, (x, ys) ->
-                    val topLeft = Offset(x * k, ys.first * k)
-                    val wheel = Size(WHEEL_W * k, (ys.second - ys.first) * k)
-                    val radius = CornerRadius(WHEEL_RX * k)
-                    val (fill, stroke) = when (tints[i]) {
-                        WheelTint.WARN -> SocYellow.copy(alpha = WHEEL_FILL_ALPHA) to SocYellow
-                        WheelTint.CHANGE -> AccentBlue.copy(alpha = WHEEL_FILL_ALPHA) to AccentBlue
-                        WheelTint.NORMAL -> NavyDark to WHEEL_STROKE
-                    }
-                    drawRoundRect(fill, topLeft, wheel, radius)
-                    drawRoundRect(stroke, topLeft, wheel, radius, style = Stroke(line))
-                }
+    val colors = BydTheme.colors
+    val paths = remember { CarTopPaths() }
+    val bodyBrush = remember(colors) {
+        Brush.verticalGradient(
+            colors = if (colors.isLight) {
+                listOf(colors.navyMid, colors.cardSurfaceElevated)
+            } else {
+                listOf(colors.cardSurfaceElevated, colors.cardSurface)
+            },
+            startY = 2f,
+            endY = 258f,
+        )
+    }
+    val glassFill = if (colors.isLight) colors.cardBorder else colors.textMuted.copy(alpha = 0.45f)
+    val roofFill = if (colors.isLight) colors.cardSurfaceElevated else colors.navyMid
+    val mirrorFill = if (colors.isLight) colors.navyMid else colors.cardSurfaceElevated
+
+    Canvas(
+        modifier = Modifier.size(width = height * (CAR_VIEWPORT_W / CAR_VIEWPORT_H), height = height),
+    ) {
+        val k = size.height / CAR_VIEWPORT_H
+        val line = 2f * k
+        for (y in listOf(FRONT_LEAD_Y, REAR_LEAD_Y)) {
+            drawLine(colors.cardBorder, Offset(0f, y * k), Offset(-leadReach * k, y * k), line)
+            drawLine(colors.cardBorder, Offset(size.width, y * k), Offset(size.width + leadReach * k, y * k), line)
+        }
+        withTransform({
+            scale(scaleX = k, scaleY = k, pivot = Offset.Zero)
+            translate(left = CAR_VIEWPORT_W / 2f, top = 0f)
+        }) {
+            drawPath(paths.body, brush = bodyBrush)
+            drawPath(paths.body, color = colors.cardBorder, style = Stroke(width = 2f, join = StrokeJoin.Round))
+            drawPath(paths.windshieldFront, color = glassFill)
+            drawPath(paths.windshieldRear, color = glassFill)
+            drawPath(paths.roof, color = roofFill)
+            drawPath(paths.lights, color = colors.textMuted, style = Stroke(width = 2f, cap = StrokeCap.Round))
+            drawPath(paths.mirrors, color = mirrorFill)
+            drawPath(paths.mirrors, color = colors.cardBorder, style = Stroke(width = 2f, join = StrokeJoin.Round))
+        }
+        val wheels = listOf(
+            0f to (FRONT_TOP to FRONT_BOTTOM),
+            CAR_VIEWPORT_W - WHEEL_W to (FRONT_TOP to FRONT_BOTTOM),
+            0f to (REAR_TOP to REAR_BOTTOM),
+            CAR_VIEWPORT_W - WHEEL_W to (REAR_TOP to REAR_BOTTOM),
+        )
+        wheels.forEachIndexed { i, (x, ys) ->
+            val topLeft = Offset(x * k, ys.first * k)
+            val wheel = Size(WHEEL_W * k, (ys.second - ys.first) * k)
+            val radius = CornerRadius(WHEEL_RX * k)
+            val (fill, stroke) = when (tints[i]) {
+                WheelTint.WARN -> colors.socYellow.copy(alpha = WHEEL_FILL_ALPHA) to colors.socYellow
+                WheelTint.CHANGE -> colors.accentBlue.copy(alpha = WHEEL_FILL_ALPHA) to colors.accentBlue
+                WheelTint.NORMAL -> colors.navyMid to colors.cardBorder
             }
-    )
+            drawRoundRect(fill, topLeft, wheel, radius)
+            drawRoundRect(stroke, topLeft, wheel, radius, style = Stroke(line))
+        }
+    }
 }
 
-private val WHEEL_STROKE = Color(0xFF3A4D6B)
+private const val CAR_PATH_BODY =
+    "M-58,44C-52,14 -30,2 0,2C30,2 52,14 58,44L63,80L64,190L60,225" +
+        "C56,248 40,258 0,258C-40,258 -56,248 -60,225L-64,190L-63,80Z"
+private const val CAR_PATH_WINDSHIELD_FRONT =
+    "M-44,84C-30,74 30,74 44,84L40,112C20,106 -20,106 -40,112Z"
+private const val CAR_PATH_WINDSHIELD_REAR =
+    "M-40,178C-20,184 20,184 40,178L44,204C30,212 -30,212 -44,204Z"
+private const val CAR_PATH_ROOF =
+    "M-38,118C-20,114 20,114 38,118L38,172C20,176 -20,176 -38,172Z"
+private const val CAR_PATH_LIGHTS =
+    "M-46,30C-40,22 -30,16 -18,13M46,30C40,22 30,16 18,13" +
+        "M-48,246C-40,250 -28,252 -18,252M48,246C40,250 28,252 18,252"
+private const val CAR_PATH_MIRRORS =
+    "M-63,92L-74,94C-77,96 -74,101 -70,101L-63,101Z" +
+        "M63,92L74,94C77,96 74,101 70,101L63,101Z"
 private const val WHEEL_FILL_ALPHA = 0.45f
 
 private const val KPA_PER_BAR = 100.0
@@ -175,22 +220,23 @@ internal fun formatTyrePressure(pressureKpa: Int?, unit: TyrePressureUnit.Unit):
 
 @Composable
 private fun TyreTile(pressureKpa: Int?, tempC: Int?, deviates: Boolean, pressureUnit: TyrePressureUnit.Unit) {
+    val colors = BydTheme.colors
     Row(
         modifier = Modifier
             .height(IntrinsicSize.Min)
             .clip(RoundedCornerShape(8.dp))
-            .background(CardSurfaceElevated)
+            .background(colors.cardSurfaceElevated)
     ) {
         Box(
             modifier = Modifier
                 .width(4.dp)
                 .fillMaxHeight()
-                .background(if (deviates) SocYellow else AccentGreen)
+                .background(if (deviates) colors.socYellow else colors.accentGreen)
         )
         Column(modifier = Modifier.padding(start = 8.dp, end = 10.dp, top = 3.dp, bottom = 3.dp)) {
             Text(
                 formatTyrePressure(pressureKpa, pressureUnit),
-                color = TextPrimary,
+                color = colors.textPrimary,
                 fontSize = 13.sp,
                 // Tight lines as in the mock: the theme's 22sp would push front and rear tiles
                 // into each other at font scale 1,3.
@@ -201,7 +247,7 @@ private fun TyreTile(pressureKpa: Int?, tempC: Int?, deviates: Boolean, pressure
             )
             Text(
                 tempC?.let { stringResource(R.string.tech_value_deg, it) } ?: DASH,
-                color = TextSecondary,
+                color = colors.textSecondary,
                 fontSize = 11.sp,
                 lineHeight = 14.sp,
                 fontFamily = FontFamily.Monospace,

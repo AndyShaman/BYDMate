@@ -744,6 +744,42 @@ object HelperBinderProtocol {
      */
     val TX_OFF_WIPER_ARM: Int = IBinder.FIRST_CALL_TRANSACTION + 74  // 75
 
+    /**
+     * Read-only diagnostic extras for the dump header and sections (Wave 1B):
+     * running PIDs of our app (`pidof com.bydmate.app`), filtered `/proc/bus/input/devices`
+     * lines, and — ONLY when `includeA11y == 1` (a11y desync detected) — filtered
+     * `dumpsys accessibility` and `dumpsys activity services com.bydmate.app` lines.
+     * Strictly read-only and bounded; never kills or modifies anything.
+     *
+     * Request: [int includeA11y (0|1)]
+     * Reply:   [int status (0=ok, -1=err), String runningPidsRaw, String inputDevicesRaw,
+     *           String a11yLinesRaw]
+     * An old daemon without this handler makes transact return false → client returns null.
+     */
+    val TX_DUMP_DIAG_EXTRAS: Int = IBinder.FIRST_CALL_TRANSACTION + 75  // 76
+
+    /**
+     * Strictly read-only head-unit metrics snapshot via direct bounded file reads (zero subprocess
+     * forks): first line of `/proc/stat`, memory header lines of `/proc/meminfo`, and `type=temp`
+     * pairs from `/sys/class/thermal/thermal_zone*` (capped at 64 zones).
+     *
+     * Request: (no args)
+     * Reply:   [int status (0=ok, -1=err), String procStatLine, String procMeminfoRaw,
+     *           String thermalZonesRaw]
+     * An old daemon without this handler makes transact return false → client returns null.
+     */
+    val TX_READ_HU_METRICS: Int = IBinder.FIRST_CALL_TRANSACTION + 76  // 77
+
+    /**
+     * Strictly read-only top processes snapshot (`toybox top -b -n 1 -m 10`, fallback
+     * `top -b -n 1`, bounded to 1500 ms and 8192 chars). Never kills, stops, or signals any process.
+     *
+     * Request: (no args)
+     * Reply:   [int status (0=ok, -1=err), String topRaw]
+     * An old daemon without this handler makes transact return false → client returns null.
+     */
+    val TX_READ_TOP_PROCS: Int = IBinder.FIRST_CALL_TRANSACTION + 77  // 78
+
     const val COVER_OP_CLEAR = 0
     const val COVER_OP_SET = 1
     const val COVER_OP_REASSERT = 2

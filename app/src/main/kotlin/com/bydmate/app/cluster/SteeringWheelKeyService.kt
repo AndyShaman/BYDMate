@@ -27,6 +27,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -407,15 +409,22 @@ class SteeringWheelKeyService : AccessibilityService() {
     companion object {
         const val TAG = "SteeringWheelKeySvc"
 
+        private val _connected = MutableStateFlow(false)
+
+        /** Reactive connection state observed by settings status UI. */
+        val connected: StateFlow<Boolean> = _connected.asStateFlow()
+
         /**
          * True liveness signal. Set when the framework actually binds + connects this service (the
          * only moment the key filter is live), cleared on unbind/destroy. The Secure-settings
          * enabled-list is NOT reliable across boot/wake, so the re-assert watchdog in TrackingService
          * gates on THIS first. Mirrors OpenBYD's SteeringWheelAccessibilityService.isConnected.
          */
-        @Volatile
-        var isConnected: Boolean = false
-            private set
+        var isConnected: Boolean
+            get() = _connected.value
+            internal set(value) {
+                _connected.value = value
+            }
 
         /** Live service instance for on-demand window reads (NaviScreenReader). Set on
          *  connect, cleared on unbind/destroy - callers must handle null. */

@@ -50,7 +50,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -59,7 +58,7 @@ import androidx.compose.ui.res.stringResource
 import com.bydmate.app.R
 import com.bydmate.app.data.local.entity.ActionDef
 import com.bydmate.app.ui.components.AppLaunchPickerDialog
-import com.bydmate.app.ui.theme.*
+import com.bydmate.app.ui.theme.BydTheme
 
 // --- Speak Action Controls (v3.6) ---
 
@@ -69,14 +68,15 @@ internal fun SpeakActionControls(
     onUpdate: (ActionDef) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = BydTheme.colors
     var editing by remember { mutableStateOf(false) }
     val text = action.speakText()
     val preview = if (text.isNotBlank()) text else stringResource(R.string.automation_speak_text_label)
 
     Row(
         modifier = modifier
-            .background(CardSurface, RoundedCornerShape(6.dp))
-            .border(1.dp, CardBorder, RoundedCornerShape(6.dp))
+            .background(colors.cardSurface, RoundedCornerShape(6.dp))
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(6.dp))
             .clickable { editing = true }
             .heightIn(min = FIELD_HEIGHT)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -85,14 +85,14 @@ internal fun SpeakActionControls(
         Icon(
             imageVector = Icons.Outlined.RecordVoiceOver,
             contentDescription = null,
-            tint = AccentTeal,
+            tint = colors.accentTeal,
             modifier = Modifier.size(20.dp)
         )
         Spacer(Modifier.width(6.dp))
         Text(
             text = preview,
             fontSize = 16.sp,
-            color = if (text.isBlank()) TextSecondary else TextPrimary,
+            color = if (text.isBlank()) colors.textSecondary else colors.textPrimary,
             maxLines = 1
         )
     }
@@ -115,26 +115,27 @@ private fun SpeakEditDialog(
     onDismiss: () -> Unit,
     onSave: (String) -> Unit
 ) {
+    val colors = BydTheme.colors
     var textValue by rememberSaveable { mutableStateOf(initialText) }
     val canSave = textValue.trim().isNotBlank() && textValue.length <= 200
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = TextPrimary,
-        unfocusedTextColor = TextPrimary,
-        focusedBorderColor = AccentGreen,
-        unfocusedBorderColor = CardBorder,
-        focusedLabelColor = AccentGreen,
-        unfocusedLabelColor = TextSecondary,
-        cursorColor = AccentGreen
+        focusedTextColor = colors.textPrimary,
+        unfocusedTextColor = colors.textPrimary,
+        focusedBorderColor = colors.accentGreen,
+        unfocusedBorderColor = colors.cardBorder,
+        focusedLabelColor = colors.accentGreen,
+        unfocusedLabelColor = colors.textSecondary,
+        cursorColor = colors.accentGreen
     )
 
     AppAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CardSurface,
+        containerColor = colors.cardSurface,
         title = {
             Text(
                 text = stringResource(R.string.automation_action_speak),
-                color = TextPrimary,
+                color = colors.textPrimary,
                 fontSize = 16.sp
             )
         },
@@ -152,13 +153,17 @@ private fun SpeakEditDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { if (canSave) onSave(textValue.trim()) }, enabled = canSave) {
-                Text(stringResource(R.string.automation_save_button), color = if (canSave) AccentGreen else TextMuted)
+            TextButton(
+                onClick = { if (canSave) onSave(textValue.trim()) },
+                enabled = canSave,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(stringResource(R.string.automation_save_button), color = if (canSave) colors.accentGreen else colors.textMuted)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.automation_cancel_button), color = TextSecondary)
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.automation_cancel_button), color = colors.textSecondary)
             }
         }
     )
@@ -172,14 +177,15 @@ internal fun AgentQueryActionControls(
     onUpdate: (ActionDef) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = BydTheme.colors
     var editing by remember { mutableStateOf(false) }
     val prompt = action.agentPrompt()
     val preview = if (prompt.isNotBlank()) prompt else stringResource(R.string.automation_agent_prompt_label)
 
     Row(
         modifier = modifier
-            .background(CardSurface, RoundedCornerShape(6.dp))
-            .border(1.dp, CardBorder, RoundedCornerShape(6.dp))
+            .background(colors.cardSurface, RoundedCornerShape(6.dp))
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(6.dp))
             .clickable { editing = true }
             .heightIn(min = FIELD_HEIGHT)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -188,14 +194,14 @@ internal fun AgentQueryActionControls(
         Icon(
             imageVector = Icons.Outlined.Chat,
             contentDescription = null,
-            tint = AccentTeal,
+            tint = colors.accentTeal,
             modifier = Modifier.size(20.dp)
         )
         Spacer(Modifier.width(6.dp))
         Text(
             text = preview,
             fontSize = 16.sp,
-            color = if (prompt.isBlank()) TextSecondary else TextPrimary,
+            color = if (prompt.isBlank()) colors.textSecondary else colors.textPrimary,
             maxLines = 1
         )
     }
@@ -218,26 +224,27 @@ private fun AgentQueryEditDialog(
     onDismiss: () -> Unit,
     onSave: (String) -> Unit
 ) {
+    val colors = BydTheme.colors
     var promptValue by rememberSaveable { mutableStateOf(initialPrompt) }
     val canSave = promptValue.trim().isNotBlank() && promptValue.length <= 500
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = TextPrimary,
-        unfocusedTextColor = TextPrimary,
-        focusedBorderColor = AccentGreen,
-        unfocusedBorderColor = CardBorder,
-        focusedLabelColor = AccentGreen,
-        unfocusedLabelColor = TextSecondary,
-        cursorColor = AccentGreen
+        focusedTextColor = colors.textPrimary,
+        unfocusedTextColor = colors.textPrimary,
+        focusedBorderColor = colors.accentGreen,
+        unfocusedBorderColor = colors.cardBorder,
+        focusedLabelColor = colors.accentGreen,
+        unfocusedLabelColor = colors.textSecondary,
+        cursorColor = colors.accentGreen
     )
 
     AppAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CardSurface,
+        containerColor = colors.cardSurface,
         title = {
             Text(
                 text = stringResource(R.string.automation_action_agent_query),
-                color = TextPrimary,
+                color = colors.textPrimary,
                 fontSize = 16.sp
             )
         },
@@ -255,13 +262,17 @@ private fun AgentQueryEditDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { if (canSave) onSave(promptValue.trim()) }, enabled = canSave) {
-                Text(stringResource(R.string.automation_save_button), color = if (canSave) AccentGreen else TextMuted)
+            TextButton(
+                onClick = { if (canSave) onSave(promptValue.trim()) },
+                enabled = canSave,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(stringResource(R.string.automation_save_button), color = if (canSave) colors.accentGreen else colors.textMuted)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.automation_cancel_button), color = TextSecondary)
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.automation_cancel_button), color = colors.textSecondary)
             }
         }
     )
@@ -277,6 +288,7 @@ internal fun TelegramReportActionControls(
     onUpdate: (ActionDef) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = BydTheme.colors
     var editing by remember { mutableStateOf(false) }
     val fields = action.reportFields()
     val text = action.reportText()
@@ -292,8 +304,8 @@ internal fun TelegramReportActionControls(
     Row(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .background(CardSurface, RoundedCornerShape(6.dp))
-            .border(1.dp, CardBorder, RoundedCornerShape(6.dp))
+            .background(colors.cardSurface, RoundedCornerShape(6.dp))
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(6.dp))
             .clickable { editing = true }
             .padding(8.dp, 4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -301,19 +313,19 @@ internal fun TelegramReportActionControls(
         Icon(
             imageVector = Icons.AutoMirrored.Outlined.Send,
             contentDescription = null,
-            tint = AccentTeal,
+            tint = colors.accentTeal,
             modifier = Modifier.size(24.dp)
         )
         Spacer(Modifier.width(8.dp))
         Column {
             Text(
                 text = stringResource(R.string.automation_action_tg_report),
-                fontSize = 16.sp, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                fontSize = 16.sp, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (summary.isNotEmpty()) {
                 Text(
                     text = summary,
-                    fontSize = 14.sp, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontSize = 14.sp, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -342,15 +354,16 @@ private fun TelegramReportEditDialog(
     onDismiss: () -> Unit,
     onSave: (Set<ReportField>, String) -> Unit
 ) {
+    val colors = BydTheme.colors
     var selected by remember { mutableStateOf(initialFields) }
     var textValue by rememberSaveable { mutableStateOf(initialText) }
     val canSave = selected.isNotEmpty() || textValue.isNotBlank()
 
     AppAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CardSurface,
+        containerColor = colors.cardSurface,
         title = {
-            Text(stringResource(R.string.automation_action_tg_report_add), color = TextPrimary, fontSize = 16.sp)
+            Text(stringResource(R.string.automation_action_tg_report_add), color = colors.textPrimary, fontSize = 16.sp)
         },
         text = {
             // Only the items scroll, so the buttons stay reachable at the largest text size; the own text
@@ -364,6 +377,7 @@ private fun TelegramReportEditDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                                 .clickable { selected = if (field in selected) selected - field else selected + field }
                                 .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -372,19 +386,19 @@ private fun TelegramReportEditDialog(
                                 checked = field in selected,
                                 onCheckedChange = null,
                                 colors = CheckboxDefaults.colors(
-                                    checkedColor = AccentGreen,
-                                    uncheckedColor = CardBorder,
-                                    checkmarkColor = NavyDark,
+                                    checkedColor = colors.accentGreen,
+                                    uncheckedColor = colors.cardBorder,
+                                    checkmarkColor = colors.onAccent,
                                 ),
                             )
                             Column(modifier = Modifier.padding(start = 10.dp)) {
                                 Text(
                                     stringResource(field.labelRes),
-                                    color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                                    color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium,
                                 )
                                 Text(
                                     stringResource(field.descRes),
-                                    color = TextSecondary, fontSize = 14.sp, lineHeight = 16.sp,
+                                    color = colors.textSecondary, fontSize = 14.sp, lineHeight = 16.sp,
                                 )
                             }
                         }
@@ -399,38 +413,42 @@ private fun TelegramReportEditDialog(
                     maxLines = 4,
                     shape = RoundedCornerShape(8.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                        focusedBorderColor = AccentGreen,
-                        unfocusedBorderColor = CardBorder,
-                        focusedLabelColor = AccentGreen,
-                        unfocusedLabelColor = TextSecondary,
-                        cursorColor = AccentGreen
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary,
+                        focusedBorderColor = colors.accentGreen,
+                        unfocusedBorderColor = colors.cardBorder,
+                        focusedLabelColor = colors.accentGreen,
+                        unfocusedLabelColor = colors.textSecondary,
+                        cursorColor = colors.accentGreen
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
                     stringResource(R.string.automation_tg_report_text_hint),
-                    color = TextSecondary, fontSize = 14.sp, lineHeight = 16.sp,
+                    color = colors.textSecondary, fontSize = 14.sp, lineHeight = 16.sp,
                     modifier = Modifier.padding(start = 16.dp),
                 )
                 if (!tgBotConnected) {
                     Text(
                         stringResource(R.string.automation_tg_report_no_bot),
-                        color = AccentOrange, fontSize = 16.sp, lineHeight = 18.sp,
+                        color = colors.accentOrange, fontSize = 16.sp, lineHeight = 18.sp,
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(selected, textValue.trim()) }, enabled = canSave) {
-                Text(stringResource(R.string.automation_save_button), color = if (canSave) AccentGreen else TextMuted)
+            TextButton(
+                onClick = { onSave(selected, textValue.trim()) },
+                enabled = canSave,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(stringResource(R.string.automation_save_button), color = if (canSave) colors.accentGreen else colors.textMuted)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.automation_cancel_button), color = TextSecondary)
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.automation_cancel_button), color = colors.textSecondary)
             }
         }
     )
@@ -447,6 +465,7 @@ internal fun AppLaunchActionControls(
     onUpdate: (ActionDef) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = BydTheme.colors
     var editing by remember { mutableStateOf(false) }
     var pendingMinimize by remember(action) { mutableStateOf(action.appLaunchMinimize()) }
     val pkg = action.appLaunchPackageName()
@@ -459,8 +478,8 @@ internal fun AppLaunchActionControls(
 
     Row(
         modifier = modifier
-            .background(CardSurface, RoundedCornerShape(6.dp))
-            .border(1.dp, CardBorder, RoundedCornerShape(6.dp))
+            .background(colors.cardSurface, RoundedCornerShape(6.dp))
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(6.dp))
             .clickable { editing = true }
             .heightIn(min = FIELD_HEIGHT)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -469,14 +488,14 @@ internal fun AppLaunchActionControls(
         Icon(
             imageVector = Icons.Outlined.Apps,
             contentDescription = null,
-            tint = AccentTeal,
+            tint = colors.accentTeal,
             modifier = Modifier.size(20.dp)
         )
         Spacer(Modifier.width(6.dp))
         Text(
             text = preview,
             fontSize = 16.sp,
-            color = if (label.isBlank() && pkg.isBlank()) TextSecondary else TextPrimary,
+            color = if (label.isBlank() && pkg.isBlank()) colors.textSecondary else colors.textPrimary,
             maxLines = 1
         )
     }
@@ -507,6 +526,7 @@ internal fun AppCloseActionControls(
     onUpdate: (ActionDef) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = BydTheme.colors
     var editing by remember { mutableStateOf(false) }
     val pkg = action.appLaunchPackageName()
     val label = action.appLaunchLabel()
@@ -516,8 +536,8 @@ internal fun AppCloseActionControls(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(CardSurface, RoundedCornerShape(6.dp))
-                .border(1.dp, CardBorder, RoundedCornerShape(6.dp))
+                .background(colors.cardSurface, RoundedCornerShape(6.dp))
+                .border(1.dp, colors.cardBorder, RoundedCornerShape(6.dp))
                 .clickable { editing = true }
                 .heightIn(min = FIELD_HEIGHT)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -526,14 +546,14 @@ internal fun AppCloseActionControls(
             Icon(
                 imageVector = Icons.Outlined.Apps,
                 contentDescription = null,
-                tint = AccentTeal,
+                tint = colors.accentTeal,
                 modifier = Modifier.size(20.dp)
             )
             Spacer(Modifier.width(6.dp))
             Text(
                 text = label.ifBlank { pkg.ifBlank { stringResource(R.string.automation_tap_to_pick_app) } },
                 fontSize = 16.sp,
-                color = if (label.isBlank() && pkg.isBlank()) TextSecondary else TextPrimary,
+                color = if (label.isBlank() && pkg.isBlank()) colors.textSecondary else colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -541,7 +561,7 @@ internal fun AppCloseActionControls(
         Text(
             text = stringResource(R.string.automation_action_app_close_hint),
             fontSize = 14.sp,
-            color = TextSecondary
+            color = colors.textSecondary
         )
     }
 
@@ -562,14 +582,15 @@ internal fun AppCloseActionControls(
 
 @Composable
 internal fun MediaKeyActionControls(payload: String?, modifier: Modifier = Modifier) {
+    val colors = BydTheme.colors
     val icon = if (payload == "pause") Icons.Outlined.Pause else Icons.Outlined.PlayArrow
     val labelRes = ActionDispatcher.mediaKeyNameRes(payload) ?: R.string.automation_action_media_pause
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(CardSurface, RoundedCornerShape(6.dp))
-                .border(1.dp, CardBorder, RoundedCornerShape(6.dp))
+                .background(colors.cardSurface, RoundedCornerShape(6.dp))
+                .border(1.dp, colors.cardBorder, RoundedCornerShape(6.dp))
                 .heightIn(min = FIELD_HEIGHT)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -577,14 +598,14 @@ internal fun MediaKeyActionControls(payload: String?, modifier: Modifier = Modif
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = AccentTeal,
+                tint = colors.accentTeal,
                 modifier = Modifier.size(20.dp),
             )
             Spacer(Modifier.width(6.dp))
             Text(
                 text = stringResource(labelRes),
                 fontSize = 16.sp,
-                color = TextPrimary,
+                color = colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -592,7 +613,7 @@ internal fun MediaKeyActionControls(payload: String?, modifier: Modifier = Modif
         Text(
             text = stringResource(R.string.automation_action_media_key_hint),
             fontSize = 14.sp,
-            color = TextSecondary
+            color = colors.textSecondary
         )
     }
 }
@@ -605,14 +626,15 @@ internal fun UrlActionControls(
     onUpdate: (ActionDef) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = BydTheme.colors
     var editing by remember { mutableStateOf(false) }
     val url = action.urlString()
     val preview = if (url.isNotBlank()) url else stringResource(R.string.automation_tap_to_set_url)
 
     Row(
         modifier = modifier
-            .background(CardSurface, RoundedCornerShape(6.dp))
-            .border(1.dp, CardBorder, RoundedCornerShape(6.dp))
+            .background(colors.cardSurface, RoundedCornerShape(6.dp))
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(6.dp))
             .clickable { editing = true }
             .heightIn(min = FIELD_HEIGHT)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -621,14 +643,14 @@ internal fun UrlActionControls(
         Icon(
             imageVector = Icons.Outlined.Link,
             contentDescription = null,
-            tint = AccentTeal,
+            tint = colors.accentTeal,
             modifier = Modifier.size(20.dp)
         )
         Spacer(Modifier.width(6.dp))
         Text(
             text = preview,
             fontSize = 16.sp,
-            color = if (url.isBlank()) TextSecondary else TextPrimary,
+            color = if (url.isBlank()) colors.textSecondary else colors.textPrimary,
             maxLines = 1
         )
     }
@@ -653,6 +675,7 @@ private fun UrlEditDialog(
     onDismiss: () -> Unit,
     onSave: (String, Boolean) -> Unit
 ) {
+    val colors = BydTheme.colors
     var urlText by remember { mutableStateOf(initialUrl) }
     var minimize by remember { mutableStateOf(initialMinimize) }
     val trimmed = urlText.trim()
@@ -660,21 +683,21 @@ private fun UrlEditDialog(
     val canSave = trimmed.isNotBlank() && urlValid
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = TextPrimary,
-        unfocusedTextColor = TextPrimary,
-        focusedBorderColor = AccentGreen,
-        unfocusedBorderColor = CardBorder,
-        focusedLabelColor = AccentGreen,
-        unfocusedLabelColor = TextSecondary,
-        cursorColor = AccentGreen,
-        errorBorderColor = Color(0xFFEF4444),
-        errorLabelColor = Color(0xFFEF4444)
+        focusedTextColor = colors.textPrimary,
+        unfocusedTextColor = colors.textPrimary,
+        focusedBorderColor = colors.accentGreen,
+        unfocusedBorderColor = colors.cardBorder,
+        focusedLabelColor = colors.accentGreen,
+        unfocusedLabelColor = colors.textSecondary,
+        cursorColor = colors.accentGreen,
+        errorBorderColor = colors.socRed,
+        errorLabelColor = colors.socRed
     )
 
     AppAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CardSurface,
-        title = { Text(stringResource(R.string.automation_url_dialog_title), color = TextPrimary, fontSize = 16.sp) },
+        containerColor = colors.cardSurface,
+        title = { Text(stringResource(R.string.automation_url_dialog_title), color = colors.textPrimary, fontSize = 16.sp) },
         text = {
             Column {
                 OutlinedTextField(
@@ -692,6 +715,7 @@ private fun UrlEditDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .clickable { minimize = !minimize }
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -700,27 +724,31 @@ private fun UrlEditDialog(
                         checked = minimize,
                         onCheckedChange = { minimize = it },
                         colors = CheckboxDefaults.colors(
-                            checkedColor = AccentGreen,
-                            uncheckedColor = CardBorder,
-                            checkmarkColor = TextPrimary
+                            checkedColor = colors.accentGreen,
+                            uncheckedColor = colors.cardBorder,
+                            checkmarkColor = colors.onAccent
                         )
                     )
                     Text(
                         stringResource(R.string.automation_url_minimize_label),
                         fontSize = 16.sp,
-                        color = TextPrimary
+                        color = colors.textPrimary
                     )
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { if (canSave) onSave(trimmed, minimize) }, enabled = canSave) {
-                Text(stringResource(R.string.automation_save_button), color = if (canSave) AccentGreen else TextMuted)
+            TextButton(
+                onClick = { if (canSave) onSave(trimmed, minimize) },
+                enabled = canSave,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(stringResource(R.string.automation_save_button), color = if (canSave) colors.accentGreen else colors.textMuted)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.automation_cancel_button), color = TextSecondary)
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.automation_cancel_button), color = colors.textSecondary)
             }
         }
     )

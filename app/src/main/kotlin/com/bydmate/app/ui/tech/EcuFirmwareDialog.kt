@@ -8,19 +8,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,14 +42,9 @@ import com.bydmate.app.data.dtc.FirmwarePhase
 import com.bydmate.app.data.dtc.FirmwareRow
 import com.bydmate.app.data.dtc.FirmwareSections
 import com.bydmate.app.data.dtc.FirmwareUiState
-import com.bydmate.app.ui.theme.AccentBlue
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.CardSurface
+import com.bydmate.app.ui.components.BydModalHeader
+import com.bydmate.app.ui.theme.BydTheme
 import com.bydmate.app.ui.theme.ScaledDialogContent
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
 
 /**
  * «Прошивки блоков» (CONTEXT.md «Прошивки блоков (2026-11-20)»): the last saved check, the
@@ -72,22 +64,19 @@ internal fun EcuFirmwareDialog(
     val checking = fw.phase == FirmwarePhase.CHECKING
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         ScaledDialogContent {
+            val colors = BydTheme.colors
             Card(
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = CardSurface),
-                border = BorderStroke(1.dp, CardBorder),
+                colors = CardDefaults.cardColors(containerColor = colors.cardSurface),
+                border = BorderStroke(1.dp, colors.cardBorder),
                 modifier = Modifier.widthIn(max = 980.dp).fillMaxWidth().padding(24.dp),
             ) {
                 Column(modifier = Modifier.padding(horizontal = 22.dp, vertical = 16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.tech_fw_row_title), color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                            subtitle(context, fw)?.let { Text(it, color = TextMuted, fontSize = 11.sp) }
-                        }
-                        IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.trip_detail_close), tint = TextSecondary)
-                        }
-                    }
+                    BydModalHeader(
+                        title = stringResource(R.string.tech_fw_row_title),
+                        subtitle = subtitle(context, fw),
+                        onClose = onDismiss,
+                    )
                     Column(
                         modifier = Modifier
                             .weight(1f, fill = false)
@@ -96,7 +85,7 @@ internal fun EcuFirmwareDialog(
                     ) {
                         when {
                             checking -> CheckProgress(fw)
-                            fw.huChanged -> Text(stringResource(R.string.tech_fw_hu_note), color = AccentBlue, fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp))
+                            fw.huChanged -> Text(stringResource(R.string.tech_fw_hu_note), color = colors.accentBlue, fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp))
                         }
                         when {
                             checking -> Unit
@@ -125,12 +114,13 @@ private fun subtitle(context: Context, fw: FirmwareUiState): String? {
 
 @Composable
 private fun CheckProgress(fw: FirmwareUiState) {
-    Text(stringResource(R.string.tech_fw_progress, fw.done, fw.total), color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
+    val colors = BydTheme.colors
+    Text(stringResource(R.string.tech_fw_progress, fw.done, fw.total), color = colors.textMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
     if (fw.total > 0) {
         LinearProgressIndicator(
             progress = { (fw.done.toFloat() / fw.total).coerceIn(0f, 1f) },
-            color = AccentGreen,
-            trackColor = CardBorder,
+            color = colors.accentGreen,
+            trackColor = colors.cardBorder,
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         )
     }
@@ -139,17 +129,18 @@ private fun CheckProgress(fw: FirmwareUiState) {
 
 @Composable
 private fun Sections(context: Context, rows: List<FirmwareRow>) {
+    val colors = BydTheme.colors
     val s = FirmwareSections(rows)
     val labels = firmwareLabels(context)
     for ((header, list) in listOf(labels.updated(s.updated.size) to s.updated, labels.unchanged(s.unchanged.size) to s.unchanged, labels.first(s.first.size) to s.first)) {
         if (list.isEmpty()) continue
-        Text(header, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+        Text(header, color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
         list.forEach { BlockRow(it, labels.blockName(it.name)) }
     }
     if (s.silent.isNotEmpty()) {
         Text(
             labels.silent(s.silent.size) + ": " + s.silent.joinToString(", ") { EcuFirmwareText.addr(it.addr) },
-            color = TextMuted,
+            color = colors.textMuted,
             fontSize = 12.sp,
             modifier = Modifier.padding(top = 10.dp),
         )
@@ -159,12 +150,13 @@ private fun Sections(context: Context, rows: List<FirmwareRow>) {
 /** `0x720  Кузовной блок 0x720  4.00.10 → 4.00.12 · 10.09.2026`; an unnamed block shows its address alone. */
 @Composable
 private fun BlockRow(row: FirmwareRow, name: String) {
+    val colors = BydTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-        Text(EcuFirmwareText.addr(row.addr), color = TextMuted, fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.width(60.dp))
-        Text(name, color = TextSecondary, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
+        Text(EcuFirmwareText.addr(row.addr), color = colors.textMuted, fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.widthIn(min = 68.dp))
+        Text(name, color = colors.textSecondary, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
         Text(
             EcuFirmwareText.versionLine(row),
-            color = if (row.change == FirmwareChange.UPDATED) AccentBlue else TextPrimary,
+            color = if (row.change == FirmwareChange.UPDATED) colors.accentBlue else colors.textPrimary,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             fontFamily = FontFamily.Monospace,
@@ -175,11 +167,12 @@ private fun BlockRow(row: FirmwareRow, name: String) {
 @Composable
 private fun Footer(state: TechPanelUiState, window: FirmwareWindowState, onCheck: () -> Unit, onSend: () -> Unit) {
     val context = LocalContext.current
+    val colors = BydTheme.colors
     val checking = state.firmware.phase == FirmwarePhase.CHECKING
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         DialogButton(
             text = stringResource(if (checking) R.string.tech_fw_checking else R.string.tech_fw_check),
-            icon = { Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(20.dp)) },
+            icon = { Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(24.dp)) },
             enabled = state.canCheckFirmware,
             accent = true,
             onClick = onCheck,
@@ -187,7 +180,7 @@ private fun Footer(state: TechPanelUiState, window: FirmwareWindowState, onCheck
         if (window.telegramReady && state.firmware.history.isNotEmpty()) {
             DialogButton(
                 text = stringResource(if (window.sending) R.string.tech_dtc_tg_sending else R.string.tech_dtc_send_tg),
-                icon = { Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                icon = { Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = null, modifier = Modifier.size(24.dp)) },
                 enabled = !window.sending,
                 accent = false,
                 onClick = onSend,
@@ -195,9 +188,9 @@ private fun Footer(state: TechPanelUiState, window: FirmwareWindowState, onCheck
         }
         Column(modifier = Modifier.weight(1f)) {
             if (!checking && state.scanLabel == DtcScanLabel.ONLY_PARK) {
-                Text(stringResource(R.string.tech_fw_only_on_p), color = TextMuted, fontSize = 11.sp)
+                Text(stringResource(R.string.tech_fw_only_on_p), color = colors.textMuted, fontSize = 11.sp)
             }
-            sendResultText(context, window.sendResult)?.let { Text(it, color = TextSecondary, fontSize = 11.sp) }
+            sendResultText(context, window.sendResult)?.let { Text(it, color = colors.textSecondary, fontSize = 11.sp) }
         }
     }
 }

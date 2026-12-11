@@ -17,6 +17,7 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -140,6 +141,7 @@ class TrackingService : Service(), LocationListener {
     @Inject lateinit var vehicleKindMonitor: com.bydmate.app.data.nativestack.VehicleKindMonitor
     @Inject lateinit var counterSnapshotWriter: com.bydmate.app.data.trips.CounterSnapshotWriter
     @Inject lateinit var lastStateDao: com.bydmate.app.data.local.dao.LastStateDao
+    @Inject lateinit var dashboardBackgroundStore: com.bydmate.app.data.car.DashboardBackgroundStore
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pollingJob: Job? = null
@@ -897,8 +899,24 @@ class TrackingService : Service(), LocationListener {
         serviceScope.launch { logTelegramSender.run() }
         // Car type (EV / DM-i hybrid): cache first, then a read round; the poll tick continues it.
         serviceScope.launch { vehicleKindMonitor.onServiceStart(System.currentTimeMillis()) }
-        // Car model code (AutoType): read once per process, logged for the DTC descriptions.
-        serviceScope.launch { com.bydmate.app.data.dtc.CarAutoType.read(helperClient) }
+        // Car model code (AutoType): read once per process, logged for the DTC descriptions
+        // and cached for the dashboard car visual.
+        serviceScope.launch {
+            com.bydmate.app.data.dtc.CarAutoType.read(helperClient)?.let { code ->
+                dashboardBackgroundStore.onAutoTypeDetected(code)
+            }
+        }
+        // Retry AutoType once the ADB helper channel reports OK if the startup read ran before
+        // the daemon was ready; DashboardBackgroundStore observes CarAutoType.detected directly.
+        serviceScope.launch {
+            adbVerdictMonitor.verdict.collect { verdict ->
+                if (verdict == com.bydmate.app.data.autoservice.AdbVerdict.OK &&
+                    com.bydmate.app.data.dtc.CarAutoType.detected.value == null
+                ) {
+                    com.bydmate.app.data.dtc.CarAutoType.read(helperClient)
+                }
+            }
+        }
         startPolling()
         startCameraMonitor()
         // Pushed fid values are laid into the live snapshot as they arrive; the poll above is
@@ -1873,14 +1891,31 @@ class TrackingService : Service(), LocationListener {
         if (wifiRestoreCallback != null) return
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
         val callback = object : ConnectivityManager.NetworkCallback() {
-            // The network that last reported itself validated. onCapabilitiesChanged fires many
-            // times per connection, so only the transition into validated triggers an attempt.
+            // The network that last reported itself validated / IPv4-linked. Callbacks fire many
+            // times per connection, so only the first transition triggers an attempt.
             private var validated: Network? = null
+            private var linked: Network? = null
 
             override fun onAvailable(network: Network) {
                 serviceScope.launch {
                     runCatching { adbRestoreManager.attemptIfNeeded("wifi") }
                         .onFailure { Log.w(TAG, "ADB restore on wifi failed: ${it.message}") }
+                }
+            }
+
+            // Offline Wi-Fi (local router / modem with no internet) never gets VALIDATED, so an
+            // IPv4 link address is the reliable signal that WifiManager connectionInfo is ready.
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                val hasIpv4 = linkProperties.linkAddresses.any { it.address is java.net.Inet4Address }
+                if (!hasIpv4) {
+                    if (linked == network) linked = null
+                    return
+                }
+                if (linked == network) return
+                linked = network
+                serviceScope.launch {
+                    runCatching { adbRestoreManager.attemptIfNeeded("wifi_link") }
+                        .onFailure { Log.w(TAG, "ADB restore on wifi link failed: ${it.message}") }
                 }
             }
 
@@ -1903,6 +1938,7 @@ class TrackingService : Service(), LocationListener {
 
             override fun onLost(network: Network) {
                 if (validated == network) validated = null
+                if (linked == network) linked = null
             }
         }
         try {
