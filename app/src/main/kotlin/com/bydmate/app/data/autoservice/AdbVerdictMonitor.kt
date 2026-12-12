@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -45,6 +46,7 @@ class AdbVerdictMonitor @Inject constructor(
     private var restoreJob: Job? = null
     private var bootstrapJob: Job? = null
     private val recheckRunning = AtomicBoolean(false)
+    private val publishSeq = AtomicLong(0)
 
     fun isRestoreEnabled(): Boolean = adbRestoreManager.isEnabled()
 
@@ -82,6 +84,7 @@ class AdbVerdictMonitor @Inject constructor(
         bootstrapJob = null
         gateOpen = false
         started = false
+        publishSeq.incrementAndGet()
         _verdict.value = null
     }
 
@@ -112,6 +115,7 @@ class AdbVerdictMonitor @Inject constructor(
     }
 
     private suspend fun publish() {
+        val seq = publishSeq.incrementAndGet()
         val bootstrappingBefore = safeRead(false) { helperBootstrap.isBootstrapping }
         val healthy = safeRead(false) { helperBootstrap.isHealthy() }
         val connected = safeRead(false) { adbClient.isConnected() }
@@ -127,9 +131,10 @@ class AdbVerdictMonitor @Inject constructor(
         if (next == AdbVerdict.HELPER_DOWN && (bootstrappingBefore || bootstrappingAfter)) {
             return
         }
-        // Same lock as onServiceStopped: a publish racing a stop cannot land after the reset.
+        // Same lock as onServiceStopped: a slower/older publish cannot overwrite a newer verdict
+        // or leak across an immediate stop + start boundary.
         val previous = synchronized(this) {
-            if (!started) return
+            if (!started || seq != publishSeq.get()) return
             _verdict.getAndUpdate { next }
         }
         if (previous != next) {

@@ -465,11 +465,16 @@ class AdbRestoreManager @Inject constructor(
 
     /** Brings the helper daemon up first, then publishes the success state. */
     private suspend fun markRestored(gen: Int, reason: String) {
-        ensureHelperRunning("after restore")
-        // The helper bootstrap suspended: a toggle flipped meanwhile must not overwrite
-        // Disabled with Restored or proceed to enable accessibility.
+        try {
+            ensureHelperRunning("after restore")
+        } finally {
+            // Port 5555 is already back: record Restored even if the caller's scope was
+            // cancelled mid-bootstrap (e.g. TrackingService stop), unless the toggle went off.
+            if (!abandoned(gen)) {
+                transition(AdbRestoreState.Restored(system.nowMs()), reason)
+            }
+        }
         if (abandoned(gen)) return
-        transition(AdbRestoreState.Restored(system.nowMs()), reason)
         ensureAccessibilityForDialog(gen)
     }
 

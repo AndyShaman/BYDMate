@@ -151,15 +151,18 @@ object FidResolver {
      * Physical envelope of a decoded probe reading, for the decoders whose own decode
      * step does not already enforce one (INT_PERCENT, INT_TEMP_C and INT_TEMP_C_OFS40
      * reject out-of-range values themselves).
-     *
-     * For [Decoder.INT_KPA], requiring 100..600 kPa during one-time catalog resolution
-     * rejects decibars (bar * 10, e.g. 24..27), PSI, and unpopulated 0 readings that
-     * `Instrument.INSTRUMENT_2IN1_*_TYRE_PRESSURE` reports on DiLink 5.0 (Leopard 3,
-     * Yuan Plus, Yuan Up), keeping DiLink 5.0 on the exact `Tyre` module while still
-     * adopting DiLink 150 kPa readings (257..262, #513). `FieldGuards.RANGES` keeps
-     * 0..600 so runtime flat tyres still display.
      */
     private val INT_RANGES: Map<Decoder, IntRange> = mapOf(
+        Decoder.INT_KPA to 0..600,
+    )
+
+    /**
+     * Stricter probe envelope applied only to [FidEntry.preferredSymbol] candidates:
+     * `Instrument.INSTRUMENT_2IN1_*_TYRE_PRESSURE` reports decibars (`24..27`) or
+     * unpopulated `0` on DiLink 5.0 while DiLink 150 (#513) reports kPa (`257..262`),
+     * whereas normal `Tyre` symbols always report kPa (`0..600`, including flat tyres).
+     */
+    private val PREFERRED_INT_RANGES: Map<Decoder, IntRange> = mapOf(
         Decoder.INT_KPA to 100..600,
     )
 
@@ -238,7 +241,10 @@ object FidResolver {
 
         // One probe round for everything that survived the collision guard.
         val toProbe = candidates.keys.filter { it !in rejected }.map { field -> entries.first { it.field == field } }
-        val round = probeCandidates(toProbe, candidates, probe, onlyWhereConstantFails)
+        val preferredFields = toProbe
+            .filter { symbols[it.field] == it.preferredSymbol }
+            .mapTo(HashSet()) { it.field }
+        val round = probeCandidates(toProbe, candidates, probe, onlyWhereConstantFails, preferredFields)
         rejected.putAll(round.rejected)
 
         val state = ResolutionState(
@@ -418,6 +424,7 @@ object FidResolver {
         candidates: Map<String, FidAddress>,
         probe: FidProbe,
         onlyWhereConstantFails: Boolean,
+        preferredFields: Set<String> = emptySet(),
     ): ProbeRound {
         val requests = toProbe.map { entry ->
             val address = candidates.getValue(entry.field)
@@ -440,7 +447,7 @@ object FidResolver {
                 rejected[entry.field] = "no answer"
                 return@forEachIndexed
             }
-            val verdict = judge(entry, word)
+            val verdict = judge(entry, word, preferred = entry.field in preferredFields)
             probeText[entry.field] = verdict.rendered
             verdict.rejection?.let { rejected[entry.field] = it }
             val constantWord = if (onlyWhereConstantFails) samples.getOrNull(toProbe.size + index) else null
@@ -489,34 +496,41 @@ object FidResolver {
 
     private val ERROR_WORDS = setOf(SentinelDecoder.FEATURE_LINK_ERROR, -10011, -10013)
 
-    private class Verdict(val rendered: String, val rejection: String?)
-
-    /** Decodes one raw probe word exactly like the read path would, then range-checks it. */
-    private fun judge(entry: FidEntry, word: Int): Verdict = when (entry.transact) {
-        5 -> {
-            if (SentinelDecoder.decodeInt(word) == null) Verdict(word.toString(), "sentinel")
-            else if (entry.decoder == Decoder.INT_SCALED) {
-                // Only catalog candidates are ever probed, so the catalog scale is the one
-                // this reading would be decoded with if the candidate is accepted.
-                val value = ParamDecoder.decodeScaled(word, entry.catalogScale ?: entry.scale)
-                Verdict(value?.toString() ?: word.toString(), if (value == null) "sentinel" else null)
-            } else {
-                val value = ParamDecoder.decodeInt(word, entry.decoder)
-                when {
-                    value == null -> Verdict(word.toString(), "out of range")
-                    INT_RANGES[entry.decoder]?.contains(value) == false -> Verdict("$value", "out of range")
-                    else -> Verdict("$value", null)
-                }
-            }
-        }
-        7 -> {
-            val value = ParamDecoder.decodeFloat(word, entry.decoder)
-            when {
-                value == null -> Verdict(word.toString(), "sentinel")
-                FLOAT_RANGES[entry.decoder]?.contains(value) == false -> Verdict("$value", "out of range")
+    private class Verdict(val rendered: String, val rejection: String?) {
+        companion object {
+            fun <T : Comparable<T>> check(
+                value: T?,
+                raw: Int,
+                nullReason: String,
+                range: ClosedRange<T>?,
+            ): Verdict = when {
+                value == null -> Verdict(raw.toString(), nullReason)
+                range != null && value !in range -> Verdict("$value", "out of range")
                 else -> Verdict("$value", null)
             }
         }
+    }
+
+    /** Decodes one raw probe word exactly like the read path would, then range-checks it. */
+    private fun judge(entry: FidEntry, word: Int, preferred: Boolean = false): Verdict = when (entry.transact) {
+        5 -> when {
+            SentinelDecoder.decodeInt(word) == null -> Verdict(word.toString(), "sentinel")
+            entry.decoder == Decoder.INT_SCALED -> {
+                // Only catalog candidates are ever probed, so the catalog scale is the one
+                // this reading would be decoded with if the candidate is accepted.
+                val value = ParamDecoder.decodeScaled(word, entry.catalogScale ?: entry.scale)
+                Verdict.check(value, word, "sentinel", range = null)
+            }
+            else -> {
+                val range = if (preferred) {
+                    PREFERRED_INT_RANGES[entry.decoder] ?: INT_RANGES[entry.decoder]
+                } else {
+                    INT_RANGES[entry.decoder]
+                }
+                Verdict.check(ParamDecoder.decodeInt(word, entry.decoder), word, "out of range", range)
+            }
+        }
+        7 -> Verdict.check(ParamDecoder.decodeFloat(word, entry.decoder), word, "sentinel", FLOAT_RANGES[entry.decoder])
         else -> Verdict(word.toString(), "unsupported transact")
     }
 
