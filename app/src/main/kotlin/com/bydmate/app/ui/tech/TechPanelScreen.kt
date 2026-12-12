@@ -5,6 +5,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,8 +25,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -45,27 +50,19 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bydmate.app.R
-import com.bydmate.app.ui.components.HelpIcon
 import com.bydmate.app.ui.components.HintBlock
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.CardSurface
-import com.bydmate.app.ui.theme.CardSurfaceElevated
-import com.bydmate.app.ui.theme.NavyDark
-import com.bydmate.app.ui.theme.NavyDeep
-import com.bydmate.app.ui.theme.SocRed
-import com.bydmate.app.ui.theme.SocYellow
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.ui.theme.BydTheme
 
 internal const val DASH = "—"
 
@@ -93,17 +90,18 @@ fun TechPanelScreen(
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.pollPm25() }
     }
 
+    val colors = BydTheme.colors
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(NavyDark, NavyDeep)))
+            .background(Brush.verticalGradient(listOf(colors.navyDark, colors.navyDeep)))
             .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
         Header(online = state.autoserviceOnline)
 
         if (!state.hasAnyCard) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(stringResource(R.string.tech_no_data), color = TextMuted, fontSize = 14.sp)
+                Text(stringResource(R.string.tech_no_data), color = colors.textMuted, fontSize = 14.sp)
             }
             return@Column
         }
@@ -111,7 +109,7 @@ fun TechPanelScreen(
         if (state.showOrderHint) {
             Text(
                 stringResource(R.string.tech_order_hint),
-                color = TextMuted,
+                color = colors.textMuted,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(bottom = 8.dp),
             )
@@ -321,24 +319,22 @@ private fun TechCardContent(
 
 @Composable
 private fun Header(online: Boolean?) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            stringResource(R.string.tech_title),
-            color = AccentGreen,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Box(modifier = Modifier.weight(1f))
-        Text(
-            stringResource(
-                if (online == true) R.string.tech_status_online else R.string.tech_status_offline
-            ),
-            color = TextMuted,
-            fontSize = 11.sp
-        )
+    if (online == false) {
+        val colors = BydTheme.colors
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.tech_status_offline),
+                color = colors.accentOrange,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
     }
 }
 
@@ -355,27 +351,70 @@ internal fun TechCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    val colors = BydTheme.colors
     Card(
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurface),
-        border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurface),
+        border = androidx.compose.foundation.BorderStroke(1.dp, colors.cardBorder),
         modifier = modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionHeader(header)
-                if (hintKey != null) HelpIcon { onHint(hintKey) }
-            }
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            TechSectionHeaderRow(
+                text = header,
+                hintKey = hintKey,
+                onHint = onHint,
+                modifier = Modifier.padding(bottom = 2.dp),
+            )
             content()
         }
     }
 }
 
 @Composable
+internal fun TechSectionHeaderRow(
+    text: String,
+    hintKey: String? = null,
+    onHint: (String) -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val hintActionLabel = stringResource(R.string.help_badge_content_description)
+    val rowModifier = if (hintKey != null) {
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(role = Role.Button, onClickLabel = hintActionLabel) { onHint(hintKey) }
+            .padding(vertical = 3.dp)
+    } else {
+        modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp)
+    }
+    Row(
+        modifier = rowModifier,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SectionHeader(text)
+        if (hintKey != null) InlineHintIcon()
+    }
+}
+
+@Composable
+private fun InlineHintIcon() {
+    Icon(
+        imageVector = Icons.AutoMirrored.Outlined.HelpOutline,
+        contentDescription = null,
+        tint = BydTheme.colors.textMuted,
+        modifier = Modifier
+            .padding(start = 5.dp)
+            .size(15.dp),
+    )
+}
+
+@Composable
 internal fun SectionHeader(text: String) {
     Text(
         text,
-        color = TextMuted,
+        color = BydTheme.colors.textMuted,
         fontSize = 10.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 1.sp
@@ -386,25 +425,53 @@ internal fun SectionHeader(text: String) {
 internal fun TechRow(
     label: String,
     value: String,
-    valueColor: Color = TextPrimary,
+    valueColor: Color = BydTheme.colors.textPrimary,
     hintKey: String? = null,
     onHint: (String) -> Unit = {},
 ) {
+    val colors = BydTheme.colors
+    val hintActionLabel = stringResource(R.string.help_badge_content_description)
+    val rowModifier = if (hintKey != null) {
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(role = Role.Button, onClickLabel = hintActionLabel) { onHint(hintKey) }
+            .padding(vertical = 4.dp)
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+    }
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+        modifier = rowModifier,
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, color = TextSecondary, fontSize = 12.sp)
-            if (hintKey != null) HelpIcon { onHint(hintKey) }
+        Row(
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                color = colors.textSecondary,
+                fontSize = 12.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (hintKey != null) InlineHintIcon()
         }
         Text(
-            value,
+            text = value,
             color = valueColor,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
-            fontFamily = FontFamily.Monospace
+            fontFamily = FontFamily.Monospace,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
     }
 }
@@ -415,14 +482,15 @@ internal fun PairRow(
     label: String,
     front: String,
     rear: String,
-    valueColor: Color = TextPrimary,
+    valueColor: Color = BydTheme.colors.textPrimary,
 ) {
+    val colors = BydTheme.colors
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = TextSecondary, fontSize = 12.sp)
+        Text(label, color = colors.textSecondary, fontSize = 12.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(front, color = valueColor, fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
@@ -438,6 +506,7 @@ internal fun PairRow(
  */
 @Composable
 internal fun CellRangeStrip(min: Double, max: Double, color: Color) {
+    val colors = BydTheme.colors
     val (lo, hi) = TechPanelVisuals.cellScale(min, max)
     val span = hi - lo
     val start = ((min - lo) / span).coerceIn(0.0, 1.0).toFloat()
@@ -447,7 +516,7 @@ internal fun CellRangeStrip(min: Double, max: Double, color: Color) {
             modifier = Modifier
                 .fillMaxWidth()
                 .height(8.dp)
-                .background(CardSurfaceElevated, RoundedCornerShape(4.dp))
+                .background(colors.cardSurfaceElevated, RoundedCornerShape(4.dp))
         ) {
             val track = maxWidth
             Box(
@@ -462,8 +531,8 @@ internal fun CellRangeStrip(min: Double, max: Double, color: Color) {
             modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(stringResource(R.string.tech_value_cell_scale, lo), color = TextMuted, fontSize = 10.sp)
-            Text(stringResource(R.string.tech_value_cell_scale, hi), color = TextMuted, fontSize = 10.sp)
+            Text(stringResource(R.string.tech_value_cell_scale, lo), color = colors.textMuted, fontSize = 10.sp)
+            Text(stringResource(R.string.tech_value_cell_scale, hi), color = colors.textMuted, fontSize = 10.sp)
         }
     }
 }
@@ -486,22 +555,23 @@ internal fun TempBarPair(front: Int?, rear: Int?) {
  */
 @Composable
 private fun TempBar(temp: Int?) {
+    val colors = BydTheme.colors
     val fraction = ((temp ?: 0) / TechPanelVisuals.TEMP_FULL_SCALE_C).coerceIn(0.0, 1.0).toFloat()
     val color = when (temp?.let { TechPanelVisuals.tempZone(it) }) {
-        TechPanelVisuals.TempZone.HOT -> SocRed
-        TechPanelVisuals.TempZone.WARM -> SocYellow
-        else -> AccentGreen
+        TechPanelVisuals.TempZone.HOT -> colors.socRed
+        TechPanelVisuals.TempZone.WARM -> colors.socYellow
+        else -> colors.accentGreen
     }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(6.dp)
-            .background(CardSurfaceElevated, RoundedCornerShape(3.dp))
+            .background(colors.cardSurfaceElevated, RoundedCornerShape(3.dp))
     ) {
         Row(modifier = Modifier.matchParentSize()) {
             Box(modifier = Modifier.weight(0.6f))
-            Box(modifier = Modifier.weight(0.2f).fillMaxHeight().background(SocYellow.copy(alpha = 0.18f)))
-            Box(modifier = Modifier.weight(0.2f).fillMaxHeight().background(SocRed.copy(alpha = 0.22f)))
+            Box(modifier = Modifier.weight(0.2f).fillMaxHeight().background(colors.socYellow.copy(alpha = 0.18f)))
+            Box(modifier = Modifier.weight(0.2f).fillMaxHeight().background(colors.socRed.copy(alpha = 0.22f)))
         }
         if (temp != null && fraction > 0f) {
             Box(
@@ -527,7 +597,7 @@ internal fun TempScaleCaption() {
 
 @Composable
 private fun TempScaleTick(text: String) {
-    Text(text, color = TextMuted, fontSize = 10.sp)
+    Text(text, color = BydTheme.colors.textMuted, fontSize = 10.sp)
 }
 
 @Composable

@@ -1,7 +1,12 @@
 package com.bydmate.app.agent
 
 import android.util.Log
+import com.bydmate.app.data.charging.MAP_USER_AGENT
+import com.bydmate.app.data.charging.awaitRead
+import com.bydmate.app.data.charging.mapOutcome
+import com.bydmate.app.data.charging.monotonicMs
 import com.bydmate.app.diagnostics.Trace
+import com.bydmate.app.voice.VoiceLanguage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -84,7 +89,13 @@ class SettlementSearchClient @Inject constructor(private val http: OkHttpClient)
 
     /** Villages and smaller within [smallRadiusM], cities and towns within [townRadiusM]:
      *  a village radius wide enough for towns would pull hundreds of hamlets. */
-    suspend fun search(lat: Double, lon: Double, smallRadiusM: Int, townRadiusM: Int): Result<Surroundings> =
+    suspend fun search(
+        lat: Double,
+        lon: Double,
+        smallRadiusM: Int,
+        townRadiusM: Int,
+        language: VoiceLanguage = VoiceLanguage.RU,
+    ): Result<Surroundings> =
         withContext(Dispatchers.IO) {
             val query = "[out:json][timeout:10];(" +
                 "node[\"place\"~\"^(village|hamlet|suburb|isolated_dwelling)$\"](around:$smallRadiusM,$lat,$lon);" +
@@ -97,7 +108,7 @@ class SettlementSearchClient @Inject constructor(private val http: OkHttpClient)
             // still unwinds as CancellationException (rethrown below, never a Result).
             withTimeoutOrNull(totalTimeoutMs) {
                 try {
-                    Result.success(nearbyOrAddress(overpassHttp, formBody, lat, lon))
+                    Result.success(nearbyOrAddress(overpassHttp, formBody, lat, lon, language))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: IOException) {
@@ -109,18 +120,28 @@ class SettlementSearchClient @Inject constructor(private val http: OkHttpClient)
             }
         }
 
-    private suspend fun nearbyOrAddress(overpassHttp: OkHttpClient, formBody: FormBody, lat: Double, lon: Double): Surroundings =
+    private suspend fun nearbyOrAddress(
+        overpassHttp: OkHttpClient,
+        formBody: FormBody,
+        lat: Double,
+        lon: Double,
+        language: VoiceLanguage,
+    ): Surroundings =
         try {
-            Surroundings.Nearby(searchEndpoints(overpassHttp, formBody))
+            Surroundings.Nearby(searchEndpoints(overpassHttp, formBody, language))
         } catch (overpassError: IOException) {
             try {
-                reverse(lat, lon)
+                reverse(lat, lon, language)
             } catch (e: IOException) {
                 throw IOException("серверы карт недоступны: overpass ${mapOutcome(overpassError)}, nominatim ${mapOutcome(e)}")
             }
         }
 
-    private suspend fun searchEndpoints(overpassHttp: OkHttpClient, formBody: FormBody): List<Settlement> {
+    private suspend fun searchEndpoints(
+        overpassHttp: OkHttpClient,
+        formBody: FormBody,
+        language: VoiceLanguage,
+    ): List<Settlement> {
         var lastError: IOException? = null
         for (ep in endpoints) {
             val host = ep.toHttpUrl().host
@@ -128,7 +149,7 @@ class SettlementSearchClient @Inject constructor(private val http: OkHttpClient)
             try {
                 val request = Request.Builder().url(ep).header("User-Agent", MAP_USER_AGENT).post(formBody).build()
                 val body = await(overpassHttp.newCall(request))
-                val result = parse(host, body)
+                val result = parse(host, body, language)
                 Log.i(TAG, "overpass $host: ok, ${result.size} settlements, ${monotonicMs() - startMs}ms")
                 Trace.call("overpass", host, monotonicMs() - startMs)
                 lastEndpoint = ep
@@ -148,8 +169,8 @@ class SettlementSearchClient @Inject constructor(private val http: OkHttpClient)
     }
 
     /** Nominatim reverse geocoding: the address of the nearest street (zoom 17 = major and minor
-     *  streets, no buildings), names in Russian where OSM has them. */
-    private suspend fun reverse(lat: Double, lon: Double): Surroundings.Address {
+     *  streets, no buildings), localized to [language] where OSM has localized names. */
+    private suspend fun reverse(lat: Double, lon: Double, language: VoiceLanguage): Surroundings.Address {
         awaitNominatimTurn()
         val url = nominatimUrl.toHttpUrl()
         val request = Request.Builder()
@@ -159,7 +180,7 @@ class SettlementSearchClient @Inject constructor(private val http: OkHttpClient)
                 .addQueryParameter("lon", String.format(Locale.US, "%.6f", lon))
                 .addQueryParameter("zoom", NOMINATIM_ZOOM.toString())
                 .addQueryParameter("addressdetails", "1")
-                .addQueryParameter("accept-language", "ru")
+                .addQueryParameter("accept-language", language.code)
                 .build())
             .header("User-Agent", MAP_USER_AGENT)
             .build()
@@ -224,7 +245,7 @@ class SettlementSearchClient @Inject constructor(private val http: OkHttpClient)
 
     /** Overpass reports runtime errors (timeout, out of memory) inside a 200 answer via
      *  `remark`, often with an empty `elements`: that is a failed server, not "nothing around". */
-    private fun parse(host: String, body: String): List<Settlement> {
+    private fun parse(host: String, body: String, language: VoiceLanguage): List<Settlement> {
         val json = try { JSONObject(body) } catch (_: org.json.JSONException) { null }
         val remark = json?.optString("remark").orEmpty()
         if (remark.isNotEmpty()) Log.i(TAG, "overpass $host remark: $remark")
@@ -237,14 +258,15 @@ class SettlementSearchClient @Inject constructor(private val http: OkHttpClient)
                     else -> "no elements array"
                 }
             )
+        val localizedTag = "name:${language.code}"
         return (0 until elements.length()).mapNotNull { i ->
             val e = elements.getJSONObject(i)
             val sLat = e.optDouble("lat")
             val sLon = e.optDouble("lon")
             if (sLat.isNaN() || sLon.isNaN()) return@mapNotNull null
             val tags = e.optJSONObject("tags") ?: return@mapNotNull null
-            // Russian name first: border areas often carry a local-language "name".
-            val name = tags.optString("name:ru").takeIf { it.isNotBlank() }
+            // Localized name first: border areas often carry another language in bare "name".
+            val name = tags.optString(localizedTag).takeIf { it.isNotBlank() }
                 ?: tags.optString("name").takeIf { it.isNotBlank() }
                 ?: return@mapNotNull null
             Settlement(name, tags.optString("place"), sLat, sLon)

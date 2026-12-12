@@ -1,8 +1,7 @@
 package com.bydmate.app.ui.widget
 
 import com.bydmate.app.ui.components.socColor
-import com.bydmate.app.ui.theme.SocGreen
-import com.bydmate.app.ui.theme.SocYellow
+import com.bydmate.app.ui.theme.DarkBydColors
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -60,8 +59,8 @@ class WidgetStatusTest {
     fun `soc digits and border agree`() {
         // The digits use socColor, the border uses widgetStatus: one set of thresholds for both.
         assertEquals("border at 40%", Status.OK, widgetStatus(soc = 40, v12 = null))
-        assertEquals("digits at 40%", SocGreen, socColor(40))
+        assertEquals("digits at 40%", DarkBydColors.socGreen, socColor(40))
         assertEquals("border at 15%", Status.WARN, widgetStatus(soc = 15, v12 = null))
-        assertEquals("digits at 15%", SocYellow, socColor(15))
+        assertEquals("digits at 15%", DarkBydColors.socYellow, socColor(15))
     }
 }

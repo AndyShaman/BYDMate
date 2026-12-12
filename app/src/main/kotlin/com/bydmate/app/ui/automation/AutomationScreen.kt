@@ -48,7 +48,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,13 +56,14 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.bydmate.app.R
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bydmate.app.data.local.entity.RuleEntity
-import com.bydmate.app.ui.theme.*
+import com.bydmate.app.ui.theme.BydTheme
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun AutomationScreen(
     viewModel: AutomationViewModel = hiltViewModel()
 ) {
+    val colors = BydTheme.colors
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showPlaces by rememberSaveable { mutableStateOf(false) }
     val filtered = remember(state.rules, state.filter) {
@@ -86,7 +86,7 @@ fun AutomationScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Brush.verticalGradient(listOf(NavyDark, NavyDeep)))
+                .background(Brush.verticalGradient(listOf(colors.navyDark, colors.navyDeep)))
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             // Header: title and filters on the left; «Места» / «Журнал», a divider, then «Импорт» /
@@ -97,8 +97,6 @@ fun AutomationScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(stringResource(R.string.automation_tab_title), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = TextPrimary,
-                        modifier = Modifier.align(Alignment.CenterVertically).padding(end = 12.dp))
                     // 40dp visible, the chip's own minimum interactive size makes the touch area 48dp.
                     val chipModifier = Modifier.heightIn(min = 40.dp)
                     AutoChip(stringResource(R.string.automation_filter_all), state.filter == RuleFilter.ALL, chipModifier) { viewModel.setFilter(RuleFilter.ALL) }
@@ -116,13 +114,13 @@ fun AutomationScreen(
                             .padding(horizontal = 6.dp)
                             .width(1.dp)
                             .height(36.dp)
-                            .background(CardBorder)
+                            .background(colors.cardBorder)
                             .align(Alignment.CenterVertically)
                     )
                     HeaderOutlinedButton(stringResource(R.string.automation_import_button), Icons.Outlined.FileOpen) { viewModel.openImport() }
                     Button(
                         onClick = { viewModel.openNewRule() },
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentGreen, contentColor = NavyDark),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accentGreen, contentColor = colors.onAccent),
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 16.dp),
                     ) { Text(stringResource(R.string.automation_create_button), fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
@@ -302,19 +300,25 @@ fun AutomationScreen(
     state.showDeleteConfirm?.let {
         AppAlertDialog(
             onDismissRequest = { viewModel.cancelDelete() },
-            title = { Text(stringResource(R.string.automation_delete_confirm_title), color = TextPrimary) },
-            text = { Text(stringResource(R.string.automation_delete_confirm_text), color = TextSecondary) },
+            title = { Text(stringResource(R.string.automation_delete_confirm_title), color = colors.textPrimary) },
+            text = { Text(stringResource(R.string.automation_delete_confirm_text), color = colors.textSecondary) },
             confirmButton = {
-                TextButton(onClick = { viewModel.confirmDelete() }) {
-                    Text(stringResource(R.string.automation_delete_button), color = Color(0xFFEF4444))
+                TextButton(
+                    onClick = { viewModel.confirmDelete() },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(stringResource(R.string.automation_delete_button), color = colors.socRed)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { viewModel.cancelDelete() }) {
-                    Text(stringResource(R.string.automation_cancel_button), color = TextSecondary)
+                TextButton(
+                    onClick = { viewModel.cancelDelete() },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(stringResource(R.string.automation_cancel_button), color = colors.textSecondary)
                 }
             },
-            containerColor = CardSurface
+            containerColor = colors.cardSurface
         )
     }
 }

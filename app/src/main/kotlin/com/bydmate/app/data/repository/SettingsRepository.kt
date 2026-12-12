@@ -10,6 +10,7 @@ import com.bydmate.app.data.local.dao.SettingsDao
 import com.bydmate.app.data.local.entity.SettingEntity
 import com.bydmate.app.data.trips.TripAutoResetMode
 import com.bydmate.app.data.trips.TripResetState
+import com.bydmate.app.ui.tech.TyrePressureUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -304,6 +305,9 @@ open class SettingsRepository @Inject constructor(
 
     suspend fun getCurrencySymbol(): String = getCurrency().symbol
 
+    suspend fun getTyrePressureUnit(): TyrePressureUnit.Unit =
+        TyrePressureUnit.fromSetting(getString(KEY_PRESSURE_UNIT, DEFAULT_PRESSURE_UNIT))
+
     suspend fun getTripCostTariffKey(): String =
         getString(KEY_TRIP_COST_TARIFF, "home")
 
@@ -328,6 +332,12 @@ open class SettingsRepository @Inject constructor(
             it?.parseNumericSetting() ?: DEFAULT_CONSUMPTION_BAD.toDouble()
         },
     ) { good, bad -> good to bad }
+
+    suspend fun getCustomConsumptionGoodThreshold(): Double? =
+        settingsDao.get(KEY_CONSUMPTION_GOOD)?.parseNumericSetting()
+
+    suspend fun getCustomConsumptionBadThreshold(): Double? =
+        settingsDao.get(KEY_CONSUMPTION_BAD)?.parseNumericSetting()
 
     suspend fun getRangeCalcMethod(): String =
         getString(KEY_RANGE_CALC_METHOD, DEFAULT_RANGE_CALC_METHOD)

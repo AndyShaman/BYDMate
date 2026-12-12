@@ -68,7 +68,7 @@ import com.bydmate.app.data.automation.ActionDispatcher
 import com.bydmate.app.data.local.entity.ActionDef
 import com.bydmate.app.data.local.entity.PlaceEntity
 import com.bydmate.app.ui.components.bydSwitchColors
-import com.bydmate.app.ui.theme.*
+import com.bydmate.app.ui.theme.BydTheme
 import java.text.NumberFormat
 
 // --- Action Row ---
@@ -93,20 +93,21 @@ internal fun ActionRow(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = BydTheme.colors
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(CardSurface, FIELD_SHAPE)
+            .background(colors.cardSurface, FIELD_SHAPE)
             .border(
                 if (highlight) 1.5.dp else 1.dp,
-                if (highlight) AccentOrange else AccentTeal.copy(alpha = 0.2f),
+                if (highlight) colors.accentOrange else colors.accentTeal.copy(alpha = 0.2f),
                 FIELD_SHAPE,
             )
             .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.Top
     ) {
         Box(Modifier.width(24.dp).height(MIN_TOUCH), contentAlignment = Alignment.CenterStart) {
-            Text("${index + 1}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AccentTeal)
+            Text("${index + 1}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.accentTeal)
         }
 
         // "Выполнить сейчас" — fire this vehicle action immediately for live testing.
@@ -117,10 +118,10 @@ internal fun ActionRow(
         if (testable) {
             IconButton(onClick = { onTest(action) }, modifier = Modifier.size(MIN_TOUCH)) {
                 Box(
-                    Modifier.size(36.dp).background(AccentGreen.copy(alpha = 0.16f), CircleShape),
+                    Modifier.size(36.dp).background(colors.accentGreenBg, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Outlined.PlayArrow, stringResource(R.string.auto_a11y_run_now), tint = AccentGreen, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Outlined.PlayArrow, stringResource(R.string.auto_a11y_run_now), tint = colors.accentGreen, modifier = Modifier.size(20.dp))
                 }
             }
             Spacer(Modifier.width(4.dp))
@@ -216,12 +217,13 @@ private fun ParamActionControls(
     )
     // The hazard stays on until something turns it off (#412): say so under the step.
     if (action.command != HAZARD_ON_COMMAND) return dropdown(modifier)
+    val colors = BydTheme.colors
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         dropdown(Modifier.fillMaxWidth())
         Text(
             text = stringResource(R.string.automation_action_hazard_on_hint),
             fontSize = 14.sp,
-            color = TextSecondary
+            color = colors.textSecondary
         )
     }
 }
@@ -274,12 +276,13 @@ private fun LevelRow(
     modifier: Modifier = Modifier,
     header: @Composable () -> Unit,
 ) {
+    val colors = BydTheme.colors
     Row(
         modifier.heightIn(min = MIN_TOUCH),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = AccentTeal, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = null, tint = colors.accentTeal, modifier = Modifier.size(20.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { header() }
         LevelStepButton(Icons.Outlined.Remove, stringResource(R.string.auto_a11y_level_down), value > range.first) {
             onValue(levelStep(value, range, step, up = false))
@@ -297,7 +300,7 @@ private fun LevelRow(
         Text(
             valueText,
             fontSize = EDITOR_TEXT,
-            color = AccentTeal,
+            color = colors.accentTeal,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.End,
             maxLines = 1,
@@ -311,16 +314,17 @@ private const val LEVEL_SLIDER_WEIGHT = 1.2f
 
 @Composable
 private fun LevelStepButton(icon: ImageVector, description: String, enabled: Boolean, onClick: () -> Unit) {
+    val colors = BydTheme.colors
     Box(
         Modifier
             .size(MIN_TOUCH)
             .clip(FIELD_SHAPE)
-            .background(CardSurfaceElevated)
-            .border(1.5.dp, CardBorder, FIELD_SHAPE)
+            .background(colors.cardSurfaceElevated)
+            .border(1.5.dp, colors.cardBorder, FIELD_SHAPE)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, description, tint = if (enabled) AccentGreen else TextMuted, modifier = Modifier.size(24.dp))
+        Icon(icon, description, tint = if (enabled) colors.accentGreen else colors.textMuted, modifier = Modifier.size(24.dp))
     }
 }
 
@@ -378,15 +382,16 @@ private fun DelayActionControls(
     val units = DelayUnit.entries
     val unitLabels = listOf(R.string.auto_ui_unit_seconds, R.string.auto_ui_unit_minutes, R.string.auto_ui_unit_hours)
         .map { stringResource(it) }
+    val colors = BydTheme.colors
     FlowRow(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.align(Alignment.CenterVertically)) {
-            Icon(Icons.Outlined.HourglassEmpty, contentDescription = null, tint = AccentTeal, modifier = Modifier.size(20.dp))
+            Icon(Icons.Outlined.HourglassEmpty, contentDescription = null, tint = colors.accentTeal, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.auto_ui_wait), fontSize = EDITOR_TEXT, color = TextPrimary)
+            Text(stringResource(R.string.auto_ui_wait), fontSize = EDITOR_TEXT, color = colors.textPrimary)
         }
         EditorField(
             value = text,
@@ -421,6 +426,7 @@ private fun MediaVolumeActionControls(
     val label = stringResource(R.string.automation_action_media_volume_label)
     val namePrefix = stringResource(R.string.automation_action_media_volume)
 
+    val colors = BydTheme.colors
     LevelRow(
         icon = Icons.Outlined.VolumeUp,
         value = current,
@@ -430,7 +436,7 @@ private fun MediaVolumeActionControls(
         onValue = { lvl -> onUpdate(action.copy(payload = lvl.toString(), displayName = "$namePrefix: $lvl")) },
         modifier = modifier,
     ) {
-        Text(label, fontSize = EDITOR_TEXT, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, fontSize = EDITOR_TEXT, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -476,13 +482,14 @@ private fun OnOffToggleControls(
     onUpdate: (ActionDef) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = BydTheme.colors
     val toggleLabel = stringResource(R.string.automation_action_toggle_short)
     val isToggle = action.kind == "toggle"
     Column(modifier = modifier) {
         Row(Modifier.heightIn(min = MIN_TOUCH), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, tint = AccentTeal, modifier = Modifier.size(20.dp))
+            Icon(icon, null, tint = colors.accentTeal, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
-            Text(displayLabel, fontSize = EDITOR_TEXT, color = TextPrimary)
+            Text(displayLabel, fontSize = EDITOR_TEXT, color = colors.textPrimary)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StateChip(onLabel, selected = !isToggle && action.payload == "1") {
@@ -508,20 +515,21 @@ private fun OnOffToggleControls(
 /** «Включить / Отключить / Переключить»: green outline when chosen, 40dp to see, 48dp to touch. */
 @Composable
 private fun StateChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = BydTheme.colors
     Box(
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .heightIn(min = FIELD_HEIGHT)
             .clip(FIELD_SHAPE)
-            .background(if (selected) AccentGreen.copy(alpha = 0.12f) else CardSurface)
-            .border(if (selected) 1.5.dp else 1.dp, if (selected) AccentGreen else CardBorder, FIELD_SHAPE)
+            .background(if (selected) colors.accentGreenBg else colors.cardSurface)
+            .border(if (selected) 1.5.dp else 1.dp, if (selected) colors.accentGreen else colors.cardBorder, FIELD_SHAPE)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label, fontSize = EDITOR_TEXT, fontWeight = FontWeight.SemiBold,
-            color = if (selected) AccentGreen else TextSecondary,
+            color = if (selected) colors.accentGreen else colors.textSecondary,
         )
     }
 }
@@ -534,6 +542,7 @@ private fun HotspotActionControls(
     onUpdate: (ActionDef) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = BydTheme.colors
     val isEnabled = action.payload == "1"
     val onLabel = stringResource(R.string.automation_action_hotspot_on)
     val offLabel = stringResource(R.string.automation_action_hotspot_off)
@@ -543,14 +552,14 @@ private fun HotspotActionControls(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Outlined.WifiTethering, null, tint = AccentTeal, modifier = Modifier.size(20.dp))
+        Icon(Icons.Outlined.WifiTethering, null, tint = colors.accentTeal, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
-        Text(displayLabel, fontSize = EDITOR_TEXT, color = TextPrimary)
+        Text(displayLabel, fontSize = EDITOR_TEXT, color = colors.textPrimary)
         Spacer(Modifier.weight(1f))
         Text(
             if (isEnabled) onLabel else offLabel,
             fontSize = EDITOR_TEXT,
-            color = if (isEnabled) AccentGreen else TextSecondary
+            color = if (isEnabled) colors.accentGreen else colors.textSecondary
         )
         Spacer(Modifier.width(8.dp))
         Switch(
@@ -570,22 +579,23 @@ private fun HotspotActionControls(
 /** «Экран: выключить / включить»: nothing to configure, the row only names the step. */
 @Composable
 private fun ScreenActionControls(payload: String?, modifier: Modifier = Modifier) {
+    val colors = BydTheme.colors
     Row(
         modifier = modifier
-            .background(CardSurface, RoundedCornerShape(6.dp))
-            .border(1.dp, CardBorder, RoundedCornerShape(6.dp))
+            .background(colors.cardSurface, RoundedCornerShape(6.dp))
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(6.dp))
             .heightIn(min = FIELD_HEIGHT)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Outlined.Tune, null, tint = AccentTeal, modifier = Modifier.size(20.dp))
+        Icon(Icons.Outlined.Tune, null, tint = colors.accentTeal, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(6.dp))
         Text(
             text = stringResource(
                 if (payload == "1") R.string.automation_action_screen_on else R.string.automation_action_screen_off
             ),
             fontSize = 16.sp,
-            color = TextPrimary,
+            color = colors.textPrimary,
             maxLines = 1,
         )
     }
@@ -594,24 +604,25 @@ private fun ScreenActionControls(payload: String?, modifier: Modifier = Modifier
 /** «Назад» / «Домой»: nothing to configure, the row only names the step. */
 @Composable
 private fun SystemKeyActionControls(kind: String, modifier: Modifier = Modifier) {
+    val colors = BydTheme.colors
     val back = kind == "go_back"
     Row(
         modifier = modifier
-            .background(CardSurface, RoundedCornerShape(6.dp))
-            .border(1.dp, CardBorder, RoundedCornerShape(6.dp))
+            .background(colors.cardSurface, RoundedCornerShape(6.dp))
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(6.dp))
             .heightIn(min = FIELD_HEIGHT)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             if (back) Icons.AutoMirrored.Outlined.ArrowBack else Icons.Outlined.Home,
-            null, tint = AccentTeal, modifier = Modifier.size(20.dp),
+            null, tint = colors.accentTeal, modifier = Modifier.size(20.dp),
         )
         Spacer(Modifier.width(6.dp))
         Text(
             text = stringResource(if (back) R.string.automation_action_go_back else R.string.widget_button_icon_home),
             fontSize = 16.sp,
-            color = TextPrimary,
+            color = colors.textPrimary,
             maxLines = 1,
         )
     }

@@ -2,10 +2,8 @@ package com.bydmate.app.ui.tech
 
 import androidx.compose.ui.graphics.Color
 import com.bydmate.app.domain.BatteryThresholds
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.SocRed
-import com.bydmate.app.ui.theme.SocYellow
-import com.bydmate.app.ui.theme.TextPrimary
+import com.bydmate.app.ui.theme.DarkBydColors
+import com.bydmate.app.ui.theme.LightBydColors
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -31,11 +29,31 @@ class BatteryTempColorTest {
     fun `the Машина row takes its colour from the same rule`() {
         class Case(val temp: Int?, val expected: Color)
         val cases = listOf(
-            Case(4, SocYellow), Case(-25, SocYellow), Case(20, AccentGreen),
-            Case(48, SocYellow), Case(51, SocRed), Case(null, TextPrimary),
+            Case(4, DarkBydColors.socYellow),
+            Case(-25, DarkBydColors.socYellow),
+            Case(20, DarkBydColors.accentGreen),
+            Case(48, DarkBydColors.socYellow),
+            Case(51, DarkBydColors.socRed),
+            Case(null, DarkBydColors.textPrimary),
         )
         for (c in cases) {
             assertEquals("temp ${c.temp}", c.expected, batTempColor(c.temp))
+        }
+    }
+
+    @Test
+    fun `light palette uses LightBydColors tokens`() {
+        class Case(val temp: Int?, val expected: Color)
+        val cases = listOf(
+            Case(4, LightBydColors.socYellow),
+            Case(-25, LightBydColors.socYellow),
+            Case(20, LightBydColors.accentGreen),
+            Case(48, LightBydColors.socYellow),
+            Case(51, LightBydColors.socRed),
+            Case(null, LightBydColors.textPrimary),
+        )
+        for (c in cases) {
+            assertEquals("temp ${c.temp}", c.expected, batTempColor(c.temp, colors = LightBydColors))
         }
     }
 }

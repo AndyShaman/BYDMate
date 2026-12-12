@@ -3,8 +3,11 @@ package com.bydmate.app.agent
 import android.content.Context
 import android.content.Intent
 import android.location.Location
+import android.media.MediaMetadata
+import android.media.session.PlaybackState
 import android.os.SystemClock
 import android.util.Log
+import com.bydmate.app.BuildConfig
 import com.bydmate.app.cluster.ClusterMode
 import com.bydmate.app.cluster.ClusterVoiceControl
 import com.bydmate.app.camera.BlindSpotPreferences
@@ -22,25 +25,47 @@ import com.bydmate.app.data.automation.TriggerValidationError
 import com.bydmate.app.data.automation.ScheduleSpec
 import com.bydmate.app.data.automation.VoiceFireResult
 import com.bydmate.app.data.automation.hhmmToMinute
+import com.bydmate.app.data.charging.AheadOutcome
 import com.bydmate.app.data.charging.ChargeConnector
+import com.bydmate.app.data.charging.ChargerChoice
+import com.bydmate.app.data.charging.ChargerPick
+import com.bydmate.app.data.charging.ChargerSearchClient
+import com.bydmate.app.data.charging.ChargerSelection
+import com.bydmate.app.data.charging.ChargerSource
+import com.bydmate.app.data.charging.ChargerWhere
+import com.bydmate.app.data.charging.LatLon
+import com.bydmate.app.data.autoservice.AdbVerdictMonitor
+import com.bydmate.app.data.autoservice.Pm25Reader
+import com.bydmate.app.data.autoservice.SentinelDecoder
+import com.bydmate.app.data.carstatus.CarStatusReader
+import com.bydmate.app.data.docs.InAppDocsRepository
+import com.bydmate.app.data.dtc.DtcScanRepository
+import com.bydmate.app.data.headunit.HeadUnitMonitorRepository
 import com.bydmate.app.data.local.dao.ChargeDao
 import com.bydmate.app.data.local.dao.RuleDao
+import com.bydmate.app.data.local.dao.RuleLogDao
+import com.bydmate.app.data.local.dao.TariffPeriodDao
 import com.bydmate.app.data.local.dao.TripDao
 import com.bydmate.app.data.local.entity.ActionDef
 import com.bydmate.app.data.local.entity.ChargeEntity
 import com.bydmate.app.data.local.entity.PlaceEntity
 import com.bydmate.app.data.local.entity.RuleEntity
+import com.bydmate.app.data.local.entity.RuleLogEntity
 import com.bydmate.app.data.local.entity.TriggerDef
-import com.bydmate.app.data.autoservice.SentinelDecoder
-import com.bydmate.app.data.remote.InsightStatsAggregator
 import com.bydmate.app.data.nativestack.MotorSplit
+import com.bydmate.app.data.nativestack.SharedPrefsMotorPresenceStore
 import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.data.nativestack.VehicleKindMonitor
 import com.bydmate.app.data.nativestack.motorSplitPercent
+import com.bydmate.app.data.remote.DiParsData
+import com.bydmate.app.data.remote.InsightData
+import com.bydmate.app.data.remote.InsightStatsAggregator
 import com.bydmate.app.data.remote.InsightsManager
 import com.bydmate.app.data.remote.OpenRouterClient
 import com.bydmate.app.data.repository.PlaceRepository
 import com.bydmate.app.data.repository.SettingsRepository
+import com.bydmate.app.data.tpms.TpmsRepository
+import com.bydmate.app.data.trips.TripCounterResets
 import com.bydmate.app.data.vehicle.CommandTranslator
 import com.bydmate.app.data.vehicle.DriveMode
 import com.bydmate.app.data.vehicle.HelperClient
@@ -55,6 +80,7 @@ import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.cluster.SteeringWheelKeyService
 import com.bydmate.app.data.camera.CameraStateMonitor
+import com.bydmate.app.media.MediaSessionListenerService
 import com.bydmate.app.media.NaviRouteHolder
 import com.bydmate.app.media.NaviScreenReader
 import com.bydmate.app.navdata.NavPackages
@@ -63,6 +89,9 @@ import com.bydmate.app.ui.automation.OPERATORS
 import com.bydmate.app.ui.automation.TRIGGER_PARAMS
 import com.bydmate.app.ui.automation.TriggerParamOption
 import com.bydmate.app.ui.automation.localizedEnumLabel
+import com.bydmate.app.ui.theme.ThemeMode
+import com.bydmate.app.ui.theme.ThemeModeController
+import com.bydmate.app.voice.VoiceCommandLabels
 import com.bydmate.app.voice.VoiceGate
 import com.bydmate.app.voice.VoiceLanguage
 import com.bydmate.app.voice.VoiceOverlayText
@@ -72,12 +101,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Locale
-import java.util.concurrent.atomic.AtomicBoolean
 import com.bydmate.app.split.DisabledSplitPreferences
 import com.bydmate.app.split.Pane
 import com.bydmate.app.split.SplitPair
@@ -151,6 +180,19 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         driverMemory = memory
     }
 
+    // Same method-injection reason as driverMemory above: keeps every existing test constructor
+    // call intact. Null until Hilt injects it; forget_fact(all=true) then clears driverMemory only.
+    private var dayMemory: DayMemory? = null
+
+    /** Called by Hilt after construction; call manually in unit tests of forget_fact(all=true). */
+    @Inject
+    internal fun injectDayMemory(memory: DayMemory) {
+        dayMemory = memory
+    }
+
+    /** Callback wired by [AgentOrchestrator] to drop active conversation history on forget_fact(all=true). */
+    internal var onForgetAllHistory: (() -> Unit)? = null
+
     // Same method-injection reason as splitPrefs above. Null until Hilt injects it; get_vehicle_state
     // then falls back to the old dev=1006 drive_mode mapping (see driveModeName below).
     private var helperClient: HelperClient? = null
@@ -182,12 +224,112 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         vehicleKindMonitor = monitor
     }
 
-    /** Sorted names of the enabled automations, kept in step with the rules table by
-     *  [startRuleWatcher]; null until the first emission. */
-    @Volatile private var cachedRuleNames: List<String>? = null
-    private val ruleWatcherStarted = AtomicBoolean(false)
+    // Wave 6A method injections: keep the primary @Inject constructor stable for existing tests.
+    private var carStatusReader: CarStatusReader? = null
+    private var dtcScanRepository: DtcScanRepository? = null
+    private var tpmsRepository: TpmsRepository? = null
+    private var pm25Reader: Pm25Reader? = null
 
-    /** Test seam — scope the rules-table watcher collects on. */
+    @Inject
+    internal fun injectCarHealthSources(
+        carStatusReader: CarStatusReader,
+        dtcScanRepository: DtcScanRepository,
+        tpmsRepository: TpmsRepository,
+        pm25Reader: Pm25Reader,
+    ) {
+        this.carStatusReader = carStatusReader
+        this.dtcScanRepository = dtcScanRepository
+        this.tpmsRepository = tpmsRepository
+        this.pm25Reader = pm25Reader
+    }
+
+    private var tripCounterResets: TripCounterResets? = null
+    private var tariffPeriodDao: TariffPeriodDao? = null
+
+    @Inject
+    internal fun injectTripExtras(
+        tripCounterResets: TripCounterResets,
+        tariffPeriodDao: TariffPeriodDao,
+    ) {
+        this.tripCounterResets = tripCounterResets
+        this.tariffPeriodDao = tariffPeriodDao
+    }
+
+    private var ruleLogDao: RuleLogDao? = null
+
+    @Inject
+    internal fun injectRuleLogDao(dao: RuleLogDao) {
+        this.ruleLogDao = dao
+    }
+
+    private var themeController: ThemeModeController? = null
+    private var headUnitMonitor: HeadUnitMonitorRepository? = null
+    private var inAppDocs: InAppDocsRepository? = null
+
+    @Inject
+    internal fun injectV5Features(
+        themeController: ThemeModeController,
+        headUnitMonitor: HeadUnitMonitorRepository,
+        inAppDocs: InAppDocsRepository,
+    ) {
+        this.themeController = themeController
+        this.headUnitMonitor = headUnitMonitor
+        this.inAppDocs = inAppDocs
+    }
+
+    private var adbVerdictMonitor: AdbVerdictMonitor? = null
+
+    @Inject
+    internal fun injectAdbVerdictMonitor(monitor: AdbVerdictMonitor) {
+        this.adbVerdictMonitor = monitor
+    }
+
+    /** Metadata of the active media session returned by `media_control(action="now_playing")`. */
+    data class NowPlayingInfo(
+        val playing: Boolean,
+        val title: String?,
+        val artist: String?,
+        val packageName: String?,
+    )
+
+    /** Test seam — reads active media session metadata for `media_control(now_playing)`. */
+    internal var nowPlayingProvider: () -> NowPlayingInfo? = {
+        runCatching {
+            val controllers = MediaSessionListenerService.activeControllers(context)
+            val target = controllers.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+                ?: controllers.firstOrNull {
+                    val st = it.playbackState?.state
+                    st == PlaybackState.STATE_PAUSED || st == PlaybackState.STATE_BUFFERING
+                }
+            target?.let { c ->
+                val meta = c.metadata
+                NowPlayingInfo(
+                    playing = c.playbackState?.state == PlaybackState.STATE_PLAYING,
+                    title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim()?.takeIf { it.isNotEmpty() },
+                    artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)?.trim()?.takeIf { it.isNotEmpty() },
+                    packageName = c.packageName?.takeIf { it.isNotBlank() },
+                )
+            }
+        }.getOrNull()
+    }
+
+    /** Test seam — false when the front axle has been proven absent by MotorPresence. */
+    internal var frontMotorPresentProvider: () -> Boolean = {
+        runCatching {
+            val prefs = context.getSharedPreferences(SharedPrefsMotorPresenceStore.PREFS_NAME, Context.MODE_PRIVATE)
+            "front" !in SharedPrefsMotorPresenceStore(prefs).load()
+        }.getOrDefault(true)
+    }
+
+    /** Test seam — false when the rear axle has been proven absent by MotorPresence. */
+    internal var rearMotorPresentProvider: () -> Boolean = {
+        runCatching {
+            val prefs = context.getSharedPreferences(SharedPrefsMotorPresenceStore.PREFS_NAME, Context.MODE_PRIVATE)
+            "rear" !in SharedPrefsMotorPresenceStore(prefs).load()
+        }.getOrDefault(true)
+    }
+
+    /** Retained test seam for backwards source compatibility with existing schema tests. */
     internal var ruleWatchScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Test seam — deterministic time for period queries. */
@@ -280,10 +422,10 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
     }
 
     /** Test seam - poll interval for the navigate foreground verification. */
-    internal var naviVerifyIntervalMs = 500L
+    internal var naviVerifyIntervalMs = 150L
 
-    /** Test seam - poll attempts before declaring the Navigator missing (10 x 500ms = 5s). */
-    internal var naviVerifyAttempts = 10
+    /** Test seam - poll attempts before declaring the Navigator missing (34 x 150ms ≈ 5s). */
+    internal var naviVerifyAttempts = 34
 
     // All agent navigation goes through here: startActivity "success" only means "no exception
     // thrown", Android 12 background-start blocks are silent. Verify the Navigator actually
@@ -295,7 +437,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         // a Maps route (explicit app="maps" or Maps chosen in settings) fails a working route.
         // The same goes for a route pinned to 2GIS or Waze (#305).
         val maps = actionDispatcher.willOpenMaps(payload)
-        val pinned = if (maps) null else actionDispatcher.willOpenPinned(payload)
+        val pinned = if (maps) null else actionDispatcher.willOpenPinned(payload)?.takeIf { it.isNotBlank() }
         val surfaced: (Long) -> Boolean = when {
             maps -> mapsForegroundCheck
             pinned != null -> { since -> pinnedForegroundCheck(since, pinned) }
@@ -320,35 +462,6 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
                 "не построен, предложи пользователю открыть приложение вручную")
     }
 
-    /**
-     * Names of the enabled automations for the run_automation enum — the only part of the
-     * tool schemas that moves with user data. Recomputing it from the DB on every turn both
-     * costs a query on the voice path and can reshuffle the tail of the static prefix, which
-     * throws away the provider's prompt cache. The rules table is mirrored into a sorted
-     * cache instead: Room re-emits [RuleDao.getAll] after every insert/update/delete, so a
-     * rule edit invalidates the cache exactly once and nothing else does.
-     *
-     * Until the first emission (and wherever the table cannot be watched) this falls back to
-     * a direct read, so the enum is never silently empty.
-     */
-    private suspend fun enabledRuleNames(): List<String> {
-        startRuleWatcher()
-        cachedRuleNames?.let { return it }
-        return runCatchingCancellable { ruleDao.getEnabled() }.getOrDefault(emptyList())
-            .map { it.name }.sorted()
-    }
-
-    private fun startRuleWatcher() {
-        if (!ruleWatcherStarted.compareAndSet(false, true)) return
-        ruleWatchScope.launch {
-            runCatchingCancellable {
-                ruleDao.getAll().collect { rules ->
-                    cachedRuleNames = rules.filter { it.enabled }.map { it.name }.sorted()
-                }
-            }
-        }
-    }
-
     private fun queryLauncherApps(): List<Pair<String, String>> {
         val pm = context.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -357,8 +470,9 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         }
     }
 
+    @Suppress("RedundantSuspendModifier") // kept suspend for caller and test compatibility
     suspend fun schemas(includeAutomationTools: Boolean = true): JSONArray =
-        agentToolSchemas(includeAutomationTools, ::enabledRuleNames, ::enumValueGuide)
+        agentToolSchemas(includeAutomationTools)
 
     // runCatching swallows CancellationException (it is an Exception subtype), which would turn
     // a PTT-stop cancellation mid-suspend-call (e.g. ruleDao.getEnabled(), findByName()) into a
@@ -389,15 +503,20 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             }
             when (call.name) {
                 "get_vehicle_state" -> vehicleState()
+                "get_car_health" -> getCarHealth(args)
                 "get_weather" -> getWeather(args)
                 "where_am_i" -> whereAmI()
                 "web_search" -> webSearch(args)
+                "get_app_status" -> getAppStatus(args)
+                "search_app_help" -> buildHelpSearchJson(args, inAppDocs, currentVoiceLanguage().code)
+                "get_app_changelog" -> buildAppChangelogJson(args, inAppDocs, currentVoiceLanguage().code, BuildConfig.VERSION_NAME)
                 "query_trips" -> queryTrips(args)
                 "query_charges" -> queryCharges(args)
                 "add_charge" -> addCharge(args)
                 "get_stats_summary" -> statsSummary(args)
                 "vehicle_control" -> vehicleControl(args)
                 "media_volume" -> mediaVolume(args)
+                "media_control" -> mediaControl(args)
                 "run_automation" -> runAutomation(args)
                 "list_automations" -> listAutomations()
                 "list_places" -> listPlaces()
@@ -405,11 +524,13 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
                 "remember_fact" -> rememberFact(args)
                 "forget_fact" -> forgetFact(args)
                 "navigate_to" -> navigateTo(args)
+                "show_on_map" -> showOnMap(args)
                 "search_on_map" -> searchOnMap(args)
                 "show_point_on_map" -> showPointOnMap(args)
                 "find_chargers" -> findChargers(args)
                 "range_to_destination" -> rangeToDestination(args)
                 "get_route_info" -> routeInfo()
+                "headunit_control" -> headunitControl(args)
                 "go_home" -> dispatchPlain("go_home", "Домой")
                 "go_back" -> dispatchPlain("go_back", "Назад")
                 // The voice session closes itself on this outcome (VoiceController); nothing to do here.
@@ -423,6 +544,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
                 "set_screen" -> setScreen(args)
                 "split_screen" -> splitScreen(args)
                 "set_automation_enabled" -> setAutomationEnabled(args)
+                "get_automation_builder_guide" -> automationBuilderGuide()
                 "create_automation" -> createAutomation(args)
                 else -> """{"error":"неизвестный инструмент ${call.name}"}"""
             }
@@ -432,6 +554,31 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             INTERNAL_ERROR
         }
     }
+
+    private suspend fun getCarHealth(args: JSONObject): String = buildCarHealthJson(
+        args,
+        CarHealthContext(
+            snapshot = gate.vehicleSnapshot(),
+            carStatusReader = carStatusReader,
+            dtcScanRepository = dtcScanRepository,
+            tpmsRepository = tpmsRepository,
+            pm25Reader = pm25Reader,
+            chargeDao = chargeDao,
+            frontMotorPresent = runCatchingCancellable { frontMotorPresentProvider() }.getOrDefault(true),
+            rearMotorPresent = runCatchingCancellable { rearMotorPresentProvider() }.getOrDefault(true),
+            nowMs = nowMs(),
+        ),
+    )
+
+    private suspend fun getAppStatus(args: JSONObject): String = buildAppStatusJson(
+        args,
+        AppStatusContext(
+            context = context,
+            adbVerdictMonitor = adbVerdictMonitor,
+            helperClient = helperClient,
+            headUnitMonitor = headUnitMonitor,
+        ),
+    )
 
     // --- get_vehicle_state ---
 
@@ -525,8 +672,8 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         // Gun fid: 1=NONE, 2=AC, 3=DC, 4=AC_DC, 5=VTOL -- NONE is 1, not 0.
         putIf("charging_gun_connected", d.chargeGunState?.let { it >= 2 })
         // The old dev=1006 fid (d.driveMode) stays 3/NORMAL for sand/mud/mountain/smart (live L3
-        // 2026-09-27); driveModeName reads the real target mode and falls back to it on failure.
-        putIf("drive_mode", driveModeName(d.driveMode))
+        // 2026-09-27); prefer driveModeTarget already present in the snapshot before falling back to IPC.
+        putIf("drive_mode", driveModeName(d.driveModeTarget, d.driveMode))
         putIf("work_mode", when (d.workMode) { 0 -> "STOP"; 1 -> "EV"; 2 -> "FORCED_EV"; 3 -> "HEV"; else -> null })
         putIf("light_low_beam_on", d.lightLow?.let { it == 1 })
         putIf("light_high_beam_on", d.lightHigh?.let { it == 1 })
@@ -569,7 +716,10 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
                 ?.let { p -> o.put("place", p.name) }
         }
         var soh: Double? = null
-        runCatchingCancellable { batteryStateRepository.refresh() }.getOrNull()?.let { b ->
+        val batteryState = runCatchingCancellable { batteryStateRepository.cached() }
+            .getOrNull()?.takeIf { it.autoserviceAvailable }
+            ?: runCatchingCancellable { batteryStateRepository.refresh() }.getOrNull()
+        batteryState?.let { b ->
             soh = b.sohPercent?.toDouble()
             // Float -> Double: Android org.json has no put(String, float) overload.
             putIf("soh_percent", soh)
@@ -577,12 +727,14 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             putIf("lifetime_kwh", b.lifetimeKwh?.toDouble())
         }
         // A DM-i reports its own ranges; SOC x capacity would be an invented range there.
-        val hybrid = vehicleKindMonitor?.kind?.value == VehicleKind.HYBRID
+        val hybrid = isHybrid()
         if (hybrid) {
-            putIf("range_km", d.evRangeKm)
-            putIf("ev_range_km", d.evRangeKm)
+            val hybridRange = hybridDashboardRange(d)
+            putIf("range_km", hybridRange?.evKm)
+            putIf("ev_range_km", hybridRange?.evKm)
             putIf("fuel_percent", d.fuelPercent)
-            putIf("fuel_range_km", d.fuelRangeKm)
+            putIf("fuel_range_km", hybridRange?.fuelKm)
+            putIf("total_range_km", hybridRange?.totalKm)
             putIf("engine_rpm", d.engineRpm)
             putIf("mileage_hev_km", d.mileageHevKm)
             putIf("mileage_ev_km", d.mileageEvKm)
@@ -600,20 +752,25 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
                         ((est.capacityKwh * s / 100.0) * 10).roundToInt() / 10.0)
                 }
             }
+        appendVehicleStateV5Extras(o, d, hybrid, settingsRepository)
         return o.toString()
     }
 
     /**
      * Real drive mode name from SETTING_TARGET_DRIVING_MODE (dev=1023, the fid DriveModeChannel
-     * writes and verifies), through the same HelperClient read DriveModeChannel uses -- unlike
-     * the dev=1006 fid in [fallback], it also reflects sand/mud/mountain/rock/smart. Falls back
-     * to the dev=1006 mapping when [helperClient] is unset, the read fails, or it is a sentinel.
+     * writes and verifies). Uses [targetFromSnapshot] directly without IPC whenever the snapshot
+     * already carries it; falls back to HelperClient read only when [targetFromSnapshot] is null,
+     * and finally to the dev=1006 mapping in [fallback].
      */
-    private suspend fun driveModeName(fallback: Int?): String? {
-        val target = helperClient?.let { hc ->
-            runCatchingCancellable { hc.read(WriteAllowlist.DRIVE_MODE_DEV, WriteAllowlist.DRIVE_MODE_TARGET_FID)?.toInt() }
-                .getOrNull()
-        }?.let { SentinelDecoder.decodeInt(it) }
+    private suspend fun driveModeName(targetFromSnapshot: Int?, fallback: Int?): String? {
+        val target = if (targetFromSnapshot != null) {
+            SentinelDecoder.decodeInt(targetFromSnapshot)
+        } else {
+            helperClient?.let { hc ->
+                runCatchingCancellable { hc.read(WriteAllowlist.DRIVE_MODE_DEV, WriteAllowlist.DRIVE_MODE_TARGET_FID)?.toInt() }
+                    .getOrNull()
+            }?.let { SentinelDecoder.decodeInt(it) }
+        }
         val name = when (target) {
             null -> null
             DriveMode.TARGET_FLOTATION -> "FLOTATION"
@@ -626,13 +783,14 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
 
     private suspend fun getWeather(args: JSONObject): String {
         val city = args.optString("city").trim().ifBlank { null }
+        val lang = currentVoiceLanguage()
         val lat: Double
         val lon: Double
         // Name of the place the forecast is for: the geocoder's name on the city path, the
         // saved Place on the GPS path (Open-Meteo has no reverse geocoding), null if neither.
         val location: String?
         if (city != null) {
-            val geo = weatherCall("geocode") { weatherClient.geocode(city) }.getOrElse { return weatherErrorJson(it) }
+            val geo = weatherCall("geocode") { weatherClient.geocode(city, lang) }.getOrElse { return weatherErrorJson(it) }
             lat = geo.lat
             lon = geo.lon
             location = geo.name.ifBlank { null }
@@ -642,7 +800,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             lon = gps.second
             location = placeNameAt(lat, lon)
         }
-        val forecast = weatherCall("forecast") { weatherClient.forecast(lat, lon) }.getOrElse { return weatherErrorJson(it) }
+        val forecast = weatherCall("forecast") { weatherClient.forecast(lat, lon, lang) }.getOrElse { return weatherErrorJson(it) }
         if (location == null) return forecast
         // location is a String, so no put(String, float) hazard here.
         return JSONObject(forecast).put("location", location).toString()
@@ -702,12 +860,18 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
 
     /** One-shot completion with the openrouter:web_search server tool doing the search server-side. */
     private suspend fun openRouterWebSearch(conn: LlmConnection, query: String): String {
+        val lang = currentVoiceLanguage()
+        val systemPrompt = if (lang == VoiceLanguage.RU) {
+            "Найди в интернете актуальную информацию по запросу пользователя и изложи факты кратко, по-русски, с датами и источниками."
+        } else {
+            "Find up-to-date information on the web for the user's query and summarize the facts concisely in ${lang.promptName}, with dates and sources."
+        }
         val messages = JSONArray()
-            .put(JSONObject().put("role", "system").put("content",
-                "Найди в интернете актуальную информацию по запросу пользователя и изложи факты кратко, по-русски, с датами и источниками."))
+            .put(JSONObject().put("role", "system").put("content", systemPrompt))
             .put(JSONObject().put("role", "user").put("content", query))
         val tools = JSONArray().put(JSONObject().put("type", "openrouter:web_search"))
-        val message = openRouterClient.chatRaw(conn.baseUrl, conn.apiKey, conn.model, messages, tools)
+        val extras = LlmAgentBackend.providerExtras(conn, streaming = false)
+        val message = openRouterClient.chatRaw(conn.baseUrl, conn.apiKey, conn.model, messages, tools, extras)
             .getOrElse { return SEARCH_ERROR }
         val content = if (message.isNull("content")) null
             else message.optString("content").takeIf { it.isNotBlank() }
@@ -747,6 +911,21 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
     }
 
     private suspend fun queryTrips(args: JSONObject): String {
+        when (args.optString("mode").trim().lowercase(Locale.ROOT)) {
+            "recent" -> return buildRecentTripsJson(args, tripDao)
+            "counters" -> return buildTripCountersJson(
+                TripQueryContext(
+                    tripDao = tripDao,
+                    tripCounterResets = tripCounterResets,
+                    settingsRepository = settingsRepository,
+                    sessionStartedAt = sessionProvider(),
+                    nowMs = nowMs(),
+                ),
+            )
+            "tariffs" -> return buildTariffsJson(tariffPeriodDao, settingsRepository, nowMs())
+            "", "summary" -> Unit
+            else -> return BAD_ARGS_ERROR
+        }
         val (from, to) = periodRange(args)
             ?: return PERIOD_ERROR
         val s = tripDao.getPeriodSummary(from, to)
@@ -756,6 +935,11 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             put("energy_kwh", round1(s.totalKwh))
             if (s.totalKm > 0.5) put("avg_kwh_per_100km", round1(s.totalKwh / s.totalKm * 100))
             put("cost", round1(s.totalCost))
+            if (s.totalFuelLiters > 0.0) {
+                put("fuel_liters", round1(s.totalFuelLiters))
+                put("fuel_cost", round1(s.totalFuelCost))
+                if (s.totalKm > 0.5) put("avg_l_per_100km", round1(s.totalFuelLiters / s.totalKm * 100))
+            }
         }.toString()
     }
 
@@ -878,21 +1062,37 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         val periodDays = if (args.optString("period") == "month") 30 else 7
         val metrics = runCatchingCancellable { insightsManager.dynamicsFor(periodDays) }
             .getOrElse { return INTERNAL_ERROR }
-        if (metrics.isEmpty()) return """{"error":"недостаточно данных за период"}"""
+        val insightJson = buildInsightJson(
+            runCatchingCancellable { insightsManager.getDisplayInsight(periodDays) }.getOrNull(),
+        )
+        if (metrics.isEmpty() && insightJson == null) return """{"error":"недостаточно данных за период"}"""
         val arr = JSONArray()
         for (m in metrics) {
-            arr.put(JSONObject().apply {
-                put("label", m.label)
-                put("current", m.current)
-                if (m.previous != null) put("previous", m.previous)
-                if (m.changePct != null) put("change_pct", m.changePct)
-                put("sentiment", m.sentiment)
-            })
+            arr.put(
+                JSONObject()
+                    .put("label", m.label)
+                    .put("current", m.current)
+                    .putOpt("previous", m.previous)
+                    .putOpt("change_pct", m.changePct)
+                    .put("sentiment", m.sentiment),
+            )
         }
         return JSONObject()
             .put("period_days", periodDays)
             .put("metrics", arr)
+            .putOpt("insight", insightJson)
             .toString()
+    }
+
+    private fun buildInsightJson(insight: InsightData?): JSONObject? {
+        if (insight == null) return null
+        val hasContent = insight.title.isNotBlank() || insight.summary.isNotBlank() || insight.insights.isNotEmpty()
+        if (!hasContent) return null
+        return JSONObject()
+            .putOpt("title", insight.title.takeIf { it.isNotBlank() })
+            .putOpt("summary", insight.summary.takeIf { it.isNotBlank() })
+            .putOpt("tone", insight.tone.takeIf { it.isNotBlank() })
+            .putOpt("findings", insight.insights.takeIf { it.isNotEmpty() }?.let(::JSONArray))
     }
 
     // Strict YYYY-MM-DD -> that local day at 12:00 (backdated entries need no exact time;
@@ -912,10 +1112,15 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
     // if the overlay cannot be shown (SYSTEM_ALERT_WINDOW not granted), the
     // action is refused, never executed silently.
     private fun confirmDangerous(action: ActionDef, summary: String): String {
+        val lang = currentVoiceLanguage()
+        val localizedSummary = dangerousActionKey(action)
+            ?.let { VoiceOverlayText.dangerousActionSummary(lang, it) }
+            ?: summary.takeIf { isReadableForLanguage(it, lang) }
+            ?: VoiceOverlayText.confirmTitle(lang)
         val shown = confirmGate(
             context,
-            "Голосовой агент",
-            summary,
+            VoiceOverlayText.confirmTitle(lang),
+            localizedSummary,
             // Re-read live vehicle data at confirm time (mirrors AutomationEngine ~line 573):
             // the overlay can sit open while the car accelerates, so the >30 km/h unlock
             // gate must see current speed, not the stale snapshot captured at tool-call time.
@@ -923,23 +1128,21 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             { },
         )
         return if (shown) {
-            JSONObject().put("ok", true).put("status", "ожидает подтверждения на экране").toString()
+            JSONObject().put("ok", true).put("status", VoiceOverlayText.actionConfirmedStatus(lang)).toString()
         } else {
             JSONObject().put("ok", false)
-                .put("error", "нужно подтверждение на экране, но нет разрешения на оверлей")
+                .put("error", VoiceOverlayText.actionDeniedError(lang))
                 .toString()
         }
     }
 
     private suspend fun vehicleControl(args: JSONObject): String {
-        val input = args.optString("command").trim()
-        if (input.isEmpty()) return """{"error":"не указана команда"}"""
-        val valueOrNull = if (args.has("value")) args.optInt("value") else null
-        // Documented surface is the readable id catalog; raw Chinese strings are
-        // still accepted for backward compat (pre-catalog callers, T4 free string).
-        val command = AgentCommandCatalog.resolve(input, valueOrNull)
-            ?: input.takeIf { CommandTranslator.resolve(it).isNotEmpty() }
-            ?: return unknownCommandError(input)
+        val device = args.optString("device").trim()
+        val legacyInput = args.optString("command").trim()
+        if (device.isEmpty() && legacyInput.isEmpty()) return """{"error":"не указана команда"}"""
+        val valueOrNull = if (args.has("value") && !args.isNull("value")) args.optInt("value") else null
+        val (inputLabel, command) = resolveVehicleControl(args, device, legacyInput, valueOrNull)
+            ?: return unknownCommandError(device.ifEmpty { legacyInput })
         val snapshot = gate.vehicleSnapshot()
         // Fail-closed, same invariant as VoiceController.execute: safetyBlockReason()
         // allows window-open when the whole snapshot is missing, so refuse here.
@@ -948,11 +1151,72 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         }
         val actionDef = ActionDef(command = command, displayName = command, kind = "param")
         if (ActionDispatcher.isDangerousAction(actionDef)) {
-            return confirmDangerous(actionDef, command)
+            val label = confirmActionLabel(inputLabel, command, currentVoiceLanguage())
+            return confirmDangerous(actionDef.copy(displayName = label), label)
         }
         val result = actionDispatcher.dispatch(actionDef, data = snapshot)
         return dispatchJson(result)
     }
+
+    private fun resolveVehicleControl(
+        args: JSONObject,
+        device: String,
+        legacyInput: String,
+        valueOrNull: Int?,
+    ): Pair<String, String>? {
+        if (device.isNotEmpty()) {
+            val target = args.optString("target").trim().ifEmpty { null }
+            val action = args.optString("action").trim().ifEmpty { null }
+            val resolved = AgentCommandCatalog.resolveStructured(device, target, action, valueOrNull) ?: return null
+            val label = listOfNotNull(device, target, action, valueOrNull?.toString()).joinToString("/")
+            return label to resolved
+        }
+        // Backward compatibility for legacy flat catalog ids and raw Chinese strings.
+        val resolved = AgentCommandCatalog.resolve(legacyInput, valueOrNull)
+            ?: legacyInput.takeIf {
+                CommandTranslator.resolve(it).isNotEmpty() ||
+                    CommandTranslator.resolveSeat(it) != null ||
+                    CommandTranslator.resolveRearSeatHeat(it) != null
+            } ?: return null
+        return legacyInput to resolved
+    }
+
+    private fun dangerousActionKey(action: ActionDef): String? = when (action.kind) {
+        "param" -> dangerousParamKey(action.command)
+        "sentry" -> if (action.payload == "0") "sentry_off" else null
+        "call" -> "call"
+        "toggle" -> DANGEROUS_TOGGLE_KEYS[action.payload]
+        else -> null
+    }
+
+    private fun dangerousParamKey(command: String): String? = when {
+        ActionDispatcher.isFrontTrunkOpenCommand(command) -> "front_trunk_open"
+        ActionDispatcher.isRearTrunkOpenCommand(command) -> "rear_trunk_open"
+        ActionDispatcher.isDoorUnlockCommand(command) -> "doors_unlock"
+        else -> null
+    }
+
+    /** Human-readable, language-appropriate non-CJK label for the dangerous-action confirmation overlay. */
+    private fun confirmActionLabel(input: String, command: String, lang: VoiceLanguage): String {
+        dangerousParamKey(command)
+            ?.let { VoiceOverlayText.dangerousActionSummary(lang, it) }
+            ?.let { return it }
+        if (lang == VoiceLanguage.RU) {
+            catalogActionLabel(input, command)?.let { return it }
+            VoiceCommandLabels.of(command).takeIf(::isReadableLabel)?.let { return it }
+        }
+        return input.takeIf { isReadableForLanguage(it, lang) } ?: VoiceOverlayText.confirmTitle(lang)
+    }
+
+    private fun catalogActionLabel(input: String, command: String): String? =
+        AgentCommandCatalog.ALL
+            .firstOrNull { it.id == input || (it.value == null && it.chinese(null) == command) }
+            ?.ru?.takeIf(::isReadableLabel)
+
+    private fun isReadableLabel(text: String): Boolean = text.isNotBlank() && !containsCjk(text)
+
+    private fun isReadableForLanguage(text: String, lang: VoiceLanguage): Boolean =
+        isReadableLabel(text) && (lang in CYRILLIC_VOICE_LANGUAGES || !containsCyrillic(text))
 
     private fun unknownCommandError(input: String): String {
         val sample = AgentCommandCatalog.ALL.take(10).joinToString(", ") { it.id }
@@ -970,6 +1234,31 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         return dispatchJson(result)
     }
 
+    private suspend fun mediaControl(args: JSONObject): String =
+        when (val action = args.optString("action").trim().lowercase(Locale.ROOT)) {
+            "play", "pause", "next", "previous" -> {
+                val result = actionDispatcher.dispatch(
+                    ActionDef(command = "media_key", displayName = "media_key", kind = "media_key", payload = action),
+                    data = gate.vehicleSnapshot(),
+                )
+                dispatchJson(result)
+            }
+            "now_playing" -> nowPlayingJson()
+            "" -> """{"error":"не указано действие media_control"}"""
+            else -> JSONObject().put("error", "неизвестное действие media_control: $action").toString()
+        }
+
+    private fun nowPlayingJson(): String {
+        val info = runCatchingCancellable { nowPlayingProvider() }.getOrNull()
+            ?: return JSONObject().put("playing", false).toString()
+        return JSONObject()
+            .put("playing", info.playing)
+            .putOpt("title", info.title?.takeIf { it.isNotBlank() })
+            .putOpt("artist", info.artist?.takeIf { it.isNotBlank() })
+            .putOpt("package", info.packageName?.takeIf { it.isNotBlank() })
+            .toString()
+    }
+
     private suspend fun runAutomation(args: JSONObject): String {
         val name = args.optString("name").trim()
         if (name.isEmpty()) return """{"error":"не указано имя"}"""
@@ -978,7 +1267,10 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             ?: return """{"error":"автоматизация не найдена"}"""
         return when (automationEngine.fireVoiceRule(rule.id, gate.vehicleSnapshot())) {
             VoiceFireResult.Fired -> OK
-            VoiceFireResult.Confirming -> """{"ok":true,"status":"ожидает подтверждения на экране"}"""
+            VoiceFireResult.Confirming -> JSONObject()
+                .put("ok", true)
+                .put("status", VoiceOverlayText.actionConfirmedStatus(currentVoiceLanguage()))
+                .toString()
             VoiceFireResult.ParkRequired -> """{"error":"выполняется только на паркинге"}"""
             VoiceFireResult.SpeedUnknown -> """{"error":"скорость неизвестна"}"""
             VoiceFireResult.NotFound -> """{"error":"автоматизация не найдена"}"""
@@ -988,6 +1280,11 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
     private suspend fun listAutomations(): String {
         val rules = runCatchingCancellable { ruleDao.getAllList() }
             .getOrElse { return """{"error":"не удалось прочитать автоматизации"}""" }
+        val lastLogsByRule: Map<Long, RuleLogEntity> = ruleLogDao?.let { dao ->
+            runCatchingCancellable { dao.getLastPerRule().first() }
+                .getOrNull()
+                ?.associateBy { it.ruleId }
+        }.orEmpty()
         val arr = JSONArray()
         rules.forEach { rule ->
             arr.put(JSONObject().apply {
@@ -995,6 +1292,15 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
                 put("enabled", rule.enabled)
                 put("triggers", TriggerDef.listFromJson(rule.triggers).joinToString(", ") { it.displayName })
                 put("actions", ActionDef.listFromJson(rule.actions).joinToString(", ") { it.displayName })
+                lastLogsByRule[rule.id]?.let { log ->
+                    put(
+                        "last_run",
+                        JSONObject()
+                            .put("at", log.triggeredAt)
+                            .put("outcome", if (log.success) "ok" else "error")
+                            .put("reason", log.actionsResult),
+                    )
+                }
             })
         }
         return JSONObject().put("automations", arr).toString()
@@ -1051,19 +1357,43 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
 
     // --- driver memory ---
 
-    private fun rememberFact(args: JSONObject): String =
-        when (val result = driverMemory.remember(args.optString("fact"))) {
+    private fun rememberFact(args: JSONObject): String {
+        val rawSlot = args.optString("slot").trim().takeIf { it.isNotEmpty() }
+        val slot = if (rawSlot != null) {
+            DriverMemory.Slot.fromKey(rawSlot)
+                ?: return JSONObject().put("error", "неизвестный слот: $rawSlot").toString()
+        } else null
+        val replaceId = args.optString("replace_id").trim().takeIf { it.isNotEmpty() }
+        return when (val result = driverMemory.remember(args.optString("fact"), slot = slot, replaceId = replaceId)) {
             is RememberResult.Stored -> JSONObject().put("ok", true)
                 .put("fact", result.fact)
-                .apply { result.evicted?.let { put("evicted", it) } }
+                .apply {
+                    slot?.let { put("slot", it.key) }
+                    result.evicted?.let { put("evicted", it) }
+                }
                 .toString()
             RememberResult.Duplicate -> """{"ok":true,"duplicate":true}"""
             is RememberResult.Rejected -> JSONObject().put("error", result.reason).toString()
         }
+    }
 
     private fun forgetFact(args: JSONObject): String {
         if (requireBoolArg(args, "all") == true) {
-            return JSONObject().put("ok", true).put("forgotten_all", driverMemory.forgetAll()).toString()
+            val count = driverMemory.forgetAll()
+            dayMemory?.forgetAll()
+            onForgetAllHistory?.invoke()
+            return JSONObject().put("ok", true).put("forgotten_all", count).toString()
+        }
+        val id = args.optString("id").trim()
+        if (id.isNotEmpty()) {
+            val removed = driverMemory.forgetById(id)
+            return JSONObject().put("ok", true).put("id", id).put("removed", removed).toString()
+        }
+        val rawSlot = args.optString("slot").trim()
+        if (rawSlot.isNotEmpty()) {
+            val slot = DriverMemory.Slot.fromKey(rawSlot)
+                ?: return JSONObject().put("error", "неизвестный слот: $rawSlot").toString()
+            return JSONObject().put("ok", true).put("slot", slot.key).put("cleared", driverMemory.clearSlot(slot)).toString()
         }
         val query = args.optString("fact").trim()
         if (query.isEmpty()) return """{"error":"не указано, что забыть"}"""
@@ -1099,7 +1429,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         // Free text: geocode (Open-Meteo, city-level) so the Navigator builds a real route from
         // the current position instead of just opening map search (field defect APK 336: «маршрут
         // до Орши» opened a search window). Street-level addresses do not geocode and fall back.
-        val geo = runCatchingCancellable { weatherClient.geocode(destination) }
+        val geo = runCatchingCancellable { weatherClient.geocode(destination, currentVoiceLanguage()) }
             .getOrNull()?.getOrNull()
         if (geo != null) return dispatchRoute(geo.lat, geo.lon, "destination", geo.name, opts)
         val result = dispatchNavigate("Навигация", JSONObject().put("query", destination).putApp(opts.app))
@@ -1109,6 +1439,29 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         return JSONObject().put("ok", true).put("mode", "search")
             .put("note", "точку не удалось найти автоматически, открыт поиск на карте").toString()
     }
+
+    private suspend fun showOnMap(args: JSONObject): String =
+        when (args.optString("mode").trim().lowercase(Locale.ROOT)) {
+            "search" -> {
+                val searchArgs = if (args.optString("query").isBlank() && args.optString("destination").isNotBlank()) {
+                    JSONObject(args.toString()).put("query", args.optString("destination"))
+                } else args
+                searchOnMap(searchArgs)
+            }
+            "point" -> {
+                val pointArgs = if (args.optString("destination").isBlank() && args.optString("query").isNotBlank()) {
+                    JSONObject(args.toString()).put("destination", args.optString("query"))
+                } else args
+                showPointOnMap(pointArgs)
+            }
+            "" -> when {
+                args.has("lat") && args.has("lon") -> showPointOnMap(args)
+                args.optString("query").isNotBlank() -> searchOnMap(args)
+                args.optString("destination").isNotBlank() -> showPointOnMap(args)
+                else -> BAD_ARGS_ERROR
+            }
+            else -> BAD_ARGS_ERROR
+        }
 
     private suspend fun searchOnMap(args: JSONObject): String {
         val query = args.optString("query").trim()
@@ -1130,7 +1483,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             val place = runCatchingCancellable { placeRepository.getAllSnapshot() }
                 .getOrNull()?.firstOrNull { it.name.equals(destination, ignoreCase = true) }
             if (place != null) Triple(place.lat, place.lon, place.name)
-            else runCatchingCancellable { weatherClient.geocode(destination) }
+            else runCatchingCancellable { weatherClient.geocode(destination, currentVoiceLanguage()) }
                 .getOrNull()?.getOrNull()?.let { Triple(it.lat, it.lon, it.name) }
         }
         // No coordinates found (street-level address etc.): degrade to map search so the
@@ -1148,9 +1501,9 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
     private data class HomeWork(val placeName: String, val shortcut: String)
 
     private fun homeWorkTarget(destination: String): HomeWork? =
-        when (destination.lowercase()) {
-            "дом", "домой", "до дома", "мой дом", "home" -> HomeWork("Дом", "home")
-            "работа", "работу", "на работу", "моя работа", "work" -> HomeWork("Работа", "work")
+        when (destination.lowercase(Locale.ROOT)) {
+            in HOME_WORDS -> HomeWork("Дом", "home")
+            in WORK_WORDS -> HomeWork("Работа", "work")
             else -> null
         }
 
@@ -1237,23 +1590,33 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
     private suspend fun rangeAssessment(lat: Double, lon: Double): JSONObject? {
         val gps = locationProvider() ?: return null
         val d = gate.vehicleSnapshot() ?: return null
-        val rangeKm = runCatchingCancellable {
-            rangeCalculator.estimate(d.soc, d.totalElecConsumption, d.avgBatTemp)
-        }.getOrNull() ?: return null
         val straightKm = PlaceGeometry.distanceMeters(gps.first, gps.second, lat, lon) / 1000.0
         val distanceKm = (straightKm * ROAD_FACTOR).roundToInt()
-        val range = rangeKm.roundToInt()
+        if (isHybrid()) {
+            val hybridRange = hybridDashboardRange(d) ?: return null
+            val json = JSONObject().put("distance_km", distanceKm)
+            hybridRange.evKm?.let { json.put("ev_range_km", it) }
+            hybridRange.fuelKm?.let { json.put("fuel_range_km", it) }
+            val total = hybridRange.totalKm ?: return json
+            return appendRangeVerdict(json, total, distanceKm, hybrid = true)
+        }
+        val range = runCatchingCancellable {
+            rangeCalculator.estimate(d.soc, d.totalElecConsumption, d.avgBatTemp)
+        }.getOrNull()?.roundToInt() ?: return null
+        return appendRangeVerdict(JSONObject().put("distance_km", distanceKm), range, distanceKm, hybrid = false)
+    }
+
+    private fun appendRangeVerdict(json: JSONObject, range: Int, distanceKm: Int, hybrid: Boolean): JSONObject {
         val reserve = range - distanceKm
-        val json = JSONObject()
-            .put("distance_km", distanceKm)
-            .put("range_km", range)
+        json.put("range_km", range)
             .put("enough", range >= distanceKm)
             .put("reserve_km", reserve)
             .put("note", "distance_km примерное (по прямой с коэффициентом 1.25), не называй его " +
                 "точным остатком пути; точный километраж и время даёт get_route_info во время ведения")
         if (range < distanceKm || reserve < distanceKm * 0.2) {
             json.put("charge_note",
-                "заряда впритык или не хватит, предупреди и предложи найти зарядки по пути")
+                if (hybrid) "общего запаса хода впритык или не хватит, предупреди водителя"
+                else "заряда впритык или не хватит, предупреди и предложи найти зарядки по пути")
         }
         return json
     }
@@ -1291,7 +1654,10 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         val track = runCatchingCancellable { recentTrackProvider() }.getOrDefault(emptyList())
         val course = TravelCourse.of(track)
         val d = gate.vehicleSnapshot()
-        val rangeKm = d?.let { runCatchingCancellable { rangeCalculator.estimate(it.soc, it.totalElecConsumption, it.avgBatTemp) }.getOrNull() }
+        val rangeKm = d?.let {
+            if (isHybrid()) hybridDashboardRange(it)?.totalKm?.toDouble()
+            else runCatchingCancellable { rangeCalculator.estimate(it.soc, it.totalElecConsumption, it.avgBatTemp) }.getOrNull()
+        }
         val session = sessionProvider()
         val destination = routeDestination
             ?.takeIf { session != null && it.session == session }
@@ -1304,7 +1670,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
     private suspend fun findChargers(args: JSONObject): String {
         val city = args.optString("city").trim()
         val origin = if (city.isNotEmpty()) {
-            runCatchingCancellable { weatherClient.geocode(city) }.getOrNull()?.getOrNull()
+            runCatchingCancellable { weatherClient.geocode(city, currentVoiceLanguage()) }.getOrNull()?.getOrNull()
                 ?.let { LatLon(it.lat, it.lon) }
                 ?: return """{"error":"не нашёл такую точку, уточни название"}"""
         } else locationProvider()?.let { LatLon(it.first, it.second) } ?: return """{"error":"нет GPS и не указан город"}"""
@@ -1446,7 +1812,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         Log.i(TAG, "where_am_i: request, fix age=${fix.ageMs / 1000}s live=${fix.live}")
         val searchStartMs = nowMs()
         val answer = runCatchingCancellable {
-            client.search(lat, lon, SETTLEMENT_RADIUS_M, TOWN_RADIUS_M)
+            client.search(lat, lon, SETTLEMENT_RADIUS_M, TOWN_RADIUS_M, currentVoiceLanguage())
         }.getOrNull()?.getOrElse {
             Log.w(TAG, "where_am_i: search failed: ${it.message}")
             null
@@ -1569,7 +1935,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         val place = runCatchingCancellable { placeRepository.getAllSnapshot() }
             .getOrNull()?.firstOrNull { it.name.equals(destination, ignoreCase = true) }
         val target = if (place != null) Triple(place.lat, place.lon, place.name)
-            else runCatchingCancellable { weatherClient.geocode(destination) }
+            else runCatchingCancellable { weatherClient.geocode(destination, currentVoiceLanguage()) }
                 .getOrNull()?.getOrNull()?.let { Triple(it.lat, it.lon, it.name) }
                 ?: return """{"error":"не нашёл такую точку, уточни название"}"""
         val straightKm = PlaceGeometry.distanceMeters(
@@ -1577,16 +1943,35 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         val distanceKm = (straightKm * ROAD_FACTOR).roundToInt()
         val d = gate.vehicleSnapshot()
             ?: return """{"error":"нет данных с машины (нет связи или машина спит)"}"""
-        val rangeKm = runCatchingCancellable {
+        if (isHybrid()) {
+            val hybridRange = hybridDashboardRange(d)
+                ?: return """{"error":"нет данных о запасе хода с приборной панели"}"""
+            val json = JSONObject()
+                .put("destination", target.third)
+                .put("distance_km", distanceKm)
+            hybridRange.evKm?.let { json.put("ev_range_km", it) }
+            hybridRange.fuelKm?.let { json.put("fuel_range_km", it) }
+            val total = hybridRange.totalKm
+            if (total != null) {
+                json.put("range_km", total)
+                    .put("enough", total >= distanceKm)
+                    .put("reserve_km", total - distanceKm)
+                    .put("note", "расстояние по прямой с дорожным коэффициентом 1.25, оценка примерная")
+            } else {
+                json.put("note", "данные о запасе хода неполные, общий запас оценить нельзя")
+            }
+            return json.toString()
+        }
+        val range = runCatchingCancellable {
             rangeCalculator.estimate(d.soc, d.totalElecConsumption, d.avgBatTemp)
-        }.getOrNull()
+        }.getOrNull()?.roundToInt()
             ?: return """{"error":"не хватает данных для оценки запаса хода (нужен пробег с учётом расхода)"}"""
         return JSONObject()
             .put("destination", target.third)
             .put("distance_km", distanceKm)
-            .put("range_km", rangeKm.roundToInt())
-            .put("enough", rangeKm.roundToInt() >= distanceKm)
-            .put("reserve_km", rangeKm.roundToInt() - distanceKm)
+            .put("range_km", range)
+            .put("enough", range >= distanceKm)
+            .put("reserve_km", range - distanceKm)
             .put("note", "расстояние по прямой с дорожным коэффициентом 1.25, оценка примерная")
             .toString()
     }
@@ -1633,13 +2018,10 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
                 put("hub_age_sec", (nowMs() - hub.lastUpdateMs) / 1000L)
             }
             // Capture SOC, range, and detailed estimate for energy projection.
+            // A DM-i hybrid reports dashboard EV + fuel ranges directly; SOC x capacity would
+            // fabricate an EV-only soc_at_arrival_percent.
             val routeEst: RangeEstimate? = gate.vehicleSnapshot()?.let { d ->
-                put("soc", d.soc)
-                val e = runCatchingCancellable {
-                    rangeCalculator.estimateDetailed(d.soc, d.totalElecConsumption, d.avgBatTemp)
-                }.getOrNull()
-                e?.let { put("range_km", it.rangeKm.roundToInt()) }
-                e
+                putRouteRange(this, d)
             }
             // Remaining route length: hub numeric first, else the Navigator screen string.
             val remainingRouteKm: Double? =
@@ -1669,6 +2051,23 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         }.toString()
     }
 
+    private suspend fun putRouteRange(json: JSONObject, d: DiParsData): RangeEstimate? {
+        json.put("soc", d.soc)
+        if (isHybrid()) {
+            hybridDashboardRange(d)?.let { hr ->
+                hr.evKm?.let { json.put("ev_range_km", it) }
+                hr.fuelKm?.let { json.put("fuel_range_km", it) }
+                hr.totalKm?.let { json.put("range_km", it) }
+            }
+            return null
+        }
+        val est = runCatchingCancellable {
+            rangeCalculator.estimateDetailed(d.soc, d.totalElecConsumption, d.avgBatTemp)
+        }.getOrNull()
+        est?.let { json.put("range_km", it.rangeKm.roundToInt()) }
+        return est
+    }
+
     private fun formatMeters(meters: Int): String =
         if (meters >= 1000) String.format(java.util.Locale.US, "%.1f км", meters / 1000.0)
         else "$meters м"
@@ -1690,6 +2089,35 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         return if (min >= 60)
             String.format(java.util.Locale.US, "%d ч %02d мин", min / 60, min % 60)
         else "$min мин"
+    }
+
+    private suspend fun headunitControl(args: JSONObject): String =
+        when (val action = args.optString("action").trim().lowercase(Locale.ROOT)) {
+            "home", "go_home" -> dispatchPlain("go_home", "Домой")
+            "back", "go_back" -> dispatchPlain("go_back", "Назад")
+            "sentry" -> setSentry(args)
+            "hotspot" -> setHotspot(args)
+            "screen" -> setScreen(args)
+            "cluster_projection" -> setClusterProjection(args)
+            "set_theme" -> setTheme(args)
+            "" -> """{"error":"не указано действие headunit_control"}"""
+            else -> JSONObject().put("error", "неизвестное действие headunit_control: $action").toString()
+        }
+
+    private fun setTheme(args: JSONObject): String {
+        val controller = themeController
+            ?: return """{"error":"управление темой недоступно"}"""
+        val raw = args.optString("theme").trim().lowercase(Locale.ROOT)
+        val parsed = when (raw) {
+            ThemeMode.AUTO.key -> ThemeMode.AUTO
+            ThemeMode.DARK.key -> ThemeMode.DARK
+            ThemeMode.LIGHT.key -> ThemeMode.LIGHT
+            else -> return JSONObject()
+                .put("error", "неизвестная тема: ${raw.ifEmpty { "не указана" }} (допустимо: auto, dark, light)")
+                .toString()
+        }
+        controller.setMode(parsed)
+        return JSONObject().put("ok", true).put("theme", parsed.key).toString()
     }
 
     /** A payload-free action kind (go_home, go_back) run once. */
@@ -1826,18 +2254,33 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         val action = ActionDef(command = "hotspot",
             displayName = if (on) "Включить точку доступа" else "Выключить точку доступа",
             kind = "hotspot", payload = if (on) "1" else "0")
-        if (ActionDispatcher.isDangerousAction(action)) {
-            return confirmDangerous(action, action.displayName)
-        }
         val result = actionDispatcher.dispatch(action, data = null)
         return dispatchJson(result)
     }
 
     // Immediate screen backlight off/on (#275): same ActionDispatcher path as a "screen"
-    // automation action, so the reported result is the real one.
+    // automation action, so the reported result is the real one. Turning the screen off while
+    // moving or at unknown speed fails closed using a fresh daemon speed read.
     private suspend fun setScreen(args: JSONObject): String {
         val on = requireBoolArg(args, "on")
             ?: return """{"error":"не указано, включить или выключить экран"}"""
+        if (!on) {
+            val lang = currentVoiceLanguage()
+            val speed = runCatchingCancellable { actionDispatcher.readFreshSpeed() }
+                .getOrNull()?.takeIf { it >= 0 }
+                ?: return JSONObject()
+                    .put("ok", false)
+                    .put("error", VoiceOverlayText.screenOffSpeedUnknown(lang))
+                    .put("code", "speed_unknown")
+                    .toString()
+            if (speed > 0) {
+                return JSONObject()
+                    .put("ok", false)
+                    .put("error", VoiceOverlayText.screenOffMovingBlocked(lang))
+                    .put("code", "moving_blocked")
+                    .toString()
+            }
+        }
         val action = ActionDef(command = "screen",
             displayName = if (on) "Включить экран" else "Выключить экран",
             kind = "screen", payload = if (on) "1" else "0")
@@ -1990,6 +2433,39 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
     }
 
     // --- create_automation ---
+
+    /** Lazy reference payload for create_automation so every regular turn avoids shipping
+     *  the 49-param trigger catalog, enum code table, and command id list. */
+    private fun automationBuilderGuide(): String {
+        val triggers = JSONArray().apply {
+            TRIGGER_PARAMS.forEach { p ->
+                put(JSONObject().put("param", p.param).apply {
+                    runCatching { context.getString(p.nameRes) }.getOrNull()
+                        ?.takeIf { it.isNotBlank() }?.let { put("label", it) }
+                    p.unitRes?.let { res ->
+                        runCatching { context.getString(res) }.getOrNull()
+                            ?.takeIf { it.isNotBlank() }?.let { put("unit", it) }
+                    }
+                })
+            }
+        }
+        val actions = JSONObject()
+            .put("kinds", JSONArray(AUTOMATION_ACTION_KINDS))
+            .put("command_ids", JSONArray(AgentCommandCatalog.ALL.map { it.id }))
+            .put("fields", "param: command_id(+value); delay: ms(0..86400000); media_volume: op; " +
+                "notification: title+text; call: phone; navigate: lat+lon+go; url: url; yandex_music: mode; " +
+                "youtube: query+mode; sentry/hotspot/screen/cluster_projection: on; app_launch/app_close: app; " +
+                "media_key: key(play|pause); speak: text; agent_query: prompt; split_screen: narrow_app+wide_app+side")
+        return JSONObject()
+            .put("trigger_kinds", JSONArray(AUTOMATION_TRIGGER_KINDS))
+            .put("triggers", triggers)
+            .put("operators", JSONArray(OPERATORS))
+            .put("actions", actions)
+            .put("enum_values", enumValueGuide())
+            .put("notes", "time_range: value=\"HH:MM-HH:MM\", weekdays=[1..7]; time_of_day: dawn/day/dusk/night; " +
+                "place_enter/place_exit: place_name; voice: phrase; button_press: button(1..4)")
+            .toString()
+    }
 
     /** Result of parsing one trigger/action draft: either a built value, or a fixed Russian error. */
     private sealed class Built<out T> {
@@ -2334,7 +2810,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             }
             "media_key" -> {
                 val key = a.optString("key").trim()
-                if (ActionDispatcher.mediaKeyCode(key) == null) return Built.Error("для media_key укажи key: play или pause")
+                if (key != "play" && key != "pause") return Built.Error("для media_key укажи key: play или pause")
                 Built.Value(ActionDef(command = "", displayName = if (key == "play") "Медиа: играть" else "Медиа: пауза",
                     kind = "media_key", payload = key))
             }
@@ -2445,17 +2921,46 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         return JSONObject().put("error", msg).toString()
     }
 
-    // ActionDispatcher's reason is either a Russian safety-gate message meant to be voiced back
-    // (e.g. "скорость выше 80 км/ч") or a raw English exception message from its own catch —
-    // only the former may reach the LLM, so a Cyrillic-letter check gates which one this is.
+    // ActionDispatcher's reason is either a localized safety-gate/refusal message in any of the
+    // app languages (including zh when backed by a trusted safety errorCode) or a raw CJK / Java /
+    // Android technical error — pass through safe messages and localize fallbacks to VoiceLanguage.
     private fun dispatchJson(result: DispatchResult): String {
         if (result.success) return OK
-        val reason = result.reason
-        val safeReason = reason?.takeIf { it.any { c -> c in 'Ѐ'..'ӿ' } }
-        return JSONObject().put("error", safeReason ?: "не выполнено").toString()
+        val trustedSafetyCode = result.errorCode?.takeIf { it in TRUSTED_SAFETY_ERROR_CODES }
+        val safeReason = result.reason?.takeIf { isSafeDispatchReason(it, allowCjk = trustedSafetyCode != null) }
+        val errorText = safeReason ?: VoiceOverlayText.actionFailedFallback(currentVoiceLanguage())
+        val json = JSONObject().put("ok", false).put("error", errorText)
+        val code = result.errorCode?.takeIf { it.isNotBlank() }
+            ?: AgentToolErrorCode.of(json.toString())
+                ?.takeUnless { it == AgentToolErrorCode.OTHER }
+            ?: "failed"
+        return json.put("code", code).toString()
     }
 
+    private fun isSafeDispatchReason(reason: String, allowCjk: Boolean = false): Boolean {
+        if (reason.isBlank()) return false
+        if (!allowCjk && containsCjk(reason)) return false
+        if (RAW_DISPATCH_ERROR_MARKERS.any { reason.contains(it) }) return false
+        return !RAW_URI_SCHEME.containsMatchIn(reason)
+    }
+
+    private fun containsCjk(text: String): Boolean = text.any { it in '\u4E00'..'\u9FFF' }
+
+    private fun containsCyrillic(text: String): Boolean = text.any { it in '\u0400'..'\u04FF' }
+
     // --- helpers ---
+
+    private fun isHybrid(): Boolean = vehicleKindMonitor?.kind?.value == VehicleKind.HYBRID
+
+    private data class HybridRange(val evKm: Int?, val fuelKm: Int?, val totalKm: Int?)
+
+    private fun hybridDashboardRange(d: DiParsData): HybridRange? {
+        val ev = d.evRangeKm?.takeIf { it >= 0 }
+        val fuel = d.fuelRangeKm?.takeIf { it >= 0 }
+        if (ev == null && fuel == null) return null
+        val total = if (ev != null && fuel != null) ev + fuel else null
+        return HybridRange(ev, fuel, total)
+    }
 
     private fun round1(v: Double): Double = Math.round(v * 10.0) / 10.0
 
@@ -2465,8 +2970,9 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
          *  recurse into itself with no engine-level brake; the memory tools are withheld because
          *  such a session talks to a rule, not to the driver, and must not rewrite driver facts. */
         internal val AUTOMATION_TOOLS = setOf(
-            "run_automation", "create_automation", "set_automation_enabled",
-            "remember_fact", "forget_fact")
+            "run_automation", "create_automation", "get_automation_builder_guide",
+            "set_automation_enabled", "remember_fact", "forget_fact",
+        )
 
         private const val DAY_MS = 24L * 3600_000
         private const val PERIOD_ERROR =
@@ -2501,6 +3007,53 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         )
         private val COMPASS_RU = listOf(
             "север", "северо-восток", "восток", "юго-восток", "юг", "юго-запад", "запад", "северо-запад",
+        )
+        private val RAW_DISPATCH_ERROR_MARKERS = listOf(
+            "java.", "kotlin.", "android.", "Exception", "Error:", "Activity not found",
+        )
+        private val TRUSTED_SAFETY_ERROR_CODES = setOf(
+            "park_required",
+            "speed_unknown",
+            "speed_limit",
+            "moving_blocked",
+            "forbidden",
+            "forbidden_command",
+            "drive_mode_speed",
+            "state_blocked",
+        )
+        private val CYRILLIC_VOICE_LANGUAGES = setOf(VoiceLanguage.RU, VoiceLanguage.UK, VoiceLanguage.KK)
+        private val DANGEROUS_TOGGLE_KEYS = mapOf(
+            ActionDispatcher.TOGGLE_LOCKS to "toggle_locks",
+            ActionDispatcher.TOGGLE_TRUNK to "toggle_trunk",
+            ActionDispatcher.TOGGLE_FRONT_TRUNK to "toggle_front_trunk",
+            ActionDispatcher.TOGGLE_SENTRY to "toggle_sentry",
+        )
+        private val RAW_URI_SCHEME = Regex("""\b(?:tel|mailto|content|intent|https?):""", RegexOption.IGNORE_CASE)
+        private val HOME_WORDS = setOf(
+            "дом", "домой", "до дома", "мой дом",
+            "home", "my home",
+            "casa", "a casa", "mi casa",
+            "zuhause", "nach hause", "daheim",
+            "dom", "do domu",
+            "дім", "додому", "мій дім",
+            "ev", "eve", "evim",
+            "uy", "uyga", "uyim",
+            "acasă", "acasa",
+            "үй", "үйге",
+            "البيت", "المنزل", "إلى البيت", "إلى المنزل",
+        )
+        private val WORK_WORDS = setOf(
+            "работа", "работу", "на работу", "моя работа",
+            "work", "my work", "office",
+            "trabajo", "al trabajo", "mi trabajo",
+            "arbeit", "zur arbeit",
+            "praca", "do pracy",
+            "робота", "на роботу", "роботу",
+            "iş", "işe", "iş yerim", "is",
+            "ish", "ishga", "ishxona",
+            "serviciu", "la serviciu", "muncă", "munca",
+            "жұмыс", "жұмысқа",
+            "العمل", "إلى العمل", "الشغل",
         )
 
         // Any wheel below this is clearly deflated (Leopard 3 cold placard ~250 kPa).
@@ -2549,3 +3102,6 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         )
     }
 }
+
+internal fun <T> Result<T>.rethrowCancellation(): Result<T> =
+    onFailure { if (it is CancellationException) throw it }

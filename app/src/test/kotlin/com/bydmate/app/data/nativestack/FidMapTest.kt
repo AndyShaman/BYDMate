@@ -180,4 +180,43 @@ class FidMapTest {
         assertEquals(852492340, entry.fid)
         assertEquals(5, entry.transact)
     }
+
+    /**
+     * #513: the Tyre module answers one shared word for all four wheels on the Di150VCP,
+     * while the Instrument module carries the per-wheel values. The Tyre address stays the
+     * compiled fallback for cars that do not expose the Instrument symbols.
+     */
+    @Test fun `tyre pressures prefer the Instrument source and keep the Tyre fallback`() {
+        val expected = mapOf(
+            "tirePressFL" to (
+                "Tyre.TYRE_PRESSURE_VALUE_LEFT_FRONT" to
+                    "Instrument.INSTRUMENT_2IN1_LF_TYRE_PRESSURE"),
+            "tirePressFR" to (
+                "Tyre.TYRE_PRESSURE_VALUE_RIGHT_FRONT" to
+                    "Instrument.INSTRUMENT_2IN1_RF_TYRE_PRESSURE"),
+            "tirePressRL" to (
+                "Tyre.TYRE_PRESSURE_VALUE_LEFT_REAR" to
+                    "Instrument.INSTRUMENT_2IN1_LB_TYRE_PRESSURE"),
+            "tirePressRR" to (
+                "Tyre.TYRE_PRESSURE_VALUE_RIGHT_REAR" to
+                    "Instrument.INSTRUMENT_2IN1_RB_TYRE_PRESSURE"),
+        )
+        expected.forEach { (field, symbols) ->
+            val entry = FidMap.entries.single { it.field == field }
+            assertEquals("fallback symbol for $field", symbols.first, entry.symbol)
+            assertEquals("preferred symbol for $field", symbols.second, entry.preferredSymbol)
+            assertEquals("device for $field", 1016, entry.device)
+            assertEquals("decoder for $field", Decoder.INT_KPA, entry.decoder)
+        }
+    }
+
+    @Test fun `wanted symbols include the preferred tyre-pressure source`() {
+        val wanted = FidCatalogManager.wantedSymbols()
+        listOf(
+            "Instrument.INSTRUMENT_2IN1_LF_TYRE_PRESSURE",
+            "Instrument.INSTRUMENT_2IN1_RF_TYRE_PRESSURE",
+            "Instrument.INSTRUMENT_2IN1_LB_TYRE_PRESSURE",
+            "Instrument.INSTRUMENT_2IN1_RB_TYRE_PRESSURE",
+        ).forEach { assertTrue("$it missing from wantedSymbols()", it in wanted) }
+    }
 }

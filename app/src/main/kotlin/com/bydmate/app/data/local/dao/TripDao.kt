@@ -66,7 +66,9 @@ interface TripDao {
         SELECT COALESCE(SUM(distance_km), 0.0) as totalKm,
                COALESCE(SUM(kwh_consumed), 0.0) as totalKwh,
                COUNT(*) as tripCount,
-               COALESCE(SUM(cost), 0.0) as totalCost
+               COALESCE(SUM(cost), 0.0) as totalCost,
+               COALESCE(SUM(fuel_liters), 0.0) as totalFuelLiters,
+               COALESCE(SUM(fuel_cost), 0.0) as totalFuelCost
         FROM trips
         WHERE start_ts >= :from AND start_ts <= :to
     """)
@@ -184,13 +186,26 @@ interface TripDao {
         """
     )
     fun observeCounterStats(from: Long, sessionStart: Long): Flow<TripCounterStats>
+
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM trips WHERE start_ts >= :from AND start_ts <= :to " +
+            "AND distance_km > :minKm AND distance_km < :maxKm)",
+    )
+    fun observeHasDrivingTripInRange(
+        from: Long,
+        to: Long,
+        minKm: Double,
+        maxKm: Double = 50_000.0,
+    ): Flow<Boolean>
 }
 
 data class TripSummary(
     val totalKm: Double,
     val totalKwh: Double,
     val tripCount: Int = 0,
-    val totalCost: Double = 0.0
+    val totalCost: Double = 0.0,
+    val totalFuelLiters: Double = 0.0,
+    val totalFuelCost: Double = 0.0,
 )
 
 data class TripCounterStats(

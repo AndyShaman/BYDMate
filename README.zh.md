@@ -11,6 +11,7 @@
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack_Compose-Material3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
 [![License](https://img.shields.io/badge/License-PolyForm_Noncommercial-blue?style=flat-square)](LICENSE)
 [![GitHub release](https://img.shields.io/github/v/release/AndyShaman/BYDMate?style=flat-square)](https://github.com/AndyShaman/BYDMate/releases)
+[![Website](https://img.shields.io/badge/Website-bydmate.app-4ADE80?style=flat-square)](https://bydmate.app/en/)
 [![Sponsor](https://img.shields.io/badge/赞助-FF69B4?style=flat-square&logo=githubsponsors&logoColor=white)](SUPPORT.md)
 
 **中文** | [English](README.en.md) | [Русский](README.md)

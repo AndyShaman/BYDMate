@@ -51,7 +51,8 @@ import com.bydmate.app.data.automation.serviceStartTrigger
 import com.bydmate.app.data.local.entity.ActionDef
 import com.bydmate.app.data.local.entity.PlaceEntity
 import com.bydmate.app.data.local.entity.TriggerDef
-import com.bydmate.app.ui.theme.*
+import com.bydmate.app.ui.theme.BydTheme
+import com.bydmate.app.ui.theme.ScaledDialogContent
 
 // --- Call Action Controls ---
 
@@ -61,6 +62,7 @@ internal fun CallActionControls(
     onUpdate: (ActionDef) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = BydTheme.colors
     var editing by remember { mutableStateOf(false) }
     val phone = action.callPhone()
     val name = action.callName()
@@ -72,8 +74,8 @@ internal fun CallActionControls(
 
     Row(
         modifier = modifier
-            .background(CardSurface, RoundedCornerShape(6.dp))
-            .border(1.dp, CardBorder, RoundedCornerShape(6.dp))
+            .background(colors.cardSurface, RoundedCornerShape(6.dp))
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(6.dp))
             .clickable { editing = true }
             .heightIn(min = FIELD_HEIGHT)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -82,14 +84,14 @@ internal fun CallActionControls(
         Icon(
             imageVector = Icons.Outlined.Call,
             contentDescription = null,
-            tint = AccentTeal,
+            tint = colors.accentTeal,
             modifier = Modifier.size(20.dp)
         )
         Spacer(Modifier.width(6.dp))
         Text(
             text = preview,
             fontSize = 16.sp,
-            color = if (phone.isBlank()) TextSecondary else TextPrimary,
+            color = if (phone.isBlank()) colors.textSecondary else colors.textPrimary,
             maxLines = 1
         )
     }
@@ -118,6 +120,7 @@ internal fun CallEditDialog(
     /** False for a number going into a tel: / sms: link, which only opens the dialer. */
     showAutoDial: Boolean = true,
 ) {
+    val colors = BydTheme.colors
     var phoneText by rememberSaveable { mutableStateOf(initialPhone) }
     var nameText by rememberSaveable { mutableStateOf(initialName) }
     var autoDial by remember { mutableStateOf(initialAutoDial) }
@@ -125,19 +128,19 @@ internal fun CallEditDialog(
     val canSave = trimmedPhone.isNotBlank() && trimmedPhone.length in 5..20
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = TextPrimary,
-        unfocusedTextColor = TextPrimary,
-        focusedBorderColor = AccentGreen,
-        unfocusedBorderColor = CardBorder,
-        focusedLabelColor = AccentGreen,
-        unfocusedLabelColor = TextSecondary,
-        cursorColor = AccentGreen
+        focusedTextColor = colors.textPrimary,
+        unfocusedTextColor = colors.textPrimary,
+        focusedBorderColor = colors.accentGreen,
+        unfocusedBorderColor = colors.cardBorder,
+        focusedLabelColor = colors.accentGreen,
+        unfocusedLabelColor = colors.textSecondary,
+        cursorColor = colors.accentGreen
     )
 
     AppAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CardSurface,
-        title = { Text(stringResource(R.string.automation_call_dialog_title), color = TextPrimary, fontSize = 16.sp) },
+        containerColor = colors.cardSurface,
+        title = { Text(stringResource(R.string.automation_call_dialog_title), color = colors.textPrimary, fontSize = 16.sp) },
         text = {
             Column {
                 OutlinedTextField(
@@ -173,17 +176,17 @@ internal fun CallEditDialog(
                         checked = autoDial,
                         onCheckedChange = { autoDial = it },
                         colors = CheckboxDefaults.colors(
-                            checkedColor = AccentGreen,
-                            uncheckedColor = TextMuted,
-                            checkmarkColor = NavyDark
+                            checkedColor = colors.accentGreen,
+                            uncheckedColor = colors.textMuted,
+                            checkmarkColor = colors.onAccent
                         )
                     )
                     Spacer(Modifier.width(4.dp))
                     Column {
-                        Text(stringResource(R.string.automation_call_auto_dial_label), color = TextPrimary, fontSize = 16.sp)
+                        Text(stringResource(R.string.automation_call_auto_dial_label), color = colors.textPrimary, fontSize = 16.sp)
                         Text(
                             stringResource(R.string.automation_call_auto_dial_hint),
-                            color = TextSecondary,
+                            color = colors.textSecondary,
                             fontSize = 14.sp
                         )
                     }
@@ -193,14 +196,15 @@ internal fun CallEditDialog(
         confirmButton = {
             TextButton(
                 onClick = { if (canSave) onSave(trimmedPhone, nameText.trim(), autoDial) },
-                enabled = canSave
+                enabled = canSave,
+                modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text(stringResource(R.string.automation_save_button), color = if (canSave) AccentGreen else TextMuted)
+                Text(stringResource(R.string.automation_save_button), color = if (canSave) colors.accentGreen else colors.textMuted)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.automation_cancel_button), color = TextSecondary)
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.automation_cancel_button), color = colors.textSecondary)
             }
         }
     )
@@ -215,14 +219,15 @@ internal fun NavigateActionControls(
     onUpdate: (ActionDef) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = BydTheme.colors
     var editing by remember { mutableStateOf(false) }
     val name = action.navigateName()
     val preview = if (name.isNotBlank()) name else stringResource(R.string.automation_tap_to_pick_place)
 
     Row(
         modifier = modifier
-            .background(CardSurface, RoundedCornerShape(6.dp))
-            .border(1.dp, CardBorder, RoundedCornerShape(6.dp))
+            .background(colors.cardSurface, RoundedCornerShape(6.dp))
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(6.dp))
             .clickable { editing = true }
             .heightIn(min = FIELD_HEIGHT)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -231,14 +236,14 @@ internal fun NavigateActionControls(
         Icon(
             imageVector = Icons.Outlined.Navigation,
             contentDescription = null,
-            tint = AccentTeal,
+            tint = colors.accentTeal,
             modifier = Modifier.size(20.dp)
         )
         Spacer(Modifier.width(6.dp))
         Text(
             text = preview,
             fontSize = 16.sp,
-            color = if (name.isBlank()) TextSecondary else TextPrimary,
+            color = if (name.isBlank()) colors.textSecondary else colors.textPrimary,
             maxLines = 1
         )
     }
@@ -263,6 +268,7 @@ private fun NavigateEditDialog(
     onDismiss: () -> Unit,
     onSave: (lat: Double, lon: Double, name: String) -> Unit
 ) {
+    val colors = BydTheme.colors
     // Preselect by name match, then by lat/lon proximity, otherwise null
     val initialPlace = remember(action, places) {
         val actionName = action.navigateName()
@@ -278,26 +284,16 @@ private fun NavigateEditDialog(
 
     val canSave = selectedPlace != null && places.isNotEmpty()
 
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = TextPrimary,
-        unfocusedTextColor = TextPrimary,
-        focusedBorderColor = AccentGreen,
-        unfocusedBorderColor = CardBorder,
-        focusedLabelColor = AccentGreen,
-        unfocusedLabelColor = TextSecondary,
-        cursorColor = AccentGreen
-    )
-
     AppAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CardSurface,
-        title = { Text(stringResource(R.string.automation_navigate_dialog_title), color = TextPrimary, fontSize = 16.sp) },
+        containerColor = colors.cardSurface,
+        title = { Text(stringResource(R.string.automation_navigate_dialog_title), color = colors.textPrimary, fontSize = 16.sp) },
         text = {
             if (places.isEmpty()) {
                 Text(
                     text = stringResource(R.string.automation_navigate_no_places_hint),
                     fontSize = 16.sp,
-                    color = TextSecondary
+                    color = colors.textSecondary
                 )
             } else {
                 Column {
@@ -305,20 +301,25 @@ private fun NavigateEditDialog(
                         Text(
                             text = selectedPlace?.name ?: stringResource(R.string.automation_navigate_pick_place_placeholder),
                             fontSize = 16.sp,
-                            color = if (selectedPlace == null) TextSecondary else TextPrimary,
+                            color = if (selectedPlace == null) colors.textSecondary else colors.textPrimary,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(CardSurface, RoundedCornerShape(8.dp))
-                                .border(1.dp, CardBorder, RoundedCornerShape(8.dp))
+                                .heightIn(min = 48.dp)
+                                .background(colors.cardSurfaceElevated, RoundedCornerShape(8.dp))
+                                .border(1.dp, colors.cardBorder, RoundedCornerShape(8.dp))
                                 .clickable { placeExpanded = true }
-                                .padding(12.dp, 10.dp),
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
                             maxLines = 1
                         )
-                        DropdownMenu(expanded = placeExpanded, onDismissRequest = { placeExpanded = false }) {
+                        DropdownMenu(
+                            expanded = placeExpanded,
+                            onDismissRequest = { placeExpanded = false },
+                            containerColor = colors.cardSurfaceElevated,
+                        ) {
                             ScaledDialogContent {
                                 places.forEach { place ->
                                     DropdownMenuItem(
-                                        text = { Text(place.name, fontSize = 16.sp) },
+                                        text = { Text(place.name, fontSize = 16.sp, color = colors.textPrimary) },
                                         onClick = {
                                             placeExpanded = false
                                             selectedPlace = place
@@ -337,14 +338,15 @@ private fun NavigateEditDialog(
                     val p = selectedPlace
                     if (canSave && p != null) onSave(p.lat, p.lon, p.name)
                 },
-                enabled = canSave
+                enabled = canSave,
+                modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text(stringResource(R.string.automation_save_button), color = if (canSave) AccentGreen else TextMuted)
+                Text(stringResource(R.string.automation_save_button), color = if (canSave) colors.accentGreen else colors.textMuted)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.automation_cancel_button), color = TextSecondary)
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.automation_cancel_button), color = colors.textSecondary)
             }
         }
     )
@@ -358,6 +360,7 @@ internal fun YandexMusicActionControls(
     onUpdate: (ActionDef) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = BydTheme.colors
     var editing by remember { mutableStateOf(false) }
     val mode = action.yandexMusicMode()
     val myWaveLabel = stringResource(R.string.automation_music_my_wave)
@@ -370,8 +373,8 @@ internal fun YandexMusicActionControls(
 
     Row(
         modifier = modifier
-            .background(CardSurface, RoundedCornerShape(6.dp))
-            .border(1.dp, CardBorder, RoundedCornerShape(6.dp))
+            .background(colors.cardSurface, RoundedCornerShape(6.dp))
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(6.dp))
             .clickable { editing = true }
             .heightIn(min = FIELD_HEIGHT)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -380,13 +383,13 @@ internal fun YandexMusicActionControls(
         Text(
             text = preview,
             fontSize = 16.sp,
-            color = if (mode.isBlank()) TextSecondary else TextPrimary,
+            color = if (mode.isBlank()) colors.textSecondary else colors.textPrimary,
             maxLines = 1,
             modifier = Modifier.weight(1f)
         )
         if (minimize) {
             Spacer(Modifier.width(6.dp))
-            Text("↓", fontSize = 16.sp, color = TextSecondary)
+            Text("↓", fontSize = 16.sp, color = colors.textSecondary)
         }
     }
 
@@ -410,6 +413,7 @@ private fun YandexMusicEditDialog(
     onDismiss: () -> Unit,
     onSave: (mode: String, minimize: Boolean) -> Unit
 ) {
+    val colors = BydTheme.colors
     val myWaveLabel = stringResource(R.string.automation_music_my_wave)
     val modes = listOf("mybeat" to myWaveLabel)
     var selectedMode by remember { mutableStateOf(initialMode) }
@@ -418,34 +422,36 @@ private fun YandexMusicEditDialog(
 
     AppAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CardSurface,
-        title = { Text(stringResource(R.string.automation_music_dialog_title), color = TextPrimary, fontSize = 16.sp) },
+        containerColor = colors.cardSurface,
+        title = { Text(stringResource(R.string.automation_music_dialog_title), color = colors.textPrimary, fontSize = 16.sp) },
         text = {
             Column {
-                Text(stringResource(R.string.automation_music_what_to_play), fontSize = 14.sp, color = TextSecondary)
+                Text(stringResource(R.string.automation_music_what_to_play), fontSize = 14.sp, color = colors.textSecondary)
                 Spacer(Modifier.height(4.dp))
                 Box {
                     val label = modes.find { it.first == selectedMode }?.second ?: selectedMode
                     Text(
                         label,
                         fontSize = 14.sp,
-                        color = AccentGreen,
+                        color = colors.accentGreen,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(CardSurface, RoundedCornerShape(6.dp))
-                            .border(1.dp, CardBorder, RoundedCornerShape(6.dp))
+                            .heightIn(min = 48.dp)
+                            .background(colors.cardSurfaceElevated, RoundedCornerShape(6.dp))
+                            .border(1.dp, colors.cardBorder, RoundedCornerShape(6.dp))
                             .clickable { dropdownExpanded = true }
-                            .padding(10.dp, 8.dp)
+                            .padding(horizontal = 12.dp, vertical = 14.dp)
                     )
                     DropdownMenu(
                         expanded = dropdownExpanded,
-                        onDismissRequest = { dropdownExpanded = false }
+                        onDismissRequest = { dropdownExpanded = false },
+                        containerColor = colors.cardSurfaceElevated,
                     ) {
                         ScaledDialogContent {
                             modes.forEach { (value, label) ->
                                 DropdownMenuItem(
-                                    text = { Text(label, fontSize = 16.sp) },
+                                    text = { Text(label, fontSize = 16.sp, color = colors.textPrimary) },
                                     onClick = {
                                         selectedMode = value
                                         dropdownExpanded = false
@@ -459,6 +465,7 @@ private fun YandexMusicEditDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .clickable { minimize = !minimize }
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -467,27 +474,27 @@ private fun YandexMusicEditDialog(
                         checked = minimize,
                         onCheckedChange = { minimize = it },
                         colors = CheckboxDefaults.colors(
-                            checkedColor = AccentGreen,
-                            uncheckedColor = CardBorder,
-                            checkmarkColor = TextPrimary
+                            checkedColor = colors.accentGreen,
+                            uncheckedColor = colors.cardBorder,
+                            checkmarkColor = colors.onAccent
                         )
                     )
                     Text(
                         stringResource(R.string.automation_music_minimize_label),
                         fontSize = 16.sp,
-                        color = TextPrimary
+                        color = colors.textPrimary
                     )
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(selectedMode, minimize) }) {
-                Text(stringResource(R.string.automation_save_button), color = AccentGreen)
+            TextButton(onClick = { onSave(selectedMode, minimize) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.automation_save_button), color = colors.accentGreen)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.automation_cancel_button), color = TextSecondary)
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.automation_cancel_button), color = colors.textSecondary)
             }
         }
     )

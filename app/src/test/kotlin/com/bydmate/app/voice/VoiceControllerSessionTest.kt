@@ -1041,6 +1041,21 @@ class VoiceControllerSessionTest {
         awaitTrue { hidden }
     }
 
+    @Test fun `rapid double ptt press always clears listening and releases busy`() {
+        val fakeAsr = FakeContinuousAsr(ready = true)
+        val dispatcher = mockk<ActionDispatcher>(relaxed = true)
+        val controller = makeController(fakeAsr, dispatcher, context = stubbedContext())
+        val hideCount = AtomicInteger(0)
+        controller.hideListeningOverlay = { hideCount.incrementAndGet() }
+
+        repeat(40) { i ->
+            controller.onPttPressed()
+            controller.onPttPressed()
+            awaitTrue(timeoutMs = 2_000L) { !controller.sessionActive() }
+            assertEquals("cycle $i must hide overlay once", i + 1, hideCount.get())
+        }
+    }
+
     // --- Wave B degradation matrix (Task 5) ---
 
     // (a) transcribe() throws on the first frame -- a capture/ASR failure, not a per-utterance

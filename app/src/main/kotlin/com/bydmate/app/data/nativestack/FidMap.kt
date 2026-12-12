@@ -23,6 +23,17 @@ data class FidEntry(
      * ever be used as-is.
      */
     val symbol: String? = null,
+    /**
+     * Catalog symbol to use INSTEAD of [symbol] when the firmware's catalog knows it.
+     *
+     * Some modules answer the same logical signal on more than one device, and only one
+     * of them is trustworthy on a given platform: the Tyre module (dev 1016) answers one
+     * shared word for all four tyre pressures on the Di150VCP, while the Instrument module
+     * (dev 1007) carries the per-wheel values (#513). [FidResolver] resolves this symbol
+     * first; when the catalog does not list it, the entry keeps [symbol] and its compiled
+     * address, so every car that reads the old source stays on it. Null = no preference.
+     */
+    val preferredSymbol: String? = null,
 )
 
 /**
@@ -68,11 +79,22 @@ object FidMap {
         FidEntry("hood",                 1001, 692060188,    5, Decoder.INT_ENUM, symbol = "Bodywork.BODYWORK_HOOD"),
         // Safety
         FidEntry("seatbeltFL",           1007, 692060184,    5, Decoder.INT_ENUM, symbol = "Instrument.INSTRUMENT_DD_MAIN_SAFETYBELT_STATE"),
-        // Tires
-        FidEntry("tirePressFL",          1016, -1728052956,  5, Decoder.INT_KPA, symbol = "Tyre.TYRE_PRESSURE_VALUE_LEFT_FRONT"),
-        FidEntry("tirePressFR",          1016, -1728052952,  5, Decoder.INT_KPA, symbol = "Tyre.TYRE_PRESSURE_VALUE_RIGHT_FRONT"),
-        FidEntry("tirePressRL",          1016, -1728052948,  5, Decoder.INT_KPA, symbol = "Tyre.TYRE_PRESSURE_VALUE_LEFT_REAR"),
-        FidEntry("tirePressRR",          1016, -1728052944,  5, Decoder.INT_KPA, symbol = "Tyre.TYRE_PRESSURE_VALUE_RIGHT_REAR"),
+        // Tires. The Tyre module stays the compiled fallback, but on the Di150VCP it answers
+        // one shared word for all four wheels and intermittently corrupts the high byte
+        // (257 → 1025/1537/2305). The per-wheel Instrument fids are preferred wherever the
+        // catalog exposes them; cars without those symbols keep reading the Tyre module.
+        FidEntry("tirePressFL",          1016, -1728052956,  5, Decoder.INT_KPA,
+            symbol = "Tyre.TYRE_PRESSURE_VALUE_LEFT_FRONT",
+            preferredSymbol = "Instrument.INSTRUMENT_2IN1_LF_TYRE_PRESSURE"),
+        FidEntry("tirePressFR",          1016, -1728052952,  5, Decoder.INT_KPA,
+            symbol = "Tyre.TYRE_PRESSURE_VALUE_RIGHT_FRONT",
+            preferredSymbol = "Instrument.INSTRUMENT_2IN1_RF_TYRE_PRESSURE"),
+        FidEntry("tirePressRL",          1016, -1728052948,  5, Decoder.INT_KPA,
+            symbol = "Tyre.TYRE_PRESSURE_VALUE_LEFT_REAR",
+            preferredSymbol = "Instrument.INSTRUMENT_2IN1_LB_TYRE_PRESSURE"),
+        FidEntry("tirePressRR",          1016, -1728052944,  5, Decoder.INT_KPA,
+            symbol = "Tyre.TYRE_PRESSURE_VALUE_RIGHT_REAR",
+            preferredSymbol = "Instrument.INSTRUMENT_2IN1_RB_TYRE_PRESSURE"),
         // Lights
         FidEntry("lightLow",             1004, 950009866,    5, Decoder.INT_ENUM, symbol = "Light.LIGHT_LOW_BEAM_LIGHT"),
         FidEntry("drl",                  1004, 1231040528,   5, Decoder.INT_ENUM, symbol = "Light.LIGHT_CMD_DAY_RUNNING_LIGHT_STATE"),
@@ -269,6 +291,16 @@ object FidMap {
         // read on a hybrid: an absent value is the 2046 word and shows as a dash.
         FidEntry("evRangeKm",    1014, 1246765118, 5, Decoder.INT_RANGE_KM,
             symbol = "Statistic.STATISTIC_ELEC_DRIVING_RANGE"),
+    )
+
+    /**
+     * Day/Night theme READ entry, resolved apart from [all] (like [hybrid]) so the main EV table
+     * size and push subscriptions stay unchanged while [FidAddresses.of] still serves the resolved
+     * address for this head unit.
+     */
+    val theme: List<FidEntry> = listOf(
+        FidEntry("lightDayNightMode", 1004, 0x3A700042, 5, Decoder.INT_ENUM,
+            symbol = "Light.LIGHT_DAY_NIGHT_MODE_STATUS"),
     )
 
     /** Every READ address the app knows, polled or not. */

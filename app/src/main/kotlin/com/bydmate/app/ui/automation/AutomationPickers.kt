@@ -36,15 +36,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.ui.platform.LocalContext
 import com.bydmate.app.ui.components.AppAlertDialog
+import com.bydmate.app.ui.components.BydModalHeader
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -69,7 +68,8 @@ import com.bydmate.app.data.local.entity.ActionDef
 import com.bydmate.app.data.local.entity.PlaceEntity
 import com.bydmate.app.data.local.entity.TriggerDef
 import com.bydmate.app.ui.openOverlayPermissionOrToast
-import com.bydmate.app.ui.theme.*
+import com.bydmate.app.ui.theme.BydTheme
+import com.bydmate.app.ui.theme.ScaledDialogContent
 
 // --- Catalog Dropdown (with category headers) ---
 
@@ -103,6 +103,7 @@ internal fun CatalogDropdown(
     highlight: Boolean = false,
     onSelect: (Int) -> Unit
 ) {
+    val colors = BydTheme.colors
     var expanded by remember { mutableStateOf(false) }
     // Rebuilt on every open: the driver always starts from the category of the current pick.
     val openCategories = remember(expanded, selected) {
@@ -116,22 +117,23 @@ internal fun CatalogDropdown(
                 .fillMaxWidth()
                 .heightIn(min = FIELD_HEIGHT)
                 .clip(FIELD_SHAPE)
-                .background(CardSurface)
-                .border(if (highlight) 1.5.dp else 1.dp, if (highlight) AccentOrange else CardBorder, FIELD_SHAPE)
+                .background(colors.cardSurface)
+                .border(if (highlight) 1.5.dp else 1.dp, if (highlight) colors.accentOrange else colors.cardBorder, FIELD_SHAPE)
                 .clickable { expanded = true }
                 .padding(start = 12.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 selected.ifEmpty { placeholder },
-                fontSize = EDITOR_TEXT, color = if (selected.isEmpty()) TextSecondary else TextPrimary,
+                fontSize = EDITOR_TEXT, color = if (selected.isEmpty()) colors.textSecondary else colors.textPrimary,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
-            Icon(Icons.Outlined.KeyboardArrowDown, null, tint = TextSecondary, modifier = Modifier.size(20.dp))
+            Icon(Icons.Outlined.KeyboardArrowDown, null, tint = colors.textSecondary, modifier = Modifier.size(20.dp))
         }
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
+            containerColor = colors.cardSurfaceElevated,
             modifier = Modifier.fillMaxHeight(0.6f)
         ) {
             ScaledDialogContent {
@@ -146,10 +148,10 @@ internal fun CatalogDropdown(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
                                         if (open) Icons.Outlined.KeyboardArrowDown else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                                        null, tint = AccentGreen, modifier = Modifier.size(20.dp),
+                                        null, tint = colors.accentGreen, modifier = Modifier.size(20.dp),
                                     )
                                     Spacer(Modifier.width(8.dp))
-                                    Text(cat, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TextSecondary)
+                                    Text(cat, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.textSecondary)
                                 }
                             },
                             onClick = { openCategories[cat] = !open }
@@ -157,7 +159,7 @@ internal fun CatalogDropdown(
                     }
                     if (openCategories[cat] == true) {
                         DropdownMenuItem(
-                            text = { Text(item, fontSize = EDITOR_TEXT, modifier = Modifier.padding(start = 28.dp)) },
+                            text = { Text(item, fontSize = EDITOR_TEXT, color = colors.textPrimary, modifier = Modifier.padding(start = 28.dp)) },
                             onClick = { expanded = false; onSelect(idx) }
                         )
                     }
@@ -264,28 +266,32 @@ internal fun AddActionButton(
     }
 
     if (showOverlayPrompt) {
+        val colors = BydTheme.colors
         AppAlertDialog(
             onDismissRequest = { showOverlayPrompt = false },
-            containerColor = CardSurface,
-            title = { Text(stringResource(R.string.automation_overlay_permission_title), color = TextPrimary, fontSize = 18.sp) },
+            containerColor = colors.cardSurface,
+            title = { Text(stringResource(R.string.automation_overlay_permission_title), color = colors.textPrimary, fontSize = 18.sp) },
             text = {
                 Text(
                     stringResource(R.string.automation_overlay_permission_text),
                     fontSize = EDITOR_TEXT,
-                    color = TextPrimary
+                    color = colors.textPrimary
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    showOverlayPrompt = false
-                    context.openOverlayPermissionOrToast()
-                }) {
-                    Text(stringResource(R.string.automation_overlay_open_settings), color = AccentGreen, fontSize = EDITOR_TEXT)
+                TextButton(
+                    onClick = {
+                        showOverlayPrompt = false
+                        context.openOverlayPermissionOrToast()
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(stringResource(R.string.automation_overlay_open_settings), color = colors.accentGreen, fontSize = EDITOR_TEXT)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showOverlayPrompt = false }) {
-                    Text(stringResource(R.string.automation_overlay_later), color = TextSecondary, fontSize = EDITOR_TEXT)
+                TextButton(onClick = { showOverlayPrompt = false }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.automation_overlay_later), color = colors.textSecondary, fontSize = EDITOR_TEXT)
                 }
             }
         )
@@ -295,18 +301,19 @@ internal fun AddActionButton(
 /** «+ Добавить условие / действие»: a 48dp row across the column with a plus. */
 @Composable
 private fun AddRowButton(label: String, highlight: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val colors = BydTheme.colors
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = MIN_TOUCH)
             .clip(FIELD_SHAPE)
-            .border(if (highlight) 1.5.dp else 1.dp, if (highlight) AccentOrange else CardBorder, FIELD_SHAPE)
+            .border(if (highlight) 1.5.dp else 1.dp, if (highlight) colors.accentOrange else colors.cardBorder, FIELD_SHAPE)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val color = if (highlight) AccentOrange else TextSecondary
+        val color = if (highlight) colors.accentOrange else colors.textSecondary
         Icon(Icons.Outlined.Add, null, tint = color, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         Text(label, fontSize = EDITOR_TEXT, color = color)
@@ -319,6 +326,7 @@ private fun AddRowButton(label: String, highlight: Boolean, modifier: Modifier =
  */
 @Composable
 private fun ActionPickerDialog(onPick: (PickerTile) -> Unit, onDismiss: () -> Unit) {
+    val colors = BydTheme.colors
     val sections = pickerSections()
     var section by remember { mutableStateOf(ActionPickerMemory.section.coerceIn(0, sections.lastIndex)) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -327,22 +335,16 @@ private fun ActionPickerDialog(onPick: (PickerTile) -> Unit, onDismiss: () -> Un
                 modifier = Modifier
                     .fillMaxWidth(0.75f)
                     .fillMaxHeight(0.85f)
-                    .background(NavyMid, RoundedCornerShape(16.dp))
-                    .border(1.5.dp, CardBorder, RoundedCornerShape(16.dp))
+                    .background(colors.navyMid, RoundedCornerShape(16.dp))
+                    .border(1.5.dp, colors.cardBorder, RoundedCornerShape(16.dp))
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        stringResource(R.string.auto_ui_add_action_title), fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
-                        color = TextPrimary, modifier = Modifier.weight(1f),
-                    )
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(MIN_TOUCH)) {
-                        Icon(Icons.Outlined.Close, stringResource(R.string.automation_cancel_button), tint = TextSecondary)
-                    }
-                }
-                HorizontalDivider(color = CardBorder)
+                BydModalHeader(
+                    title = stringResource(R.string.auto_ui_add_action_title),
+                    onClose = onDismiss,
+                    closeContentDescription = stringResource(R.string.automation_cancel_button),
+                    modifier = Modifier.padding(start = 8.dp, end = 20.dp, top = 4.dp, bottom = 4.dp),
+                )
+                HorizontalDivider(color = colors.cardBorder)
                 Row(Modifier.weight(1f)) {
                     LazyColumn(
                         modifier = Modifier.width(240.dp).fillMaxHeight(),
@@ -353,12 +355,12 @@ private fun ActionPickerDialog(onPick: (PickerTile) -> Unit, onDismiss: () -> Un
                             Text(
                                 s.name, fontSize = EDITOR_TEXT,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (selected) AccentGreen else TextPrimary,
+                                color = if (selected) colors.accentGreen else colors.textPrimary,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = MIN_TOUCH)
                                     .clip(FIELD_SHAPE)
-                                    .background(if (selected) AccentGreen.copy(alpha = 0.12f) else Color.Transparent)
+                                    .background(if (selected) colors.accentGreenBg else Color.Transparent)
                                     .selectable(selected = selected, role = Role.Tab) {
                                         section = i
                                         ActionPickerMemory.section = i
@@ -367,7 +369,7 @@ private fun ActionPickerDialog(onPick: (PickerTile) -> Unit, onDismiss: () -> Un
                             )
                         }
                     }
-                    Box(Modifier.fillMaxHeight().width(1.dp).background(CardBorder))
+                    Box(Modifier.fillMaxHeight().width(1.dp).background(colors.cardBorder))
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(2),
                         modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -381,13 +383,13 @@ private fun ActionPickerDialog(onPick: (PickerTile) -> Unit, onDismiss: () -> Un
                                     .fillMaxWidth()
                                     .heightIn(min = 56.dp)
                                     .clip(FIELD_SHAPE)
-                                    .background(CardSurface)
-                                    .border(1.dp, CardBorder, FIELD_SHAPE)
+                                    .background(colors.cardSurface)
+                                    .border(1.dp, colors.cardBorder, FIELD_SHAPE)
                                     .clickable { onPick(tile) }
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                                 contentAlignment = Alignment.CenterStart,
                             ) {
-                                Text(tile.label, fontSize = EDITOR_TEXT, color = TextPrimary)
+                                Text(tile.label, fontSize = EDITOR_TEXT, color = colors.textPrimary)
                             }
                         }
                     }
@@ -407,13 +409,18 @@ internal fun AddTriggerButton(
     modifier: Modifier = Modifier,
     onAdd: (TriggerDef) -> Unit,
 ) {
+    val colors = BydTheme.colors
     val context = LocalContext.current
     var menuExpanded by remember { mutableStateOf(false) }
     Box(modifier) {
         AddRowButton(stringResource(R.string.automation_add_condition_button).removePrefix("+ ").removePrefix("+"), highlight) {
             menuExpanded = true
         }
-        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+            containerColor = colors.cardSurfaceElevated,
+        ) {
             ScaledDialogContent {
                 fun add(t: TriggerDef) {
                     menuExpanded = false
@@ -430,8 +437,8 @@ internal fun AddTriggerButton(
                             Text(stringResource(R.string.automation_trigger_type_place), fontSize = EDITOR_TEXT)
                         } else {
                             Column {
-                                Text(stringResource(R.string.automation_trigger_type_place), fontSize = EDITOR_TEXT, color = TextSecondary)
-                                Text(stringResource(R.string.automation_trigger_type_place_empty_hint), fontSize = 14.sp, color = TextSecondary)
+                                Text(stringResource(R.string.automation_trigger_type_place), fontSize = EDITOR_TEXT, color = colors.textSecondary)
+                                Text(stringResource(R.string.automation_trigger_type_place_empty_hint), fontSize = 14.sp, color = colors.textSecondary)
                             }
                         }
                     },
@@ -489,18 +496,19 @@ internal const val MESSAGE_SHOW_MS = 4_000L
 /** A short note at the bottom of the screen: info icon and one or two lines of text. */
 @Composable
 internal fun MessagePill(text: String, modifier: Modifier = Modifier) {
+    val colors = BydTheme.colors
     val shape = RoundedCornerShape(24.dp)
     Row(
         modifier = modifier
             .padding(24.dp)
             .widthIn(max = 720.dp)
-            .background(CardSurfaceElevated, shape)
-            .border(1.dp, CardBorder, shape)
+            .background(colors.cardSurfaceElevated, shape)
+            .border(1.dp, colors.cardBorder, shape)
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(Icons.Outlined.Info, null, tint = AccentOrange, modifier = Modifier.size(22.dp))
-        Text(text, fontSize = 16.sp, lineHeight = 22.sp, color = TextPrimary)
+        Icon(Icons.Outlined.Info, null, tint = colors.accentOrange, modifier = Modifier.size(22.dp))
+        Text(text, fontSize = 16.sp, lineHeight = 22.sp, color = colors.textPrimary)
     }
 }

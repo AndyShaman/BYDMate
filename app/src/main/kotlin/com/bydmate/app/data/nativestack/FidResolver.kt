@@ -108,7 +108,9 @@ fun interface FidProbe {
  * The BYD SDK computes fid values per platform at class-init time, so our Leopard 3
  * constants are wrong on most other head units while the *symbol* behind them is the
  * same everywhere. Given the firmware's own catalog, this maps each entry's symbol back
- * to the number this car uses. Every step is conservative: anything unclear keeps the
+ * to the number this car uses. An entry may also name a [FidEntry.preferredSymbol] to move
+ * to a more trustworthy source on the cars that expose it; the compiled address stays the
+ * fallback everywhere else. Every step is conservative: anything unclear keeps the
  * constant, which is exactly today's behaviour.
  */
 object FidResolver {
@@ -172,13 +174,23 @@ object FidResolver {
         scales = entries.associate { it.field to it.scale },
     )
 
-    /** True when every probe read failed, i.e. the answer says nothing about the candidates. */
-    class Outcome(val table: ResolvedFidTable, val probeTransportDead: Boolean)
+    /**
+     * Result of one resolution pass. [probeTransportDead] is true when every probe read failed
+     * (including any fallback round), so the answer says nothing about the candidates.
+     * [preferredTransportSilent] is true when the primary round timed out on every probe while a
+     * secondary fallback round ran.
+     */
+    class Outcome(
+        val table: ResolvedFidTable,
+        val probeTransportDead: Boolean,
+        val preferredTransportSilent: Boolean = false,
+    )
 
     /**
      * Resolves [entries] against [catalog], probing the candidates through [probe].
      *
-     * Rules, in order: no symbol / symbol absent from the catalog / catalog value equal to
+     * Rules, in order: the preferred symbol is used when the catalog knows it, otherwise the
+     * entry's own symbol. No symbol / symbol absent from the catalog / catalog value equal to
      * the constant → constant, silently. A different value becomes a candidate, which is
      * dropped when it collides with another entry's address (a fid that already means
      * something else here cannot also mean this), and otherwise has to answer the probe
@@ -198,64 +210,191 @@ object FidResolver {
         onlyWhereConstantFails: Boolean = false,
     ): Outcome {
         val constant = entries.associate { it.field to FidAddress(it.device, it.fid) }
+        val symbols = entries.associateTo(HashMap()) { it.field to effectiveSymbol(it, catalog) }
         val candidates = LinkedHashMap<String, FidAddress>()
         for (entry in entries) {
-            val symbol = entry.symbol ?: continue
+            val symbol = symbols.getValue(entry.field) ?: continue
             val catalogFid = catalog.fidOf(symbol) ?: continue
-            if (catalogFid == entry.fid) continue
-            candidates[entry.field] = FidAddress(deviceFor(entry, symbol, catalog), catalogFid)
+            val preferred = symbol == entry.preferredSymbol
+            // The device of a non-preferred symbol is only re-derived when the fid moved:
+            // autoWipers and compressorW read a prefix-namespace device that is not their
+            // own, and re-deriving it on an unchanged fid would break a working read.
+            if (!preferred && catalogFid == entry.fid) continue
+            val address = FidAddress(deviceFor(entry, symbol, catalog), catalogFid)
+            if (address == constant.getValue(entry.field)) continue
+            candidates[entry.field] = address
         }
 
         // Collision guard. An address another entry already reads means something else on
         // this car, so the candidate cannot be this entry's fid. Entries that share a symbol
         // are aliases of one address by construction and never collide with each other.
-        val symbolOf = entries.associate { it.field to it.symbol }
-        val occupied = HashMap<FidAddress, MutableSet<String?>>()
-        for (entry in entries) {
-            val address = candidates[entry.field] ?: constant.getValue(entry.field)
-            occupied.getOrPut(address) { HashSet() } += entry.symbol
-        }
-        val rejected = HashMap<String, String>()
-        for ((field, address) in candidates) {
-            val owners = occupied[address].orEmpty()
-            if (owners.any { it != symbolOf[field] }) rejected[field] = "collision"
-        }
+        val initialAddresses = entries.associate { it.field to (candidates[it.field] ?: constant.getValue(it.field)) }
+        val rejected = findCollisions(entries, candidates, initialAddresses, symbols)
 
         // One probe round for everything that survived the collision guard.
         val toProbe = candidates.keys.filter { it !in rejected }.map { field -> entries.first { it.field == field } }
         val round = probeCandidates(toProbe, candidates, probe, onlyWhereConstantFails)
         rejected.putAll(round.rejected)
 
-        val addresses = LinkedHashMap<String, FidAddress>()
-        val scales = LinkedHashMap<String, Double>()
-        val notes = ArrayList<FidResolutionNote>(entries.size)
-        for (entry in entries) {
-            val base = constant.getValue(entry.field)
-            val candidate = candidates[entry.field]
-            val reason = rejected[entry.field]
-            val used = if (candidate != null && reason == null) candidate else base
-            addresses[entry.field] = used
-            val onCatalogAddress = candidate != null && reason == null
-            scales[entry.field] =
-                if (onCatalogAddress) entry.catalogScale ?: entry.scale else entry.scale
-            notes += FidResolutionNote(
-                field = entry.field,
-                symbol = entry.symbol,
-                constant = base,
-                used = used,
-                candidate = candidate,
-                outcome = when {
-                    candidate == null -> FidResolution.CONST
-                    reason == null -> FidResolution.CATALOG
-                    else -> FidResolution.REJECTED
-                },
-                probe = round.probeText[entry.field],
-                reason = reason,
-            )
+        val state = ResolutionState(
+            constant = constant,
+            symbols = symbols,
+            candidates = candidates,
+            rejected = rejected,
+            probeText = HashMap(round.probeText),
+        )
+        val fallbackDead = resolvePreferredFallbacks(entries, catalog, probe, onlyWhereConstantFails, state)
+        val transportDead = when {
+            fallbackDead == null -> round.transportDead
+            toProbe.isEmpty() -> fallbackDead
+            else -> round.transportDead && fallbackDead
         }
-        notes.filter { it.outcome != FidResolution.CONST }
-            .forEach { android.util.Log.i(TAG, "fid resolve: ${it.render()}") }
-        return Outcome(ResolvedFidTable(addresses, notes, source, scales), round.transportDead)
+        val preferredTransportSilent = fallbackDead != null && toProbe.isNotEmpty() && round.transportDead
+        return Outcome(state.toTable(entries, source), transportDead, preferredTransportSilent)
+    }
+
+    private class ResolutionState(
+        val constant: Map<String, FidAddress>,
+        val symbols: MutableMap<String, String?>,
+        val candidates: MutableMap<String, FidAddress>,
+        val rejected: MutableMap<String, String>,
+        val probeText: MutableMap<String, String>,
+    ) {
+        fun isAdopted(field: String): Boolean = field in candidates && field !in rejected
+
+        fun finalizedAddress(field: String): FidAddress =
+            if (isAdopted(field)) candidates.getValue(field) else constant.getValue(field)
+
+        fun finalizedSymbol(entry: FidEntry): String? =
+            if (isAdopted(entry.field)) symbols[entry.field] else entry.symbol
+
+        fun fallbackCollisions(
+            entries: List<FidEntry>,
+            candidates: Map<String, FidAddress>,
+        ): MutableMap<String, String> {
+            val addresses = entries.associate { entry ->
+                entry.field to (candidates[entry.field] ?: finalizedAddress(entry.field))
+            }
+            val effectiveSymbols = entries.associate { entry ->
+                val sym = if (entry.field in candidates) entry.symbol else finalizedSymbol(entry)
+                entry.field to sym
+            }
+            return findCollisions(entries, candidates, addresses, effectiveSymbols)
+        }
+
+        fun adoptFallback(entry: FidEntry, address: FidAddress, probe: String?) {
+            candidates[entry.field] = address
+            symbols[entry.field] = entry.symbol
+            rejected.remove(entry.field)
+            if (probe != null) probeText[entry.field] = probe else probeText.remove(entry.field)
+        }
+
+        fun toTable(entries: List<FidEntry>, source: String): ResolvedFidTable {
+            val addresses = LinkedHashMap<String, FidAddress>()
+            val scales = LinkedHashMap<String, Double>()
+            val notes = ArrayList<FidResolutionNote>(entries.size)
+            for (entry in entries) {
+                val base = constant.getValue(entry.field)
+                val candidate = candidates[entry.field]
+                val reason = rejected[entry.field]
+                val onCatalogAddress = candidate != null && reason == null
+                val used = if (onCatalogAddress) candidate else base
+                addresses[entry.field] = used
+                scales[entry.field] =
+                    if (onCatalogAddress) entry.catalogScale ?: entry.scale else entry.scale
+                notes += FidResolutionNote(
+                    field = entry.field,
+                    symbol = symbols.getValue(entry.field),
+                    constant = base,
+                    used = used,
+                    candidate = candidate,
+                    outcome = when {
+                        candidate == null -> FidResolution.CONST
+                        reason == null -> FidResolution.CATALOG
+                        else -> FidResolution.REJECTED
+                    },
+                    probe = probeText[entry.field],
+                    reason = reason,
+                )
+            }
+            notes.filter { it.outcome != FidResolution.CONST }
+                .forEach { android.util.Log.i(TAG, "fid resolve: ${it.render()}") }
+            return ResolvedFidTable(addresses, notes, source, scales)
+        }
+    }
+
+    private fun findCollisions(
+        entries: List<FidEntry>,
+        candidates: Map<String, FidAddress>,
+        effectiveAddresses: Map<String, FidAddress>,
+        effectiveSymbols: Map<String, String?>,
+    ): MutableMap<String, String> {
+        val occupied = HashMap<FidAddress, MutableSet<String?>>()
+        for (entry in entries) {
+            val address = effectiveAddresses.getValue(entry.field)
+            occupied.getOrPut(address) { HashSet() } += effectiveSymbols[entry.field]
+        }
+        val rejected = HashMap<String, String>()
+        for ((field, address) in candidates) {
+            if (occupied[address].orEmpty().any { it != effectiveSymbols[field] }) {
+                rejected[field] = "collision"
+            }
+        }
+        return rejected
+    }
+
+    /**
+     * Secondary pass for entries whose [FidEntry.preferredSymbol] candidate was rejected while
+     * their primary [FidEntry.symbol] moved in [catalog]. Returns the fallback round's
+     * `transportDead` flag, or `null` when no fallback probes were sent.
+     */
+    private suspend fun resolvePreferredFallbacks(
+        entries: List<FidEntry>,
+        catalog: FidCatalog,
+        probe: FidProbe,
+        onlyWhereConstantFails: Boolean,
+        state: ResolutionState,
+    ): Boolean? {
+        val fallbackCandidates = LinkedHashMap<String, FidAddress>()
+        for (entry in entries) {
+            fallbackAddressFor(entry, catalog, state)?.let { fallbackCandidates[entry.field] = it }
+        }
+        if (fallbackCandidates.isEmpty()) return null
+
+        val fallbackRejected = state.fallbackCollisions(entries, fallbackCandidates)
+        val toProbe = entries.filter { it.field in fallbackCandidates && it.field !in fallbackRejected }
+        if (toProbe.isEmpty()) return null
+
+        val round = probeCandidates(toProbe, fallbackCandidates, probe, onlyWhereConstantFails)
+        fallbackRejected.putAll(round.rejected)
+
+        val surviving = toProbe
+            .filter { it.field !in fallbackRejected }
+            .associateTo(LinkedHashMap()) { it.field to fallbackCandidates.getValue(it.field) }
+        while (surviving.isNotEmpty()) {
+            val collisions = state.fallbackCollisions(entries, surviving)
+            if (collisions.isEmpty()) break
+            surviving.keys.removeAll(collisions.keys)
+        }
+        for (entry in toProbe) {
+            surviving[entry.field]?.let { address ->
+                state.adoptFallback(entry, address, round.probeText[entry.field])
+            }
+        }
+        return round.transportDead
+    }
+
+    private fun fallbackAddressFor(
+        entry: FidEntry,
+        catalog: FidCatalog,
+        state: ResolutionState,
+    ): FidAddress? {
+        val preferred = entry.preferredSymbol ?: return null
+        if (state.symbols[entry.field] != preferred || entry.field !in state.rejected) return null
+        val fallbackSymbol = entry.symbol?.takeIf { it != preferred } ?: return null
+        val catalogFid = catalog.fidOf(fallbackSymbol)?.takeIf { it != entry.fid } ?: return null
+        return FidAddress(deviceFor(entry, fallbackSymbol, catalog), catalogFid)
+            .takeIf { it != state.constant.getValue(entry.field) }
     }
 
     private class ProbeRound(
@@ -305,6 +444,23 @@ object FidResolver {
             }
         }
         return ProbeRound(rejected, probeText, requests.isNotEmpty() && samples.all { it == null })
+    }
+
+    /**
+     * Symbol this entry should be resolved through: [FidEntry.preferredSymbol] when the
+     * catalog knows it (and carries its target device id for a cross-device preference),
+     * otherwise the entry's own [FidEntry.symbol].
+     */
+    private fun effectiveSymbol(entry: FidEntry, catalog: FidCatalog): String? {
+        val preferred = entry.preferredSymbol
+        if (preferred == null || catalog.fidOf(preferred) == null) return entry.symbol
+        val preferredPrefix = preferred.substringBefore('.')
+        val deviceName = if (preferredPrefix != entry.symbol?.substringBefore('.')) {
+            PREFIX_DEVICE[preferredPrefix]
+        } else {
+            null
+        }
+        return if (deviceName == null || catalog.deviceOf(deviceName) != null) preferred else entry.symbol
     }
 
     /**

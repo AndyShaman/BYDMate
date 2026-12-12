@@ -38,22 +38,23 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import com.bydmate.app.R
 import com.bydmate.app.data.local.entity.ActionDef
-import com.bydmate.app.ui.theme.*
+import com.bydmate.app.ui.theme.BydTheme
 
 // --- Shared Composables ---
 
 @Composable
 internal fun AutoChip(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val colors = BydTheme.colors
     FilterChip(
         selected = selected,
         onClick = onClick,
         modifier = modifier,
         label = { Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
         colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = AccentGreen,
-            selectedLabelColor = NavyDark,
-            containerColor = CardSurface,
-            labelColor = TextSecondary
+            selectedContainerColor = colors.accentGreen,
+            selectedLabelColor = colors.onAccent,
+            containerColor = colors.cardSurface,
+            labelColor = colors.textSecondary
         ),
         shape = RoundedCornerShape(8.dp),
         border = FilterChipDefaults.filterChipBorder(
@@ -66,8 +67,9 @@ internal fun AutoChip(label: String, selected: Boolean, modifier: Modifier = Mod
 
 @Composable
 internal fun SectionHeader(text: String) {
+    val colors = BydTheme.colors
     Text(
-        text, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TextSecondary,
+        text, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.textSecondary,
         letterSpacing = 1.2.sp,
         modifier = Modifier.padding(bottom = 10.dp)
     )
@@ -75,12 +77,13 @@ internal fun SectionHeader(text: String) {
 
 @Composable
 internal fun SettingRow(label: String, content: @Composable () -> Unit) {
+    val colors = BydTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(label, fontSize = EDITOR_TEXT, color = TextPrimary, modifier = Modifier.weight(1f))
+        Text(label, fontSize = EDITOR_TEXT, color = colors.textPrimary, modifier = Modifier.weight(1f))
         Row(verticalAlignment = Alignment.CenterVertically) { content() }
     }
 }
@@ -91,6 +94,7 @@ internal fun NotificationActionControls(
     onUpdate: (ActionDef) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = BydTheme.colors
     var editing by remember { mutableStateOf(false) }
     val title = action.notificationTitle()
     val text = action.notificationText()
@@ -103,8 +107,8 @@ internal fun NotificationActionControls(
 
     Row(
         modifier = modifier
-            .background(CardSurface, RoundedCornerShape(6.dp))
-            .border(1.dp, CardBorder, RoundedCornerShape(6.dp))
+            .background(colors.cardSurface, RoundedCornerShape(6.dp))
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(6.dp))
             .clickable { editing = true }
             .heightIn(min = FIELD_HEIGHT)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -113,14 +117,14 @@ internal fun NotificationActionControls(
         Icon(
             imageVector = Icons.Outlined.Notifications,
             contentDescription = null,
-            tint = AccentTeal,
+            tint = colors.accentTeal,
             modifier = Modifier.size(20.dp)
         )
         Spacer(Modifier.width(6.dp))
         Text(
             text = preview,
             fontSize = 16.sp,
-            color = if (title.isBlank() && text.isBlank()) TextSecondary else TextPrimary,
+            color = if (title.isBlank() && text.isBlank()) colors.textSecondary else colors.textPrimary,
             maxLines = 1
         )
     }
@@ -145,27 +149,28 @@ private fun NotificationEditDialog(
     onDismiss: () -> Unit,
     onSave: (String, String) -> Unit
 ) {
+    val colors = BydTheme.colors
     var titleText by rememberSaveable { mutableStateOf(initialTitle) }
     var bodyText by rememberSaveable { mutableStateOf(initialText) }
     val canSave = titleText.trim().isNotBlank() && titleText.trim().length <= 40
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = TextPrimary,
-        unfocusedTextColor = TextPrimary,
-        focusedBorderColor = AccentGreen,
-        unfocusedBorderColor = CardBorder,
-        focusedLabelColor = AccentGreen,
-        unfocusedLabelColor = TextSecondary,
-        cursorColor = AccentGreen
+        focusedTextColor = colors.textPrimary,
+        unfocusedTextColor = colors.textPrimary,
+        focusedBorderColor = colors.accentGreen,
+        unfocusedBorderColor = colors.cardBorder,
+        focusedLabelColor = colors.accentGreen,
+        unfocusedLabelColor = colors.textSecondary,
+        cursorColor = colors.accentGreen
     )
 
     AppAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CardSurface,
+        containerColor = colors.cardSurface,
         title = {
             Text(
                 text = stringResource(R.string.automation_action_notification),
-                color = TextPrimary,
+                color = colors.textPrimary,
                 fontSize = 16.sp
             )
         },
@@ -193,13 +198,17 @@ private fun NotificationEditDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { if (canSave) onSave(titleText.trim(), bodyText.trim()) }, enabled = canSave) {
-                Text(stringResource(R.string.automation_save_button), color = if (canSave) AccentGreen else TextMuted)
+            TextButton(
+                onClick = { if (canSave) onSave(titleText.trim(), bodyText.trim()) },
+                enabled = canSave,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(stringResource(R.string.automation_save_button), color = if (canSave) colors.accentGreen else colors.textMuted)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.automation_cancel_button), color = TextSecondary)
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.automation_cancel_button), color = colors.textSecondary)
             }
         }
     )

@@ -34,7 +34,7 @@ import androidx.compose.ui.res.stringResource
 import com.bydmate.app.R
 import com.bydmate.app.data.local.entity.ActionDef
 import com.bydmate.app.ui.components.AppLaunchPickerDialog
-import com.bydmate.app.ui.theme.*
+import com.bydmate.app.ui.theme.BydTheme
 
 // --- Split Screen Action Controls ---
 
@@ -49,6 +49,7 @@ internal fun SplitScreenActionControls(
     onUpdate: (ActionDef) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = BydTheme.colors
     var editing by remember { mutableStateOf(false) }
     val narrowLabel = action.splitNarrowLabel()
     val wideLabel = action.splitWideLabel()
@@ -59,8 +60,8 @@ internal fun SplitScreenActionControls(
 
     Row(
         modifier = modifier
-            .background(CardSurface, RoundedCornerShape(6.dp))
-            .border(1.dp, CardBorder, RoundedCornerShape(6.dp))
+            .background(colors.cardSurface, RoundedCornerShape(6.dp))
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(6.dp))
             .clickable { editing = true }
             .heightIn(min = FIELD_HEIGHT)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -69,14 +70,14 @@ internal fun SplitScreenActionControls(
         Icon(
             imageVector = Icons.Outlined.Apps,
             contentDescription = null,
-            tint = AccentTeal,
+            tint = colors.accentTeal,
             modifier = Modifier.size(20.dp),
         )
         Spacer(Modifier.width(6.dp))
         Text(
             text = preview,
             fontSize = 16.sp,
-            color = if (narrowLabel.isBlank() || wideLabel.isBlank()) TextSecondary else TextPrimary,
+            color = if (narrowLabel.isBlank() || wideLabel.isBlank()) colors.textSecondary else colors.textPrimary,
             maxLines = 1,
         )
     }
@@ -104,10 +105,11 @@ internal fun SplitScreenActionControls(
  */
 @Composable
 internal fun SplitScreenStateActionControls(kind: String, modifier: Modifier = Modifier) {
+    val colors = BydTheme.colors
     Row(
         modifier = modifier
-            .background(CardSurface, RoundedCornerShape(6.dp))
-            .border(1.dp, CardBorder, RoundedCornerShape(6.dp))
+            .background(colors.cardSurface, RoundedCornerShape(6.dp))
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(6.dp))
             .heightIn(min = FIELD_HEIGHT)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -115,7 +117,7 @@ internal fun SplitScreenStateActionControls(kind: String, modifier: Modifier = M
         Icon(
             imageVector = Icons.Outlined.Apps,
             contentDescription = null,
-            tint = AccentTeal,
+            tint = colors.accentTeal,
             modifier = Modifier.size(20.dp),
         )
         Spacer(Modifier.width(6.dp))
@@ -125,7 +127,7 @@ internal fun SplitScreenStateActionControls(kind: String, modifier: Modifier = M
                 else R.string.automation_action_split_screen_toggle
             ),
             fontSize = 16.sp,
-            color = TextPrimary,
+            color = colors.textPrimary,
             maxLines = 1,
         )
     }
@@ -141,6 +143,7 @@ private fun SplitScreenEditDialog(
     onDismiss: () -> Unit,
     onSave: (narrowPkg: String, narrowLabel: String, widePkg: String, wideLabel: String, side: String) -> Unit,
 ) {
+    val colors = BydTheme.colors
     var narrowPkg by remember { mutableStateOf(initialNarrowPkg) }
     var narrowLabel by remember { mutableStateOf(initialNarrowLabel) }
     var widePkg by remember { mutableStateOf(initialWidePkg) }
@@ -157,11 +160,11 @@ private fun SplitScreenEditDialog(
 
     AppAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CardSurface,
+        containerColor = colors.cardSurface,
         title = {
             Text(
                 text = stringResource(R.string.automation_action_split_screen),
-                color = TextPrimary,
+                color = colors.textPrimary,
                 fontSize = 16.sp,
             )
         },
@@ -172,19 +175,20 @@ private fun SplitScreenEditDialog(
                     Text(
                         stringResource(R.string.split_action_narrow_label),
                         fontSize = 14.sp,
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = narrowLabel.ifBlank { stringResource(R.string.split_action_tap_to_configure) },
                         fontSize = 16.sp,
-                        color = if (narrowLabel.isBlank()) TextSecondary else TextPrimary,
+                        color = if (narrowLabel.isBlank()) colors.textSecondary else colors.textPrimary,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(CardSurface, RoundedCornerShape(6.dp))
-                            .border(1.dp, CardBorder, RoundedCornerShape(6.dp))
+                            .heightIn(min = 48.dp)
+                            .background(colors.cardSurfaceElevated, RoundedCornerShape(6.dp))
+                            .border(1.dp, colors.cardBorder, RoundedCornerShape(6.dp))
                             .clickable { openPicker = "narrow" }
-                            .padding(10.dp, 8.dp),
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
                         maxLines = 1,
                     )
                 }
@@ -193,19 +197,20 @@ private fun SplitScreenEditDialog(
                     Text(
                         stringResource(R.string.split_action_wide_label),
                         fontSize = 14.sp,
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = wideLabel.ifBlank { stringResource(R.string.split_action_tap_to_configure) },
                         fontSize = 16.sp,
-                        color = if (wideLabel.isBlank()) TextSecondary else TextPrimary,
+                        color = if (wideLabel.isBlank()) colors.textSecondary else colors.textPrimary,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(CardSurface, RoundedCornerShape(6.dp))
-                            .border(1.dp, CardBorder, RoundedCornerShape(6.dp))
+                            .heightIn(min = 48.dp)
+                            .background(colors.cardSurfaceElevated, RoundedCornerShape(6.dp))
+                            .border(1.dp, colors.cardBorder, RoundedCornerShape(6.dp))
                             .clickable { openPicker = "wide" }
-                            .padding(10.dp, 8.dp),
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
                         maxLines = 1,
                     )
                 }
@@ -229,16 +234,17 @@ private fun SplitScreenEditDialog(
             TextButton(
                 onClick = { if (canSave) onSave(narrowPkg, narrowLabel, widePkg, wideLabel, side) },
                 enabled = canSave,
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 Text(
                     stringResource(R.string.automation_save_button),
-                    color = if (canSave) AccentGreen else TextMuted,
+                    color = if (canSave) colors.accentGreen else colors.textMuted,
                 )
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.automation_cancel_button), color = TextSecondary)
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.automation_cancel_button), color = colors.textSecondary)
             }
         },
     )

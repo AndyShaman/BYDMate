@@ -5,8 +5,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,11 +35,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.bydmate.app.R
 import com.bydmate.app.data.repository.SettingsRepository.ManualRangePoint
 import com.bydmate.app.data.repository.parseNumericSetting
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.CardSurface
-import com.bydmate.app.ui.theme.NavyDark
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
+import com.bydmate.app.ui.components.BydModalHeader
+import com.bydmate.app.ui.theme.BydTheme
 import com.bydmate.app.ui.theme.ScaledDialogContent
 
 /**
@@ -89,77 +87,87 @@ fun ManualRangeTableDialog(
     val filledRanges = parsedPoints.count { it.rangeKmAt100Soc != null }
     val canSave = parsedPoints.size == rows.size && (filledRanges == 0 || filledRanges == rows.size)
 
+    val colors = BydTheme.colors
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         ScaledDialogContent {
             Card(
                 shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = CardSurface),
+                colors = CardDefaults.cardColors(containerColor = colors.cardSurface),
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(24.dp),
             ) {
                 Column(
                     modifier = Modifier
-                        .padding(20.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .fillMaxSize()
+                        .padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(
-                        stringResource(R.string.range_table_dialog_title),
-                        color = TextPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        stringResource(R.string.range_table_dialog_note1),
-                        color = TextMuted,
-                        fontSize = 12.sp,
+                    BydModalHeader(
+                        title = stringResource(R.string.range_table_dialog_title),
+                        onClose = onDismiss,
                     )
 
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         Text(
-                            stringResource(R.string.range_table_dialog_col_temp),
-                            color = TextMuted, fontSize = 11.sp,
-                            modifier = Modifier.width(40.dp),
+                            stringResource(R.string.range_table_dialog_note1),
+                            color = colors.textMuted,
+                            fontSize = 12.sp,
                         )
-                        Text(
-                            stringResource(R.string.range_table_dialog_col_consumption),
-                            color = TextMuted, fontSize = 11.sp,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            stringResource(R.string.range_table_dialog_col_range),
-                            color = TextMuted, fontSize = 11.sp,
-                            modifier = Modifier.weight(0.8f),
-                        )
-                    }
 
-                    rows.forEachIndexed { index, row ->
-                        RangeTableRow(
-                            row = row,
-                            onConsumptionChange = { rows[index] = row.copy(consumption = it) },
-                            onRangeChange = { rows[index] = row.copy(range = it) },
-                        )
-                    }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                stringResource(R.string.range_table_dialog_col_temp),
+                                color = colors.textMuted, fontSize = 11.sp,
+                                modifier = Modifier.widthIn(min = 48.dp),
+                            )
+                            Text(
+                                stringResource(R.string.range_table_dialog_col_consumption),
+                                color = colors.textMuted, fontSize = 11.sp,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                stringResource(R.string.range_table_dialog_col_range),
+                                color = colors.textMuted, fontSize = 11.sp,
+                                modifier = Modifier.weight(0.8f),
+                            )
+                        }
 
-                    OutlinedButton(
-                        onClick = onReset,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentGreen),
-                    ) { Text(stringResource(R.string.range_table_dialog_reset)) }
+                        rows.forEachIndexed { index, row ->
+                            RangeTableRow(
+                                row = row,
+                                onConsumptionChange = { rows[index] = row.copy(consumption = it) },
+                                onRangeChange = { rows[index] = row.copy(range = it) },
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = onReset,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.accentGreen),
+                        ) { Text(stringResource(R.string.range_table_dialog_reset)) }
+                    }
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedButton(
                             onClick = onDismiss,
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentGreen),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.accentGreen),
                         ) { Text(stringResource(R.string.range_table_dialog_cancel)) }
 
                         Button(
                             onClick = { onSave(parsedPoints) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             enabled = canSave,
-                            colors = ButtonDefaults.buttonColors(containerColor = AccentGreen, contentColor = NavyDark),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.accentGreen,
+                                contentColor = colors.onAccent,
+                            ),
                         ) { Text(stringResource(R.string.range_table_dialog_save)) }
                     }
                 }
@@ -176,12 +184,13 @@ private fun RangeTableRow(
     onConsumptionChange: (String) -> Unit,
     onRangeChange: (String) -> Unit,
 ) {
+    val colors = BydTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("${row.temperature}°", color = TextPrimary, fontSize = 13.sp, modifier = Modifier.width(40.dp))
+        Text("${row.temperature}°", color = colors.textPrimary, fontSize = 13.sp, modifier = Modifier.widthIn(min = 48.dp))
         OutlinedTextField(
             value = row.consumption,
             onValueChange = { if (it.isEmpty() || it.parseNumericSetting() != null) onConsumptionChange(it) },
@@ -189,9 +198,11 @@ private fun RangeTableRow(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             modifier = Modifier.weight(1f),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = TextPrimary,
-                unfocusedTextColor = TextPrimary,
-                focusedBorderColor = AccentGreen,
+                focusedTextColor = colors.textPrimary,
+                unfocusedTextColor = colors.textPrimary,
+                focusedBorderColor = colors.accentGreen,
+                unfocusedBorderColor = colors.cardBorder,
+                cursorColor = colors.accentGreen,
             ),
         )
         OutlinedTextField(
@@ -201,9 +212,11 @@ private fun RangeTableRow(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             modifier = Modifier.weight(0.8f),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = TextPrimary,
-                unfocusedTextColor = TextPrimary,
-                focusedBorderColor = AccentGreen,
+                focusedTextColor = colors.textPrimary,
+                unfocusedTextColor = colors.textPrimary,
+                focusedBorderColor = colors.accentGreen,
+                unfocusedBorderColor = colors.cardBorder,
+                cursorColor = colors.accentGreen,
             ),
         )
     }

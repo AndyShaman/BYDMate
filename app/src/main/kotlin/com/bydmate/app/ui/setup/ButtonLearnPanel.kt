@@ -40,9 +40,7 @@ import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.ui.automation.steeringKeyLabel
 import com.bydmate.app.ui.settings.LearnUiState
 import com.bydmate.app.ui.settings.rememberSteeringKeyLearner
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.ui.theme.BydTheme
 
 /**
  * Reusable inline steering-wheel button learning panel backed by [rememberSteeringKeyLearner].
@@ -59,6 +57,7 @@ fun ButtonLearnPanel(
     onMicPermission: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val colors = BydTheme.colors
     val learner = rememberSteeringKeyLearner(
         active = active,
         continuous = true,
@@ -103,7 +102,7 @@ fun ButtonLearnPanel(
             ) {
                 Text(
                     text = stringResource(R.string.setup_btn_prompt),
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                     fontSize = 17.sp,
                     lineHeight = 24.sp,
                 )
@@ -173,6 +172,8 @@ fun ButtonLearnPanel(
 
 @Composable
 private fun DashedLearnRing(modifier: Modifier = Modifier) {
+    val colors = BydTheme.colors
+    val ringColor = colors.accentGreen.copy(alpha = 0.6f)
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier,
@@ -180,7 +181,7 @@ private fun DashedLearnRing(modifier: Modifier = Modifier) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val strokePx = 3.dp.toPx()
             drawCircle(
-                color = AccentGreen.copy(alpha = 0.6f),
+                color = ringColor,
                 radius = (minOf(size.width, size.height) - strokePx) / 2f,
                 style = Stroke(
                     width = strokePx,
@@ -191,7 +192,7 @@ private fun DashedLearnRing(modifier: Modifier = Modifier) {
         Icon(
             imageVector = Icons.Outlined.RadioButtonChecked,
             contentDescription = null,
-            tint = AccentGreen,
+            tint = colors.accentGreen,
             modifier = Modifier.size(24.dp),
         )
     }

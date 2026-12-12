@@ -19,12 +19,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
@@ -40,7 +37,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.DialogProperties
 import com.bydmate.app.R
 import com.bydmate.app.data.local.entity.RuleLogEntity
-import com.bydmate.app.ui.theme.*
+import com.bydmate.app.ui.components.BydModalHeader
+import com.bydmate.app.ui.theme.BydTheme
+import com.bydmate.app.ui.theme.ScaledDialogContent
 
 // --- Journal Dialog ---
 
@@ -50,6 +49,7 @@ import com.bydmate.app.ui.theme.*
  */
 @Composable
 internal fun JournalDialog(logs: List<RuleLogEntity>, ruleName: String?, onDismiss: () -> Unit) {
+    val colors = BydTheme.colors
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -59,28 +59,21 @@ internal fun JournalDialog(logs: List<RuleLogEntity>, ruleName: String?, onDismi
                 modifier = Modifier
                     .fillMaxWidth(0.6f)
                     .fillMaxHeight(0.85f)
-                    .background(NavyDeep, RoundedCornerShape(16.dp))
-                    .border(1.5.dp, CardBorder, RoundedCornerShape(16.dp))
+                    .background(colors.navyDeep, RoundedCornerShape(16.dp))
+                    .border(1.5.dp, colors.cardBorder, RoundedCornerShape(16.dp))
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        if (ruleName != null) stringResource(R.string.auto_ui_journal_rule_title, ruleName)
-                        else stringResource(R.string.automation_journal_title),
-                        fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Outlined.Close, stringResource(R.string.automation_cancel_button), tint = TextSecondary)
-                    }
-                }
-                HorizontalDivider(color = CardBorder)
+                BydModalHeader(
+                    title = if (ruleName != null) stringResource(R.string.auto_ui_journal_rule_title, ruleName)
+                    else stringResource(R.string.automation_journal_title),
+                    onClose = onDismiss,
+                    closeContentDescription = stringResource(R.string.automation_cancel_button),
+                    modifier = Modifier.padding(start = 8.dp, end = 20.dp, top = 4.dp, bottom = 4.dp),
+                )
+                HorizontalDivider(color = colors.cardBorder)
 
                 if (logs.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(stringResource(R.string.automation_journal_empty), color = TextSecondary, fontSize = 16.sp)
+                        Text(stringResource(R.string.automation_journal_empty), color = colors.textSecondary, fontSize = 16.sp)
                     }
                 } else {
                     LazyColumn(
@@ -101,33 +94,34 @@ internal fun JournalDialog(logs: List<RuleLogEntity>, ruleName: String?, onDismi
 /** One entry: verdict and time, what ran, why; the stripe and icon in the verdict's colour. */
 @Composable
 private fun LogItem(log: RuleLogEntity, showRuleName: Boolean) {
+    val colors = BydTheme.colors
     val context = LocalContext.current
     val today = rememberToday()
     val line = remember(log, today, context) { journalLine(log, context) }
-    val color = line.kind.color()
+    val color = line.kind.color(colors)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
             .clip(RoundedCornerShape(8.dp))
-            .background(CardSurface)
+            .background(colors.cardSurface)
     ) {
         Box(Modifier.width(4.dp).fillMaxHeight().background(color))
         Row(Modifier.weight(1f).padding(12.dp, 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(line.kind.icon(), null, tint = color, modifier = Modifier.size(22.dp))
             Column(Modifier.weight(1f)) {
                 if (showRuleName) {
-                    Text(log.ruleName, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                    Text(log.ruleName, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         line.status, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold,
-                        color = TextPrimary, modifier = Modifier.weight(1f),
+                        color = colors.textPrimary, modifier = Modifier.weight(1f),
                     )
-                    Text(line.time, fontSize = 14.sp, color = TextSecondary, modifier = Modifier.padding(start = 12.dp))
+                    Text(line.time, fontSize = 14.sp, color = colors.textSecondary, modifier = Modifier.padding(start = 12.dp))
                 }
-                if (line.what.isNotEmpty()) Text(line.what, fontSize = 16.sp, lineHeight = 22.sp, color = TextPrimary)
-                line.why?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = TextSecondary) }
+                if (line.what.isNotEmpty()) Text(line.what, fontSize = 16.sp, lineHeight = 22.sp, color = colors.textPrimary)
+                line.why?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = colors.textSecondary) }
             }
         }
     }

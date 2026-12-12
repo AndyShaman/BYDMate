@@ -12,8 +12,8 @@ import com.bydmate.app.data.dtc.DtcScanError
 import com.bydmate.app.data.dtc.DtcSendOutcome
 import com.bydmate.app.data.dtc.DtcSendResult
 import com.bydmate.app.ui.settings.telegramErrorText
-import com.bydmate.app.ui.theme.SocYellow
-import com.bydmate.app.ui.theme.TextMuted
+import com.bydmate.app.ui.theme.BydColors
+import com.bydmate.app.ui.theme.DarkBydColors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -53,7 +53,10 @@ internal fun dtcKindText(kind: DtcKind): Int = when (kind) {
 }
 
 /** Only a code present now is yellow; old and pending ones stay grey. Never red. */
-internal fun dtcKindColor(kind: DtcKind): Color = if (kind == DtcKind.NOW) SocYellow else TextMuted
+internal fun dtcKindColor(
+    kind: DtcKind,
+    colors: BydColors = DarkBydColors,
+): Color = if (kind == DtcKind.NOW) colors.socYellow else colors.textMuted
 
 /** «сегодня 16:34» or «27.10 16:34». */
 internal fun dtcWhen(context: Context, at: Long): String =

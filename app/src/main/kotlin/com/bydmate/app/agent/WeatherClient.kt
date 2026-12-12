@@ -1,6 +1,7 @@
 package com.bydmate.app.agent
 
 import com.bydmate.app.diagnostics.Trace
+import com.bydmate.app.voice.VoiceLanguage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -30,7 +31,11 @@ class WeatherClient @Inject constructor(private val http: OkHttpClient) {
     data class GeoPoint(val lat: Double, val lon: Double, val name: String)
 
     /** Current conditions + 3-day forecast, compacted into the JSON the LLM tool returns. */
-    suspend fun forecast(lat: Double, lon: Double): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun forecast(
+        lat: Double,
+        lon: Double,
+        language: VoiceLanguage = VoiceLanguage.RU,
+    ): Result<String> = withContext(Dispatchers.IO) {
         val startMs = System.nanoTime() / NANOS_PER_MS
         runCatching {
             val url = FORECAST_URL.toHttpUrl().newBuilder()
@@ -54,7 +59,7 @@ class WeatherClient @Inject constructor(private val http: OkHttpClient) {
                 val now = JSONObject().apply {
                     put("temp_c", current.getDouble("temperature_2m"))
                     put("feels_c", current.getDouble("apparent_temperature"))
-                    put("text", wmoToRussian(current.getInt("weather_code")))
+                    put("text", wmoText(current.getInt("weather_code"), language))
                     put("wind_ms", current.getDouble("wind_speed_10m"))
                     put("humidity", current.getInt("relative_humidity_2m"))
                 }
@@ -70,7 +75,7 @@ class WeatherClient @Inject constructor(private val http: OkHttpClient) {
                             put("date", dates.getString(i))
                             put("min_c", minT.getDouble(i))
                             put("max_c", maxT.getDouble(i))
-                            put("text", wmoToRussian(codes.getInt(i)))
+                            put("text", wmoText(codes.getInt(i), language))
                             put("precip_prob", precip.getInt(i))
                         })
                     }
@@ -81,13 +86,16 @@ class WeatherClient @Inject constructor(private val http: OkHttpClient) {
     }
 
     /** Open-Meteo geocoding: first match for a free-text city name. */
-    suspend fun geocode(city: String): Result<GeoPoint> = withContext(Dispatchers.IO) {
+    suspend fun geocode(
+        city: String,
+        language: VoiceLanguage = VoiceLanguage.RU,
+    ): Result<GeoPoint> = withContext(Dispatchers.IO) {
         val startMs = System.nanoTime() / NANOS_PER_MS
         runCatching {
             val url = GEOCODE_URL.toHttpUrl().newBuilder()
                 .addQueryParameter("name", city)
                 .addQueryParameter("count", "1")
-                .addQueryParameter("language", "ru")
+                .addQueryParameter("language", language.code)
                 .build()
             http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
                 if (!resp.isSuccessful) throw HttpError(resp.code)
@@ -144,7 +152,43 @@ class WeatherClient @Inject constructor(private val http: OkHttpClient) {
             99 to "гроза с сильным градом",
         )
 
+        private val WMO_EN = mapOf(
+            0 to "clear sky",
+            1 to "mainly clear",
+            2 to "partly cloudy",
+            3 to "overcast",
+            45 to "fog",
+            48 to "depositing rime fog",
+            51 to "light drizzle",
+            53 to "moderate drizzle",
+            55 to "dense drizzle",
+            56 to "light freezing drizzle",
+            57 to "dense freezing drizzle",
+            61 to "slight rain",
+            63 to "moderate rain",
+            65 to "heavy rain",
+            66 to "light freezing rain",
+            67 to "heavy freezing rain",
+            71 to "slight snow",
+            73 to "moderate snow",
+            75 to "heavy snow",
+            77 to "snow grains",
+            80 to "slight rain showers",
+            81 to "moderate rain showers",
+            82 to "violent rain showers",
+            85 to "slight snow showers",
+            86 to "heavy snow showers",
+            95 to "thunderstorm",
+            96 to "thunderstorm with slight hail",
+            99 to "thunderstorm with heavy hail",
+        )
+
         /** [code] is the Open-Meteo WMO weather_code. Unknown codes fall back to a generic label. */
         fun wmoToRussian(code: Int): String = WMO_RU[code] ?: "неизвестная погода"
+
+        /** WMO weather_code label: Russian for RU, English otherwise so the LLM translates cleanly. */
+        fun wmoText(code: Int, language: VoiceLanguage): String =
+            if (language == VoiceLanguage.RU) wmoToRussian(code)
+            else WMO_EN[code] ?: "unknown weather"
     }
 }

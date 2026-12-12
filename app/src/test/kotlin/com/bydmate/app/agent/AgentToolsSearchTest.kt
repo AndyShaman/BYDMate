@@ -98,7 +98,7 @@ class AgentToolsSearchTest {
             AgentToolCall("1", "web_search", """{"query":"погода в Москве"}""")))
         assertTrue(out.has("results"))
         coVerify(exactly = 1) { exa.search("exa-key-123", "погода в Москве") }
-        coVerify(exactly = 0) { openRouterClient.chatRaw(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { openRouterClient.chatRaw(any(), any(), any(), any(), any(), any()) }
     }
 
     // (2) Exa key present, Exa fails -> falls back to the primary connection's native search,
@@ -116,6 +116,7 @@ class AgentToolsSearchTest {
                 match<JSONArray> { toolsArg ->
                     toolsArg.length() == 1 && toolsArg.getJSONObject(0).getString("type") == "openrouter:web_search"
                 },
+                any(),
             )
         } returns Result.success(JSONObject().put("content", "найдено"))
         val out = tools().execute(AgentToolCall("1", "web_search", """{"query":"x"}"""))
@@ -152,6 +153,7 @@ class AgentToolsSearchTest {
                 match<JSONArray> { toolsArg ->
                     toolsArg.length() == 1 && toolsArg.getJSONObject(0).getString("type") == "openrouter:web_search"
                 },
+                any(),
             )
         } returns Result.success(message)
         val out = tools().execute(AgentToolCall("1", "web_search", """{"query":"погода в Москве"}"""))
@@ -167,7 +169,7 @@ class AgentToolsSearchTest {
         coEvery { llmConnections.primary() } returns conn
         val out = JSONObject(tools().execute(AgentToolCall("1", "web_search", """{"query":"x"}""")))
         assertEquals("поиск недоступен", out.getString("error"))
-        coVerify(exactly = 0) { openRouterClient.chatRaw(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { openRouterClient.chatRaw(any(), any(), any(), any(), any(), any()) }
     }
 
     // (6) No Exa key, primary = custom -> fixed error (custom connections have no native search).
@@ -177,7 +179,7 @@ class AgentToolsSearchTest {
         coEvery { llmConnections.primary() } returns conn
         val out = JSONObject(tools().execute(AgentToolCall("1", "web_search", """{"query":"x"}""")))
         assertEquals("поиск недоступен", out.getString("error"))
-        coVerify(exactly = 0) { openRouterClient.chatRaw(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { openRouterClient.chatRaw(any(), any(), any(), any(), any(), any()) }
     }
 
     // (6) No Exa key, primary not configured -> fixed error.

@@ -33,7 +33,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -41,7 +40,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -99,19 +97,9 @@ import com.bydmate.app.data.tpms.tyreHex
 import com.bydmate.app.helper.dtc.TpmsStatus
 import com.bydmate.app.helper.dtc.TpmsVerdict
 import com.bydmate.app.helper.dtc.TpmsWire
-import com.bydmate.app.ui.theme.AccentBlue
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.CardSurface
-import com.bydmate.app.ui.theme.CardSurfaceElevated
-import com.bydmate.app.ui.theme.NavyDark
-import com.bydmate.app.ui.theme.NavyMid
+import com.bydmate.app.ui.components.BydCloseButton
+import com.bydmate.app.ui.theme.BydTheme
 import com.bydmate.app.ui.theme.ScaledDialogContent
-import com.bydmate.app.ui.theme.SocRed
-import com.bydmate.app.ui.theme.SocYellow
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
 import kotlin.math.roundToInt
 
 /** The window's screens, as the states of mock `2026-11-20-tyre-ids-firmware-ui.html`. */
@@ -193,10 +181,11 @@ internal fun TyreIdsDialog(state: TechPanelUiState, actions: TyreIdsActions, onD
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         ScaledDialogContent {
+            val colors = BydTheme.colors
             Card(
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = CardSurface),
-                border = BorderStroke(1.dp, CardBorder),
+                colors = CardDefaults.cardColors(containerColor = colors.cardSurface),
+                border = BorderStroke(1.dp, colors.cardBorder),
                 modifier = Modifier
                     .systemBarsPadding()
                     .imePadding()
@@ -204,7 +193,7 @@ internal fun TyreIdsDialog(state: TechPanelUiState, actions: TyreIdsActions, onD
                     .fillMaxWidth()
                     .padding(24.dp),
             ) {
-                Column(modifier = Modifier.padding(start = 22.dp, end = 12.dp, top = 8.dp, bottom = 16.dp)) {
+                Column(modifier = Modifier.padding(start = 16.dp, end = 22.dp, top = 8.dp, bottom = 16.dp)) {
                     TitleRow(
                         title = titleText(step, draft, result, tpms.lastWriteComplete, context),
                         sub = when {
@@ -272,12 +261,11 @@ internal fun TyreIdsDialog(state: TechPanelUiState, actions: TyreIdsActions, onD
 
 @Composable
 private fun TitleRow(title: String, sub: String, onDismiss: () -> Unit) {
+    val colors = BydTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
-        Text(title, color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text(sub, color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(start = 14.dp).weight(1f))
-        IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.trip_detail_close), tint = TextSecondary)
-        }
+        BydCloseButton(onClick = onDismiss)
+        Text(title, color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
+        Text(sub, color = colors.textMuted, fontSize = 12.sp, modifier = Modifier.padding(start = 14.dp).weight(1f))
     }
 }
 
@@ -316,6 +304,7 @@ private fun LeftSide(
     onSwap: (Int, Int) -> Unit,
     onHold: (Int) -> Unit,
 ) {
+    val colors = BydTheme.colors
     val header = when {
         step == TyreStep.VIEW || draft == null -> R.string.tyre_hd_now
         step == TyreStep.RESULT && result != null -> R.string.tyre_hd_after
@@ -336,7 +325,7 @@ private fun LeftSide(
             HintBanner(stringResource(R.string.tyre_hint_hold))
         step == TyreStep.PLAN -> HintBanner(stringResource(R.string.tyre_hint_drag))
         step == TyreStep.RESULT && result != null ->
-            Text(stringResource(R.string.tyre_after_hint), color = TextMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+            Text(stringResource(R.string.tyre_after_hint), color = colors.textMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
         else -> Unit
     }
 }
@@ -344,6 +333,7 @@ private fun LeftSide(
 /** «Сейчас в машине»: live pressure and temperature, the ID and the sensor state from the last read. */
 @Composable
 private fun ViewCar(ctx: TyreCtx, onHold: (Int) -> Unit) {
+    val colors = BydTheme.colors
     val s = ctx.state
     val pressures = listOf(s.tirePressFL, s.tirePressFR, s.tirePressRL, s.tirePressRR)
     val temps = listOf(s.tyreTempFL, s.tyreTempFR, s.tyreTempRL, s.tyreTempRR)
@@ -356,13 +346,13 @@ private fun ViewCar(ctx: TyreCtx, onHold: (Int) -> Unit) {
         val w = wheels[i]
         val warn = deviates[i] || w.heard == false || w.battery == TyreBattery.LOW
         val bar = when {
-            w.battery == TyreBattery.NOT_REGISTERED -> TextMuted
-            warn -> SocYellow
-            else -> AccentGreen
+            w.battery == TyreBattery.NOT_REGISTERED -> colors.textMuted
+            warn -> colors.socYellow
+            else -> colors.accentGreen
         }
         WheelTile(
             bar = bar,
-            outline = if (pressed == i) AccentBlue else null,
+            outline = if (pressed == i) colors.accentBlue else null,
             modifier = if (!canHold) Modifier else Modifier.pointerInput(i) {
                 // Hold 0,6 s: a plain tap does nothing, so the write screen never opens by accident.
                 awaitEachGesture {
@@ -383,12 +373,12 @@ private fun ViewCar(ctx: TyreCtx, onHold: (Int) -> Unit) {
         ) {
             Text(
                 formatTyrePressure(pressures[i], s.pressureUnit),
-                color = TextPrimary, fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary, fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold,
                 fontFamily = FontFamily.Monospace, maxLines = 1,
             )
             Text(
                 temps[i]?.let { stringResource(R.string.tech_value_deg, it) } ?: DASH,
-                color = TextSecondary, fontSize = 14.sp, lineHeight = 17.sp, fontFamily = FontFamily.Monospace, maxLines = 1,
+                color = colors.textSecondary, fontSize = 14.sp, lineHeight = 17.sp, fontFamily = FontFamily.Monospace, maxLines = 1,
             )
             IdText(w.id?.let(::tyreHex) ?: DASH)
             SensorState(w)
@@ -400,6 +390,7 @@ private fun ViewCar(ctx: TyreCtx, onHold: (Int) -> Unit) {
 @Composable
 private fun PlanCar(ctx: TyreCtx, draft: TyreDraft, draggable: Boolean, single: Boolean, onSwap: (Int, Int) -> Unit) {
     val context = LocalContext.current
+    val colors = BydTheme.colors
     val from = ctx.current
     val shown = draft.target.mapIndexed { i, t -> TyrePlans.normalize(t) ?: from[i]?.let(::tyreHex) }
     val changed = shown.mapIndexed { i, id -> id != null && id != from[i]?.let(::tyreHex) }
@@ -417,10 +408,10 @@ private fun PlanCar(ctx: TyreCtx, draft: TyreDraft, draggable: Boolean, single: 
         }
         val blue = status == R.string.tyre_status_will_write
         WheelTile(
-            bar = if (blue) AccentBlue else AccentGreen,
+            bar = if (blue) colors.accentBlue else colors.accentGreen,
             outline = when {
-                over == i -> AccentGreen
-                blue -> AccentBlue
+                over == i -> colors.accentGreen
+                blue -> colors.accentBlue
                 else -> null
             },
             modifier = Modifier
@@ -464,9 +455,9 @@ private fun PlanCar(ctx: TyreCtx, draft: TyreDraft, draggable: Boolean, single: 
                     },
                 ),
         ) {
-            Text(wheelName(context, i), color = TextSecondary, fontSize = 14.sp, lineHeight = 17.sp, maxLines = 1)
+            Text(wheelName(context, i), color = colors.textSecondary, fontSize = 14.sp, lineHeight = 17.sp, maxLines = 1)
             IdText(shown[i] ?: DASH)
-            Text(stringResource(status), color = if (blue) AccentBlue else TextMuted, fontSize = 12.sp, lineHeight = 15.sp)
+            Text(stringResource(status), color = if (blue) colors.accentBlue else colors.textMuted, fontSize = 12.sp, lineHeight = 15.sp)
         }
     }
 }
@@ -475,18 +466,19 @@ private fun PlanCar(ctx: TyreCtx, draft: TyreDraft, draggable: Boolean, single: 
 @Composable
 private fun ResultCar(result: TpmsStatus) {
     val context = LocalContext.current
+    val colors = BydTheme.colors
     TyreCar(List(TpmsWire.DIDS.size) { WheelTint.NORMAL }) { i ->
         val did = TpmsWire.DIDS[i]
         val slot = slotOf(result, did)
         val after = TpmsWire.parseSlot(did, slot?.afterUds)
         val text = resultStatusRes(slot?.verdict, after?.heard)
         val color = when (text) {
-            R.string.tyre_status_not_changed, R.string.tyre_status_in_block -> TextMuted
-            R.string.tyre_status_written -> AccentGreen
-            else -> SocYellow
+            R.string.tyre_status_not_changed, R.string.tyre_status_in_block -> colors.textMuted
+            R.string.tyre_status_written -> colors.accentGreen
+            else -> colors.socYellow
         }
-        WheelTile(bar = if (color == TextMuted) AccentGreen else color, outline = null) {
-            Text(wheelName(context, i), color = TextSecondary, fontSize = 14.sp, lineHeight = 17.sp, maxLines = 1)
+        WheelTile(bar = if (color == colors.textMuted) colors.accentGreen else color, outline = null) {
+            Text(wheelName(context, i), color = colors.textSecondary, fontSize = 14.sp, lineHeight = 17.sp, maxLines = 1)
             IdText(after?.id?.let(::tyreHex) ?: DASH)
             Text(stringResource(text), color = color, fontSize = 12.sp, lineHeight = 15.sp)
         }
@@ -545,13 +537,14 @@ private fun TyreCar(tints: List<WheelTint>, tile: @Composable (Int) -> Unit) {
 
 @Composable
 private fun WheelTile(bar: Color, outline: Color?, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val colors = BydTheme.colors
     val shape = RoundedCornerShape(10.dp)
     Row(
         modifier = modifier
             .widthIn(min = TILE_MIN_WIDTH)
             .height(IntrinsicSize.Min)
             .clip(shape)
-            .background(CardSurfaceElevated)
+            .background(colors.cardSurfaceElevated)
             .then(if (outline != null) Modifier.border(2.dp, outline, shape) else Modifier),
     ) {
         Box(modifier = Modifier.width(5.dp).fillMaxHeight().background(bar))
@@ -562,7 +555,7 @@ private fun WheelTile(bar: Color, outline: Color?, modifier: Modifier = Modifier
 @Composable
 private fun IdText(id: String) {
     Text(
-        id, color = TextPrimary, fontSize = 15.sp, lineHeight = 19.sp, fontFamily = FontFamily.Monospace,
+        id, color = BydTheme.colors.textPrimary, fontSize = 15.sp, lineHeight = 19.sp, fontFamily = FontFamily.Monospace,
         letterSpacing = 0.5.sp, maxLines = 1, modifier = Modifier.padding(top = 3.dp),
     )
 }
@@ -570,15 +563,16 @@ private fun IdText(id: String) {
 /** «нет сигнала» when the block does not hear the sensor, else the battery: green OK, yellow when low. */
 @Composable
 private fun SensorState(w: TyreWheelStatus) {
+    val colors = BydTheme.colors
     when {
         w.id == null -> Unit
         w.battery == TyreBattery.NOT_REGISTERED ->
-            Text(stringResource(R.string.tyre_not_registered), color = TextMuted, fontSize = 12.sp, lineHeight = 15.sp)
-        w.heard == false -> Text(stringResource(R.string.tyre_no_signal), color = SocYellow, fontSize = 12.sp, lineHeight = 15.sp)
+            Text(stringResource(R.string.tyre_not_registered), color = colors.textMuted, fontSize = 12.sp, lineHeight = 15.sp)
+        w.heard == false -> Text(stringResource(R.string.tyre_no_signal), color = colors.socYellow, fontSize = 12.sp, lineHeight = 15.sp)
         w.battery == TyreBattery.UNKNOWN -> Unit
         else -> {
             val low = w.battery == TyreBattery.LOW
-            val color = if (low) SocYellow else AccentGreen
+            val color = if (low) colors.socYellow else colors.accentGreen
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 1.dp)) {
                 BatteryIcon(color)
                 Text(
@@ -606,18 +600,19 @@ private fun BatteryIcon(color: Color) {
 
 @Composable
 private fun HintBanner(text: String) {
+    val colors = BydTheme.colors
     val shape = RoundedCornerShape(10.dp)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .padding(top = 6.dp)
             .fillMaxWidth()
-            .background(AccentBlue.copy(alpha = HINT_ALPHA), shape)
-            .border(1.dp, AccentBlue, shape)
+            .background(colors.accentBlue.copy(alpha = HINT_ALPHA), shape)
+            .border(1.dp, colors.accentBlue, shape)
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
-        Icon(Icons.Outlined.TouchApp, contentDescription = null, tint = AccentBlue, modifier = Modifier.size(24.dp))
-        Text(text, color = AccentBlue, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp))
+        Icon(Icons.Outlined.TouchApp, contentDescription = null, tint = colors.accentBlue, modifier = Modifier.size(24.dp))
+        Text(text, color = colors.accentBlue, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp))
     }
 }
 
@@ -646,6 +641,7 @@ private fun ColumnScope.RightSide(
         SetsView(ctx, cb)
         return
     }
+    val colors = BydTheme.colors
     val plan = ctx.plan(draft)
     val back = if (draft.undo) TyreStep.RESULT else if (draft.wheel != null) TyreStep.ONE else TyreStep.PLAN
     when (step) {
@@ -655,9 +651,9 @@ private fun ColumnScope.RightSide(
                 DiffBox(ctx.current, draft.target, sameText = R.string.tyre_diff_in_block)
                 Text(
                     stringResource(R.string.tyre_plan_count, (plan as? TyrePlan.Ok)?.entries?.size ?: 0),
-                    color = TextMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp),
+                    color = colors.textMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp),
                 )
-                Text(stringResource(R.string.tyre_plan_note), color = TextMuted, fontSize = 13.sp)
+                Text(stringResource(R.string.tyre_plan_note), color = colors.textMuted, fontSize = 13.sp)
                 PlanProblem(plan)
                 BlockLine(ctx)
             }
@@ -673,9 +669,9 @@ private fun ColumnScope.RightSide(
         TyreStep.CONFIRM1 -> {
             Scroll {
                 TyreHeader(stringResource(R.string.tyre_hd_experimental))
-                Column(modifier = Modifier.fillMaxWidth().tyreBox(SocYellow)) {
-                    Text(stringResource(R.string.tyre_exp_text), color = TextPrimary, fontSize = 15.sp, lineHeight = 22.sp)
-                    Text(stringResource(R.string.tyre_exp_log), color = TextMuted, fontSize = 15.sp, lineHeight = 22.sp)
+                Column(modifier = Modifier.fillMaxWidth().tyreBox(colors.navyMid, colors.socYellow)) {
+                    Text(stringResource(R.string.tyre_exp_text), color = colors.textPrimary, fontSize = 15.sp, lineHeight = 22.sp)
+                    Text(stringResource(R.string.tyre_exp_log), color = colors.textMuted, fontSize = 15.sp, lineHeight = 22.sp)
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -689,10 +685,14 @@ private fun ColumnScope.RightSide(
                     Checkbox(
                         checked = agreed,
                         onCheckedChange = null,
-                        colors = CheckboxDefaults.colors(checkedColor = AccentGreen, uncheckedColor = TextMuted, checkmarkColor = NavyDark),
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = colors.accentGreen,
+                            uncheckedColor = colors.textMuted,
+                            checkmarkColor = colors.onAccent,
+                        ),
                     )
                     Text(
-                        stringResource(R.string.tyre_exp_agree), color = TextPrimary, fontSize = 15.sp, lineHeight = 21.sp,
+                        stringResource(R.string.tyre_exp_agree), color = colors.textPrimary, fontSize = 15.sp, lineHeight = 21.sp,
                         modifier = Modifier.padding(start = 12.dp),
                     )
                 }
@@ -728,6 +728,7 @@ private fun ColumnScope.RightSide(
 /** «Комплекты»: the table, «Взять с машины», «Сохранить», then «Прописать» or the reason it is off. */
 @Composable
 private fun ColumnScope.SetsView(ctx: TyreCtx, cb: RightCallbacks) {
+    val colors = BydTheme.colors
     val sets = ctx.state.tpms.sets
     var winter by remember(sets.winter) { mutableStateOf(sets.winter.ids.map { it.orEmpty() }) }
     var summer by remember(sets.summer) { mutableStateOf(sets.summer.ids.map { it.orEmpty() }) }
@@ -739,13 +740,13 @@ private fun ColumnScope.SetsView(ctx: TyreCtx, cb: RightCallbacks) {
     Scroll {
         TyreHeader(stringResource(R.string.tyre_hd_sets))
         Row(modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
-            Text(stringResource(R.string.tyre_col_place).uppercase(), color = TextMuted, fontSize = 12.sp, modifier = Modifier.width(PLACE_WIDTH))
-            Text(stringResource(R.string.tyre_col_winter).uppercase(), color = TextMuted, fontSize = 12.sp, modifier = Modifier.weight(1f))
-            Text(stringResource(R.string.tyre_col_summer).uppercase(), color = TextMuted, fontSize = 12.sp, modifier = Modifier.weight(1f).padding(start = 10.dp))
+            Text(stringResource(R.string.tyre_col_place).uppercase(), color = colors.textMuted, fontSize = 12.sp, modifier = Modifier.widthIn(min = PLACE_WIDTH))
+            Text(stringResource(R.string.tyre_col_winter).uppercase(), color = colors.textMuted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.tyre_col_summer).uppercase(), color = colors.textMuted, fontSize = 12.sp, modifier = Modifier.weight(1f).padding(start = 10.dp))
         }
         for (i in TpmsWire.DIDS.indices) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp)) {
-                Text(placeShort(i), color = TextSecondary, fontSize = 15.sp, modifier = Modifier.width(PLACE_WIDTH))
+                Text(placeShort(i), color = colors.textSecondary, fontSize = 15.sp, modifier = Modifier.widthIn(min = PLACE_WIDTH))
                 IdField(winter[i], bad.getValue(TyreSetName.WINTER)[i], Modifier.weight(1f)) { v ->
                     winter = winter.toMutableList().also { it[i] = v }
                 }
@@ -754,7 +755,7 @@ private fun ColumnScope.SetsView(ctx: TyreCtx, cb: RightCallbacks) {
                 }
             }
         }
-        if (anyBad) Text(stringResource(R.string.tyre_bad_id), color = SocRed, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+        if (anyBad) Text(stringResource(R.string.tyre_bad_id), color = colors.socRed, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) {
             for (name in TyreSetName.entries) {
                 TyreButton(
@@ -777,7 +778,7 @@ private fun ColumnScope.SetsView(ctx: TyreCtx, cb: RightCallbacks) {
             )
         }
         ctx.state.tpms.error?.let { tpmsErrorString(it, ctx.state.tpms.securityWaitMin) }?.let {
-            Text(it, color = SocYellow, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+            Text(it, color = colors.socYellow, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
         }
     }
     val block = ctx.block
@@ -796,13 +797,13 @@ private fun ColumnScope.SetsView(ctx: TyreCtx, cb: RightCallbacks) {
                 }
             },
         )
-        TyreWriteBlock.NOT_L3 -> Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp).tyreBox(SocYellow)) {
-            Text(stringResource(R.string.tyre_not_l3_title), color = SocYellow, fontSize = 15.sp, lineHeight = 21.sp)
-            Text(stringResource(R.string.tyre_not_l3_text), color = TextMuted, fontSize = 14.sp, lineHeight = 20.sp)
+        TyreWriteBlock.NOT_L3 -> Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp).tyreBox(colors.navyMid, colors.socYellow)) {
+            Text(stringResource(R.string.tyre_not_l3_title), color = colors.socYellow, fontSize = 15.sp, lineHeight = 21.sp)
+            Text(stringResource(R.string.tyre_not_l3_text), color = colors.textMuted, fontSize = 14.sp, lineHeight = 20.sp)
             ProbeAccess(ctx)
         }
         else -> Text(
-            stringResource(blockText(block)), color = TextMuted, fontSize = 14.sp, lineHeight = 20.sp,
+            stringResource(blockText(block)), color = colors.textMuted, fontSize = 14.sp, lineHeight = 20.sp,
             modifier = Modifier.padding(top = 8.dp),
         )
     }
@@ -814,6 +815,7 @@ private fun ColumnScope.SetsView(ctx: TyreCtx, cb: RightCallbacks) {
  */
 @Composable
 private fun ProbeAccess(ctx: TyreCtx) {
+    val colors = BydTheme.colors
     val s = ctx.state
     val tpms = s.tpms
     val probing = tpms.phase == TpmsPhase.PROBING
@@ -825,7 +827,7 @@ private fun ProbeAccess(ctx: TyreCtx) {
         else -> R.string.tyre_probe_hint
     }
     Text(
-        stringResource(text), color = if (tpms.probe == null || probing) TextMuted else TextSecondary,
+        stringResource(text), color = if (tpms.probe == null || probing) colors.textMuted else colors.textSecondary,
         fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 8.dp),
     )
     Buttons(
@@ -840,14 +842,15 @@ private fun ProbeAccess(ctx: TyreCtx) {
 @Composable
 private fun ColumnScope.OneWheel(ctx: TyreCtx, draft: TyreDraft, plan: TyrePlan, cb: RightCallbacks) {
     val context = LocalContext.current
+    val colors = BydTheme.colors
     val wheel = draft.wheel ?: 0
     val input = draft.target[wheel].orEmpty()
     val problem = if (TyrePlans.normalize(input) == null) null else planErrorText(plan)
     Scroll {
         TyreHeader(wheelName(context, wheel).uppercase())
-        Row(modifier = Modifier.fillMaxWidth().tyreBox(CardBorder)) {
-            Text(stringResource(R.string.tyre_now_in_block), color = TextSecondary, fontSize = 15.sp, modifier = Modifier.weight(1f))
-            Text(ctx.current[wheel]?.let(::tyreHex) ?: DASH, color = TextMuted, fontSize = 16.sp, fontFamily = FontFamily.Monospace)
+        Row(modifier = Modifier.fillMaxWidth().tyreBox(colors.navyMid, colors.cardBorder)) {
+            Text(stringResource(R.string.tyre_now_in_block), color = colors.textSecondary, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Text(ctx.current[wheel]?.let(::tyreHex) ?: DASH, color = colors.textMuted, fontSize = 16.sp, fontFamily = FontFamily.Monospace)
         }
         TyreHeader(stringResource(R.string.tyre_hd_new_id), Modifier.padding(top = 14.dp))
         IdField(input, problem != null && problem != R.string.tyre_plan_nothing, Modifier.fillMaxWidth()) { v ->
@@ -855,7 +858,7 @@ private fun ColumnScope.OneWheel(ctx: TyreCtx, draft: TyreDraft, plan: TyrePlan,
         }
         Text(
             stringResource(problem ?: R.string.tyre_id_help),
-            color = if (problem != null) SocRed else TextMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp),
+            color = if (problem != null) colors.socRed else colors.textMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp),
         )
         BlockLine(ctx)
     }
@@ -871,36 +874,37 @@ private fun ColumnScope.OneWheel(ctx: TyreCtx, draft: TyreDraft, plan: TyrePlan,
 /** The write running, then its read-back verdict and «Вернуть как было». */
 @Composable
 private fun ColumnScope.ResultSide(ctx: TyreCtx, result: TpmsStatus?, writing: Boolean, cb: RightCallbacks) {
+    val colors = BydTheme.colors
     val tpms = ctx.state.tpms
     val errorText = tpms.error?.let { tpmsErrorString(it, tpms.securityWaitMin) }
     Scroll {
         when {
             writing -> {
                 TyreHeader(stringResource(R.string.tyre_hd_writing))
-                Text(stringResource(R.string.tyre_writing), color = TextPrimary, fontSize = 15.sp)
-                LinearProgressIndicator(color = AccentGreen, trackColor = CardBorder, modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp))
+                Text(stringResource(R.string.tyre_writing), color = colors.textPrimary, fontSize = 15.sp)
+                LinearProgressIndicator(color = colors.accentGreen, trackColor = colors.cardBorder, modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp))
             }
             result == null -> {
                 // The start was refused before anything went to the car.
                 TyreHeader(stringResource(R.string.tyre_hd_not_done))
-                Text(errorText ?: stringResource(R.string.tyre_err_failed), color = SocYellow, fontSize = 15.sp)
+                Text(errorText ?: stringResource(R.string.tyre_err_failed), color = colors.socYellow, fontSize = 15.sp)
             }
             tpms.lastWriteComplete -> {
                 TyreHeader(stringResource(R.string.tyre_hd_done))
-                Column(modifier = Modifier.fillMaxWidth().tyreBox(CardBorder)) {
-                    Text(stringResource(R.string.tyre_done_ok), color = AccentGreen, fontSize = 15.sp, lineHeight = 22.sp)
+                Column(modifier = Modifier.fillMaxWidth().tyreBox(colors.navyMid, colors.cardBorder)) {
+                    Text(stringResource(R.string.tyre_done_ok), color = colors.accentGreen, fontSize = 15.sp, lineHeight = 22.sp)
                 }
             }
             else -> {
                 // Every ID read back as confirmed, but the job stopped before its end: the stop reason, not «Готово».
                 val reached = tpms.lastWriteTargetReached
                 TyreHeader(stringResource(if (reached) R.string.tyre_title_not_done else R.string.tyre_hd_not_done))
-                Column(modifier = Modifier.fillMaxWidth().tyreBox(SocYellow)) {
+                Column(modifier = Modifier.fillMaxWidth().tyreBox(colors.navyMid, colors.socYellow)) {
                     Text(
                         stringResource(if (reached) R.string.tyre_done_stopped else R.string.tyre_done_partial),
-                        color = SocYellow, fontSize = 15.sp, lineHeight = 22.sp,
+                        color = colors.socYellow, fontSize = 15.sp, lineHeight = 22.sp,
                     )
-                    errorText?.let { Text(it, color = TextMuted, fontSize = 14.sp, lineHeight = 20.sp) }
+                    errorText?.let { Text(it, color = colors.textMuted, fontSize = 14.sp, lineHeight = 20.sp) }
                 }
             }
         }
@@ -920,23 +924,24 @@ private fun ColumnScope.ResultSide(ctx: TyreCtx, result: TpmsStatus?, writing: B
 @Composable
 private fun DiffBox(from: List<Int?>, target: List<String?>, sameText: Int) {
     val context = LocalContext.current
-    Column(modifier = Modifier.fillMaxWidth().tyreBox(CardBorder)) {
+    val colors = BydTheme.colors
+    Column(modifier = Modifier.fillMaxWidth().tyreBox(colors.navyMid, colors.cardBorder)) {
         for (i in TpmsWire.DIDS.indices) {
             val old = from[i]?.let(::tyreHex)
             val new = TyrePlans.normalize(target[i]) ?: old
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
-                Text(wheelName(context, i), color = TextSecondary, fontSize = 15.sp, modifier = Modifier.weight(DIFF_NAME_WEIGHT))
+                Text(wheelName(context, i), color = colors.textSecondary, fontSize = 15.sp, modifier = Modifier.weight(DIFF_NAME_WEIGHT))
                 Row(modifier = Modifier.weight(1f - DIFF_NAME_WEIGHT)) {
                     if (new == old) {
                         val same = stringResource(sameText)
                         Text(
                             if (sameText == R.string.tyre_diff_in_block) "${old ?: DASH} $same" else same,
-                            color = TextMuted, fontSize = 16.sp, fontFamily = FontFamily.Monospace,
+                            color = colors.textMuted, fontSize = 16.sp, fontFamily = FontFamily.Monospace,
                         )
                     } else {
-                        Text(old ?: DASH, color = TextMuted, fontSize = 16.sp, fontFamily = FontFamily.Monospace)
-                        Text(" → ", color = TextMuted, fontSize = 16.sp, fontFamily = FontFamily.Monospace)
-                        Text(new ?: DASH, color = AccentBlue, fontSize = 16.sp, fontFamily = FontFamily.Monospace)
+                        Text(old ?: DASH, color = colors.textMuted, fontSize = 16.sp, fontFamily = FontFamily.Monospace)
+                        Text(" → ", color = colors.textMuted, fontSize = 16.sp, fontFamily = FontFamily.Monospace)
+                        Text(new ?: DASH, color = colors.accentBlue, fontSize = 16.sp, fontFamily = FontFamily.Monospace)
                     }
                 }
             }
@@ -947,7 +952,7 @@ private fun DiffBox(from: List<Int?>, target: List<String?>, sameText: Int) {
 @Composable
 private fun PlanProblem(plan: TyrePlan) {
     planErrorText(plan)?.let {
-        Text(stringResource(it), color = SocYellow, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+        Text(stringResource(it), color = BydTheme.colors.socYellow, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
     }
 }
 
@@ -957,19 +962,20 @@ private fun BlockLine(ctx: TyreCtx) {
     val block = ctx.block ?: return
     Text(
         stringResource(if (block == TyreWriteBlock.NOT_L3) R.string.tyre_not_l3_title else blockText(block)),
-        color = SocYellow, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp),
+        color = BydTheme.colors.socYellow, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp),
     )
 }
 
 @Composable
 private fun IdField(value: String, bad: Boolean, modifier: Modifier, onChange: (String) -> Unit) {
+    val colors = BydTheme.colors
     val shape = RoundedCornerShape(10.dp)
     BasicTextField(
         value = value,
         onValueChange = { onChange(it.uppercase().take(ID_INPUT_MAX)) },
         singleLine = true,
-        textStyle = TextStyle(color = TextPrimary, fontSize = 17.sp, fontFamily = FontFamily.Monospace, letterSpacing = 0.5.sp),
-        cursorBrush = SolidColor(AccentGreen),
+        textStyle = TextStyle(color = colors.textPrimary, fontSize = 17.sp, fontFamily = FontFamily.Monospace, letterSpacing = 0.5.sp),
+        cursorBrush = SolidColor(colors.accentGreen),
         keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.Characters,
             keyboardType = KeyboardType.Ascii,
@@ -982,8 +988,8 @@ private fun IdField(value: String, bad: Boolean, modifier: Modifier, onChange: (
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
-                    .background(NavyMid, shape)
-                    .border(1.dp, if (bad) SocRed else CardBorder, shape)
+                    .background(colors.navyMid, shape)
+                    .border(1.dp, if (bad) colors.socRed else colors.cardBorder, shape)
                     .padding(horizontal = 12.dp),
             ) { inner() }
         },
@@ -993,7 +999,7 @@ private fun IdField(value: String, bad: Boolean, modifier: Modifier, onChange: (
 @Composable
 private fun TyreHeader(text: String, modifier: Modifier = Modifier) {
     Text(
-        text.uppercase(), color = TextMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
+        text.uppercase(), color = BydTheme.colors.textMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
         modifier = modifier.padding(vertical = 6.dp),
     )
 }
@@ -1025,10 +1031,11 @@ private fun Buttons(buttons: List<TyreButtonSpec>) {
 /** Outlined, at least 52 dp high, up to two lines so no caption is cut at font 1,3. */
 @Composable
 private fun TyreButton(spec: TyreButtonSpec, modifier: Modifier) {
+    val colors = BydTheme.colors
     val color = when (spec.kind) {
-        TyreButtonKind.PRIMARY -> AccentGreen
-        TyreButtonKind.WARN -> SocYellow
-        TyreButtonKind.NEUTRAL -> TextPrimary
+        TyreButtonKind.PRIMARY -> colors.accentGreen
+        TyreButtonKind.WARN -> colors.socYellow
+        TyreButtonKind.NEUTRAL -> colors.textPrimary
     }
     OutlinedButton(
         onClick = spec.onClick,
@@ -1036,12 +1043,12 @@ private fun TyreButton(spec: TyreButtonSpec, modifier: Modifier) {
         shape = RoundedCornerShape(12.dp),
         border = BorderStroke(
             1.dp,
-            if (spec.kind == TyreButtonKind.NEUTRAL) CardBorder else color.copy(alpha = if (spec.enabled) 1f else DISABLED_ALPHA),
+            if (spec.kind == TyreButtonKind.NEUTRAL) colors.cardBorder else color.copy(alpha = if (spec.enabled) 1f else DISABLED_ALPHA),
         ),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = CardSurfaceElevated,
+            containerColor = colors.cardSurfaceElevated,
             contentColor = color,
-            disabledContainerColor = CardSurfaceElevated,
+            disabledContainerColor = colors.cardSurfaceElevated,
             disabledContentColor = color.copy(alpha = DISABLED_ALPHA),
         ),
         modifier = modifier.heightIn(min = 52.dp),
@@ -1050,9 +1057,9 @@ private fun TyreButton(spec: TyreButtonSpec, modifier: Modifier) {
     }
 }
 
-private fun Modifier.tyreBox(border: Color): Modifier {
+private fun Modifier.tyreBox(background: Color, border: Color): Modifier {
     val shape = RoundedCornerShape(12.dp)
-    return background(NavyMid, shape).border(1.dp, border, shape).padding(horizontal = 16.dp, vertical = 12.dp)
+    return background(background, shape).border(1.dp, border, shape).padding(horizontal = 16.dp, vertical = 12.dp)
 }
 
 // ---- texts and small helpers ----

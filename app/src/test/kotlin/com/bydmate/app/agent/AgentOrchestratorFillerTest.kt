@@ -164,19 +164,21 @@ class AgentOrchestratorFillerTest {
         }
     }
 
-    @Test fun `filler is not spoken when identity language is not Russian`() = runTest {
+    @Test fun `filler is spoken in German when identity language is DE`() = runTest {
         coEvery { tools.execute(any()) } returns """{"results":[]}"""
         val backend = FakeBackend(replies = ArrayDeque(listOf(toolCall("web_search"), answer("Gefunden."))))
         val lines = mutableListOf<String>()
-        var fillerCalled = false
+        val fillers = mutableListOf<String>()
         val orch = orchestrator(
             backend,
             lines,
             identity = { AgentIdentity("", AgentPersona.NAVIGATOR, language = VoiceLanguage.DE) },
         )
-        val result = orch.ask("was ist auf der Straße", onFiller = { fillerCalled = true }, onSentence = {})
+        val result = orch.ask("was ist auf der Straße", onFiller = { fillers += it }, onSentence = {})
         assertTrue(result is AgentResult.Answer)
-        assertFalse(fillerCalled)
-        assertFalse(lines.any { it.startsWith("filler:") })
+        assertEquals(1, fillers.size)
+        assertTrue(fillers[0].isNotBlank())
+        assertFalse("German filler must not contain Cyrillic: ${fillers[0]}", fillers[0].any { it in '\u0400'..'\u04FF' })
+        assertTrue("$lines", lines.any { it == "filler: \"${fillers[0]}\" tool=web_search" })
     }
 }

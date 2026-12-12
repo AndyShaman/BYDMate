@@ -56,6 +56,17 @@ class WithAppLocaleTest {
         assertEquals("ошибка чтения: $detail", result)
     }
 
+    @Test
+    fun `trip row date pattern follows the app language`() {
+        // #513: Chinese reads month-day, every other app language keeps day-month.
+        LocalePreferences(ctx).setLanguage("en")
+        assertEquals("dd.MM", ctx.appLocalizedContext().getString(R.string.trip_row_date_pattern))
+        LocalePreferences(ctx).setLanguage("ru")
+        assertEquals("dd.MM", ctx.appLocalizedContext().getString(R.string.trip_row_date_pattern))
+        LocalePreferences(ctx).setLanguage("zh")
+        assertEquals("MM.dd", ctx.appLocalizedContext().getString(R.string.trip_row_date_pattern))
+    }
+
     // ---------------------------------------------------------------------------
     // Anti-vacuity: WITHOUT the wrapper, system locale (English) is used
     // ---------------------------------------------------------------------------

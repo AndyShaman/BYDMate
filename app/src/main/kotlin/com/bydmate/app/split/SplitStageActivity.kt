@@ -11,11 +11,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.sp
-import com.bydmate.app.ui.theme.NavyDark
-import com.bydmate.app.ui.theme.TextMuted
+import com.bydmate.app.ui.theme.BYDMateTheme
+import com.bydmate.app.ui.theme.BydTheme
+import com.bydmate.app.ui.theme.ThemeModeController
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
@@ -77,17 +80,21 @@ class SplitStageActivity : ComponentActivity() {
         myGeneration = generation
 
         setContent {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(NavyDark),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "BYDMate",
-                    color = TextMuted.copy(alpha = 0.25f),
-                    fontSize = 13.sp,
-                )
+            val isDark by ThemeModeController.isDark.collectAsState()
+            BYDMateTheme(darkTheme = isDark) {
+                val colors = BydTheme.colors
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(colors.navyDark),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "BYDMate",
+                        color = colors.textMuted.copy(alpha = 0.25f),
+                        fontSize = 13.sp,
+                    )
+                }
             }
         }
     }

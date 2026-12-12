@@ -22,8 +22,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bydmate.app.R
-import com.bydmate.app.ui.theme.SocRed
-import com.bydmate.app.ui.theme.TextMuted
+import com.bydmate.app.ui.theme.BydTheme
 
 /**
  * Drop target for hiding the floating widget. Renders as a circular halo
@@ -31,6 +30,7 @@ import com.bydmate.app.ui.theme.TextMuted
  */
 @Composable
 fun TrashZoneView(active: Boolean) {
+    val colors = BydTheme.colors
     val haloAlpha by animateFloatAsState(targetValue = if (active) 0.35f else 0.18f, label = "halo-alpha")
     val innerSize by animateDpAsState(targetValue = if (active) 64.dp else 48.dp, label = "inner-size")
     val innerAlpha by animateFloatAsState(targetValue = if (active) 0.85f else 0.40f, label = "inner-alpha")
@@ -44,7 +44,7 @@ fun TrashZoneView(active: Boolean) {
                 .size(72.dp)
                 .background(
                     brush = Brush.radialGradient(
-                        colors = listOf(SocRed.copy(alpha = haloAlpha), SocRed.copy(alpha = 0f)),
+                        colors = listOf(colors.socRed.copy(alpha = haloAlpha), colors.socRed.copy(alpha = 0f)),
                         radius = 96f,
                     ),
                     shape = CircleShape,
@@ -54,14 +54,14 @@ fun TrashZoneView(active: Boolean) {
             Box(
                 modifier = Modifier
                     .size(innerSize)
-                    .background(SocRed.copy(alpha = if (active) 0.7f else 0.0f), CircleShape)
-                    .border(1.5.dp, SocRed.copy(alpha = innerAlpha), CircleShape),
+                    .background(colors.socRed.copy(alpha = if (active) 0.7f else 0.0f), CircleShape)
+                    .border(1.5.dp, colors.socRed.copy(alpha = innerAlpha), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = "✕",
                     fontSize = 22.sp,
-                    color = SocRed.copy(alpha = if (active) 1f else 0.9f),
+                    color = if (active) colors.onDanger else colors.socRed.copy(alpha = 0.9f),
                     fontFamily = FontFamily.Monospace,
                 )
             }
@@ -71,7 +71,7 @@ fun TrashZoneView(active: Boolean) {
             text = if (active) stringResource(R.string.widget_trash_release)
                    else stringResource(R.string.widget_trash_hint),
             fontSize = 11.sp,
-            color = if (active) SocRed else TextMuted,
+            color = if (active) colors.socRed else colors.textMuted,
             fontFamily = FontFamily.Monospace,
         )
     }

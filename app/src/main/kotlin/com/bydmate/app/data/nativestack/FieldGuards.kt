@@ -11,10 +11,11 @@ package com.bydmate.app.data.nativestack
 object FieldGuards {
 
     /**
-     * Physical envelope of the INT_RAW tech-panel fids: the sentinel filter passes any plain
-     * number, so each reading is held to a range it can physically be in. -39 is the floor for
+     * Physical envelope of the decoded readings: the sentinel filter passes any plain number,
+     * so each reading is held to a range it can physically be in. -39 is the floor for
      * motor/inverter temps: -40 is what the firmware reports for a motor the car does not have
-     * (#186).
+     * (#186). Tyre pressures are capped at 600 kPa because the Tyre module can answer a word
+     * whose high byte was overwritten (1537 = 15.37 bar, #513); 0 stays valid for a flat tyre.
      */
     val RANGES: Map<String, IntRange> = mapOf(
         "insulationKohm" to 0..65000,
@@ -31,6 +32,10 @@ object FieldGuards {
         "tyreTempFR" to -50..150,
         "tyreTempRL" to -50..150,
         "tyreTempRR" to -50..150,
+        "tirePressFL" to 0..600,
+        "tirePressFR" to 0..600,
+        "tirePressRL" to 0..600,
+        "tirePressRR" to 0..600,
         "pedalAccel" to 0..100,
         "pedalBrake" to 0..100,
     )

@@ -189,9 +189,7 @@ data class SettingsUiState(
     val aliceSaveStatus: String? = null,
     val autoCheckUpdates: Boolean = true,
     val abrpTelemetryEnabled: Boolean = false,
-    val abrpApiKey: String = "",
     val abrpUserToken: String = "",
-    val abrpCarModel: String = "",
     val abrpSendLocation: Boolean = false,
     val abrpSaveStatus: String? = null,
     val webhookEnabled: Boolean = false,
@@ -288,12 +286,15 @@ data class SettingsUiState(
     // Agent identity: display/wake name + persona (spoken-reply style) + gender ("m"/"f") + voice language
     val agentName: String = "",
     val agentPersona: String = AgentPersona.NAVIGATOR.id,
+    val seasonalPersonasUnlocked: Boolean = false,
     val agentGender: String = "m",
     val voiceLanguage: String = VoiceLanguage.RU.code,
     /** #190: which map app the navigate action opens — "yandex" (default) or "dgis". */
     val routeNavigator: String = com.bydmate.app.data.automation.RouteNavigatorUris.YANDEX,
     /** Long-term facts the agent remembered about the driver (DriverMemory). */
     val agentMemoryFacts: List<String> = emptyList(),
+    val agentMemorySlots: Map<com.bydmate.app.agent.DriverMemory.Slot, String> = emptyMap(),
+    val agentMemoryEntries: List<com.bydmate.app.agent.DriverMemory.FactEntry> = emptyList(),
     // Multi-provider LLM connections (OpenRouter / Google / custom)
     val googleApiKey: String = "",
     val googleModel: String = "",
@@ -563,9 +564,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             val aliceEnabled = settingsRepository.getString(SettingsRepository.KEY_ALICE_ENABLED, "false") == "true"
 
             val abrpEnabled = settingsRepository.getString(SettingsRepository.KEY_ABRP_ENABLED, "false") == "true"
-            val abrpApiKey = settingsRepository.getString(SettingsRepository.KEY_ABRP_API_KEY, "")
             val abrpUserToken = settingsRepository.getString(SettingsRepository.KEY_ABRP_USER_TOKEN, "")
-            val abrpCarModel = settingsRepository.getString(SettingsRepository.KEY_ABRP_CAR_MODEL, "")
             val abrpSendLocation = settingsRepository.getString(SettingsRepository.KEY_ABRP_SEND_LOCATION, "false") == "true"
 
             val webhookEnabled = settingsRepository.getString(SettingsRepository.KEY_WEBHOOK_ENABLED, "false") == "true"
@@ -628,6 +627,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                 .getString("agent_name", "") ?: ""
             val agentPersona = appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
                 .getString("agent_persona", null) ?: AgentPersona.NAVIGATOR.id
+            val seasonalPersonasUnlocked = com.bydmate.app.voice.SeasonalPersonaUnlock.isUnlocked(appContext)
             val agentGender = appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
                 .getString("agent_gender", "m") ?: "m"
             val voiceLanguage = VoiceLanguage.fromCode(
@@ -659,9 +659,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                     aliceApiKey = aliceApiKey,
                     aliceEnabled = aliceEnabled,
                     abrpTelemetryEnabled = abrpEnabled,
-                    abrpApiKey = abrpApiKey,
                     abrpUserToken = abrpUserToken,
-                    abrpCarModel = abrpCarModel,
                     abrpSendLocation = abrpSendLocation,
                     webhookEnabled = webhookEnabled,
                     webhookUrl = webhookUrl,
@@ -682,10 +680,13 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                     agentEnabled = agentEnabled,
                     agentName = agentName,
                     agentPersona = agentPersona,
+                    seasonalPersonasUnlocked = seasonalPersonasUnlocked,
                     agentGender = agentGender,
                     voiceLanguage = voiceLanguage,
                     routeNavigator = routeNavigator,
                     agentMemoryFacts = driverMemory.facts(),
+                    agentMemorySlots = driverMemory.slots(),
+                    agentMemoryEntries = driverMemory.entries(),
                     loaded = true,
                 ).withConnections(connections)
             }
@@ -778,6 +779,24 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         viewModelScope.launch {
             val connections = readConnectionSettings()
             _uiState.update { it.withConnections(connections).copy(connTestResults = emptyMap()) }
+        }
+    }
+
+    /** Re-reads Telegram/ABRP/Webhook values written outside this ViewModel (e.g. via QR [com.bydmate.app.keypage.KeyIntake]). */
+    fun reloadIntegrationTokens() {
+        viewModelScope.launch {
+            val tgConfig = settingsRepository.getTgBackupConfig()
+            val tgBinding = if (tgConfig.configured) TgBackupBinding(tgConfig.botName, tgConfig.chatName) else null
+            val abrpToken = settingsRepository.getString(SettingsRepository.KEY_ABRP_USER_TOKEN, "")
+            val webhookUrl = settingsRepository.getString(SettingsRepository.KEY_WEBHOOK_URL, "")
+            _uiState.update {
+                it.copy(
+                    tgBackupToken = tgConfig.token,
+                    tgBackupBinding = tgBinding,
+                    abrpUserToken = abrpToken,
+                    webhookUrl = webhookUrl,
+                )
+            }
         }
     }
 
@@ -1282,9 +1301,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     fun saveAbrpSettings() {
         val state = _uiState.value
         viewModelScope.launch {
-            settingsRepository.setString(SettingsRepository.KEY_ABRP_API_KEY, state.abrpApiKey.trim())
             settingsRepository.setString(SettingsRepository.KEY_ABRP_USER_TOKEN, state.abrpUserToken.trim())
-            settingsRepository.setString(SettingsRepository.KEY_ABRP_CAR_MODEL, state.abrpCarModel.trim())
             val enabled = state.abrpTelemetryEnabled && state.abrpUserToken.isNotBlank()
             settingsRepository.setString(SettingsRepository.KEY_ABRP_ENABLED, enabled.toString())
             _uiState.update {
@@ -1724,6 +1741,14 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             .edit().putString("agent_persona", id).apply()
     }
 
+    /** Re-reads persona and seasonal unlock state when returning to Assistant settings after Year-in-Review. */
+    fun refreshVoicePersonaState() {
+        val voicePrefs = appContext.getSharedPreferences("voice", Context.MODE_PRIVATE)
+        val persona = voicePrefs.getString("agent_persona", null) ?: AgentPersona.NAVIGATOR.id
+        val unlocked = com.bydmate.app.voice.SeasonalPersonaUnlock.isUnlocked(appContext)
+        _uiState.update { it.copy(agentPersona = persona, seasonalPersonasUnlocked = unlocked) }
+    }
+
     /**
      * Picks the map app the navigate action opens (#190, #200): "yandex" (default), "dgis" or "maps".
      * Persisted in the same SharedPreferences("voice") file as the other agent settings, which
@@ -1833,7 +1858,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
      * instead of trusting what was loaded with the rest of the state.
      */
     fun refreshAgentMemory() {
-        _uiState.update { it.copy(agentMemoryFacts = driverMemory.facts()) }
+        updateAgentMemoryState()
     }
 
     /** Drops everything the agent remembers: the long-term facts and today's exchanges alike.
@@ -1841,13 +1866,49 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     fun forgetAgentMemory() {
         driverMemory.forgetAll()
         dayMemory.forgetAll()
-        _uiState.update { it.copy(agentMemoryFacts = emptyList()) }
+        _uiState.update {
+            it.copy(
+                agentMemoryFacts = emptyList(),
+                agentMemorySlots = emptyMap(),
+                agentMemoryEntries = emptyList(),
+            )
+        }
     }
 
     /** Drops one remembered fact: a single wrong fact should not cost the driver the whole list. */
     fun forgetAgentFact(fact: String) {
         driverMemory.forget(fact)
-        _uiState.update { it.copy(agentMemoryFacts = driverMemory.facts()) }
+        updateAgentMemoryState()
+    }
+
+    fun addAgentFact(fact: String, slot: com.bydmate.app.agent.DriverMemory.Slot? = null) {
+        driverMemory.remember(fact, slot = slot)
+        updateAgentMemoryState()
+    }
+
+    fun updateAgentFact(id: String, text: String) {
+        driverMemory.remember(text, replaceId = id)
+        updateAgentMemoryState()
+    }
+
+    fun forgetAgentFactById(id: String) {
+        driverMemory.forgetById(id)
+        updateAgentMemoryState()
+    }
+
+    fun clearAgentSlot(slot: com.bydmate.app.agent.DriverMemory.Slot) {
+        driverMemory.clearSlot(slot)
+        updateAgentMemoryState()
+    }
+
+    private fun updateAgentMemoryState() {
+        _uiState.update {
+            it.copy(
+                agentMemoryFacts = driverMemory.facts(),
+                agentMemorySlots = driverMemory.slots(),
+                agentMemoryEntries = driverMemory.entries(),
+            )
+        }
     }
 
     /**

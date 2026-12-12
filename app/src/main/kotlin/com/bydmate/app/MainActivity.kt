@@ -12,8 +12,10 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -32,6 +34,7 @@ import com.bydmate.app.ui.navigation.AppNavigation
 import com.bydmate.app.ui.restore.PostRestoreDialog
 import com.bydmate.app.ui.restore.PostRestoreViewModel
 import com.bydmate.app.ui.theme.BYDMateTheme
+import com.bydmate.app.ui.theme.ThemeModeController
 import dagger.hilt.android.AndroidEntryPoint
 import java.util.Locale
 import javax.inject.Inject
@@ -41,6 +44,7 @@ class MainActivity : AppCompatActivity() {
 
     @Inject lateinit var settingsRepository: SettingsRepository
     @Inject lateinit var updateChecker: UpdateChecker
+    @Inject lateinit var themeModeController: ThemeModeController
     private val postRestoreViewModel: PostRestoreViewModel by viewModels()
 
     companion object {
@@ -64,71 +68,82 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        themeModeController.onAndroidUiModeChanged(resources.configuration.uiMode)
         enableEdgeToEdge()
         requestPermissionsIfNeeded()
 
-        setContent {
-            val thresholds by produceState(initialValue = ConsumptionThresholds.Default) {
-                settingsRepository.observeConsumptionThresholds().collect { (good, bad) ->
-                    value = ConsumptionThresholds(good = good, bad = bad)
-                }
-            }
+        setContent { MainContent() }
+    }
 
-            // Runtime locale switch: listen to LocalePreferences via SharedPreferences,
-            // mutate Activity resources in place (deprecated since API 24 but functional
-            // on Android 12), then bump `lang` state. The new LocalConfiguration value
-            // triggers recomposition of every stringResource consumer in the tree.
-            // LocalContext is left untouched so Hilt's `instanceof Activity` check passes.
-            val prefs = remember {
-                applicationContext.getSharedPreferences(
-                    LocalePreferences.FILE, Context.MODE_PRIVATE
-                )
-            }
-            var lang by remember {
-                mutableStateOf(prefs.getString(LocalePreferences.KEY_LANG, null) ?: DEFAULT_LANG)
-            }
-            var fontScale by remember { mutableStateOf(LocalePreferences.readFontScale(prefs)) }
-            DisposableEffect(prefs) {
-                val listener = SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
-                    if (key == LocalePreferences.KEY_FONT_SCALE) {
-                        fontScale = LocalePreferences.readFontScale(p)
-                    }
-                    if (key == LocalePreferences.KEY_LANG) {
-                        val newLang = p.getString(key, DEFAULT_LANG) ?: DEFAULT_LANG
-                        if (newLang != lang) {
-                            val locale = Locale.forLanguageTag(newLang)
-                            Locale.setDefault(locale)
-                            val res = resources
-                            val cfg = Configuration(res.configuration).apply { setLocale(locale) }
-                            @Suppress("DEPRECATION")
-                            res.updateConfiguration(cfg, res.displayMetrics)
-                            lang = newLang
-                        }
-                    }
-                }
-                prefs.registerOnSharedPreferenceChangeListener(listener)
-                onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
-            }
-
-            val localizedConfig = remember(lang) {
-                Configuration(resources.configuration).apply {
-                    setLocale(Locale.forLanguageTag(lang))
-                }
-            }
-
-            BYDMateTheme(fontScale = fontScale) {
-                CompositionLocalProvider(
-                    LocalConfiguration provides localizedConfig,
-                    LocalConsumptionThresholds provides thresholds,
-                ) {
-                    AppNavigation(
-                        settingsRepository = settingsRepository,
-                        updateChecker = updateChecker,
-                    )
-                    PostRestoreDialog(postRestoreViewModel)
-                }
+    @Composable
+    private fun MainContent() {
+        val thresholds by produceState(initialValue = ConsumptionThresholds.Default) {
+            settingsRepository.observeConsumptionThresholds().collect { (good, bad) ->
+                value = ConsumptionThresholds(good = good, bad = bad)
             }
         }
+
+        // Runtime locale switch: listen to LocalePreferences via SharedPreferences,
+        // mutate Activity resources in place (deprecated since API 24 but functional
+        // on Android 12), then bump `lang` state. The new LocalConfiguration value
+        // triggers recomposition of every stringResource consumer in the tree.
+        // LocalContext is left untouched so Hilt's `instanceof Activity` check passes.
+        val prefs = remember {
+            applicationContext.getSharedPreferences(
+                LocalePreferences.FILE, Context.MODE_PRIVATE
+            )
+        }
+        var lang by remember {
+            mutableStateOf(prefs.getString(LocalePreferences.KEY_LANG, null) ?: DEFAULT_LANG)
+        }
+        var fontScale by remember { mutableStateOf(LocalePreferences.readFontScale(prefs)) }
+        DisposableEffect(prefs) {
+            val listener = SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
+                if (key == LocalePreferences.KEY_FONT_SCALE) {
+                    fontScale = LocalePreferences.readFontScale(p)
+                }
+                if (key == LocalePreferences.KEY_LANG) {
+                    val newLang = p.getString(key, DEFAULT_LANG) ?: DEFAULT_LANG
+                    if (newLang != lang) {
+                        val locale = Locale.forLanguageTag(newLang)
+                        Locale.setDefault(locale)
+                        val res = resources
+                        val cfg = Configuration(res.configuration).apply { setLocale(locale) }
+                        @Suppress("DEPRECATION")
+                        res.updateConfiguration(cfg, res.displayMetrics)
+                        lang = newLang
+                    }
+                }
+            }
+            prefs.registerOnSharedPreferenceChangeListener(listener)
+            onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+        }
+
+        val baseConfig = LocalConfiguration.current
+        val localizedConfig = remember(lang, baseConfig.uiMode) {
+            Configuration(baseConfig).apply {
+                setLocale(Locale.forLanguageTag(lang))
+            }
+        }
+        val isDark by themeModeController.isDark.collectAsState()
+
+        BYDMateTheme(darkTheme = isDark, fontScale = fontScale) {
+            CompositionLocalProvider(
+                LocalConfiguration provides localizedConfig,
+                LocalConsumptionThresholds provides thresholds,
+            ) {
+                AppNavigation(
+                    settingsRepository = settingsRepository,
+                    updateChecker = updateChecker,
+                )
+                PostRestoreDialog(postRestoreViewModel)
+            }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        themeModeController.onAndroidUiModeChanged(newConfig.uiMode)
     }
 
     private fun requestPermissionsIfNeeded() {

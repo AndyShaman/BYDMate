@@ -7,6 +7,8 @@
 /build
 /app/build
 /helper-dex/build
+/buildSrc/build
+/buildSrc/.gradle
 /captures
 .externalNativeBuild
 .cxx

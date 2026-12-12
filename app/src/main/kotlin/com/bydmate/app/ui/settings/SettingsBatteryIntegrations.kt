@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import com.bydmate.app.R
 import com.bydmate.app.data.repository.SettingsRepository
-import com.bydmate.app.ui.theme.*
+import com.bydmate.app.ui.theme.BydTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -53,10 +53,13 @@ internal fun BatterySection(
     viewModel: SettingsViewModel,
     onOpenTariffPeriods: () -> Unit,
 ) {
+    val colors = BydTheme.colors
+    val vehicleKind by viewModel.vehicleKind.collectAsStateWithLifecycle()
+    val isHybrid = vehicleKind == com.bydmate.app.data.nativestack.VehicleKind.HYBRID
     SectionHeader(text = stringResource(R.string.settings_battery_section_header))
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -79,19 +82,16 @@ internal fun BatterySection(
                 onSelect = { idx -> viewModel.saveChargeConnector(ChargeConnector.entries[idx]) },
             )
             SettingDivider()
-            val vehicleKind by viewModel.vehicleKind.collectAsStateWithLifecycle()
             SettingActionRow(
                 title = stringResource(R.string.settings_tariff_periods_title),
-                description = currentTariffPeriodSummary(
-                    state, hybrid = vehicleKind == com.bydmate.app.data.nativestack.VehicleKind.HYBRID,
-                ),
+                description = currentTariffPeriodSummary(state, hybrid = isHybrid),
                 buttonLabel = stringResource(R.string.settings_tariff_periods_button),
                 onClick = { viewModel.showTariffPeriods(); onOpenTariffPeriods() },
                 style = SettingButtonStyle.Primary
             )
             SettingHint(stringResource(R.string.settings_tariff_periods_hint))
             state.tariffRecalcStatus?.let {
-                Text(it, color = AccentGreen, fontSize = 12.sp)
+                Text(it, color = colors.accentGreen, fontSize = 12.sp)
             }
         }
     }
@@ -99,7 +99,7 @@ internal fun BatterySection(
     SectionHeader(text = stringResource(R.string.settings_consumption_section_header))
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -124,49 +124,56 @@ internal fun BatterySection(
         }
     }
 
-    SectionHeader(text = stringResource(R.string.settings_range_calc_section_header))
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+    if (!isHybrid) {
+        SectionHeader(text = stringResource(R.string.settings_range_calc_section_header))
+        Card(
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            SettingChipRow(
-                title = stringResource(R.string.settings_range_calc_method_label),
-                description = stringResource(R.string.settings_range_calc_method_desc),
-                options = listOf(
-                    stringResource(R.string.settings_range_calc_auto),
-                    stringResource(R.string.settings_range_calc_manual),
-                ),
-                selectedIndex = if (state.rangeCalcMethod == SettingsRepository.RANGE_CALC_MANUAL) 1 else 0,
-                onSelect = { idx ->
-                    viewModel.saveRangeCalcMethod(
-                        if (idx == 1) SettingsRepository.RANGE_CALC_MANUAL else SettingsRepository.RANGE_CALC_AUTO
-                    )
-                },
-            )
-            if (state.rangeCalcMethod == SettingsRepository.RANGE_CALC_MANUAL) {
-                SettingDivider()
-                SettingActionRow(
-                    title = stringResource(R.string.settings_range_calc_edit_table_button),
-                    description = stringResource(R.string.settings_range_calc_edit_table_desc),
-                    buttonLabel = stringResource(R.string.settings_range_calc_edit_table_button),
-                    onClick = { viewModel.showManualRangeTableDialog() },
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SettingChipRow(
+                    title = stringResource(R.string.settings_range_calc_method_label),
+                    description = stringResource(R.string.settings_range_calc_method_desc),
+                    options = listOf(
+                        stringResource(R.string.settings_range_calc_auto),
+                        stringResource(R.string.settings_range_calc_manual),
+                    ),
+                    selectedIndex = if (state.rangeCalcMethod == SettingsRepository.RANGE_CALC_MANUAL) 1 else 0,
+                    onSelect = { idx ->
+                        viewModel.saveRangeCalcMethod(
+                            if (idx == 1) SettingsRepository.RANGE_CALC_MANUAL else SettingsRepository.RANGE_CALC_AUTO
+                        )
+                    },
                 )
+                if (state.rangeCalcMethod == SettingsRepository.RANGE_CALC_MANUAL) {
+                    SettingDivider()
+                    SettingActionRow(
+                        title = stringResource(R.string.settings_range_calc_edit_table_button),
+                        description = stringResource(R.string.settings_range_calc_edit_table_desc),
+                        buttonLabel = stringResource(R.string.settings_range_calc_edit_table_button),
+                        onClick = { viewModel.showManualRangeTableDialog() },
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-internal fun IntegrationsSection(state: SettingsUiState, viewModel: SettingsViewModel) {
+internal fun AbrpSettingsBlock(
+    state: SettingsUiState,
+    viewModel: SettingsViewModel,
+    qrEntryContent: (@Composable () -> Unit)? = null,
+) {
+    val colors = BydTheme.colors
     SectionHeader(text = stringResource(R.string.settings_abrp_section_header))
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -187,6 +194,7 @@ internal fun IntegrationsSection(state: SettingsUiState, viewModel: SettingsView
                 keyboardType = KeyboardType.Password,
                 secret = true
             )
+            qrEntryContent?.invoke()
             SettingToggleRow(
                 title = stringResource(R.string.settings_abrp_location_label),
                 traceId = "abrp_location",
@@ -201,15 +209,23 @@ internal fun IntegrationsSection(state: SettingsUiState, viewModel: SettingsView
                 style = SettingButtonStyle.Primary,
             )
             state.abrpSaveStatus?.let {
-                Text(it, color = AccentGreen, fontSize = 12.sp)
+                Text(it, color = colors.accentGreen, fontSize = 12.sp)
             }
         }
     }
+}
 
+@Composable
+internal fun WebhookSettingsBlock(
+    state: SettingsUiState,
+    viewModel: SettingsViewModel,
+    qrEntryContent: (@Composable () -> Unit)? = null,
+) {
+    val colors = BydTheme.colors
     SectionHeader(text = stringResource(R.string.settings_webhook_section_header))
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -229,6 +245,7 @@ internal fun IntegrationsSection(state: SettingsUiState, viewModel: SettingsView
                 onValueChange = { viewModel.updateWebhookUrl(it) },
                 keyboardType = KeyboardType.Uri,
             )
+            qrEntryContent?.invoke()
             SettingsTextField(
                 label = stringResource(R.string.settings_webhook_secret_label),
                 value = state.webhookSecret,
@@ -250,7 +267,7 @@ internal fun IntegrationsSection(state: SettingsUiState, viewModel: SettingsView
                 style = SettingButtonStyle.Primary,
             )
             state.webhookSaveStatus?.let {
-                Text(it, color = AccentGreen, fontSize = 12.sp)
+                Text(it, color = colors.accentGreen, fontSize = 12.sp)
             }
         }
     }

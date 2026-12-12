@@ -51,15 +51,8 @@ import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.ui.components.AppAlertDialog
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.CardSurface
-import com.bydmate.app.ui.theme.CardSurfaceElevated
-import com.bydmate.app.ui.theme.NavyDark
+import com.bydmate.app.ui.theme.BydTheme
 import com.bydmate.app.ui.theme.ScaledDialogContent
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
 
 /** Returns the active app locale from the Compose configuration. */
 @Composable
@@ -79,6 +72,7 @@ fun CurrencyPicker(
     onSaveCustomCurrency: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = BydTheme.colors
     val locale = activeLocale()
     var expanded by remember { mutableStateOf(false) }
     var showCustomDialog by remember { mutableStateOf(false) }
@@ -97,8 +91,8 @@ fun CurrencyPicker(
                 .onSizeChanged { fieldWidthPx = it.width }
                 .heightIn(min = 48.dp)
                 .clip(shape)
-                .background(CardSurface)
-                .border(1.dp, if (expanded) AccentGreen else CardBorder, shape)
+                .background(colors.cardSurface)
+                .border(1.dp, if (expanded) colors.accentGreen else colors.cardBorder, shape)
                 .clickable { expanded = true }
                 .padding(start = 12.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -106,7 +100,7 @@ fun CurrencyPicker(
         ) {
             Text(
                 text = currentLabel,
-                color = TextPrimary,
+                color = colors.textPrimary,
                 fontSize = 15.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -115,7 +109,7 @@ fun CurrencyPicker(
             Icon(
                 imageVector = Icons.Outlined.KeyboardArrowDown,
                 contentDescription = null,
-                tint = TextSecondary,
+                tint = colors.textSecondary,
                 modifier = Modifier.size(24.dp),
             )
         }
@@ -123,7 +117,7 @@ fun CurrencyPicker(
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            containerColor = CardSurfaceElevated,
+            containerColor = colors.cardSurfaceElevated,
             modifier = Modifier.heightIn(max = 330.dp).widthIn(min = fieldWidth),
         ) {
             ScaledDialogContent {
@@ -133,7 +127,7 @@ fun CurrencyPicker(
                         text = {
                             Text(
                                 text = CurrencyLabel.of(item, locale),
-                                color = if (isSelected) AccentGreen else TextPrimary,
+                                color = if (isSelected) colors.accentGreen else colors.textPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                                 maxLines = 2,
@@ -147,24 +141,24 @@ fun CurrencyPicker(
                         },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
-                            .background(if (isSelected) AccentGreen.copy(alpha = 0.12f) else Color.Transparent),
+                            .background(if (isSelected) colors.accentGreen.copy(alpha = 0.12f) else Color.Transparent),
                     )
                 }
                 val isCustomSelected = currencyCode == SettingsRepository.CUSTOM_CURRENCY_CODE
-                HorizontalDivider(color = CardBorder)
+                HorizontalDivider(color = colors.cardBorder)
                 DropdownMenuItem(
                     text = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Outlined.Add,
                                 contentDescription = null,
-                                tint = AccentGreen,
+                                tint = colors.accentGreen,
                                 modifier = Modifier.size(24.dp),
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = stringResource(R.string.settings_currency_custom_item),
-                                color = AccentGreen,
+                                color = colors.accentGreen,
                                 fontSize = 15.sp,
                                 fontWeight = if (isCustomSelected) FontWeight.SemiBold else FontWeight.Medium,
                             )
@@ -176,7 +170,7 @@ fun CurrencyPicker(
                     },
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .background(if (isCustomSelected) AccentGreen.copy(alpha = 0.12f) else Color.Transparent),
+                        .background(if (isCustomSelected) colors.accentGreen.copy(alpha = 0.12f) else Color.Transparent),
                 )
             }
         }
@@ -204,6 +198,7 @@ private fun CustomCurrencyDialog(
     onDismiss: () -> Unit,
     onSave: (String) -> Unit,
 ) {
+    val colors = BydTheme.colors
     var input by remember(initialSymbol) {
         mutableStateOf(initialSymbol.take(SettingsRepository.CUSTOM_CURRENCY_MAX_CHARS))
     }
@@ -211,11 +206,11 @@ private fun CustomCurrencyDialog(
 
     AppAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CardSurface,
+        containerColor = colors.cardSurface,
         title = {
             Text(
                 text = stringResource(R.string.settings_currency_custom_title),
-                color = TextPrimary,
+                color = colors.textPrimary,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
             )
@@ -224,7 +219,7 @@ private fun CustomCurrencyDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = stringResource(R.string.settings_currency_custom_hint),
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 14.sp,
                 )
                 OutlinedTextField(
@@ -235,17 +230,17 @@ private fun CustomCurrencyDialog(
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                        focusedBorderColor = AccentGreen,
-                        unfocusedBorderColor = CardBorder,
-                        cursorColor = AccentGreen,
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary,
+                        focusedBorderColor = colors.accentGreen,
+                        unfocusedBorderColor = colors.cardBorder,
+                        cursorColor = colors.accentGreen,
                     ),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 )
                 Text(
                     text = stringResource(R.string.settings_currency_custom_example, preview),
-                    color = TextMuted,
+                    color = colors.textMuted,
                     fontSize = 14.sp,
                 )
             }
@@ -256,10 +251,10 @@ private fun CustomCurrencyDialog(
                 enabled = input.isNotBlank(),
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = AccentGreen,
-                    contentColor = NavyDark,
-                    disabledContainerColor = AccentGreen.copy(alpha = 0.3f),
-                    disabledContentColor = NavyDark.copy(alpha = 0.6f),
+                    containerColor = colors.accentGreen,
+                    contentColor = colors.onAccent,
+                    disabledContainerColor = colors.accentGreen.copy(alpha = 0.3f),
+                    disabledContentColor = colors.onAccent.copy(alpha = 0.6f),
                 ),
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
@@ -277,7 +272,7 @@ private fun CustomCurrencyDialog(
             ) {
                 Text(
                     text = stringResource(R.string.settings_cancel_button),
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 15.sp,
                 )
             }

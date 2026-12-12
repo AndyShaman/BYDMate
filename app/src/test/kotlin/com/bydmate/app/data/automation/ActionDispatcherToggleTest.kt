@@ -39,7 +39,10 @@ class ActionDispatcherToggleTest {
     private val cluster = mockk<ClusterVoiceControl>(relaxed = true)
     private val app: Application = ApplicationProvider.getApplicationContext()
     private val dispatcher = testDispatcher(vehicleApi = vehicleApi, context = app, clusterVoiceControl = cluster, appStrings = com.bydmate.app.util.AppStrings(app))
-        .also { it.readSpeedNow = { 0 } } // a standing car unless a test says otherwise
+        .also {
+            it.readSpeedNow = { 0 } // a standing car unless a test says otherwise
+            it.readGearNow = { 1 } // in Park unless a test says otherwise
+        }
 
     init {
         coEvery { vehicleApi.dispatch(any()) } returns Result.success(Unit)

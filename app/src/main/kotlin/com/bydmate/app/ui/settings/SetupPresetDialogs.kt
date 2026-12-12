@@ -36,15 +36,7 @@ import com.bydmate.app.data.setup.SetupPresetCodec
 import com.bydmate.app.data.setup.SetupPreview
 import com.bydmate.app.data.setup.SetupSection
 import com.bydmate.app.ui.components.AppAlertDialog
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.AccentOrange
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.CardSurfaceElevated
-import com.bydmate.app.ui.theme.NavyDark
-import com.bydmate.app.ui.theme.SocRed
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.ui.theme.BydTheme
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -55,11 +47,12 @@ internal fun SavePresetNameDialog(
     onSave: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val colors = BydTheme.colors
     var name by remember { mutableStateOf("BYDMate") }
     AppAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CardSurfaceElevated,
-        title = { Text(stringResource(R.string.settings_preset_name_title), color = TextPrimary) },
+        containerColor = colors.cardSurfaceElevated,
+        title = { Text(stringResource(R.string.settings_preset_name_title), color = colors.textPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -71,31 +64,37 @@ internal fun SavePresetNameDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                        focusedBorderColor = AccentGreen,
-                        unfocusedBorderColor = CardBorder,
-                        focusedLabelColor = AccentGreen,
-                        unfocusedLabelColor = TextSecondary,
-                        cursorColor = AccentGreen,
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary,
+                        focusedBorderColor = colors.accentGreen,
+                        unfocusedBorderColor = colors.cardBorder,
+                        focusedLabelColor = colors.accentGreen,
+                        unfocusedLabelColor = colors.textSecondary,
+                        cursorColor = colors.accentGreen,
                     ),
                 )
                 Text(
                     stringResource(R.string.settings_preset_save_note),
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(name.trim().ifBlank { "BYDMate" }) }) {
-                Text(stringResource(R.string.settings_config_save_button), color = PrimaryColor)
+            TextButton(
+                onClick = { onSave(name.trim().ifBlank { "BYDMate" }) },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(stringResource(R.string.settings_config_save_button), color = colors.accentGreen)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.settings_cancel_button), color = TextSecondary)
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(stringResource(R.string.settings_cancel_button), color = colors.textSecondary)
             }
         },
     )
@@ -108,34 +107,35 @@ internal fun SavedPresetDialog(
     onShare: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val colors = BydTheme.colors
     AppAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CardSurfaceElevated,
-        title = { Text(stringResource(R.string.settings_preset_saved_title), color = TextPrimary) },
+        containerColor = colors.cardSurfaceElevated,
+        title = { Text(stringResource(R.string.settings_preset_saved_title), color = colors.textPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     stringResource(R.string.settings_preset_saved_file, file.name),
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                     fontSize = 14.sp,
                     fontFamily = FontFamily.Monospace,
                 )
                 Text(
                     stringResource(R.string.settings_preset_save_note),
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.settings_backup_close), color = PrimaryColor)
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.settings_backup_close), color = colors.accentGreen)
             }
         },
         dismissButton = {
-            TextButton(onClick = onShare) {
-                Text(stringResource(R.string.settings_backup_share), color = TextSecondary)
+            TextButton(onClick = onShare, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.settings_backup_share), color = colors.textSecondary)
             }
         },
     )
@@ -149,18 +149,19 @@ internal fun PresetPickerDialog(
     onPick: (File) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val colors = BydTheme.colors
     val locale = LocalConfiguration.current.locales[0]
     val dateFormat = remember(locale) { SimpleDateFormat("d MMM HH:mm", locale) }
     AppAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CardSurfaceElevated,
-        title = { Text(stringResource(R.string.settings_preset_pick_title), color = TextPrimary) },
+        containerColor = colors.cardSurfaceElevated,
+        title = { Text(stringResource(R.string.settings_preset_pick_title), color = colors.textPrimary) },
         text = {
             Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                 if (files.isEmpty()) {
                     Text(
                         stringResource(R.string.settings_preset_pick_empty),
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                         fontSize = 14.sp,
                     )
                 }
@@ -168,18 +169,20 @@ internal fun PresetPickerDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .clickable { onPick(file) }
                             .padding(horizontal = 4.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.Center,
                     ) {
                         Text(
                             file.name,
-                            color = TextPrimary,
+                            color = colors.textPrimary,
                             fontSize = 14.sp,
                             fontFamily = FontFamily.Monospace,
                         )
                         Text(
                             dateFormat.format(Date(file.lastModified())),
-                            color = TextSecondary,
+                            color = colors.textSecondary,
                             fontSize = 13.sp,
                         )
                     }
@@ -187,7 +190,7 @@ internal fun PresetPickerDialog(
                 if (error != null) {
                     Text(
                         error,
-                        color = SocRed,
+                        color = colors.socRed,
                         fontSize = 14.sp,
                         lineHeight = 19.sp,
                         modifier = Modifier.padding(top = 8.dp),
@@ -197,8 +200,8 @@ internal fun PresetPickerDialog(
         },
         confirmButton = {},
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.settings_backup_close), color = TextSecondary)
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.settings_backup_close), color = colors.textSecondary)
             }
         },
     )
@@ -211,6 +214,7 @@ internal fun PresetPreviewDialog(
     onApply: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val colors = BydTheme.colors
     val context = LocalContext.current
     val grouped = remember(preview) {
         val bySection = preview.applicableChanges.groupBy { it.field.section }
@@ -225,8 +229,8 @@ internal fun PresetPreviewDialog(
 
     AppAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CardSurfaceElevated,
-        title = { Text(title, color = TextPrimary) },
+        containerColor = colors.cardSurfaceElevated,
+        title = { Text(title, color = colors.textPrimary) },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
@@ -242,7 +246,7 @@ internal fun PresetPreviewDialog(
                             preview.unchangedCount,
                         )
                     },
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 14.sp,
                     lineHeight = 19.sp,
                 )
@@ -253,7 +257,7 @@ internal fun PresetPreviewDialog(
                             .fillMaxWidth()
                             .drawBehind {
                                 drawLine(
-                                    AccentOrange,
+                                    colors.accentOrange,
                                     Offset(0f, 0f),
                                     Offset(0f, size.height),
                                     strokeWidth = 3.dp.toPx(),
@@ -264,14 +268,14 @@ internal fun PresetPreviewDialog(
                     ) {
                         Text(
                             stringResource(R.string.settings_preset_preview_warnings_title),
-                            color = AccentOrange,
+                            color = colors.accentOrange,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                         preview.warnings.forEach { warning ->
                             Text(
                                 "• ${SetupPresetLabels.formatWarning(context, warning)}",
-                                color = AccentOrange,
+                                color = colors.accentOrange,
                                 fontSize = 13.sp,
                                 lineHeight = 18.sp,
                             )
@@ -286,7 +290,7 @@ internal fun PresetPreviewDialog(
                     ) {
                         Text(
                             stringResource(SetupPresetLabels.sectionTitleRes(section)),
-                            color = PrimaryColor,
+                            color = colors.accentGreen,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -302,10 +306,11 @@ internal fun PresetPreviewDialog(
                 onClick = onApply,
                 enabled = canApply,
                 colors = ButtonDefaults.textButtonColors(
-                    containerColor = if (canApply) AccentGreen else CardBorder,
-                    contentColor = if (canApply) NavyDark else TextMuted,
+                    containerColor = if (canApply) colors.accentGreen else colors.cardBorder,
+                    contentColor = if (canApply) colors.onAccent else colors.textMuted,
                 ),
                 shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 Text(
                     stringResource(R.string.settings_preset_preview_apply_button),
@@ -314,8 +319,8 @@ internal fun PresetPreviewDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.settings_cancel_button), color = TextSecondary)
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.settings_cancel_button), color = colors.textSecondary)
             }
         },
     )
@@ -323,6 +328,7 @@ internal fun PresetPreviewDialog(
 
 @Composable
 private fun PresetChangeRow(change: SetupChange) {
+    val colors = BydTheme.colors
     val context = LocalContext.current
     val beforeText = remember(change, context) {
         SetupPresetLabels.formatValue(context, change.field, change.before)
@@ -333,7 +339,7 @@ private fun PresetChangeRow(change: SetupChange) {
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
         Text(
             stringResource(SetupPresetLabels.fieldTitleRes(change.field)),
-            color = TextPrimary,
+            color = colors.textPrimary,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
         )
@@ -341,9 +347,9 @@ private fun PresetChangeRow(change: SetupChange) {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(beforeText, color = TextSecondary, fontSize = 13.sp)
-            Text("→", color = TextMuted, fontSize = 13.sp)
-            Text(afterText, color = AccentGreen, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text(beforeText, color = colors.textSecondary, fontSize = 13.sp)
+            Text("→", color = colors.textMuted, fontSize = 13.sp)
+            Text(afterText, color = colors.accentGreen, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
     }
 }

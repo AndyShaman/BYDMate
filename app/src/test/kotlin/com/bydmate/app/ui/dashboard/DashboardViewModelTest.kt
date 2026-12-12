@@ -5,6 +5,9 @@ import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.data.autoservice.AdbVerdict
 import com.bydmate.app.data.autoservice.AdbVerdictMonitor
 import com.bydmate.app.data.autoservice.BatteryReading
+import com.bydmate.app.data.car.CarPresetId
+import com.bydmate.app.data.car.DashboardBackgroundStore
+import com.bydmate.app.data.car.ResolvedDashboardBg
 import com.bydmate.app.data.vehicle.VehicleApi
 import com.bydmate.app.data.local.LocalePreferences
 import com.bydmate.app.data.local.dao.BatterySnapshotDao
@@ -112,6 +115,7 @@ class DashboardViewModelTest {
         override suspend fun getRecentForEma(limit: Int): List<TripEntity> = emptyList()
         override suspend fun getRecentForEmaFiltered(minKm: Double, limit: Int): List<TripEntity> = emptyList()
         override fun observeCounterStats(from: Long, landedFrom: Long): Flow<TripCounterStats> = flowOf(TripCounterStats(0.0, 0.0, 0.0, 0.0, 0.0, 0, 0L, 0.0, 0.0, 0L, 0, 0.0, 0.0, 0L))
+        override fun observeHasDrivingTripInRange(from: Long, to: Long, minKm: Double, maxKm: Double): Flow<Boolean> = flowOf(false)
     }
 
     private class StubTripPointDao : TripPointDao {
@@ -229,6 +233,7 @@ class DashboardViewModelTest {
         tripDaoOverride: TripDao? = null,
         vehicleKind: com.bydmate.app.data.nativestack.VehicleKind = com.bydmate.app.data.nativestack.VehicleKind.EV,
         costCalculatorOverride: com.bydmate.app.domain.cost.CostCalculator? = null,
+        dashboardBackgroundStoreOverride: DashboardBackgroundStore? = null,
     ): DashboardViewModel {
         val ctx: Context = ApplicationProvider.getApplicationContext()
 
@@ -265,6 +270,7 @@ class DashboardViewModelTest {
             },
             costCalculator = costCalculatorOverride
                 ?: mockk(relaxed = true) { every { pricingVersion } returns MutableStateFlow(0L) },
+            dashboardBackgroundStore = dashboardBackgroundStoreOverride ?: DashboardBackgroundStore(ctx),
         )
     }
 
@@ -763,5 +769,48 @@ class DashboardViewModelTest {
         assertTrue("excludeStraddling must be true when no active session", loaded.excludeStraddling)
         assertEquals(0.0, loaded.corrKm, 0.0001)
         assertEquals(0.0, loaded.corrKwh, 0.0001)
+    }
+
+    @Test
+    fun `dashboardBg reflects detected AutoType and manual preset changes live`() = runTest {
+        val bgStore = DashboardBackgroundStore(ApplicationProvider.getApplicationContext())
+        bgStore.setAutoMode()
+        val vm = buildViewModel(
+            fakeAutoservice = FakeAutoservice(null, available = false),
+            dashboardBackgroundStoreOverride = bgStore,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        bgStore.onAutoTypeDetected(260)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(ResolvedDashboardBg.Preset(CarPresetId.LEOPARD_3), vm.uiState.value.dashboardBg)
+
+        bgStore.onAutoTypeDetected(153)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(ResolvedDashboardBg.Preset(CarPresetId.LEOPARD_5), vm.uiState.value.dashboardBg)
+
+        bgStore.setManualPreset(CarPresetId.SEAL)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(ResolvedDashboardBg.Preset(CarPresetId.SEAL), vm.uiState.value.dashboardBg)
+
+        bgStore.setAutoMode()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(ResolvedDashboardBg.Preset(CarPresetId.LEOPARD_5), vm.uiState.value.dashboardBg)
+    }
+
+    @Test
+    fun `dashboardBg switches to None when user selects no background`() = runTest {
+        val bgStore = DashboardBackgroundStore(ApplicationProvider.getApplicationContext())
+        bgStore.onAutoTypeDetected(260)
+        val vm = buildViewModel(
+            fakeAutoservice = FakeAutoservice(null, available = false),
+            dashboardBackgroundStoreOverride = bgStore,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(ResolvedDashboardBg.Preset(CarPresetId.LEOPARD_3), vm.uiState.value.dashboardBg)
+
+        bgStore.setNoneMode()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(ResolvedDashboardBg.None, vm.uiState.value.dashboardBg)
     }
 }

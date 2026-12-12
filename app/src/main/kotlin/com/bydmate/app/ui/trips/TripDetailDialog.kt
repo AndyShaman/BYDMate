@@ -2,8 +2,8 @@
 
 package com.bydmate.app.ui.trips
 
+import android.util.Log
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -22,43 +23,36 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import com.bydmate.app.data.local.entity.TripEntity
-import com.bydmate.app.data.local.entity.TripPointEntity
-import com.bydmate.app.ui.components.consumptionColor
-import com.bydmate.app.ui.components.formatDuration
-import com.bydmate.app.ui.components.formatTime
-import com.bydmate.app.R
-import com.bydmate.app.ui.theme.*
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Icon
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import android.util.Log
-import androidx.compose.foundation.border
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.bydmate.app.R
+import com.bydmate.app.data.local.entity.TripEntity
+import com.bydmate.app.data.local.entity.TripPointEntity
+import com.bydmate.app.ui.components.BydCloseButton
+import com.bydmate.app.ui.components.consumptionColor
+import com.bydmate.app.ui.components.formatDuration
+import com.bydmate.app.ui.components.formatTime
+import com.bydmate.app.ui.theme.BydTheme
+import com.bydmate.app.ui.theme.ScaledDialogContent
 import java.text.SimpleDateFormat
 import java.util.Date
 
@@ -78,11 +72,12 @@ fun TripDetailDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         ScaledDialogContent {
+            val colors = BydTheme.colors
             // The whole app window (between the DiLink status bar and the climate bar): the map needs the height.
             Box(modifier = Modifier.fillMaxSize()) {
                 Card(
                     shape = RectangleShape,
-                    colors = CardDefaults.cardColors(containerColor = CardSurface),
+                    colors = CardDefaults.cardColors(containerColor = colors.cardSurface),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     val isStop = (trip.distanceKm ?: 0.0) == 0.0
@@ -124,10 +119,10 @@ fun TripDetailDialog(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .weight(1f)
-                                            .background(NavyDark, RoundedCornerShape(8.dp)),
+                                            .background(colors.navyDark, RoundedCornerShape(8.dp)),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text(stringResource(R.string.trip_detail_gps_unavailable), color = TextMuted, fontSize = 13.sp)
+                                        Text(stringResource(R.string.trip_detail_gps_unavailable), color = colors.textMuted, fontSize = 13.sp)
                                     }
                                 }
                             }
@@ -196,7 +191,7 @@ fun TripDetailDialog(
                                     if (showFuel) {
                                         add(StatRow(stringResource(R.string.trip_detail_fuel_label),
                                             trip.fuelLiters?.let { stringResource(R.string.dashboard_fuel_liters_value, it) } ?: "—",
-                                            if ((trip.fuelLiters ?: 0.0) > 0.0) AccentOrange else TextPrimary))
+                                            if ((trip.fuelLiters ?: 0.0) > 0.0) colors.accentOrange else colors.textPrimary))
                                         val hev = trip.hevKm
                                         val dist = trip.distanceKm
                                         add(StatRow(stringResource(R.string.trip_detail_hev_ev_label),
@@ -208,7 +203,7 @@ fun TripDetailDialog(
                                 add(buildList {
                                     trip.cost?.let {
                                         add(StatRow(stringResource(R.string.trip_detail_cost_label),
-                                            "%.2f %s".format(it, currencySymbol), AccentGreen))
+                                            "%.2f %s".format(it, currencySymbol), colors.accentGreen))
                                     }
                                     TripDetailStats.costPer100Km(trip.cost, trip.distanceKm)?.let {
                                         add(StatRow(stringResource(R.string.trip_detail_cost_per_100_label),
@@ -251,6 +246,7 @@ private fun TripDetailHeader(
     onDismiss: () -> Unit,
     controls: @Composable () -> Unit,
 ) {
+    val colors = BydTheme.colors
     // Reading LocalConfiguration ties the date to the app language (see TripsScreen.MonthHeader).
     val locale = LocalConfiguration.current.locales[0]
     val datePattern = stringResource(R.string.trip_detail_date_pattern)
@@ -266,33 +262,12 @@ private fun TripDetailHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(56.dp)
-                .clip(CircleShape)
-                .clickable { onDismiss() },
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .background(CardSurfaceElevated, CircleShape)
-                    .border(1.dp, CardBorder, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Filled.Close,
-                    contentDescription = stringResource(R.string.trip_detail_close),
-                    tint = TextPrimary,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
-        }
+        BydCloseButton(onClick = onDismiss)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 buildAnnotatedString {
-                    withStyle(SpanStyle(color = AccentGreen, fontWeight = FontWeight.Bold)) { append(title) }
-                    withStyle(SpanStyle(color = TextPrimary, fontWeight = FontWeight.Medium)) { append(" · $dateLabel") }
+                    withStyle(SpanStyle(color = colors.accentGreen, fontWeight = FontWeight.Bold)) { append(title) }
+                    withStyle(SpanStyle(color = colors.textPrimary, fontWeight = FontWeight.Medium)) { append(" · $dateLabel") }
                 },
                 fontSize = 18.sp,
                 maxLines = 1,
@@ -300,7 +275,7 @@ private fun TripDetailHeader(
             )
             Text(
                 "${formatTime(trip.startTs)}${trip.endTs?.let { " – ${formatTime(it)}" } ?: ""}",
-                color = TextSecondary,
+                color = colors.textSecondary,
                 fontSize = 14.sp,
                 style = TextStyle(fontFeatureSettings = "tnum")
             )
@@ -313,13 +288,14 @@ private fun TripDetailHeader(
 private data class StatRow(
     val label: String,
     val value: String,
-    val valueColor: Color = TextPrimary,
+    val valueColor: Color? = null,
     val main: Boolean = false,
     val note: String? = null,
 )
 
 @Composable
 private fun TripStatsColumn(groups: List<List<StatRow>>, modifier: Modifier = Modifier) {
+    val colors = BydTheme.colors
     val scroll = rememberScrollState()
     Box(modifier = modifier) {
         Column(
@@ -330,7 +306,7 @@ private fun TripStatsColumn(groups: List<List<StatRow>>, modifier: Modifier = Mo
         ) {
             groups.forEachIndexed { index, rows ->
                 if (index > 0) {
-                    HorizontalDivider(color = CardBorder, thickness = 1.dp, modifier = Modifier.padding(vertical = 8.dp))
+                    HorizontalDivider(color = colors.cardBorder, thickness = 1.dp, modifier = Modifier.padding(vertical = 8.dp))
                 }
                 rows.forEach { DetailRow(it) }
             }
@@ -342,7 +318,7 @@ private fun TripStatsColumn(groups: List<List<StatRow>>, modifier: Modifier = Mo
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .height(36.dp)
-                    .background(Brush.verticalGradient(listOf(CardSurface.copy(alpha = 0f), CardSurface)))
+                    .background(Brush.verticalGradient(listOf(colors.cardSurface.copy(alpha = 0f), colors.cardSurface)))
             )
         }
     }
@@ -350,6 +326,7 @@ private fun TripStatsColumn(groups: List<List<StatRow>>, modifier: Modifier = Mo
 
 @Composable
 private fun DetailRow(row: StatRow) {
+    val colors = BydTheme.colors
     val tabular = TextStyle(fontFeatureSettings = "tnum", lineHeight = 1.22.em)
     Row(
         modifier = Modifier
@@ -359,7 +336,7 @@ private fun DetailRow(row: StatRow) {
     ) {
         Text(
             row.label,
-            color = if (row.main) TextPrimary else TextSecondary,
+            color = if (row.main) colors.textPrimary else colors.textSecondary,
             fontSize = 14.sp,
             style = TextStyle(lineHeight = 1.22.em),
             maxLines = 1,
@@ -373,19 +350,19 @@ private fun DetailRow(row: StatRow) {
             val cut = row.value.indexOf(' ').takeIf { it > 0 } ?: row.value.length
             buildAnnotatedString {
                 withStyle(SpanStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold)) { append(row.value.substring(0, cut)) }
-                withStyle(SpanStyle(fontSize = 15.sp, color = TextSecondary)) { append(row.value.substring(cut)) }
+                withStyle(SpanStyle(fontSize = 15.sp, color = colors.textSecondary)) { append(row.value.substring(cut)) }
             }
         } else {
             buildAnnotatedString {
                 append(row.value)
                 row.note?.let {
-                    withStyle(SpanStyle(fontSize = 13.sp, color = TextMuted, fontWeight = FontWeight.Normal)) { append(" $it") }
+                    withStyle(SpanStyle(fontSize = 13.sp, color = colors.textMuted, fontWeight = FontWeight.Normal)) { append(" $it") }
                 }
             }
         }
         Text(
             value,
-            color = row.valueColor,
+            color = row.valueColor ?: colors.textPrimary,
             fontSize = 15.sp,
             fontWeight = FontWeight.Medium,
             style = tabular,

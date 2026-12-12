@@ -1,7 +1,16 @@
 package com.bydmate.app.keypage
 
 /** Target credential slot for phone QR intake or manual car entry. */
-enum class KeySlot { OPENROUTER, GOOGLE, CUSTOM, MINIMAX, EXA }
+enum class KeySlot {
+    OPENROUTER,
+    GOOGLE,
+    CUSTOM,
+    MINIMAX,
+    EXA,
+    TELEGRAM_BOT,
+    ABRP_TOKEN,
+    WEBHOOK_URL,
+}
 
 /** Validated form fields submitted for a [KeySlot]. */
 data class KeySubmission(

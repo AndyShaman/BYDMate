@@ -25,13 +25,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Wave 2: the static prefix the model re-reads on every turn. The command catalog must be
- * serialized once, and the only data-driven part (the run_automation enum) must be stable
- * between rule edits — both are paid for on every single voice command.
+ * Wave 2 + Wave 5B + Wave 6A: the static prefix the model re-reads on every turn. Tool schemas stay compact
+ * (<= 15 KB), vehicle_control uses structured properties without dumping 124 ids, create_automation
+ * stays lazy behind get_automation_builder_guide, and schemas never mutate when rules change.
  */
 class AgentSchemaPrefixTest {
 
@@ -75,21 +77,25 @@ class AgentSchemaPrefixTest {
         coEvery { ruleDao.getEnabled() } returns emptyList()
         every { ruleDao.getAll() } returns MutableStateFlow(emptyList())
         coEvery { settingsRepository.getString(SettingsRepository.KEY_EXA_API_KEY, "") } returns "exa-key"
-        val schemas = tools().schemas()
+        val t = tools()
+        val schemas = t.schemas()
+        assertTrue("schemas len ${schemas.toString().length} > 15000", schemas.toString().length <= 15_000)
 
-        // The full id enum belongs to vehicle_control and to nothing else.
-        val enum = function(schemas, "vehicle_control")!!
-            .getJSONObject("parameters").getJSONObject("properties")
-            .getJSONObject("command").getJSONArray("enum")
-        assertEquals(AgentCommandCatalog.ALL.size, enum.length())
+        val vc = function(schemas, "vehicle_control")!!
+        val vcProps = vc.getJSONObject("parameters").getJSONObject("properties")
+        assertFalse("vehicle_control must not dump idsDoc()", vc.getString("description").contains("windows_open_all"))
+        assertFalse(vcProps.optJSONObject("command")?.has("enum") == true)
+        listOf("device", "target", "action", "value").forEach { prop ->
+            assertTrue("vehicle_control missing structured property $prop", vcProps.has(prop))
+        }
 
-        val commandId = function(schemas, "create_automation")!!
-            .getJSONObject("parameters").getJSONObject("properties")
-            .getJSONObject("actions").getJSONObject("items").getJSONObject("properties")
-            .getJSONObject("command_id")
-        assertFalse("command_id must reference the vehicle_control list, not repeat it",
-            commandId.has("enum"))
-        assertTrue(commandId.getString("description").contains("vehicle_control"))
+        val createAuto = function(schemas, "create_automation")!!
+        assertTrue("create_automation len ${createAuto.toString().length} >= 1200", createAuto.toString().length < 1_200)
+        val triggerParam = createAuto.getJSONObject("parameters").getJSONObject("properties")
+            .optJSONObject("trigger")?.optJSONObject("properties")?.optJSONObject("param")
+        assertFalse("create_automation must not dump 49-trigger enum", triggerParam?.has("enum") == true)
+        assertNotNull(function(schemas, "get_automation_builder_guide"))
+        assertNull(function(t.schemas(includeAutomationTools = false), "get_automation_builder_guide"))
     }
 
     @Test fun schemas_are_byte_stable_until_a_rule_changes() = runTest {
@@ -103,13 +109,14 @@ class AgentSchemaPrefixTest {
         val t = tools()
         val first = t.schemas().toString()
         yield()
-        val second = t.schemas().toString()
-        assertEquals("two turns without a rule edit must send the same prefix", first, second)
+        assertEquals("two turns must send the exact same prefix", first, t.schemas().toString())
 
         rules.value = rules.value + RuleEntity(id = 2, name = "Прогрев", triggers = "[]", actions = "[]")
         yield()
         val third = t.schemas().toString()
-        assertTrue("a new rule must reach the enum", third.contains("Прогрев"))
+        assertEquals("adding a rule must leave schemas byte-identical", first, third)
+        assertFalse(third.contains("Прогрев"))
+        assertFalse(third.contains("Ночной режим"))
     }
 
     @Test fun disabled_rules_stay_out_of_the_enum() = runTest {
@@ -122,12 +129,14 @@ class AgentSchemaPrefixTest {
         coEvery { settingsRepository.getString(SettingsRepository.KEY_EXA_API_KEY, "") } returns "exa-key"
 
         val t = tools()
-        t.schemas()
+        val initial = t.schemas().toString()
         yield()
-        val enum = function(t.schemas(), "run_automation")!!
-            .getJSONObject("parameters").getJSONObject("properties")
-            .getJSONObject("name").getJSONArray("enum")
-        assertEquals(1, enum.length())
-        assertEquals("Включено", enum.getString(0))
+        val nameProp = function(t.schemas(), "run_automation")!!
+            .getJSONObject("parameters").getJSONObject("properties").getJSONObject("name")
+        assertFalse("run_automation name must not carry dynamic enum", nameProp.has("enum"))
+
+        rules.value = rules.value.map { it.copy(enabled = !it.enabled) }
+        yield()
+        assertEquals("toggling rules must keep schemas byte-identical", initial, t.schemas().toString())
     }
 }

@@ -48,6 +48,10 @@ internal class NavigateSplitFlow(
         val clickGoneTimeoutMs: Long = 5_000L,
         /** How long a preview that was already on screen gets to give way to the new route. */
         val staleGoneTimeoutMs: Long = 5_000L,
+        /** Settle time after exiting split so DiLink finishes relaunching the wide app fullscreen. */
+        val postExitSettleMs: Long = 750L,
+        /** Delay before one retry if the first intent fails right after split exit. */
+        val postExitRetryDelayMs: Long = 600L,
         /** Settle time between the route screen and restarting the split. */
         val restoreDelayMs: Long = 1_000L,
     )
@@ -59,25 +63,46 @@ internal class NavigateSplitFlow(
      */
     suspend fun run(go: Boolean, autoGoSupported: Boolean): DispatchResult {
         val pair = env.activeSplitPair()
-        if (pair != null) {
-            val exitOk = env.exitSplit()
-            env.log(
-                "navigate split: pair=${pair.narrowPkg}/${pair.widePkg} " +
-                    "exit=${if (exitOk) "ok" else "fail"}"
-            )
-        }
-        // The driver's split must not be a casualty of anything below: a failed intent, or the
-        // voice session being cancelled while the route screen is awaited.
+        // The driver's split must not be a casualty of anything below: a failed intent, an
+        // unexpected Binder/ActivityStarter exception, or the voice session being cancelled —
+        // even if cancellation lands while exitSplit() is already tearing down the split.
         var restored = pair == null
         try {
-            return sendAndAwait(go, autoGoSupported, pair) { restored = true }
+            val exitOk = if (pair != null) {
+                val ok = env.exitSplit()
+                env.log(
+                    "navigate split: pair=${pair.narrowPkg}/${pair.widePkg} " +
+                        "exit=${if (ok) "ok" else "fail"}"
+                )
+                ok
+            } else {
+                false
+            }
+            if (pair != null && exitOk && cfg.postExitSettleMs > 0L) env.wait(cfg.postExitSettleMs)
+            return sendAndAwait(go, autoGoSupported, pair, exitOk) { restored = true }
         } catch (e: CancellationException) {
             if (!restored && pair != null) {
                 env.log("navigate split: cancelled, restoring the pair")
                 withContext(NonCancellable) { restore(pair) }
             }
             throw e
+        } catch (@Suppress("TooGenericExceptionCaught") e: Throwable) {
+            if (!restored && pair != null) {
+                env.log("navigate split: failed (${e.javaClass.simpleName}), restoring the pair")
+                withContext(NonCancellable) { restore(pair) }
+            }
+            throw e
         }
+    }
+
+    /** Retries once only on a transient launch failure (`errorCode == "failed"`) after a real split exit. */
+    private suspend fun sendIntentWithRetry(pair: SplitPair?, exitOk: Boolean): DispatchResult {
+        val first = env.sendIntent()
+        val retryable = pair != null && exitOk && first.errorCode == "failed" && cfg.postExitRetryDelayMs > 0L
+        if (first.success || !retryable) return first
+        env.log("navigate split: intent failed after exit, retrying in ${cfg.postExitRetryDelayMs}ms")
+        env.wait(cfg.postExitRetryDelayMs)
+        return env.sendIntent()
     }
 
     /** The intent, the route screen and the restore; [onRestore] fires before the pair is put back. */
@@ -85,15 +110,23 @@ internal class NavigateSplitFlow(
         go: Boolean,
         autoGoSupported: Boolean,
         pair: SplitPair?,
+        exitOk: Boolean,
         onRestore: () -> Unit,
     ): DispatchResult {
         val stale = autoGoSupported && env.a11yConnected() && env.goButtonVisible()
         if (stale) env.log("auto-go: preview already on screen before the intent")
-        val sent = env.sendIntent()
+        val sent = sendIntentWithRetry(pair, exitOk)
         if (!sent.success) {
             if (pair != null) {
                 onRestore()
-                restore(pair)
+                val restoreFailure = restore(pair)
+                if (restoreFailure != null) {
+                    val combined = listOfNotNull(
+                        sent.reason,
+                        env.text(R.string.dispatch_navigate_split_not_restored, restoreFailure),
+                    ).joinToString("; ")
+                    return sent.copy(reason = combined)
+                }
             }
             return sent
         }

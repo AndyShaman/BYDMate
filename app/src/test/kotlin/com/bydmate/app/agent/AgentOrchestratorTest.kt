@@ -150,9 +150,11 @@ class AgentOrchestratorTest {
         orch.noteAction("открой окно водителя")
         orch.ask("а теперь закрой")
         val msgs = backend.requests.single()
-        assertTrue(msgs.any {
-            it is AgentMessage.Assistant && it.content == "[выполнено: открой окно водителя]"
-        })
+        val nonSystem = msgs.filter { it !is AgentMessage.System }
+        assertTrue(nonSystem.first() is AgentMessage.User)
+        assertTrue(nonSystem.zipWithNext().none { (a, b) -> a is AgentMessage.Assistant && b is AgentMessage.Assistant })
+        assertTrue(msgs.any { it is AgentMessage.User && it.content.contains("открой окно водителя") })
+        assertTrue(msgs.none { it is AgentMessage.Assistant && it.content == "[выполнено: открой окно водителя]" })
     }
 
     @Test fun note_action_survives_within_ttl() = runTest {
@@ -162,7 +164,9 @@ class AgentOrchestratorTest {
         clock += 60_000  // within 5-min TTL
         orch.ask("закрой")
         val msgs = backend.requests.single()
-        assertTrue(msgs.any { it is AgentMessage.Assistant && it.content == "[выполнено: открой окно]" })
+        val nonSystem = msgs.filter { it !is AgentMessage.System }
+        assertTrue(nonSystem.first() is AgentMessage.User)
+        assertTrue(msgs.any { it is AgentMessage.User && it.content.contains("открой окно") })
     }
 
     @Test fun note_action_expires_after_ttl() = runTest {
@@ -172,13 +176,10 @@ class AgentOrchestratorTest {
         clock += 300_001  // past 5-min TTL
         orch.ask("закрой")
         val msgs = backend.requests.single()
-        assertTrue(msgs.none { it is AgentMessage.Assistant && it.content == "[выполнено: открой окно]" })
+        assertTrue(msgs.none { it is AgentMessage.User && it.content.contains("открой окно") })
+        assertTrue(msgs.none { it is AgentMessage.Assistant && it.content?.contains("открой окно") == true })
     }
 
-    // Fix (Finding 1): noteAction() must apply the same stale-history TTL check ask() does,
-    // BEFORE appending its note — otherwise a fast-path note after the TTL already expired both
-    // resurrects the old conversation into the note's history and refreshes lastAnswerAt, hiding
-    // the staleness from the very next ask().
     @Test fun stale_history_cleared_before_note_action_appends() = runTest {
         val backend = FakeBackend(replies = ArrayDeque(listOf(answer("80%"), answer("Ок"))))
         val orch = orchestrator(backend)
@@ -187,36 +188,27 @@ class AgentOrchestratorTest {
         orch.noteAction("открыл окно")  // must clear the stale history first, not resurrect it
         orch.ask("а закрой")
         val msgs = backend.requests.last()
-        assertTrue(msgs.none { it is AgentMessage.User && it.content.startsWith("какой заряд?") })
+        val nonSystem = msgs.filter { it !is AgentMessage.System }
+        assertTrue(nonSystem.first() is AgentMessage.User)
+        assertTrue(nonSystem.zipWithNext().none { (a, b) -> a is AgentMessage.Assistant && b is AgentMessage.Assistant })
+        assertTrue(msgs.none { it is AgentMessage.User && it.content.contains("какой заряд?") })
         assertTrue(msgs.none { it is AgentMessage.Assistant && it.content == "80%" })
-        assertTrue(msgs.any { it is AgentMessage.Assistant && it.content == "[выполнено: открыл окно]" })
+        assertTrue(msgs.any { it is AgentMessage.User && it.content.contains("открыл окно") })
     }
 
-    // Fix (Finding 2): a stretch of >MAX_HISTORY synthetic notes with no User message anywhere
-    // must fall back to a hard cap (drop oldest, keep newest) instead of finding no User boundary
-    // and wiping the whole history, including the freshest notes.
     @Test fun trim_falls_back_to_hard_cap_when_no_user_boundary() = runTest {
         val backend = FakeBackend(replies = ArrayDeque(listOf(answer("Итог"))))
         val orch = orchestrator(backend)
-        repeat(25) { orch.noteAction("действие $it") }  // 25 notes, no User message at all
+        repeat(25) { orch.noteAction("действие $it") }
         orch.ask("итог")
         val msgs = backend.requests.single()
-        assertTrue(msgs.none { it is AgentMessage.Assistant && it.content == "[выполнено: действие 0]" })
-        assertTrue(msgs.any { it is AgentMessage.Assistant && it.content == "[выполнено: действие 24]" })
-        // Pin the hard-cap boundary itself. A test that only checks the oldest-absent/newest-present
-        // pair also passes under the OLD wipe-at-21 bug: each time size>MAX_HISTORY with no User
-        // anywhere, the old algorithm's inner loop scans to the end of the list and wipes the WHOLE
-        // history to empty (not just the excess), so only the last few notes appended after the final
-        // wipe survive ("действие 21".."действие 24" — verified by tracing the old removeAt(0)-until-
-        // User-or-empty loop against this exact 25-call sequence). "действие 0" is still gone and
-        // "действие 24" is still present under that bug too, so that pair alone does not fail against
-        // it. "действие 6" (the oldest surviving note once the followup ask() itself trims one more
-        // to make room for its own User message — MAX_HISTORY=20 keeps действие 6..24 + the User,
-        // verified by tracing the fixed hard-cap algorithm) is ABSENT under the old bug (which only
-        // has 21..24 by then) — asserting it present catches that regression. "действие 5" (one past
-        // the cap boundary on the fixed side) stays absent on both, included as a boundary sanity check.
-        assertTrue(msgs.any { it is AgentMessage.Assistant && it.content == "[выполнено: действие 6]" })
-        assertTrue(msgs.none { it is AgentMessage.Assistant && it.content == "[выполнено: действие 5]" })
+        val nonSystem = msgs.filter { it !is AgentMessage.System }
+        assertTrue(nonSystem.first() is AgentMessage.User)
+        assertTrue(nonSystem.zipWithNext().none { (a, b) -> a is AgentMessage.Assistant && b is AgentMessage.Assistant })
+        assertTrue(msgs.size <= 22)
+        assertTrue(msgs.none { it is AgentMessage.User && it.content.contains("действие 0") })
+        assertTrue(msgs.any { it is AgentMessage.User && it.content.contains("действие 24") })
+        assertTrue(msgs.none { it is AgentMessage.Assistant && it.content?.contains("действие") == true })
     }
 
     @Test fun system_prompt_includes_current_date() = runTest {
@@ -561,7 +553,7 @@ class AgentOrchestratorTest {
     }
 
     @Test
-    fun `DE identity keeps static system message identical and appends German language directive`() = runTest {
+    fun `DE identity aligns static system message to German and appends German language directive`() = runTest {
         coEvery { repo.isAgentEnabled() } returns true
         coEvery { tools.schemas() } returns JSONArray()
 
@@ -591,7 +583,9 @@ class AgentOrchestratorTest {
 
         val ruSys = ruBackend.requests.single().filterIsInstance<AgentMessage.System>()
         val deSys = deBackend.requests.single().filterIsInstance<AgentMessage.System>()
-        assertEquals(ruSys.first(), deSys.first())
+        assertEquals(AgentOrchestrator.SYSTEM_PROMPT, ruSys.first().content)
+        assertFalse(deSys.first().content.contains("отвечай по-русски"))
+        assertTrue(deSys.first().content.contains("German"))
         val lastSys = deSys.last().content
         assertTrue(lastSys, lastSys.contains("ЯЗЫК:"))
         assertTrue(lastSys, lastSys.contains("German"))

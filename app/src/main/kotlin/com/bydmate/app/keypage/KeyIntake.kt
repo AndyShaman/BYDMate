@@ -4,6 +4,9 @@ import android.util.Log
 import com.bydmate.app.agent.LlmConnection
 import com.bydmate.app.agent.LlmConnectionCheck
 import com.bydmate.app.agent.LlmConnectionResolver
+import com.bydmate.app.data.backup.TelegramBackupSink
+import com.bydmate.app.data.backup.TelegramError
+import com.bydmate.app.data.backup.TelegramSinkException
 import com.bydmate.app.data.remote.LlmHttpException
 import com.bydmate.app.data.repository.SettingsRepository
 import kotlinx.coroutines.CancellationException
@@ -20,15 +23,69 @@ class KeyIntake @Inject constructor(
     private val settings: SettingsRepository,
     private val check: LlmConnectionCheck,
 ) {
-    /** Probes (for LLM slots) and stores [submission] into [slot] according to the shared intake rule. */
+    private var telegramBackupSink: TelegramBackupSink? = null
+
+    /** Called by Hilt after construction; call manually in unit tests to enable Telegram getMe probing. */
+    @Inject
+    fun injectTelegramBackupSink(sink: TelegramBackupSink) {
+        telegramBackupSink = sink
+    }
+
+    /** Probes (for LLM and Telegram slots) and stores [submission] into [slot] according to the shared intake rule. */
     suspend fun submit(slot: KeySlot, submission: KeySubmission): KeyOutcome = when (slot) {
         KeySlot.MINIMAX -> saveDirect(slot, SettingsRepository.KEY_MINIMAX_TTS_KEY, submission.key)
         KeySlot.EXA -> saveDirect(slot, SettingsRepository.KEY_EXA_API_KEY, submission.key)
+        KeySlot.TELEGRAM_BOT -> submitTelegramBot(submission)
+        KeySlot.ABRP_TOKEN -> saveDirect(slot, SettingsRepository.KEY_ABRP_USER_TOKEN, submission.key)
+        KeySlot.WEBHOOK_URL -> saveDirect(slot, SettingsRepository.KEY_WEBHOOK_URL, submission.key)
         KeySlot.OPENROUTER, KeySlot.GOOGLE, KeySlot.CUSTOM -> submitLlm(slot, submission)
     }
 
-    private suspend fun saveDirect(slot: KeySlot, settingKey: String, value: String): KeyOutcome {
-        settings.setString(settingKey, value)
+    private suspend fun submitTelegramBot(submission: KeySubmission): KeyOutcome {
+        val sink = telegramBackupSink ?: return saveDirect(
+            slot = KeySlot.TELEGRAM_BOT,
+            settingKey = SettingsRepository.KEY_TG_BACKUP_TOKEN,
+            value = submission.key,
+            clearTgBindingOnChange = true,
+        )
+        val probeResult = sink.getMe(submission.key)
+        if (probeResult.isSuccess) {
+            saveTelegramToken(settings, submission.key)
+            Log.i(TAG, "submit slot=${KeySlot.TELEGRAM_BOT} outcome=Working")
+            return KeyOutcome.Working
+        }
+        val cause = probeResult.exceptionOrNull() ?: IllegalStateException("Telegram probe failed")
+        if (cause is CancellationException) throw cause
+
+        val classified = KeyIntakeFailureClassifier.classifyTelegram(cause)
+        if (classified.store) {
+            saveTelegramToken(settings, submission.key)
+            Log.i(
+                TAG,
+                "submit slot=${KeySlot.TELEGRAM_BOT} outcome=SavedUnchecked " +
+                    "reason=${classified.reason} http=${classified.httpCode}",
+            )
+            return KeyOutcome.SavedUnchecked(cause, classified.reason, classified.httpCode)
+        }
+        Log.i(
+            TAG,
+            "submit slot=${KeySlot.TELEGRAM_BOT} outcome=Rejected " +
+                "reason=${classified.reason} http=${classified.httpCode}",
+        )
+        return KeyOutcome.Rejected(cause, classified.reason, classified.httpCode)
+    }
+
+    private suspend fun saveDirect(
+        slot: KeySlot,
+        settingKey: String,
+        value: String,
+        clearTgBindingOnChange: Boolean = false,
+    ): KeyOutcome {
+        if (clearTgBindingOnChange) {
+            saveTelegramToken(settings, value)
+        } else {
+            settings.setString(settingKey, value)
+        }
         Log.i(TAG, "submit slot=$slot outcome=Saved")
         return KeyOutcome.Saved
     }
@@ -45,7 +102,7 @@ class KeyIntake @Inject constructor(
         val cause = probeResult.exceptionOrNull() ?: IllegalStateException("Probe failed")
         if (cause is CancellationException) throw cause
 
-        val classified = classifyFailure(slot, cause)
+        val classified = KeyIntakeFailureClassifier.classifyLlm(slot, cause)
         if (classified.store) {
             storeValues(valuesToStore)
             Log.i(TAG, "submit slot=$slot outcome=SavedUnchecked reason=${classified.reason} http=${classified.httpCode}")
@@ -53,58 +110,6 @@ class KeyIntake @Inject constructor(
         }
         Log.i(TAG, "submit slot=$slot outcome=Rejected reason=${classified.reason} http=${classified.httpCode}")
         return KeyOutcome.Rejected(cause, classified.reason, classified.httpCode)
-    }
-
-    private data class FailureClassification(
-        val store: Boolean,
-        val reason: KeyFailReason,
-        val httpCode: Int?,
-    )
-
-    private fun classifyFailure(slot: KeySlot, cause: Throwable): FailureClassification {
-        val code = findHttpCode(cause)
-            ?: return FailureClassification(store = true, reason = KeyFailReason.NO_CONNECTION, httpCode = null)
-        return when {
-            code == HTTP_TIMEOUT -> FailureClassification(store = true, reason = KeyFailReason.NO_CONNECTION, httpCode = code)
-            code == HTTP_TOO_MANY_REQUESTS -> FailureClassification(store = true, reason = KeyFailReason.SERVER_BUSY, httpCode = code)
-            code !in HTTP_CLIENT_ERROR_RANGE -> FailureClassification(store = true, reason = KeyFailReason.SERVER_ERROR, httpCode = code)
-            slot == KeySlot.OPENROUTER -> classifyOpenRouter4xx(code)
-            slot == KeySlot.GOOGLE -> classifyGoogle4xx(code)
-            else -> classifyCustom4xx(code)
-        }
-    }
-
-    private fun classifyOpenRouter4xx(code: Int): FailureClassification = when (code) {
-        HTTP_UNAUTHORIZED, HTTP_FORBIDDEN ->
-            FailureClassification(store = false, reason = KeyFailReason.KEY_INVALID, httpCode = code)
-        HTTP_PAYMENT_REQUIRED ->
-            FailureClassification(store = true, reason = KeyFailReason.NO_CREDIT, httpCode = code)
-        HTTP_BAD_REQUEST, HTTP_NOT_FOUND ->
-            FailureClassification(store = true, reason = KeyFailReason.MODEL_OR_ADDRESS, httpCode = code)
-        else ->
-            FailureClassification(store = true, reason = KeyFailReason.HTTP_OTHER, httpCode = code)
-    }
-
-    private fun classifyGoogle4xx(code: Int): FailureClassification = when (code) {
-        HTTP_BAD_REQUEST, HTTP_UNAUTHORIZED, HTTP_FORBIDDEN ->
-            FailureClassification(store = false, reason = KeyFailReason.KEY_INVALID, httpCode = code)
-        HTTP_PAYMENT_REQUIRED ->
-            FailureClassification(store = false, reason = KeyFailReason.NO_CREDIT, httpCode = code)
-        HTTP_NOT_FOUND ->
-            FailureClassification(store = false, reason = KeyFailReason.MODEL_OR_ADDRESS, httpCode = code)
-        else ->
-            FailureClassification(store = false, reason = KeyFailReason.HTTP_OTHER, httpCode = code)
-    }
-
-    private fun classifyCustom4xx(code: Int): FailureClassification = when (code) {
-        HTTP_UNAUTHORIZED, HTTP_FORBIDDEN ->
-            FailureClassification(store = false, reason = KeyFailReason.KEY_INVALID, httpCode = code)
-        HTTP_PAYMENT_REQUIRED ->
-            FailureClassification(store = false, reason = KeyFailReason.NO_CREDIT, httpCode = code)
-        HTTP_NOT_FOUND ->
-            FailureClassification(store = false, reason = KeyFailReason.MODEL_OR_ADDRESS, httpCode = code)
-        else ->
-            FailureClassification(store = false, reason = KeyFailReason.HTTP_OTHER, httpCode = code)
     }
 
     private suspend fun prepareCandidate(
@@ -159,7 +164,12 @@ class KeyIntake @Inject constructor(
             )
             conn to values
         }
-        KeySlot.MINIMAX, KeySlot.EXA -> error("Non-LLM slot $slot")
+        KeySlot.MINIMAX,
+        KeySlot.EXA,
+        KeySlot.TELEGRAM_BOT,
+        KeySlot.ABRP_TOKEN,
+        KeySlot.WEBHOOK_URL,
+        -> error("Non-LLM slot $slot")
     }
 
     private suspend fun storeValues(values: Map<String, String>) {
@@ -171,6 +181,93 @@ class KeyIntake @Inject constructor(
         }
     }
 
+    companion object {
+        private const val TAG = "KeyIntake"
+    }
+}
+
+private data class FailureClassification(
+    val store: Boolean,
+    val reason: KeyFailReason,
+    val httpCode: Int?,
+)
+
+private object KeyIntakeFailureClassifier {
+    private val HTTP_CLIENT_ERROR_RANGE = 400..499
+    private const val HTTP_BAD_REQUEST = 400
+    private const val HTTP_UNAUTHORIZED = 401
+    private const val HTTP_PAYMENT_REQUIRED = 402
+    private const val HTTP_FORBIDDEN = 403
+    private const val HTTP_NOT_FOUND = 404
+    private const val HTTP_TIMEOUT = 408
+    private const val HTTP_TOO_MANY_REQUESTS = 429
+
+    fun classifyLlm(slot: KeySlot, cause: Throwable): FailureClassification {
+        val code = findHttpCode(cause)
+            ?: return FailureClassification(store = true, reason = KeyFailReason.NO_CONNECTION, httpCode = null)
+        return when {
+            code == HTTP_TIMEOUT -> FailureClassification(store = true, reason = KeyFailReason.NO_CONNECTION, httpCode = code)
+            code == HTTP_TOO_MANY_REQUESTS -> FailureClassification(store = true, reason = KeyFailReason.SERVER_BUSY, httpCode = code)
+            code !in HTTP_CLIENT_ERROR_RANGE -> FailureClassification(store = true, reason = KeyFailReason.SERVER_ERROR, httpCode = code)
+            slot == KeySlot.OPENROUTER -> classifyOpenRouter4xx(code)
+            slot == KeySlot.GOOGLE -> classifyGoogle4xx(code)
+            else -> classifyCustom4xx(code)
+        }
+    }
+
+    fun classifyTelegram(cause: Throwable): FailureClassification {
+        val tg = cause as? TelegramSinkException
+            ?: return FailureClassification(store = true, reason = KeyFailReason.NO_CONNECTION, httpCode = null)
+        return when {
+            tg.error == TelegramError.BAD_TOKEN ||
+                tg.httpCode == HTTP_UNAUTHORIZED ||
+                tg.httpCode == HTTP_FORBIDDEN ||
+                tg.httpCode == HTTP_NOT_FOUND ->
+                FailureClassification(store = false, reason = KeyFailReason.KEY_INVALID, httpCode = tg.httpCode)
+            tg.error == TelegramError.NO_NETWORK ->
+                FailureClassification(store = true, reason = KeyFailReason.NO_CONNECTION, httpCode = tg.httpCode)
+            tg.httpCode == HTTP_TOO_MANY_REQUESTS ->
+                FailureClassification(store = true, reason = KeyFailReason.SERVER_BUSY, httpCode = tg.httpCode)
+            tg.transient ->
+                FailureClassification(store = true, reason = KeyFailReason.SERVER_ERROR, httpCode = tg.httpCode)
+            else ->
+                FailureClassification(store = false, reason = KeyFailReason.HTTP_OTHER, httpCode = tg.httpCode)
+        }
+    }
+
+    private fun classifyOpenRouter4xx(code: Int): FailureClassification = when (code) {
+        HTTP_UNAUTHORIZED, HTTP_FORBIDDEN ->
+            FailureClassification(store = false, reason = KeyFailReason.KEY_INVALID, httpCode = code)
+        HTTP_PAYMENT_REQUIRED ->
+            FailureClassification(store = true, reason = KeyFailReason.NO_CREDIT, httpCode = code)
+        HTTP_BAD_REQUEST, HTTP_NOT_FOUND ->
+            FailureClassification(store = true, reason = KeyFailReason.MODEL_OR_ADDRESS, httpCode = code)
+        else ->
+            FailureClassification(store = true, reason = KeyFailReason.HTTP_OTHER, httpCode = code)
+    }
+
+    private fun classifyGoogle4xx(code: Int): FailureClassification = when (code) {
+        HTTP_BAD_REQUEST, HTTP_UNAUTHORIZED, HTTP_FORBIDDEN ->
+            FailureClassification(store = false, reason = KeyFailReason.KEY_INVALID, httpCode = code)
+        HTTP_PAYMENT_REQUIRED ->
+            FailureClassification(store = false, reason = KeyFailReason.NO_CREDIT, httpCode = code)
+        HTTP_NOT_FOUND ->
+            FailureClassification(store = false, reason = KeyFailReason.MODEL_OR_ADDRESS, httpCode = code)
+        else ->
+            FailureClassification(store = false, reason = KeyFailReason.HTTP_OTHER, httpCode = code)
+    }
+
+    private fun classifyCustom4xx(code: Int): FailureClassification = when (code) {
+        HTTP_UNAUTHORIZED, HTTP_FORBIDDEN ->
+            FailureClassification(store = false, reason = KeyFailReason.KEY_INVALID, httpCode = code)
+        HTTP_PAYMENT_REQUIRED ->
+            FailureClassification(store = false, reason = KeyFailReason.NO_CREDIT, httpCode = code)
+        HTTP_NOT_FOUND ->
+            FailureClassification(store = false, reason = KeyFailReason.MODEL_OR_ADDRESS, httpCode = code)
+        else ->
+            FailureClassification(store = false, reason = KeyFailReason.HTTP_OTHER, httpCode = code)
+    }
+
     private fun findHttpCode(error: Throwable): Int? {
         var cur: Throwable? = error
         val seen = HashSet<Throwable>()
@@ -180,16 +277,12 @@ class KeyIntake @Inject constructor(
         }
         return null
     }
+}
 
-    companion object {
-        private const val TAG = "KeyIntake"
-        private val HTTP_CLIENT_ERROR_RANGE = 400..499
-        private const val HTTP_BAD_REQUEST = 400
-        private const val HTTP_UNAUTHORIZED = 401
-        private const val HTTP_PAYMENT_REQUIRED = 402
-        private const val HTTP_FORBIDDEN = 403
-        private const val HTTP_NOT_FOUND = 404
-        private const val HTTP_TIMEOUT = 408
-        private const val HTTP_TOO_MANY_REQUESTS = 429
+private suspend fun saveTelegramToken(settings: SettingsRepository, value: String) {
+    if (settings.getString(SettingsRepository.KEY_TG_BACKUP_TOKEN, "") != value) {
+        settings.saveTgBackup(token = value, botName = "", chatId = null, chatName = "")
+    } else {
+        settings.setString(SettingsRepository.KEY_TG_BACKUP_TOKEN, value)
     }
 }

@@ -1,5 +1,6 @@
 package com.bydmate.app.keypage
 
+import com.bydmate.app.data.remote.WebhookTelemetryClient
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.ByteArrayOutputStream
 
@@ -10,6 +11,7 @@ object KeyFormValidator {
     private const val ASCII_PRINTABLE_MIN = 0x21
     private const val ASCII_PRINTABLE_MAX = 0x7E
     private const val HTTPS_PREFIX = "https://"
+    private val TELEGRAM_BOT_TOKEN_REGEX = Regex("""^\d{6,15}:[A-Za-z0-9_-]{10,}$""")
 
     /** Parses a URL-encoded UTF-8 form body (`a=1&b=2`) into a field map. */
     fun parseUrlEncoded(body: String): Map<String, String> {
@@ -28,8 +30,18 @@ object KeyFormValidator {
     /** Validates and trims submitted form fields for [slot]. */
     fun validate(slot: KeySlot, fields: Map<String, String>): Result<KeySubmission> {
         val key = fields["key"].orEmpty().trim()
+        if (slot == KeySlot.WEBHOOK_URL) {
+            val urlError = validateWebhookUrl(key)
+            if (urlError != null) return Result.failure(KeyFormException(urlError))
+            return Result.success(KeySubmission(key = key))
+        }
+
         val keyError = validateKey(key)
         if (keyError != null) return Result.failure(KeyFormException(keyError))
+
+        if (slot == KeySlot.TELEGRAM_BOT && !TELEGRAM_BOT_TOKEN_REGEX.matches(key)) {
+            return Result.failure(KeyFormException(KeyFormError.NOT_ASCII))
+        }
 
         if (slot != KeySlot.CUSTOM) {
             return Result.success(KeySubmission(key = key))
@@ -48,6 +60,20 @@ object KeyFormValidator {
             return Result.failure(KeyFormException(KeyFormError.MODEL_EMPTY))
         }
         return Result.success(KeySubmission(key = key, baseUrl = url, model = model))
+    }
+
+    private fun validateWebhookUrl(url: String): KeyFormError? {
+        if (url.isEmpty()) return KeyFormError.EMPTY
+        if (url.length > MAX_KEY_LENGTH) return KeyFormError.TOO_LONG
+        if (url.any { it.isWhitespace() }) return KeyFormError.URL_INVALID
+        val parsed = url.toHttpUrlOrNull()
+        if (parsed == null || parsed.host.isBlank()) {
+            return KeyFormError.URL_INVALID
+        }
+        if (!WebhookTelemetryClient.isAllowedWebhookUrl(parsed)) {
+            return KeyFormError.URL_NOT_HTTPS
+        }
+        return null
     }
 
     private fun validateKey(key: String): KeyFormError? = when {

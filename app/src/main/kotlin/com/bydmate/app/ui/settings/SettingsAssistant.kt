@@ -12,6 +12,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -62,21 +64,20 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.bydmate.app.R
 import com.bydmate.app.agent.CheckStatus
+import com.bydmate.app.agent.DriverMemory
 import com.bydmate.app.agent.LlmConnectionResolver
 import com.bydmate.app.cluster.DEFAULT_VOICE_KEYCODE
 import com.bydmate.app.data.automation.RouteNavigatorUris
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
+import com.bydmate.app.ui.components.AppAlertDialog
+import com.bydmate.app.ui.components.BydModalHeader
+import com.bydmate.app.ui.components.BydPrimaryButton
+import com.bydmate.app.ui.components.BydSecondaryButton
+import com.bydmate.app.ui.components.BydSegmentedChip
 import com.bydmate.app.ui.components.bydSwitchColors
 import com.bydmate.app.ui.setup.SetupSecondaryButton
-import com.bydmate.app.ui.theme.AccentGreen
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.CardSurfaceElevated
-import com.bydmate.app.ui.theme.NavyMid
-import com.bydmate.app.ui.theme.SocYellow
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.ui.theme.BydTheme
 import com.bydmate.app.voice.AgentPersona
 import com.bydmate.app.voice.TtsGender
 import com.bydmate.app.voice.TtsVoiceCatalog
@@ -199,6 +200,7 @@ internal fun VoiceSettingsContent(
 
 @Composable
 internal fun AssistantBackRow(onBack: () -> Unit) {
+    val colors = BydTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -212,12 +214,12 @@ internal fun AssistantBackRow(onBack: () -> Unit) {
         Icon(
             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
             contentDescription = null,
-            tint = TextSecondary,
+            tint = colors.textSecondary,
             modifier = Modifier.size(24.dp),
         )
         Text(
             text = stringResource(R.string.settings_section_voice_agent),
-            color = TextSecondary,
+            color = colors.textSecondary,
             fontSize = 15.sp,
             fontWeight = FontWeight.Medium,
         )
@@ -231,10 +233,11 @@ private fun AssistantStatusCard(
     onOpenWizard: () -> Unit,
     onOpenPage: (AssistantPage) -> Unit,
 ) {
-    val borderColor = if (state.voiceEnabled) AccentGreen.copy(alpha = 0.3f) else CardBorder
+    val colors = BydTheme.colors
+    val borderColor = if (state.voiceEnabled) colors.accentGreen.copy(alpha = 0.3f) else colors.cardBorder
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = CardSurfaceElevated,
+        color = colors.cardSurfaceElevated,
         border = BorderStroke(1.5.dp, borderColor),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -245,6 +248,7 @@ private fun AssistantStatusCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .clickable { onToggleAssistant(!state.voiceEnabled) }
                     .padding(vertical = 2.dp),
@@ -255,14 +259,14 @@ private fun AssistantStatusCard(
                     modifier = Modifier
                         .size(10.dp)
                         .clip(CircleShape)
-                        .background(if (state.voiceEnabled) AccentGreen else TextMuted),
+                        .background(if (state.voiceEnabled) colors.accentGreen else colors.textMuted),
                 )
                 Text(
                     text = stringResource(
                         if (state.voiceEnabled) R.string.settings_assistant_status_on
                         else R.string.settings_assistant_status_off,
                     ),
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
@@ -299,57 +303,58 @@ private fun AssistantKeyStatusPill(
     state: SettingsUiState,
     onClick: () -> Unit,
 ) {
+    val colors = BydTheme.colors
     val locale = activeLocale()
     val primaryId = state.primaryConn.ifBlank { LlmConnectionResolver.ID_OPENROUTER }
     val pill = if (!state.agentEnabled) {
         KeyPillSpec(
             icon = Icons.Outlined.CloudOff,
-            iconTint = TextSecondary,
+            iconTint = colors.textSecondary,
             text = stringResource(R.string.settings_assistant_works_offline),
-            textColor = TextSecondary,
+            textColor = colors.textSecondary,
         )
     } else if (primaryKeyBlank(state, primaryId)) {
         // A skipped key step must not read as "not checked": there is nothing to check yet.
         KeyPillSpec(
             icon = Icons.Outlined.ErrorOutline,
-            iconTint = SocYellow,
+            iconTint = colors.socYellow,
             text = stringResource(R.string.settings_conn_key_not_set),
-            textColor = SocYellow,
+            textColor = colors.socYellow,
         )
     } else {
         val status = state.connChecks[primaryId] ?: CheckStatus.Unchecked
         when (val line = KeyCheckLine.of(status, locale = locale)) {
             is KeyCheckLine.Today -> KeyPillSpec(
                 icon = Icons.Outlined.CheckCircle,
-                iconTint = AccentGreen,
+                iconTint = colors.accentGreen,
                 text = stringResource(R.string.settings_assistant_key_checked_today, line.time),
-                textColor = TextSecondary,
+                textColor = colors.textSecondary,
             )
             is KeyCheckLine.OnDate -> KeyPillSpec(
                 icon = Icons.Outlined.CheckCircle,
-                iconTint = AccentGreen,
+                iconTint = colors.accentGreen,
                 text = stringResource(R.string.settings_assistant_key_checked_date, line.date),
-                textColor = TextSecondary,
+                textColor = colors.textSecondary,
             )
             KeyCheckLine.Failed -> KeyPillSpec(
                 icon = Icons.Outlined.ErrorOutline,
-                iconTint = SocYellow,
+                iconTint = colors.socYellow,
                 text = stringResource(R.string.settings_assistant_key_failed),
-                textColor = SocYellow,
+                textColor = colors.socYellow,
             )
             KeyCheckLine.Unchecked -> KeyPillSpec(
                 icon = Icons.Outlined.Info,
-                iconTint = TextMuted,
+                iconTint = colors.textMuted,
                 text = stringResource(R.string.settings_assistant_key_unchecked),
-                textColor = TextSecondary,
+                textColor = colors.textSecondary,
             )
         }
     }
 
     Surface(
         shape = RoundedCornerShape(99.dp),
-        color = NavyMid,
-        border = BorderStroke(1.dp, CardBorder),
+        color = colors.navyMid,
+        border = BorderStroke(1.dp, colors.cardBorder),
         modifier = Modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(99.dp))
@@ -375,7 +380,7 @@ private fun AssistantKeyStatusPill(
             Icon(
                 imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                 contentDescription = null,
-                tint = TextMuted,
+                tint = colors.textMuted,
                 modifier = Modifier.size(24.dp),
             )
         }
@@ -520,10 +525,11 @@ private fun AssistantTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = BydTheme.colors
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = NavyMid,
-        border = BorderStroke(1.dp, CardBorder),
+        color = colors.navyMid,
+        border = BorderStroke(1.dp, colors.cardBorder),
         modifier = modifier
             .heightIn(min = 88.dp)
             .clip(RoundedCornerShape(12.dp))
@@ -535,14 +541,14 @@ private fun AssistantTile(
         ) {
             Text(
                 text = label,
-                color = TextMuted,
+                color = colors.textMuted,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = value,
-                color = TextPrimary,
+                color = colors.textPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
@@ -551,7 +557,7 @@ private fun AssistantTile(
             if (!secondLine.isNullOrBlank()) {
                 Text(
                     text = secondLine,
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 13.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -560,7 +566,7 @@ private fun AssistantTile(
             Spacer(modifier = Modifier.weight(1f, fill = true))
             Text(
                 text = stringResource(R.string.settings_assistant_tile_change),
-                color = AccentGreen,
+                color = colors.accentGreen,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.padding(top = 4.dp),
@@ -569,11 +575,17 @@ private fun AssistantTile(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AssistantPersonaAndMemory(state: SettingsUiState, viewModel: SettingsViewModel) {
+    val colors = BydTheme.colors
+    var memoryDialog by remember { mutableStateOf<DriverMemoryDialogState?>(null) }
+    val hasMemory = state.agentMemorySlots.isNotEmpty() ||
+        state.agentMemoryEntries.isNotEmpty() ||
+        state.agentMemoryFacts.isNotEmpty()
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -585,17 +597,41 @@ private fun AssistantPersonaAndMemory(state: SettingsUiState, viewModel: Setting
             )
             SettingHint(stringResource(R.string.settings_agent_name_hint))
             SettingDivider()
-            val personaIds = listOf(AgentPersona.SNARKY.id, AgentPersona.NAVIGATOR.id, AgentPersona.ENGINEER.id)
-            SettingChipRow(
-                title = stringResource(R.string.settings_agent_persona_label),
-                options = listOf(
-                    stringResource(R.string.settings_persona_snarky),
-                    stringResource(R.string.settings_persona_navigator),
-                    stringResource(R.string.settings_persona_engineer),
-                ),
-                selectedIndex = personaIds.indexOf(state.agentPersona).coerceAtLeast(0),
-                onSelect = { viewModel.setAgentPersona(personaIds[it]) },
+            LaunchedEffect(Unit) { viewModel.refreshVoicePersonaState() }
+            val visiblePersonas = com.bydmate.app.voice.SeasonalPersonaUnlock.visiblePersonas(
+                unlocked = state.seasonalPersonasUnlocked,
+                currentPersonaId = state.agentPersona,
             )
+            val personaLabelRes = mapOf(
+                AgentPersona.SNARKY to R.string.settings_persona_snarky,
+                AgentPersona.NAVIGATOR to R.string.settings_persona_navigator,
+                AgentPersona.ENGINEER to R.string.settings_persona_engineer,
+                AgentPersona.BAD_SANTA to R.string.settings_persona_bad_santa,
+                AgentPersona.KIND_REINDEER to R.string.settings_persona_kind_reindeer,
+            )
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_agent_persona_label),
+                    color = colors.textPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    visiblePersonas.forEach { persona ->
+                        UnitChip(
+                            label = stringResource(personaLabelRes.getValue(persona)),
+                            selected = state.agentPersona == persona.id,
+                            onClick = { viewModel.setAgentPersona(persona.id) },
+                        )
+                    }
+                }
+            }
             SettingDivider()
             val routeNavigatorIds = listOf(
                 RouteNavigatorUris.YANDEX,
@@ -620,51 +656,239 @@ private fun AssistantPersonaAndMemory(state: SettingsUiState, viewModel: Setting
 
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurfaceElevated),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // Facts can appear or vanish while Settings is closed -- reload them on entry.
             LaunchedEffect(Unit) { viewModel.refreshAgentMemory() }
             SettingActionRow(
                 title = stringResource(R.string.settings_agent_memory_title),
                 description = stringResource(R.string.settings_agent_memory_hint),
-                buttonLabel = stringResource(R.string.settings_agent_memory_forget_all),
-                onClick = { viewModel.forgetAgentMemory() },
-                enabled = state.agentMemoryFacts.isNotEmpty(),
+                buttonLabel = stringResource(R.string.settings_agent_memory_add),
+                onClick = { memoryDialog = DriverMemoryDialogState.Add() },
+                enabled = true,
+                secondButtonLabel = stringResource(R.string.settings_agent_memory_forget_all),
+                onSecondClick = { viewModel.forgetAgentMemory() },
+                secondButtonEnabled = hasMemory,
             )
-            if (state.agentMemoryFacts.isEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                DriverMemory.Slot.entries.forEach { slot ->
+                    val value = state.agentMemorySlots[slot]
+                    val label = stringResource(DRIVER_MEMORY_SLOT_LABELS.getValue(slot))
+                    val filled = !value.isNullOrBlank()
+                    val chipShape = RoundedCornerShape(10.dp)
+                    Surface(
+                        shape = chipShape,
+                        color = if (filled) colors.accentGreenBg else colors.navyMid,
+                        border = BorderStroke(1.dp, if (filled) colors.accentGreenBorder else colors.cardBorder),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(chipShape)
+                            .clickable { memoryDialog = DriverMemoryDialogState.EditSlot(slot, value.orEmpty()) },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (filled) "$label: $value" else label,
+                                color = if (filled) colors.textPrimary else colors.textSecondary,
+                                fontSize = 13.sp,
+                                fontWeight = if (filled) FontWeight.Medium else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+            if (!hasMemory) {
                 Text(
                     stringResource(R.string.settings_agent_memory_empty),
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 12.sp,
                 )
             } else {
-                state.agentMemoryFacts.forEach { fact ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "\u2022 $fact",
-                            color = TextSecondary,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = { viewModel.forgetAgentFact(fact) }) {
-                            Text(stringResource(R.string.settings_agent_memory_forget_one), fontSize = 12.sp)
+                state.agentMemoryEntries.forEach { entry ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { memoryDialog = DriverMemoryDialogState.EditFact(entry) }
+                                .padding(horizontal = 4.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Text(
+                                "\u2022 ${entry.text}",
+                                color = colors.textSecondary,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                            )
+                        }
+                        TextButton(
+                            onClick = { memoryDialog = DriverMemoryDialogState.EditFact(entry) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.settings_agent_memory_edit),
+                                color = colors.accentGreen,
+                                fontSize = 12.sp,
+                            )
+                        }
+                        TextButton(
+                            onClick = { viewModel.forgetAgentFactById(entry.id) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.settings_agent_memory_forget_one),
+                                color = colors.textSecondary,
+                                fontSize = 12.sp,
+                            )
                         }
                     }
                 }
             }
         }
     }
+
+    memoryDialog?.let { active ->
+        DriverMemoryEditDialog(
+            state = active,
+            onDismiss = { memoryDialog = null },
+            viewModel = viewModel,
+        )
+    }
+}
+
+private sealed interface DriverMemoryDialogState {
+    data class Add(val initialSlot: DriverMemory.Slot? = null) : DriverMemoryDialogState
+    data class EditSlot(val slot: DriverMemory.Slot, val currentValue: String) : DriverMemoryDialogState
+    data class EditFact(val entry: DriverMemory.FactEntry) : DriverMemoryDialogState
+}
+
+private val DRIVER_MEMORY_SLOT_LABELS = mapOf(
+    DriverMemory.Slot.NAME to R.string.settings_agent_memory_slot_name,
+    DriverMemory.Slot.CLIMATE_PREF to R.string.settings_agent_memory_slot_climate,
+    DriverMemory.Slot.SEAT_PREF to R.string.settings_agent_memory_slot_seat,
+    DriverMemory.Slot.CHARGE_PREF to R.string.settings_agent_memory_slot_charge,
+    DriverMemory.Slot.NAV_PREF to R.string.settings_agent_memory_slot_nav,
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DriverMemoryEditDialog(
+    state: DriverMemoryDialogState,
+    onDismiss: () -> Unit,
+    viewModel: SettingsViewModel,
+) {
+    var selectedSlot by remember(state) {
+        mutableStateOf(
+            when (state) {
+                is DriverMemoryDialogState.Add -> state.initialSlot
+                is DriverMemoryDialogState.EditSlot -> state.slot
+                is DriverMemoryDialogState.EditFact -> null
+            },
+        )
+    }
+    var value by remember(state) {
+        mutableStateOf(
+            when (state) {
+                is DriverMemoryDialogState.Add -> ""
+                is DriverMemoryDialogState.EditSlot -> state.currentValue
+                is DriverMemoryDialogState.EditFact -> state.entry.text
+            },
+        )
+    }
+    val title = when (state) {
+        is DriverMemoryDialogState.Add -> stringResource(R.string.settings_agent_memory_add_title)
+        is DriverMemoryDialogState.EditSlot -> stringResource(DRIVER_MEMORY_SLOT_LABELS.getValue(state.slot))
+        is DriverMemoryDialogState.EditFact -> stringResource(R.string.settings_agent_memory_edit_title)
+    }
+    val showClearAction = (state is DriverMemoryDialogState.EditSlot && state.currentValue.isNotBlank()) ||
+        state is DriverMemoryDialogState.EditFact
+
+    AppAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { BydModalHeader(title = title, onClose = onDismiss) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (state is DriverMemoryDialogState.Add) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        BydSegmentedChip(
+                            label = stringResource(R.string.settings_agent_memory_slot_free),
+                            selected = selectedSlot == null,
+                            onClick = { selectedSlot = null },
+                        )
+                        DriverMemory.Slot.entries.forEach { slot ->
+                            BydSegmentedChip(
+                                label = stringResource(DRIVER_MEMORY_SLOT_LABELS.getValue(slot)),
+                                selected = selectedSlot == slot,
+                                onClick = { selectedSlot = slot },
+                            )
+                        }
+                    }
+                }
+                SettingsTextField(
+                    label = stringResource(R.string.settings_agent_memory_field_label),
+                    value = value,
+                    onValueChange = { value = it },
+                    keyboardType = KeyboardType.Text,
+                    singleLine = false,
+                )
+            }
+        },
+        confirmButton = {
+            BydPrimaryButton(
+                text = stringResource(R.string.settings_agent_memory_save),
+                enabled = value.trim().isNotEmpty(),
+                onClick = {
+                    val trimmed = value.trim()
+                    when (state) {
+                        is DriverMemoryDialogState.Add -> viewModel.addAgentFact(trimmed, selectedSlot)
+                        is DriverMemoryDialogState.EditSlot -> viewModel.addAgentFact(trimmed, state.slot)
+                        is DriverMemoryDialogState.EditFact -> viewModel.updateAgentFact(state.entry.id, trimmed)
+                    }
+                    onDismiss()
+                },
+            )
+        },
+        dismissButton = if (showClearAction) {
+            {
+                BydSecondaryButton(
+                    text = stringResource(R.string.settings_agent_memory_forget_one),
+                    onClick = {
+                        when (state) {
+                            is DriverMemoryDialogState.EditSlot -> viewModel.clearAgentSlot(state.slot)
+                            is DriverMemoryDialogState.EditFact -> viewModel.forgetAgentFactById(state.entry.id)
+                            is DriverMemoryDialogState.Add -> Unit
+                        }
+                        onDismiss()
+                    },
+                )
+            }
+        } else null,
+    )
 }
 
 @Composable
 private fun AssistantMoreRow(onClick: () -> Unit) {
+    val colors = BydTheme.colors
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = CardSurfaceElevated,
-        border = BorderStroke(1.dp, CardBorder),
+        color = colors.cardSurfaceElevated,
+        border = BorderStroke(1.dp, colors.cardBorder),
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
@@ -679,7 +903,7 @@ private fun AssistantMoreRow(onClick: () -> Unit) {
             Icon(
                 imageVector = Icons.Outlined.Tune,
                 contentDescription = null,
-                tint = TextSecondary,
+                tint = colors.textSecondary,
                 modifier = Modifier.size(24.dp),
             )
             Column(
@@ -688,13 +912,13 @@ private fun AssistantMoreRow(onClick: () -> Unit) {
             ) {
                 Text(
                     text = stringResource(R.string.settings_assistant_more_title),
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
                     text = stringResource(R.string.settings_assistant_more_hint),
-                    color = TextMuted,
+                    color = colors.textMuted,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                 )
@@ -702,7 +926,7 @@ private fun AssistantMoreRow(onClick: () -> Unit) {
             Icon(
                 imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                 contentDescription = null,
-                tint = TextSecondary,
+                tint = colors.textSecondary,
                 modifier = Modifier.size(24.dp),
             )
         }

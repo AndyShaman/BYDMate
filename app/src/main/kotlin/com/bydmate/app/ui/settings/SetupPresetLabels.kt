@@ -11,6 +11,7 @@ import com.bydmate.app.data.setup.SetupSection
 import com.bydmate.app.data.setup.SetupValue
 import com.bydmate.app.data.setup.SetupWarning
 import com.bydmate.app.hud.HudController
+import com.bydmate.app.ui.widget.WidgetVisibilityMode
 import com.bydmate.app.util.APP_LANGUAGES
 import com.bydmate.app.voice.AgentPersona
 import com.bydmate.app.voice.VoiceLanguage
@@ -51,7 +52,7 @@ object SetupPresetLabels {
         SetupField.BATTERY_CONSUMPTION_GOOD to R.string.settings_consumption_good_label,
         SetupField.BATTERY_CONSUMPTION_BAD to R.string.settings_consumption_bad_label,
         SetupField.BATTERY_RANGE_CALC_METHOD to R.string.settings_range_calc_method_label,
-        // Widget (10)
+        // Widget (13)
         SetupField.WIDGET_ENABLED to R.string.settings_widget_show_soc_label,
         SetupField.WIDGET_ALPHA to R.string.settings_widget_opacity_label,
         SetupField.WIDGET_SCALE to R.string.settings_widget_scale_label,
@@ -62,6 +63,9 @@ object SetupPresetLabels {
         SetupField.WIDGET_LEFT_TAP_MODE to R.string.settings_widget_left_tap_mode_label,
         SetupField.WIDGET_LEFT_TAP_APP_PKG to R.string.settings_widget_left_tap_label,
         SetupField.WIDGET_BUTTONS_ENABLED to R.string.settings_widget_buttons_label,
+        SetupField.WIDGET_VISIBILITY_MODE to R.string.settings_widget_visibility_mode_label,
+        SetupField.WIDGET_SHOW_IN_APPS to R.string.settings_widget_show_apps_label,
+        SetupField.WIDGET_WHITELIST_HOME to R.string.settings_widget_whitelist_home_label,
         // Cluster (11)
         SetupField.CLUSTER_MIRROR_ENABLED to R.string.settings_display_mirror_title,
         SetupField.CLUSTER_DIRECT_PROJECTION to R.string.settings_projection_mode_title,
@@ -141,6 +145,11 @@ object SetupPresetLabels {
             "APP" to R.string.settings_widget_left_tap_mode_app,
             "SPLIT" to R.string.settings_widget_left_tap_mode_split,
         ),
+        SetupField.WIDGET_VISIBILITY_MODE to mapOf(
+            WidgetVisibilityMode.ALL.key to R.string.settings_widget_visibility_all,
+            WidgetVisibilityMode.BLACKLIST.key to R.string.settings_widget_visibility_blacklist,
+            WidgetVisibilityMode.WHITELIST.key to R.string.settings_widget_visibility_whitelist,
+        ),
         SetupField.SPLIT_NARROW_SIDE to mapOf(
             "left" to R.string.split_action_side_left,
             "right" to R.string.split_action_side_right,
@@ -159,6 +168,8 @@ object SetupPresetLabels {
             AgentPersona.SNARKY.id to R.string.settings_persona_snarky,
             AgentPersona.NAVIGATOR.id to R.string.settings_persona_navigator,
             AgentPersona.ENGINEER.id to R.string.settings_persona_engineer,
+            AgentPersona.BAD_SANTA.id to R.string.settings_persona_bad_santa,
+            AgentPersona.KIND_REINDEER.id to R.string.settings_persona_kind_reindeer,
         ),
     )
 

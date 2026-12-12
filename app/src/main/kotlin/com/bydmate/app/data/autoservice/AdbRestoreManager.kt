@@ -271,11 +271,11 @@ class AdbRestoreManager @Inject constructor(
         if (retryJob?.isActive == true) return
         retryCount = 0
         retryJob = scope.launch {
-            val deadline = system.nowMs() + RETRY_BUDGET_MS
+            val deadline = system.monotonicMs() + RETRY_BUDGET_MS
             var index = 0
             while (true) {
                 val waitMs = RETRY_DELAYS_MS.getOrElse(index) { RETRY_DELAYS_MS.last() }
-                if (system.nowMs() + waitMs > deadline) {
+                if (system.monotonicMs() + waitMs > deadline) {
                     exhaustedNetwork = prefs.lastWriteNetwork()
                     Log.i(TAG, "retry budget of ${RETRY_BUDGET_MS / 1000}s spent, waiting for a new trigger")
                     return@launch
@@ -554,11 +554,15 @@ class AdbRestoreManager @Inject constructor(
         if (system.readAdbWifiEnabled() == 1) return true
 
         val now = system.nowMs()
+        val currentBoot = system.bootCount()
         val sameNetwork = prefs.lastWriteNetwork() == network
-        val withinCooldown = now - prefs.lastWriteAtMs() < WRITE_COOLDOWN_MS
+        val withinCooldown = prefs.hasRecentWrite(now, currentBoot, WRITE_COOLDOWN_MS)
         if (!force && sameNetwork && withinCooldown) {
+            if (!abandoned(gen) && !system.isAccessibilityServiceBound()) {
+                ensureServiceBeforeDialog(gen)
+            }
             Log.d(TAG, "cooldown network=$network")
-            transition(AdbRestoreState.NeedsDialog, "write suppressed, cooldown for this network")
+            transitionIfCurrent(gen, AdbRestoreState.NeedsDialog, "write suppressed, cooldown for this network")
             return false
         }
 
@@ -566,9 +570,13 @@ class AdbRestoreManager @Inject constructor(
         ensureServiceBeforeDialog(gen)
         // Last check before the one side effect the user just asked us not to perform.
         if (abandoned(gen)) return false
-        prefs.recordWrite(network, now)
+        val prevNetwork = prefs.lastWriteNetwork()
+        val prevAt = prefs.lastWriteAtMs()
+        val prevBoot = prefs.lastWriteBootCount()
+        prefs.recordWrite(network, now, currentBoot)
         if (!system.writeAdbWifiEnabled(1)) {
-            transition(AdbRestoreState.Failed("cannot enable wireless debugging"), "settings write refused")
+            prefs.restoreWrite(prevNetwork, prevAt, prevBoot)
+            transitionIfCurrent(gen, AdbRestoreState.Failed("cannot enable wireless debugging"), "settings write refused")
             return false
         }
         system.sleep(SETTINGS_SETTLE_MS)
@@ -645,7 +653,7 @@ class AdbRestoreManager @Inject constructor(
         )
 
         /** How long the framework gets to bind our accessibility service after an enable. */
-        const val A11Y_BIND_TIMEOUT_MS = 3_000L
+        const val A11Y_BIND_TIMEOUT_MS = 6_000L
 
         /** Retry cadence after a NeedsDialog verdict; the last value repeats. */
         val RETRY_DELAYS_MS = listOf(2_000L, 5_000L, 10_000L, 15_000L)

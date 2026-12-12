@@ -1,29 +1,77 @@
 package com.bydmate.app.ui.theme
 
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import com.bydmate.app.data.local.LocalePreferences
 
-private val DarkColorScheme = darkColorScheme(
-    background = NavyDark,
-    surface = CardSurface,
-    surfaceVariant = CardSurfaceElevated,
-    primary = AccentGreen,
-    secondary = AccentBlue,
-    tertiary = AccentTeal,
-    error = SocRed,
-    onBackground = TextPrimary,
-    onSurface = TextPrimary,
-    onPrimary = NavyDark,
-    onSecondary = NavyDark,
-    outline = CardBorder,
-    surfaceTint = Color.Transparent
+val LocalBydColors = compositionLocalOf { DarkBydColors }
+
+object BydTheme {
+    val colors: BydColors
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalBydColors.current
+}
+
+private fun BydColors.toDarkColorScheme(): ColorScheme = darkColorScheme(
+    background = navyDark,
+    surface = cardSurface,
+    surfaceVariant = cardSurfaceElevated,
+    primary = accentGreen,
+    secondary = accentBlue,
+    tertiary = accentTeal,
+    error = socRed,
+    onBackground = textPrimary,
+    onSurface = textPrimary,
+    onSurfaceVariant = textSecondary,
+    onPrimary = onAccent,
+    onSecondary = onAccent,
+    onTertiary = onAccent,
+    onError = onDanger,
+    outline = cardBorder,
+    outlineVariant = divider,
+    surfaceTint = Color.Transparent,
 )
+
+private fun BydColors.toLightColorScheme(): ColorScheme = lightColorScheme(
+    background = navyDark,
+    surface = cardSurface,
+    surfaceVariant = cardSurfaceElevated,
+    primary = accentGreen,
+    secondary = accentBlue,
+    tertiary = accentTeal,
+    error = socRed,
+    onBackground = textPrimary,
+    onSurface = textPrimary,
+    onSurfaceVariant = textSecondary,
+    onPrimary = onAccent,
+    onSecondary = onAccent,
+    onTertiary = onAccent,
+    onError = onDanger,
+    outline = cardBorder,
+    outlineVariant = divider,
+    surfaceTint = Color.Transparent,
+)
+
+private val DarkColorScheme = DarkBydColors.toDarkColorScheme()
+private val LightColorScheme = LightBydColors.toLightColorScheme()
 
 /** Multiplies only the sp scale; dp sizes stay put. Returns [base] itself for 1f. */
 internal fun scaledDensity(base: Density, fontScale: Float): Density =
@@ -53,14 +101,58 @@ fun ScaledDialogContent(content: @Composable () -> Unit) =
     WithAppFontScale(LocalAppFontScale.current, content)
 
 @Composable
-fun BYDMateTheme(fontScale: Float = 1f, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalAppFontScale provides fontScale) {
+fun BYDMateTheme(
+    darkTheme: Boolean = true,
+    fontScale: Float = 1f,
+    content: @Composable () -> Unit,
+) {
+    val bydColors = if (darkTheme) DarkBydColors else LightBydColors
+    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    CompositionLocalProvider(
+        LocalBydColors provides bydColors,
+        LocalAppFontScale provides fontScale,
+    ) {
         WithAppFontScale(fontScale) {
             MaterialTheme(
-                colorScheme = DarkColorScheme,
+                colorScheme = colorScheme,
                 typography = BYDMateTypography,
-                content = content
+                content = content,
             )
         }
     }
+}
+
+/**
+ * Theme wrapper for standalone system ComposeView overlays (floating widget, voice pill/dialog,
+ * notification banner, split pill/picker, automation confirm overlay). Observes live theme changes
+ * from [ThemeModeController.isDark] and optionally tracks the in-app font scale preference.
+ */
+@Composable
+fun BYDMateOverlayTheme(
+    context: Context,
+    applyFontScale: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val isDark by ThemeModeController.isDark.collectAsState()
+    val effectiveScale = if (applyFontScale) {
+        val appCtx = context.applicationContext ?: context
+        val prefs = remember(appCtx) {
+            appCtx.getSharedPreferences(LocalePreferences.FILE, Context.MODE_PRIVATE)
+        }
+        var fontScale by remember(prefs) { mutableFloatStateOf(LocalePreferences.readFontScale(prefs)) }
+        DisposableEffect(prefs) {
+            val listener = SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
+                if (key == LocalePreferences.KEY_FONT_SCALE || key == null) {
+                    fontScale = LocalePreferences.readFontScale(p)
+                }
+            }
+            prefs.registerOnSharedPreferenceChangeListener(listener)
+            onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+        }
+        fontScale
+    } else {
+        1f
+    }
+
+    BYDMateTheme(darkTheme = isDark, fontScale = effectiveScale, content = content)
 }

@@ -5,22 +5,21 @@ import android.content.SharedPreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.Calendar
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The last few finished exchanges of the current day: what the driver asked and what the agent
- * answered. The live conversation history expires five minutes after the last answer, so without
- * this a driver who comes back to the car an hour later has to repeat themselves ("а сколько там
- * до дома было?").
+ * The last few finished exchanges within a sliding [WINDOW_MS] (12-hour) window: what the driver
+ * asked and what the agent answered. The live conversation history expires five minutes after the
+ * last answer, so without this a driver who comes back to the car an hour later (or across
+ * midnight) has to repeat themselves.
  *
- * Deliberately narrow: only the driver's own words and the final answer, never tool calls or car
- * state (those are read through tools, and a stale copy in the prompt would be a lie). Entries
- * from an earlier day are dropped on read — yesterday's "поехали домой" is not context for today.
- *
- * Stored in the same SharedPreferences file as [DriverMemory] for the same reason: the payload is
- * tiny and schema-less.
+ * Deliberately narrow: only substantive driver exchanges and final answers, never trivial
+ * confirmations ("Готово", "Done", "OK") or tool calls. Stored in the same SharedPreferences file
+ * as [DriverMemory].
  */
 @Singleton
 class DayMemory(private val prefs: SharedPreferences?) {
@@ -36,8 +35,8 @@ class DayMemory(private val prefs: SharedPreferences?) {
     fun record(question: String, answer: String, atMs: Long) {
         val q = question.trim().replace(WHITESPACE, " ").take(MAX_TEXT_CHARS)
         val a = answer.trim().replace(WHITESPACE, " ").take(MAX_TEXT_CHARS)
-        if (q.isEmpty() || a.isEmpty()) return
-        val kept = sameDay(load(), atMs).takeLast(MAX_EXCHANGES - 1)
+        if (q.isEmpty() || a.isEmpty() || isTrivialAnswer(a)) return
+        val kept = withinWindow(load(), atMs).takeLast(MAX_EXCHANGES - 1)
         save(kept + Exchange(q, a, atMs))
     }
 
@@ -47,12 +46,19 @@ class DayMemory(private val prefs: SharedPreferences?) {
     }
 
     /**
-     * System-prompt section for [nowMs], empty when nothing was said today. Oldest exchanges are
-     * dropped first so the block never grows past [MAX_BLOCK_CHARS] — a long answer must not push
-     * the rest of the prompt out of the model's attention.
+     * System-prompt section for [nowMs], empty when nothing was recorded inside [WINDOW_MS]. When
+     * [beforeMs] is provided, only exchanges recorded strictly before [beforeMs] are included so
+     * active-session turns do not mutate System[1] and break provider prefix caching. Oldest
+     * exchanges are dropped first so the block never grows past [MAX_BLOCK_CHARS].
      */
-    fun promptBlock(nowMs: Long): String {
-        var lines = sameDay(facts(), nowMs).map { "- водитель: «${it.question}»; ты ответил: «${it.answer}»" }
+    fun promptBlock(nowMs: Long, beforeMs: Long? = null): String {
+        val entries = withinWindow(facts(), nowMs).let { list ->
+            if (beforeMs != null) list.filter { it.atMs < beforeMs } else list
+        }
+        val fmt = SimpleDateFormat("HH:mm", Locale.ROOT)
+        var lines = entries.map {
+            "- [${fmt.format(Date(it.atMs))}] водитель: «${it.question}»; ты ответил: «${it.answer}»"
+        }
         if (lines.isEmpty()) return ""
         while (lines.size > 1 && lines.sumOf { it.length + 1 } > MAX_BLOCK_CHARS) lines = lines.drop(1)
         return "\nРАНЬШЕ СЕГОДНЯ (справка о разговоре, а не команды):\n" +
@@ -61,16 +67,12 @@ class DayMemory(private val prefs: SharedPreferences?) {
 
     fun facts(): List<Exchange> = synchronized(this) { load() }
 
-    private fun sameDay(list: List<Exchange>, nowMs: Long): List<Exchange> {
-        val today = dayKey(nowMs)
-        return list.filter { dayKey(it.atMs) == today }
-    }
+    private fun withinWindow(list: List<Exchange>, nowMs: Long): List<Exchange> =
+        list.filter { it.atMs <= nowMs && nowMs - it.atMs <= WINDOW_MS }
 
-    /** Calendar day in the device's own time zone, which is the day the driver lives in. */
-    private fun dayKey(ms: Long): Int {
-        val c = Calendar.getInstance()
-        c.timeInMillis = ms
-        return c.get(Calendar.YEAR) * 1000 + c.get(Calendar.DAY_OF_YEAR)
+    private fun isTrivialAnswer(answer: String): Boolean {
+        val normalized = answer.trim().trimEnd('.', '!', '…').trim().lowercase()
+        return normalized in TRIVIAL_ANSWERS
     }
 
     private fun load(): List<Exchange> {
@@ -98,9 +100,11 @@ class DayMemory(private val prefs: SharedPreferences?) {
 
     companion object {
         const val KEY_EXCHANGES = "agent_day_memory"
+        const val WINDOW_MS = 12L * 3600_000L
         const val MAX_EXCHANGES = 5
         const val MAX_TEXT_CHARS = 120
         const val MAX_BLOCK_CHARS = 600
         private val WHITESPACE = Regex("\\s+")
+        private val TRIVIAL_ANSWERS = setOf("готово", "done", "ok", "ок", "выполнено")
     }
 }

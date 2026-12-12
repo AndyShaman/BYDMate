@@ -11,6 +11,8 @@ class AgentPersonaTest {
         assertEquals(AgentPersona.SNARKY, AgentPersona.fromId("snarky"))
         assertEquals(AgentPersona.ENGINEER, AgentPersona.fromId("engineer"))
         assertEquals(AgentPersona.NAVIGATOR, AgentPersona.fromId("navigator"))
+        assertEquals(AgentPersona.BAD_SANTA, AgentPersona.fromId("bad_santa"))
+        assertEquals(AgentPersona.KIND_REINDEER, AgentPersona.fromId("kind_reindeer"))
         assertEquals(AgentPersona.NAVIGATOR, AgentPersona.fromId("unknown"))
         assertEquals(AgentPersona.NAVIGATOR, AgentPersona.fromId(null))
     }
@@ -71,6 +73,13 @@ class AgentPersonaTest {
             AgentPersona.NAVIGATOR to listOf("Сейчас посмотрю.", "Секунду, проверяю.", "Минутку.", "Уже смотрю."),
             AgentPersona.SNARKY to listOf("Сейчас гляну.", "Погоди, смотрю.", "Секунду, не торопи.", "Минуту, ищу."),
             AgentPersona.ENGINEER to listOf("Запрос принят.", "Проверяю.", "Обрабатываю.", "Секунду."),
+            AgentPersona.BAD_SANTA to listOf(
+                "Ща гляну, не гони оленей - у них и так инфаркт на подходе.",
+                "Погоди, хуйня вопрос, сейчас откопаю.",
+                "Секунду, не торопи под руку, на тот свет всегда успеем.",
+                "Да смотрю я уже, блять, смотрю, дай похмельному деду секунду.",
+            ),
+            AgentPersona.KIND_REINDEER to listOf("Уже бегу смотреть!", "Секундочку, сейчас проверю!", "Минутку, загляну в сани!", "Сейчас-сейчас, всё узнаю!"),
         )
         for ((p, pool) in pools) repeat(10) { i ->
             assertTrue(p.fillerPhrase(Random(i)) in pool)
@@ -111,6 +120,20 @@ class AgentPersonaTest {
         assertTrue("Не понял, скажи иначе." in allSpoken(AgentPersona.NAVIGATOR, TtsGender.MALE))
         assertEquals(AgentPersona.NAVIGATOR.spokenPhrase("Готово", Random(3)),
             AgentPersona.NAVIGATOR.spokenPhrase("Готово", Random(3), TtsGender.MALE))
+    }
+
+    @Test fun `seasonal personas include distinct prompts and gendered spoken pools`() {
+        val santaPrompt = AgentPersonaPrompt.block(AgentIdentity("Санта", AgentPersona.BAD_SANTA))
+        assertTrue(santaPrompt.contains("Плохой Санта"))
+        assertTrue(santaPrompt.contains("чёрный юмор"))
+        assertTrue(santaPrompt.contains("18+"))
+        val reindeerPrompt = AgentPersonaPrompt.block(AgentIdentity("Олень", AgentPersona.KIND_REINDEER))
+        assertTrue(reindeerPrompt.contains("Добрый Олень"))
+        assertTrue(
+            "Врубила, всё ебашит. Скажи спасибо, что я сегодня трезвая... ну ладно, почти живая." in
+                allSpoken(AgentPersona.BAD_SANTA, TtsGender.FEMALE),
+        )
+        assertTrue("Ой, я ушками прохлопала! Повтори, пожалуйста?" in allSpoken(AgentPersona.KIND_REINDEER, TtsGender.FEMALE))
     }
 
     @Test fun `phrases follows gender for the precache`() {

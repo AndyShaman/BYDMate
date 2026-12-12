@@ -9,34 +9,34 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import com.bydmate.app.domain.battery.BatteryState
 import com.bydmate.app.ui.components.AppAlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -55,21 +55,31 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bydmate.app.R
 import com.bydmate.app.data.local.dao.ChargeSummary
 import com.bydmate.app.data.local.entity.ChargeEntity
-import com.bydmate.app.ui.theme.*
+import com.bydmate.app.ui.theme.BydTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 @Composable
 fun ChargesScreen(
+    pendingPeriod: ChargesPeriod? = null,
+    onConsumePendingPeriod: () -> Unit = {},
     viewModel: ChargesViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val colors = BydTheme.colors
+
+    LaunchedEffect(pendingPeriod) {
+        if (pendingPeriod != null) {
+            viewModel.setPeriod(pendingPeriod)
+            onConsumePendingPeriod()
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(NavyDark, NavyDeep)))
+            .background(Brush.verticalGradient(listOf(colors.navyDark, colors.navyDeep)))
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         if (!state.initialAutoserviceCheckDone) {
@@ -102,13 +112,19 @@ fun ChargesScreen(
             }
             Box(
                 modifier = Modifier
-                    .background(AccentGreen, RoundedCornerShape(8.dp))
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.accentGreen)
                     .clickable { viewModel.onCreateNewCharge() }
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(stringResource(R.string.charges_add_button), color = NavyDark, fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold)
+                Text(
+                    stringResource(R.string.charges_add_button),
+                    color = colors.onAccent,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
         }
 
@@ -123,7 +139,7 @@ fun ChargesScreen(
                 ) {
                     Text(
                         stringResource(R.string.charges_empty),
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                         fontSize = 14.sp
                     )
                 }
@@ -133,7 +149,7 @@ fun ChargesScreen(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     for (month in state.months) {
-                        item(key = "month_${month.yearMonth}") {
+                        item(key = "month_${month.yearMonth}", contentType = "month") {
                             ChargesMonthHeader(
                                 month = month,
                                 expanded = month.yearMonth in state.expandedMonths,
@@ -143,7 +159,7 @@ fun ChargesScreen(
                         }
                         if (month.yearMonth in state.expandedMonths) {
                             for (day in month.days) {
-                                item(key = "day_${month.yearMonth}_${day.date}") {
+                                item(key = "day_${month.yearMonth}_${day.date}", contentType = "day") {
                                     ChargesDayHeader(
                                         day = day,
                                         expanded = day.date in state.expandedDays,
@@ -152,11 +168,11 @@ fun ChargesScreen(
                                     )
                                 }
                                 if (day.date in state.expandedDays) {
-                                    item(key = "cheader_${month.yearMonth}_${day.date}") {
+                                    item(key = "cheader_${month.yearMonth}_${day.date}", contentType = "header") {
                                         ChargesColumnHeaders(currencySymbol = state.currencySymbol)
                                     }
                                     for (charge in day.charges) {
-                                        item(key = "charge_${charge.id}") {
+                                        item(key = "charge_${charge.id}", contentType = "charge") {
                                             ChargeRow(
                                                 charge = charge,
                                                 currencySymbol = state.currencySymbol,
@@ -175,7 +191,7 @@ fun ChargesScreen(
                 modifier = Modifier
                     .fillMaxHeight()
                     .width(1.dp)
-                    .background(CardBorder.copy(alpha = 0.5f))
+                    .background(colors.cardBorder.copy(alpha = 0.5f))
             )
 
             ChargesStatsPanel(
@@ -193,7 +209,7 @@ fun ChargesScreen(
         }
 
         state.selectedChargeForAction?.let { charge ->
-            ChargeActionSheet(
+            ChargeActionDialog(
                 charge = charge,
                 onDismiss = { viewModel.onDismissActionSheet() },
                 onEdit = { viewModel.onEditCharge() },
@@ -213,83 +229,106 @@ fun ChargesScreen(
         state.deleteConfirmCharge?.let { charge ->
             AppAlertDialog(
                 onDismissRequest = { viewModel.onDismissDeleteConfirm() },
-                title = { Text(stringResource(R.string.charges_delete_dialog_title)) },
+                title = { Text(stringResource(R.string.charges_delete_dialog_title), color = colors.textPrimary) },
                 text = {
-                    Text(stringResource(R.string.charges_delete_dialog_text, charge.kwhCharged?.let { "%.1f".format(it) } ?: "-"))
+                    Text(
+                        stringResource(R.string.charges_delete_dialog_text, charge.kwhCharged?.let { "%.1f".format(it) } ?: "-"),
+                        color = colors.textSecondary,
+                    )
                 },
                 confirmButton = {
-                    TextButton(onClick = { viewModel.onConfirmDelete() }) {
-                        Text(stringResource(R.string.charges_action_delete), color = SocRed)
+                    TextButton(
+                        onClick = { viewModel.onConfirmDelete() },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.charges_action_delete), color = colors.socRed)
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { viewModel.onDismissDeleteConfirm() }) {
-                        Text(stringResource(R.string.settings_cancel_button))
+                    TextButton(
+                        onClick = { viewModel.onDismissDeleteConfirm() },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.settings_cancel_button), color = colors.textSecondary)
                     }
                 },
-                containerColor = CardSurface,
+                containerColor = colors.cardSurface,
             )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChargeActionSheet(
+private fun ChargeActionDialog(
     charge: ChargeEntity,
     onDismiss: () -> Unit,
     onEdit: () -> Unit,
     onDeletePrompt: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState()
-    ModalBottomSheet(
+    val colors = BydTheme.colors
+    AppAlertDialog(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = CardSurface,
-    ) {
-        ScaledDialogContent {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    "${charge.type ?: "—"} • ${charge.kwhCharged?.let { "%.1f".format(it) } ?: "—"} кВт·ч",
-                    color = TextSecondary, fontSize = 12.sp
-                )
+        containerColor = colors.cardSurface,
+        title = {
+            Text(
+                "${charge.type ?: "—"} • ${charge.kwhCharged?.let { "%.1f".format(it) } ?: "—"} кВт·ч",
+                color = colors.textPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().clickable(onClick = onEdit).padding(vertical = 12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onEdit)
+                        .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(stringResource(R.string.charges_action_edit), color = TextPrimary, fontSize = 16.sp)
+                    Text(stringResource(R.string.charges_action_edit), color = colors.textPrimary, fontSize = 16.sp)
                 }
                 Row(
-                    modifier = Modifier.fillMaxWidth().clickable(onClick = onDeletePrompt).padding(vertical = 12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onDeletePrompt)
+                        .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(stringResource(R.string.charges_action_delete), color = SocRed, fontSize = 16.sp)
+                    Text(stringResource(R.string.charges_action_delete), color = colors.socRed, fontSize = 16.sp)
                 }
-                Spacer(modifier = Modifier.height(8.dp))
             }
-        }
-    }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(stringResource(R.string.settings_cancel_button), color = colors.textSecondary)
+            }
+        },
+    )
 }
 
 // ─── Fallback states ──────────────────────────────────────────────────────────
 
 @Composable
 private fun SentinelEmptyState() {
+    val colors = BydTheme.colors
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Box(
             modifier = Modifier
-                .background(CardSurface, RoundedCornerShape(12.dp))
-                .border(1.dp, CardBorder, RoundedCornerShape(12.dp))
+                .background(colors.cardSurface, RoundedCornerShape(12.dp))
+                .border(1.dp, colors.cardBorder, RoundedCornerShape(12.dp))
                 .padding(horizontal = 32.dp, vertical = 60.dp)
         ) {
             Text(
                 text = stringResource(R.string.charges_sentinel_empty_text),
-                color = TextSecondary,
+                color = colors.textSecondary,
                 fontSize = 14.sp,
                 textAlign = TextAlign.Center,
                 lineHeight = 20.sp
@@ -307,44 +346,50 @@ private fun ChargesMonthHeader(
     currencySymbol: String,
     onClick: () -> Unit
 ) {
+    val colors = BydTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(colors.cardSurface.copy(alpha = 0.7f))
             .clickable { onClick() }
-            .background(CardSurface.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
             .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (expanded) "▼" else "▶", color = AccentGreen, fontSize = 11.sp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f),
+        ) {
+            Text(if (expanded) "▼" else "▶", color = colors.accentGreen, fontSize = 11.sp)
             Spacer(modifier = Modifier.width(6.dp))
-            Text(month.label, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(month.label, color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
         Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 "${month.sessionCount}",
-                color = TextSecondary, fontSize = 12.sp,
+                color = colors.textSecondary, fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
                 textAlign = TextAlign.End,
-                modifier = Modifier.width(36.dp)
+                modifier = Modifier.widthIn(min = 36.dp)
             )
             Text(
                 stringResource(R.string.trips_kwh_decimal_value, month.totalKwh),
-                color = TextSecondary, fontSize = 12.sp,
+                color = colors.textSecondary, fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
                 textAlign = TextAlign.End,
-                modifier = Modifier.width(88.dp)
+                modifier = Modifier.widthIn(min = 88.dp)
             )
             Text(
                 "%.2f %s".format(month.totalCost, currencySymbol),
-                color = TextSecondary, fontSize = 12.sp,
+                color = colors.textSecondary, fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
                 textAlign = TextAlign.End,
-                modifier = Modifier.width(72.dp)
+                modifier = Modifier.widthIn(min = 72.dp)
             )
         }
     }
@@ -357,44 +402,50 @@ private fun ChargesDayHeader(
     currencySymbol: String,
     onClick: () -> Unit
 ) {
+    val colors = BydTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(colors.cardSurface.copy(alpha = 0.4f))
             .clickable { onClick() }
-            .background(CardSurface.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
             .padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (expanded) "▼" else "▶", color = AccentBlue, fontSize = 11.sp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f),
+        ) {
+            Text(if (expanded) "▼" else "▶", color = colors.accentBlue, fontSize = 11.sp)
             Spacer(modifier = Modifier.width(6.dp))
-            Text(day.label, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text(day.label, color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
         Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 "${day.sessionCount}",
-                color = TextSecondary, fontSize = 12.sp,
+                color = colors.textSecondary, fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
                 textAlign = TextAlign.End,
-                modifier = Modifier.width(36.dp)
+                modifier = Modifier.widthIn(min = 36.dp)
             )
             Text(
                 stringResource(R.string.trips_kwh_decimal_value, day.totalKwh),
-                color = TextSecondary, fontSize = 12.sp,
+                color = colors.textSecondary, fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
                 textAlign = TextAlign.End,
-                modifier = Modifier.width(88.dp)
+                modifier = Modifier.widthIn(min = 88.dp)
             )
             Text(
                 "%.2f %s".format(day.totalCost, currencySymbol),
-                color = TextSecondary, fontSize = 12.sp,
+                color = colors.textSecondary, fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
                 textAlign = TextAlign.End,
-                modifier = Modifier.width(72.dp)
+                modifier = Modifier.widthIn(min = 72.dp)
             )
         }
     }
@@ -402,20 +453,21 @@ private fun ChargesDayHeader(
 
 @Composable
 private fun ChargesColumnHeaders(currencySymbol: String) {
+    val colors = BydTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 36.dp, end = 12.dp, top = 4.dp, bottom = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(stringResource(R.string.charges_col_time), color = TextMuted, fontSize = 11.sp, modifier = Modifier.width(100.dp))
-        Text("SOC", color = TextMuted, fontSize = 11.sp, modifier = Modifier.width(80.dp))
-        Text(stringResource(R.string.charges_col_kwh), color = TextMuted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.width(56.dp))
-        Text(currencySymbol.lowercase(), color = TextMuted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.width(56.dp))
+        Text(stringResource(R.string.charges_col_time), color = colors.textMuted, fontSize = 11.sp, modifier = Modifier.weight(1.25f))
+        Text("SOC", color = colors.textMuted, fontSize = 11.sp, modifier = Modifier.weight(1.1f))
+        Text(stringResource(R.string.charges_col_kwh), color = colors.textMuted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
+        Text(currencySymbol.lowercase(), color = colors.textMuted, fontSize = 11.sp, textAlign = TextAlign.End, modifier = Modifier.weight(0.85f))
     }
     HorizontalDivider(
-        color = CardBorder.copy(alpha = 0.5f),
+        color = colors.cardBorder.copy(alpha = 0.5f),
         thickness = 0.5.dp,
         modifier = Modifier.padding(start = 36.dp, end = 12.dp)
     )
@@ -428,6 +480,7 @@ private fun ChargeRow(
     currencySymbol: String,
     onLongClick: () -> Unit,
 ) {
+    val colors = BydTheme.colors
     val timeFmt = SimpleDateFormat("HH:mm", Locale.US)
     val startTime = timeFmt.format(Date(charge.startTs))
 
@@ -447,31 +500,32 @@ private fun ChargeRow(
         else -> charge.type ?: "—"
     }
     val typeColor = when (typeLabel) {
-        "DC" -> AccentOrange
-        else -> AccentBlue
+        "DC" -> colors.accentOrange
+        else -> colors.accentBlue
     }
 
     Column(
         modifier = Modifier.combinedClickable(
-            onClick = { /* no-op для обычного клика */ },
+            onClick = { /* no-op for plain tap */ },
             onLongClick = onLongClick,
         )
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 44.dp)
                 .padding(start = 36.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Type badge + time
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.width(100.dp)
+                modifier = Modifier.weight(1.25f)
             ) {
                 Box(
                     modifier = Modifier
-                        .background(CardSurfaceElevated, RoundedCornerShape(4.dp))
+                        .background(colors.cardSurfaceElevated, RoundedCornerShape(4.dp))
                         .padding(horizontal = 4.dp, vertical = 2.dp)
                 ) {
                     Text(
@@ -485,37 +539,37 @@ private fun ChargeRow(
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     startTime,
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace
                 )
             }
             Text(
                 socText,
-                color = TextMuted,
+                color = colors.textMuted,
                 fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
-                modifier = Modifier.width(80.dp)
+                modifier = Modifier.weight(1.1f)
             )
             Text(
                 kwh,
-                color = AccentGreen,
+                color = colors.accentGreen,
                 fontSize = 14.sp,
                 fontFamily = FontFamily.Monospace,
                 textAlign = TextAlign.End,
-                modifier = Modifier.width(56.dp)
+                modifier = Modifier.weight(0.8f)
             )
             Text(
                 cost,
-                color = TextSecondary,
+                color = colors.textSecondary,
                 fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
                 textAlign = TextAlign.End,
-                modifier = Modifier.width(56.dp)
+                modifier = Modifier.weight(0.85f)
             )
         }
         HorizontalDivider(
-            color = CardBorder.copy(alpha = 0.3f),
+            color = colors.cardBorder.copy(alpha = 0.3f),
             thickness = 0.5.dp,
             modifier = Modifier.padding(start = 36.dp, end = 12.dp)
         )
@@ -536,6 +590,7 @@ private fun ChargesStatsPanel(
     batTempSeries: List<Float>,
     modifier: Modifier = Modifier
 ) {
+    val colors = BydTheme.colors
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
@@ -546,15 +601,15 @@ private fun ChargesStatsPanel(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(CardSurface, RoundedCornerShape(10.dp))
-                .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
+                .background(colors.cardSurface, RoundedCornerShape(10.dp))
+                .border(1.dp, colors.cardBorder, RoundedCornerShape(10.dp))
                 .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
-            StatRow(stringResource(R.string.charges_stats_sessions), "${periodSummary.sessionCount}", TextPrimary)
+            StatRow(stringResource(R.string.charges_stats_sessions), "${periodSummary.sessionCount}", colors.textPrimary)
             Spacer(modifier = Modifier.height(4.dp))
-            StatRow(stringResource(R.string.charges_col_kwh), "%.1f".format(periodSummary.totalKwh), AccentGreen)
+            StatRow(stringResource(R.string.charges_col_kwh), "%.1f".format(periodSummary.totalKwh), colors.accentGreen)
             Spacer(modifier = Modifier.height(4.dp))
-            StatRow(stringResource(R.string.charges_stats_cost), "%.2f %s".format(periodSummary.totalCost, currencySymbol), TextPrimary)
+            StatRow(stringResource(R.string.charges_stats_cost), "%.2f %s".format(periodSummary.totalCost, currencySymbol), colors.textPrimary)
         }
 
         SectionLabel(stringResource(R.string.charges_stats_lifetime_label))
@@ -564,24 +619,24 @@ private fun ChargesStatsPanel(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(CardSurface, RoundedCornerShape(10.dp))
-                    .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
+                    .background(colors.cardSurface, RoundedCornerShape(10.dp))
+                    .border(1.dp, colors.cardBorder, RoundedCornerShape(10.dp))
                     .padding(horizontal = 10.dp, vertical = 8.dp)
             ) {
-                StatRow(stringResource(R.string.charges_stats_pumped_total), stringResource(R.string.charges_kwh_value, bmsLifetimeKwh), AccentGreen)
+                StatRow(stringResource(R.string.charges_stats_pumped_total), stringResource(R.string.charges_kwh_value, bmsLifetimeKwh), colors.accentGreen)
                 Spacer(modifier = Modifier.height(4.dp))
-                StatRow(stringResource(R.string.charges_stats_equiv_cycles), "%.1f".format(equivCycles), TextPrimary)
+                StatRow(stringResource(R.string.charges_stats_equiv_cycles), "%.1f".format(equivCycles), colors.textPrimary)
                 Spacer(modifier = Modifier.height(4.dp))
                 StatRow(
                     stringResource(R.string.charges_stats_bms_mileage),
                     bmsLifetimeKm?.let { stringResource(R.string.trips_km_decimal_value, it) } ?: "-",
-                    TextPrimary
+                    colors.textPrimary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 StatRow(
                     stringResource(R.string.charges_stats_per100km),
                     avgPer100?.let { stringResource(R.string.trips_kwh_decimal_value, it) } ?: "-",
-                    AccentBlue
+                    colors.accentBlue
                 )
             }
 
@@ -589,7 +644,7 @@ private fun ChargesStatsPanel(
                 MiniLineChart(
                     series = sohSeries,
                     title = "SoH (%)",
-                    lineColor = AccentGreen,
+                    lineColor = colors.accentGreen,
                     valueFormat = { "%.0f".format(it) }
                 )
             }
@@ -602,7 +657,7 @@ private fun ChargesStatsPanel(
             MiniLineChart(
                 series = cellDeltaSeries,
                 title = stringResource(R.string.charges_chart_cell_delta_title),
-                lineColor = AccentBlue,
+                lineColor = colors.accentBlue,
                 valueFormat = { "%.3f".format(it) }
             )
         } else {
@@ -612,7 +667,7 @@ private fun ChargesStatsPanel(
             MiniLineChart(
                 series = batTempSeries,
                 title = stringResource(R.string.charges_chart_bat_temp_title),
-                lineColor = AccentOrange,
+                lineColor = colors.accentOrange,
                 valueFormat = { "%.1f".format(it) }
             )
         } else {
@@ -625,7 +680,7 @@ private fun ChargesStatsPanel(
 private fun SectionLabel(text: String) {
     Text(
         text,
-        color = TextMuted,
+        color = BydTheme.colors.textMuted,
         fontSize = 10.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 1.sp
@@ -634,29 +689,31 @@ private fun SectionLabel(text: String) {
 
 @Composable
 private fun PlaceholderBlock(text: String) {
+    val colors = BydTheme.colors
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(CardSurface, RoundedCornerShape(10.dp))
-            .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
+            .background(colors.cardSurface, RoundedCornerShape(10.dp))
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(10.dp))
             .padding(horizontal = 10.dp, vertical = 10.dp)
     ) {
-        Text(text, color = TextMuted, fontSize = 11.sp, lineHeight = 15.sp)
+        Text(text, color = colors.textMuted, fontSize = 11.sp, lineHeight = 15.sp)
     }
 }
 
 @Composable
 private fun ChartPlaceholder(text: String) {
+    val colors = BydTheme.colors
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(60.dp)
-            .background(CardSurface, RoundedCornerShape(10.dp))
-            .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
+            .heightIn(min = 60.dp)
+            .background(colors.cardSurface, RoundedCornerShape(10.dp))
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(10.dp))
             .padding(10.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = TextMuted, fontSize = 11.sp)
+        Text(text, color = colors.textMuted, fontSize = 11.sp)
     }
 }
 
@@ -667,7 +724,7 @@ private fun StatRow(label: String, value: String, valueColor: Color) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = TextMuted, fontSize = 11.sp)
+        Text(label, color = BydTheme.colors.textMuted, fontSize = 11.sp)
         Text(value, color = valueColor, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
     }
 }
@@ -679,6 +736,7 @@ private fun MiniLineChart(
     lineColor: Color,
     valueFormat: (Float) -> String = { "%.2f".format(it) }
 ) {
+    val colors = BydTheme.colors
     val minVal = series.min()
     val maxVal = series.max()
     val isFlat = maxVal - minVal < 0.005f
@@ -687,8 +745,8 @@ private fun MiniLineChart(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(CardSurface, RoundedCornerShape(10.dp))
-            .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
+            .background(colors.cardSurface, RoundedCornerShape(10.dp))
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(10.dp))
             .padding(10.dp)
     ) {
         // Title + latest value on the right.
@@ -699,7 +757,7 @@ private fun MiniLineChart(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(title, color = TextSecondary, fontSize = 11.sp)
+            Text(title, color = colors.textSecondary, fontSize = 11.sp)
             Text(
                 valueFormat(latest),
                 color = lineColor,
@@ -709,35 +767,37 @@ private fun MiniLineChart(
             )
         }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Y-axis labels: max on top, min on bottom. For a flat series we
             // collapse to one row centered vertically next to the line.
             Column(
                 modifier = Modifier
-                    .width(36.dp)
-                    .height(60.dp),
+                    .widthIn(min = 36.dp)
+                    .heightIn(min = 60.dp),
                 verticalArrangement = if (isFlat) Arrangement.Center else Arrangement.SpaceBetween,
                 horizontalAlignment = Alignment.End
             ) {
                 if (isFlat) {
                     Text(
                         valueFormat(latest),
-                        color = TextMuted,
+                        color = colors.textMuted,
                         fontSize = 9.sp,
                         fontFamily = FontFamily.Monospace
                     )
                 } else {
                     Text(
                         valueFormat(maxVal),
-                        color = TextMuted,
+                        color = colors.textMuted,
                         fontSize = 9.sp,
                         fontFamily = FontFamily.Monospace
                     )
                     Text(
                         valueFormat(minVal),
-                        color = TextMuted,
+                        color = colors.textMuted,
                         fontSize = 9.sp,
                         fontFamily = FontFamily.Monospace
                     )
@@ -746,8 +806,9 @@ private fun MiniLineChart(
             Spacer(modifier = Modifier.width(6.dp))
             Canvas(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(60.dp)
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .heightIn(min = 60.dp)
             ) {
                 val w = size.width
                 val h = size.height
@@ -755,13 +816,13 @@ private fun MiniLineChart(
 
                 // Top + bottom grid lines so the chart has a clear frame.
                 drawLine(
-                    color = ChartGrid,
+                    color = colors.chartGrid,
                     start = Offset(pad, pad),
                     end = Offset(w - pad, pad),
                     strokeWidth = 0.5.dp.toPx()
                 )
                 drawLine(
-                    color = ChartGrid,
+                    color = colors.chartGrid,
                     start = Offset(pad, h - pad),
                     end = Offset(w - pad, h - pad),
                     strokeWidth = 0.5.dp.toPx()
@@ -790,16 +851,17 @@ private fun MiniLineChart(
 
 @Composable
 private fun ChargesChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = BydTheme.colors
     FilterChip(
         selected = selected,
         onClick = onClick,
         label = { Text(label, fontSize = 12.sp) },
         shape = RoundedCornerShape(8.dp),
         colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = AccentGreen,
-            selectedLabelColor = Color.White,
-            containerColor = CardSurface,
-            labelColor = TextSecondary
+            selectedContainerColor = colors.accentGreen,
+            selectedLabelColor = colors.onAccent,
+            containerColor = colors.cardSurface,
+            labelColor = colors.textSecondary
         ),
         border = FilterChipDefaults.filterChipBorder(
             borderColor = Color.Transparent,

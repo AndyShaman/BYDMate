@@ -54,6 +54,7 @@ class NavigateSplitFlowTest {
         var restoreFailure: String? = null
 
         var elapsed = 0L
+        var sentAt = 0L
         var sent = 0
         var exits = 0
         var restores = 0
@@ -73,6 +74,7 @@ class NavigateSplitFlowTest {
         }
 
         override suspend fun sendIntent(): DispatchResult {
+            if (sent == 0) sentAt = elapsed
             sent++
             return sendResult
         }
@@ -81,12 +83,13 @@ class NavigateSplitFlowTest {
 
         override fun goButtonVisible(): Boolean {
             if (sent == 0) return visibleBeforeSend
+            val sinceSend = elapsed - sentAt
             if (visibleBeforeSend) {
                 val hold = staleHoldMs ?: return true
-                if (elapsed < hold) return true
+                if (sinceSend < hold) return true
             }
             val appearsAt = buttonAfterMs ?: return false
-            if (elapsed < appearsAt) return false
+            if (sinceSend < appearsAt) return false
             val clicked = clickedAt ?: return true
             val gone = goneAfterMs ?: return true
             return elapsed < clicked + gone
@@ -239,7 +242,7 @@ class NavigateSplitFlowTest {
 
     @Test
     fun `cancelled while waiting for the route - the pair still comes back`() = runTest {
-        val env = FakeEnv(pair = pair, buttonAfterMs = 5_000L).apply { cancelOnWait = 3 }
+        val env = FakeEnv(pair = pair, buttonAfterMs = 5_000L).apply { cancelOnWait = 4 }
 
         val thrown = runCatching { NavigateSplitFlow(env).run(go = true, autoGoSupported = true) }
             .exceptionOrNull()

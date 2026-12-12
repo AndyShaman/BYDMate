@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -11,6 +12,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -20,12 +22,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bydmate.app.R
 import com.bydmate.app.data.autoservice.AdbVerdict
-import com.bydmate.app.ui.theme.AccentBlue
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.SocRed
-import com.bydmate.app.ui.theme.SocYellow
-import com.bydmate.app.ui.theme.TextPrimary
-import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.ui.theme.BydColors
+import com.bydmate.app.ui.theme.BydTheme
 
 /** Short verdict line for the Dashboard header and the Settings ADB card. Empty for [AdbVerdict.OK]. */
 @Composable
@@ -38,7 +36,12 @@ internal fun adbVerdictText(v: AdbVerdict): String = when (v) {
 }
 
 /** «ADB не включён» is red; the other verdicts are yellow like the other header lines. */
-internal fun adbVerdictColor(v: AdbVerdict): Color = if (v == AdbVerdict.NOT_ENABLED) SocRed else SocYellow
+internal fun adbVerdictColor(v: AdbVerdict, colors: BydColors): Color =
+    if (v == AdbVerdict.NOT_ENABLED) colors.socRed else colors.socYellow
+
+@Composable
+@ReadOnlyComposable
+internal fun adbVerdictColor(v: AdbVerdict): Color = adbVerdictColor(v, BydTheme.colors)
 
 /** The primary button of [AdbVerdictDialog]. */
 internal enum class AdbDialogAction { CHECK, ENABLE_RESTORE, OPEN_DIAGNOSTICS }
@@ -83,6 +86,7 @@ internal fun AdbVerdictDialog(
     onDismiss: () -> Unit,
 ) {
     if (verdict == AdbVerdict.OK) return
+    val colors = BydTheme.colors
     val (titleRes, bodyRes) = when (verdict) {
         AdbVerdict.NOT_ENABLED -> R.string.adb_dialog_not_enabled_title to R.string.adb_dialog_not_enabled_body
         AdbVerdict.OFF_AFTER_REBOOT ->
@@ -99,12 +103,11 @@ internal fun AdbVerdictDialog(
     }
     CardDetailDialog(
         title = null,
-        borderColor = adbVerdictColor(verdict),
+        borderColor = adbVerdictColor(verdict, colors),
         onDismiss = onDismiss,
-        dismissOnCardTap = false,
     ) {
-        Text(stringResource(titleRes), color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text(stringResource(bodyRes), color = TextSecondary, fontSize = 13.sp)
+        Text(stringResource(titleRes), color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(bodyRes), color = colors.textSecondary, fontSize = 13.sp)
         if (verdict == AdbVerdict.NOT_ENABLED) {
             AdbEnableSteps()
         }
@@ -114,18 +117,23 @@ internal fun AdbVerdictDialog(
         ) {
             OutlinedButton(
                 onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
                 shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, CardBorder),
+                border = BorderStroke(1.dp, colors.cardBorder),
             ) {
-                Text(stringResource(R.string.adb_dialog_close), color = TextSecondary, fontSize = 13.sp)
+                Text(stringResource(R.string.adb_dialog_close), color = colors.textSecondary, fontSize = 13.sp)
             }
             primary?.let { (labelRes, action) ->
                 Button(
                     onClick = { action(); onDismiss() },
+                    modifier = Modifier.heightIn(min = 48.dp),
                     shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accentBlue,
+                        contentColor = colors.onAccent,
+                    ),
                 ) {
-                    Text(stringResource(labelRes), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(labelRes), color = colors.onAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -135,7 +143,8 @@ internal fun AdbVerdictDialog(
 /** The «how to enable ADB» steps, shared by the dialog and the welcome wizard. */
 @Composable
 internal fun AdbEnableSteps() {
+    val colors = BydTheme.colors
     listOf(R.string.adb_enable_step_1, R.string.adb_enable_step_2).forEach {
-        Text(stringResource(it), color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Text(stringResource(it), color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }

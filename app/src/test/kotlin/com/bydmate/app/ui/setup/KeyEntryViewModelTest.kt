@@ -428,7 +428,7 @@ class KeyEntryViewModelTest {
         private var running = false
 
         init {
-            every { sessions.start(any(), any(), any(), any()) } answers {
+            every { sessions.start(any(), any(), any(), any(), any()) } answers {
                 startCount++
                 val onSubmit = arg<suspend (KeySubmission) -> KeyDecision>(2)
                 val onEnded = arg<(EndReason) -> Unit>(3)

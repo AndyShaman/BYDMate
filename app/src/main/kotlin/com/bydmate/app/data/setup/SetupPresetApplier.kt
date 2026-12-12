@@ -5,6 +5,8 @@ import com.bydmate.app.data.automation.RouteNavigatorUris
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.service.TrackingService
 import com.bydmate.app.split.SplitPair
+import com.bydmate.app.voice.AgentPersona
+import com.bydmate.app.voice.SeasonalPersonaUnlock
 
 /**
  * Runtime abstraction bridging [SetupPresetApplier] to Room, SharedPreferences, and live
@@ -208,6 +210,11 @@ class SetupPresetApplier(
         for ((field, key) in VOICE_PREF_KEYS) {
             val value = changes[field] ?: continue
             voice[key] = rawPrefValue(value)
+        }
+        val restoredPersona = (changes[SetupField.ASSISTANT_AGENT_PERSONA] as? SetupValue.Str)?.value
+            ?.let(AgentPersona::fromId)
+        if (restoredPersona != null && restoredPersona in SeasonalPersonaUnlock.SEASONAL_PERSONAS) {
+            voice[SeasonalPersonaUnlock.KEY_SEASONAL_PERSONAS_UNLOCKED] = true
         }
         if (voice.isNotEmpty()) runtime.writeVoicePrefs(voice)
         (changes[SetupField.ASSISTANT_VOICE_LANGUAGE] as? SetupValue.Str)

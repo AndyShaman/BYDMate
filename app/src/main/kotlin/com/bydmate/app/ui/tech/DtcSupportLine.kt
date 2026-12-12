@@ -20,17 +20,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bydmate.app.R
-import com.bydmate.app.ui.theme.CardBorder
-import com.bydmate.app.ui.theme.TextMuted
-import com.bydmate.app.ui.theme.TextSecondary
+import com.bydmate.app.ui.theme.BydTheme
 
 /** The last item of the DTC list, always shown: why support matters and a framed «Поддержать». */
 @Composable
 internal fun DtcSupportLine(onSupport: () -> Unit) {
+    val colors = BydTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp, bottom = 4.dp, start = 2.dp)) {
         Text(
             stringResource(R.string.tech_dtc_support_text),
-            color = TextMuted,
+            color = colors.textMuted,
             fontSize = 11.sp,
             lineHeight = 15.sp,
             modifier = Modifier.weight(1f),
@@ -38,8 +37,8 @@ internal fun DtcSupportLine(onSupport: () -> Unit) {
         OutlinedButton(
             onClick = onSupport,
             shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, CardBorder),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSecondary),
+            border = BorderStroke(1.dp, colors.cardBorder),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.textSecondary),
             modifier = Modifier.padding(start = 12.dp, end = 16.dp).heightIn(min = 48.dp),
         ) {
             Icon(Icons.Outlined.FavoriteBorder, contentDescription = null, modifier = Modifier.size(24.dp))

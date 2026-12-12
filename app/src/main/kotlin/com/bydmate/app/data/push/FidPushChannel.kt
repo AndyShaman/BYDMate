@@ -80,6 +80,12 @@ class FidPushChannel @Inject constructor(
     /** FidMap field the fid belongs to in the subscription in force, or null when it is not ours. */
     fun fieldFor(fid: Int): String? = fieldByFid[fid]
 
+    /** Snapshot of the wave and ADAS subscriptions installed by one [subscribeOnce] pass. */
+    private data class InstalledSubscription(
+        val subs: List<FidPushSub>,
+        val adas: List<PushStateTrace.AdasState>,
+    )
+
     /**
      * (Re)installs the subscription with the fid addresses in force right now. Called whenever the
      * daemon became available or the firmware catalog moved the addresses — both are rare, and the
@@ -87,21 +93,29 @@ class FidPushChannel @Inject constructor(
      * [catalog] gives this car's fid catalog, null while none has been read; it decides which ADAS
      * states ride along.
      *
-     * Calls may overlap. One that started before the catalog was read and finished after a call
-     * that carried the ADAS states has just installed the list without them, so after an install
-     * the catalog is read again, and a different ADAS set gets one more pass. A car without ADAS
-     * confirmation reads an empty set both times: one daemon call, as always.
+     * Calls may overlap. One that started before [FidAddresses] or the catalog updated and finished
+     * after a newer install has just installed stale addresses or ADAS states, so after an install
+     * both [waveSubs] and [confirmedAdas] are checked again, and any difference gets one more pass.
+     * When neither moved during the call, one daemon call runs, as always.
      */
     suspend fun resubscribe(reason: String, catalog: () -> FidCatalog?) {
         var passes = 0
         do {
-            val installed = subscribeOnce(reason, catalog)
+            val installed = subscribeOnce(reason, catalog) ?: break
             passes++
-        } while (installed != null && passes < MAX_PASSES && confirmedAdas(catalog(), waveSubs()) != installed)
+        } while (passes < MAX_PASSES && subscriptionDrifted(installed, catalog()))
     }
 
-    /** One install; returns the ADAS states it installed, or null when the daemon returned no table. */
-    private suspend fun subscribeOnce(reason: String, catalog: () -> FidCatalog?): List<PushStateTrace.AdasState>? {
+    private fun subscriptionDrifted(installed: InstalledSubscription, catalog: FidCatalog?): Boolean {
+        val nextSubs = waveSubs()
+        return nextSubs != installed.subs || confirmedAdas(catalog, nextSubs) != installed.adas
+    }
+
+    /**
+     * One install; returns the wave and ADAS subscriptions it installed, or null when the daemon
+     * returned no table.
+     */
+    private suspend fun subscribeOnce(reason: String, catalog: () -> FidCatalog?): InstalledSubscription? {
         val fields = FidPushApplier.PUSH_FIELDS
         val subs = waveSubs()
         val current = catalog()
@@ -123,7 +137,7 @@ class FidPushChannel @Inject constructor(
         resubscribes++
         val ok = table.count { it.outcome == FID_PUSH_OK }
         Log.i(TAG, "resubscribe ($reason): ok=$ok failed=${table.size - ok}")
-        return adas
+        return InstalledSubscription(subs, adas)
     }
 
     /** The FidMap wave at the addresses in force right now. */
