@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -1131,40 +1132,80 @@ class AdbRestoreManagerTest {
         val m = manager(FakePrefs(), system, backgroundScope)
         val gate = CompletableDeferred<Unit>()
         system.helperGate = gate
+        try {
+            m.attemptIfNeeded("wifi_validated")
+            assertEquals(AdbRestoreState.NeedsDialog, m.state.value)
 
-        m.attemptIfNeeded("wifi_validated")
-        assertEquals(AdbRestoreState.NeedsDialog, m.state.value)
+            // The dialog gets confirmed before the first retry: the retry proceeds past the write,
+            // finds the port already back and calls markRestored, which parks inside the helper
+            // bootstrap — mutex still held, deep inside what models a blocking daemon handshake.
+            system.settingSticks = true
+            system.adbWifiEnabled = 1
+            runCurrent()
+            assertEquals(1, system.helperStarts)
+            assertEquals(AdbRestoreState.Connecting, m.state.value)
 
-        // The dialog gets confirmed before the first retry: the retry proceeds past the write,
-        // finds the port already back and calls markRestored, which parks inside the helper
-        // bootstrap — mutex still held, deep inside what models a blocking daemon handshake.
-        system.settingSticks = true
-        system.adbWifiEnabled = 1
-        runCurrent()
-        assertEquals(1, system.helperStarts)
-        assertEquals(AdbRestoreState.Restored(system.now), m.state.value)
-
-        // The user flips the toggle off — cancelling the retry wave while it is parked in the
-        // helper bootstrap — and straight back on, then asks for an attempt from a caller with no
-        // scope of its own, exactly like the Settings screen. The mutex is still held, so this
-        // coalesces. Time also moves well past the write interval, so a write attempted after the
-        // bootstrap returns is not itself suppressed by the cooldown.
-        m.setEnabled(false)
-        m.setEnabled(true)
-        m.requestAttempt("settings")
-        system.now += AdbRestoreManager.WRITE_COOLDOWN_MS
-        runCurrent()
-        assertEquals(AdbRestoreState.Disabled, m.state.value)
-
-        // The bootstrap finally returns: cancellation lands only now, inside markRestored's
-        // runCatching. Without rethrowing it there, the still-cancelled coroutine's own while loop
-        // consumes the coalesced rerun itself, then dies for good the next time it genuinely
-        // suspends (the settle sleep after its own write) — by then the rerun flag is already
-        // spent, so nothing hands the request off, and the toggle stays stuck on Disabled.
-        gate.complete(Unit)
+            // The user flips the toggle off — cancelling the retry wave while it is parked in the
+            // helper bootstrap — and straight back on, then asks for an attempt from a caller with no
+            // scope of its own, exactly like the Settings screen. The mutex is still held, so this
+            // coalesces. Time also moves well past the write interval, so a write attempted after the
+            // bootstrap returns is not itself suppressed by the cooldown.
+            m.setEnabled(false)
+            m.setEnabled(true)
+            m.requestAttempt("settings")
+            system.now += AdbRestoreManager.WRITE_COOLDOWN_MS
+            runCurrent()
+            assertEquals(AdbRestoreState.Disabled, m.state.value)
+        } finally {
+            // The bootstrap finally returns: cancellation lands only now, inside markRestored's
+            // runCatching. Without rethrowing it there, the still-cancelled coroutine's own while loop
+            // consumes the coalesced rerun itself, then dies for good the next time it genuinely
+            // suspends (the settle sleep after its own write) — by then the rerun flag is already
+            // spent, so nothing hands the request off, and the toggle stays stuck on Disabled.
+            gate.complete(Unit)
+        }
         runCurrent()
 
         assertEquals(2, system.helperStarts)
+        assertTrue(m.state.value is AdbRestoreState.Restored)
+    }
+
+    @Test
+    fun `markRestored waits for helper bootstrap before publishing Restored`() = runTest {
+        val system = FakeSystem().apply { classicResults = mutableListOf(false, true) }
+        val m = manager(FakePrefs(), system, backgroundScope)
+        val gate = CompletableDeferred<Unit>()
+        system.helperGate = gate
+
+        try {
+            backgroundScope.launch { m.attemptIfNeeded() }
+            runCurrent()
+            assertEquals(1, system.helperStarts)
+            assertEquals(AdbRestoreState.Connecting, m.state.value)
+        } finally {
+            gate.complete(Unit)
+        }
+        runCurrent()
+        assertTrue(m.state.value is AdbRestoreState.Restored)
+    }
+
+    @Test
+    fun `live classic port waits for helper bootstrap before publishing NotNeeded`() = runTest {
+        val system = FakeSystem().apply { classicResults = mutableListOf(true) }
+        val m = manager(FakePrefs(), system, backgroundScope)
+        val gate = CompletableDeferred<Unit>()
+        system.helperGate = gate
+
+        try {
+            backgroundScope.launch { m.attemptIfNeeded("service_start") }
+            runCurrent()
+            assertEquals(1, system.helperStarts)
+            assertNotEquals(AdbRestoreState.NotNeeded, m.state.value)
+        } finally {
+            gate.complete(Unit)
+        }
+        runCurrent()
+        assertEquals(AdbRestoreState.NotNeeded, m.state.value)
     }
 
     @Test

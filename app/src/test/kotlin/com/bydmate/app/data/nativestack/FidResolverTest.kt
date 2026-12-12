@@ -281,7 +281,14 @@ class FidResolverTest {
             ),
             mapOf("TYRE" to 1016, "INSTRUMENT" to 1007),
         )
-        val outcome = FidResolver.resolve(FidMap.all, catalog, alwaysPlausible, "test")
+        val di150Kpa = mapOf(
+            1246781456 to 257,
+            1246781468 to 262,
+            1246781480 to 260,
+            1246781492 to 262,
+        )
+        val probe = FidProbe { requests -> requests.map { di150Kpa[it.fid] } }
+        val outcome = FidResolver.resolve(FidMap.all, catalog, probe, "test")
         val expected = mapOf(
             "tirePressFL" to (1007 to 1246781456),
             "tirePressFR" to (1007 to 1246781468),
@@ -397,6 +404,65 @@ class FidResolverTest {
         val note = outcome.table.notes.first { it.field == "tirePressFL" }
         assertEquals(FidResolution.REJECTED, note.outcome)
         assertEquals("out of range", note.reason)
+    }
+
+    @Test
+    fun `issue 539 - dilink 5 decibar Instrument pressure stays on Tyre`() = runTest {
+        val yuanPlus = catalog("yuanplus-539")
+        val fields = listOf("tirePressFL", "tirePressFR", "tirePressRL", "tirePressRR")
+        val instrumentFids = listOf(1246781456, 1246781468, 1246781480, 1246781492)
+        for (sample in listOf(listOf(24, 24, 25, 25), listOf(26, 26, 26, 26))) {
+            val probeByFid = instrumentFids.zip(sample).toMap()
+            val probe = FidProbe { requests -> requests.map { probeByFid[it.fid] } }
+            val outcome = FidResolver.resolve(FidMap.all, yuanPlus, probe, "test")
+            fields.forEach { field ->
+                val entry = FidMap.byField.getValue(field)
+                assertEquals("device for $field ($sample)", 1016, outcome.table.device(field))
+                assertEquals("fid for $field ($sample)", entry.fid, outcome.table.fid(field))
+                val note = outcome.table.notes.first { it.field == field }
+                assertEquals("outcome for $field ($sample)", FidResolution.REJECTED, note.outcome)
+                assertEquals("reason for $field ($sample)", "out of range", note.reason)
+            }
+        }
+    }
+
+    @Test
+    fun `an unpopulated zero Instrument pressure stays on Tyre`() = runTest {
+        val yuanPlus = catalog("yuanplus-539")
+        val probe = FidProbe { requests -> requests.map { 0 } }
+        val outcome = FidResolver.resolve(FidMap.all, yuanPlus, probe, "test")
+        listOf("tirePressFL", "tirePressFR", "tirePressRL", "tirePressRR").forEach { field ->
+            val entry = FidMap.byField.getValue(field)
+            assertEquals("device for $field", 1016, outcome.table.device(field))
+            assertEquals("fid for $field", entry.fid, outcome.table.fid(field))
+            val note = outcome.table.notes.first { it.field == field }
+            assertEquals("outcome for $field", FidResolution.REJECTED, note.outcome)
+            assertEquals("reason for $field", "out of range", note.reason)
+        }
+    }
+
+    @Test
+    fun `INT_KPA resolver envelope accepts 100 to 600 and rejects 99 and 601 while FieldGuards keeps 0`() = runTest {
+        val yuanPlus = catalog("yuanplus-539")
+        val fields = listOf("tirePressFL", "tirePressFR", "tirePressRL", "tirePressRR")
+        for (rejectedValue in listOf(99, 601)) {
+            val outcome = FidResolver.resolve(FidMap.all, yuanPlus, FidProbe { reqs -> reqs.map { rejectedValue } }, "test")
+            fields.forEach { field ->
+                val note = outcome.table.notes.first { it.field == field }
+                assertEquals("outcome for $field at $rejectedValue", FidResolution.REJECTED, note.outcome)
+                assertEquals("reason for $field at $rejectedValue", "out of range", note.reason)
+            }
+        }
+        for (acceptedValue in listOf(100, 600)) {
+            val outcome = FidResolver.resolve(FidMap.all, yuanPlus, FidProbe { reqs -> reqs.map { acceptedValue } }, "test")
+            fields.forEach { field ->
+                val note = outcome.table.notes.first { it.field == field }
+                assertEquals("outcome for $field at $acceptedValue", FidResolution.CATALOG, note.outcome)
+                assertEquals("device for $field at $acceptedValue", 1007, outcome.table.device(field))
+            }
+        }
+        assertEquals(0, FieldGuards.int("tirePressFL", 0))
+        assertEquals(50, FieldGuards.int("tirePressFL", 50))
     }
 
     private companion object {
