@@ -1,10 +1,10 @@
 # DiLink 3.0: navigation on the instrument cluster
 
-This fork adds cluster projection on DiLink 3.0 "1-for-2" head units: BYD Han EV 2023 and
+This change adds cluster projection on DiLink 3.0 "1-for-2" head units: BYD Han EV 2023 and
 other cars on the Qualcomm `trinket` (SM6125) platform with Android 10. On these units
-BYDMate 5.0.0 stopped with "cluster display not found" (upstream issue #215).
+BYDMate 5.0.0 stopped with "cluster display not found" (issue #215).
 
-## Why upstream BYDMate found no cluster display
+## Why BYDMate found no cluster display
 
 On DiLink 5.0 / Leopard 3 the cluster projection surfaces (`fission_bg_XDJAScreenProjection_*`)
 always exist, and BYDMate only has to find them. On DiLink 3.0 the cluster is drawn by a Qt
@@ -38,10 +38,10 @@ Sources:
 * **DashCast** ([Kiroha/byd-dashcast](https://github.com/Kiroha/byd-dashcast), MIT): a logcat
   capture on a BYD Seal EU with DiLink 3.0 on the same `trinket` platform. See
   `cluster/display/ClusterManager.kt` there.
-* **On-car check**: BYD Han EV 2023, DiLink 3.0, `trinket`, `fission_single_os=0`. The
-  fork's build projects the navigator onto the cluster with this sequence.
+* **On-car check**: BYD Han EV 2023, DiLink 3.0, `trinket`, `fission_single_os=0`. A
+  build with this change projects the navigator onto the cluster with this sequence.
 
-## What the fork changes
+## What changes
 
 * `helper/ClusterActivation.kt`, `HelperDaemon.kt`: a new daemon verb,
   `TX_ACTIVATE_CLUSTER_DISPLAY` (wire number 79). It sends 16, waits 3 s, then sends 35. The
