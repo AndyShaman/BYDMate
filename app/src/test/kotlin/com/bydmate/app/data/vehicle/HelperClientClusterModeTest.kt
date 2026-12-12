@@ -51,6 +51,31 @@ class HelperClientClusterModeTest {
         assertEquals(1, seenOn)
     }
 
+    @Test fun `activateClusterDisplay sends its TX once and returns the outcome`() = runBlocking {
+        val codes = mutableListOf<Int>()
+        val fake = object : FakeIBinder() {
+            override fun transact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+                codes += code
+                reply!!.writeInt(0); reply.writeInt(HelperBinderProtocol.CLUSTER_ACTIVATION_SENT)
+                reply.setDataPosition(0)
+                return true
+            }
+        }
+        val client = object : HelperClientImpl() { override fun resolveBinder(): IBinder = fake }
+
+        assertEquals(HelperBinderProtocol.CLUSTER_ACTIVATION_SENT, client.activateClusterDisplay())
+        assertEquals(listOf(HelperBinderProtocol.TX_ACTIVATE_CLUSTER_DISPLAY), codes)
+    }
+
+    @Test fun `activateClusterDisplay on a daemon without the TX reports UNSUPPORTED`() = runBlocking {
+        val fake = object : FakeIBinder() {
+            override fun transact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean = false
+        }
+        val client = object : HelperClientImpl() { override fun resolveBinder(): IBinder = fake }
+
+        assertEquals(HelperBinderProtocol.CLUSTER_ACTIVATION_UNSUPPORTED, client.activateClusterDisplay())
+    }
+
     @Test fun `setClusterContainerMode false marshals 0 and returns false on status -1`() = runBlocking {
         var seenOn = -1
         val fake = object : FakeIBinder() {

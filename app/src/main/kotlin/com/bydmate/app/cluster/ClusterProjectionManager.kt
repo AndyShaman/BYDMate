@@ -96,6 +96,11 @@ object ClusterProjectionManager {
     private const val OVERLAY_TYPE = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY  // 2038, minSdk 29
     private const val OVERLAY_FLAGS = 264                     // FLAG_NOT_FOCUSABLE(8) | FLAG_LAYOUT_IN_SCREEN(256)
     private const val SURFACE_TIMEOUT_MS = 3000L              // give up if the overlay Surface never gets created
+    // DiLink 3.0 activation: the VirtualDisplay shows up ~300 ms after sendInfo(35) on a healthy
+    // car; byd-dashcast waits up to 20 s. 10 s covers a slow cold start without
+    // leaving the driver looking at a stuck star press for too long.
+    private const val ACTIVATION_DISPLAY_WAIT_MS = 10_000L
+    private const val ACTIVATION_POLL_MS = 500L
     // #134: how long after a successful direct launch we keep watching the projected task, and
     // how often. The reported death happens a few seconds after the move, i.e. after the daemon
     // has already answered OK (see [armDirectDeathWatch]).
@@ -1301,7 +1306,12 @@ object ClusterProjectionManager {
         // a black rectangle on the cluster that survived until reboot. Local read-only
         // DisplayManager query - hoisting it does not reorder any daemon call on cars
         // that do have the display.
-        val target = resolveClusterTarget(context, helper) ?: run {
+        // DiLink 3.0 (1-for-2 fission): the cluster display does not exist until it is asked
+        // for; activateClusterDisplay() creates it and returns null everywhere else.
+        var activatedThisAttempt = false
+        val target = resolveClusterTarget(context, helper)
+            ?: activateClusterDisplay(context, helper)?.also { activatedThisAttempt = true }
+            ?: run {
             // Failure-path parity with the pre-hoist order: a live overlay (reproject on a
             // display that vanished mid-session) must not survive a failed attempt. No-op on
             // cars without a cluster display - overlayView is always null there.
@@ -1340,7 +1350,11 @@ object ClusterProjectionManager {
         // The compositor power-up moves BELOW the placement in the daemon-only case (see the
         // direct block): with no overlay to fall back on, a 16 sent before a placement that then
         // fails would leave the cluster in projection mode with nobody drawing on it.
-        if (autoContainerEnabled(context) && !daemonOnly) {
+        if (activatedThisAttempt) {
+            // The activation itself sent 16 (and wrote the compositor marker): a second power-up
+            // would only re-send the same command to a compositor already in projection mode.
+            log("compositor power-up skipped (sent by the activation)")
+        } else if (autoContainerEnabled(context) && !daemonOnly) {
             // Wave P: power the cluster compositor up before projecting; replaces the manual
             // "star key -> Navi mode" step. Fail-soft: projection proceeds even if this call
             // fails (the compositor may already be on). The marker is persisted even on failure —
@@ -1403,7 +1417,9 @@ object ClusterProjectionManager {
                 // #194: the compositor is powered up only now, with the task already placed —
                 // the opposite order of the rest of the fleet, where the overlay/VD fallback
                 // still covers a failed placement (see the auto-container block above).
-                if (daemonOnly && autoContainerEnabled(context)) powerUpCompositorAfterPlacement(context, helper)
+                if (daemonOnly && autoContainerEnabled(context) && !activatedThisAttempt) {
+                    powerUpCompositorAfterPlacement(context, helper)
+                }
                 // Platformized firmware only: open the cluster's Map frame now that something of
                 // ours is actually on it. Fail-soft — a projection is never failed by the frame.
                 frame?.apply(helper, ClusterFrameUi7.Owner.PROJECTION)
@@ -2015,6 +2031,82 @@ object ClusterProjectionManager {
         }
 
     /**
+     * DiLink 3.0 "1-for-2" fission firmware: creates the cluster projection display that this
+     * firmware only builds on request, and returns it as the attempt's target.
+     *
+     * The daemon sends auto_container sendInfo(1000, 16) -> 3 s -> sendInfo(1000, 35) (the
+     * sequence byd-dashcast uses on the same platform) and refuses to send anything on
+     * firmware without the Qt projection backend, so the rest of the fleet only pays one
+     * transaction answered UNSUPPORTED. The compositor marker is written BEFORE the call, like
+     * every other power-up here: a process death mid-activation still leaves boot recovery the
+     * marker it needs to send the 18 -> 0 power-down. When no display appears, that power-down
+     * runs at once so the driver gets the native cluster back.
+     *
+     * Null = not applicable (auto-container off, firmware unsupported) or the display never
+     * appeared; the caller then takes its ordinary "no cluster display" abort.
+     */
+    private suspend fun activateClusterDisplay(context: Context, helper: HelperClient): ClusterTarget? {
+        if (!autoContainerEnabled(context)) return null
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        @Suppress("ApplySharedPref")
+        val markerWritten = withContext(Dispatchers.IO) {
+            prefs.edit().putBoolean(KEY_COMPOSITOR_POWERED, true).commit()
+        }
+        if (!markerWritten) {
+            log("cluster activation skipped: compositor marker not persisted")
+            return null
+        }
+        val outcome = runCatching { helper.activateClusterDisplay() }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull()
+        when (outcome) {
+            HelperBinderProtocol.CLUSTER_ACTIVATION_SENT,
+            HelperBinderProtocol.CLUSTER_ACTIVATION_FAILED,
+            null -> Unit
+            else -> {
+                // UNSUPPORTED (or an answer this build does not know): nothing was sent.
+                prefs.edit().putBoolean(KEY_COMPOSITOR_POWERED, false).apply()
+                log("cluster activation not applicable on this firmware (outcome=$outcome)")
+                return null
+            }
+        }
+        // FAILED and no answer still wait: `service call` exit codes are not a reliable verdict,
+        // and the display is the only proof either way.
+        log("cluster activation sent (outcome=$outcome); waiting for the cluster display")
+        Log.i(TAG, "cluster activation outcome=$outcome; waiting up to ${ACTIVATION_DISPLAY_WAIT_MS}ms")
+        val waited = withTimeoutOrNull(ACTIVATION_DISPLAY_WAIT_MS) {
+            while (!clusterDisplayVisible(context, helper)) delay(ACTIVATION_POLL_MS)
+            true
+        } == true
+        val target = if (waited) resolveClusterTarget(context, helper) else null
+        if (target == null) {
+            Log.e(TAG, "cluster activation: no cluster display within ${ACTIVATION_DISPLAY_WAIT_MS}ms")
+            log("cluster activation: no cluster display within ${ACTIVATION_DISPLAY_WAIT_MS}ms; " +
+                "restoring the native cluster")
+            powerDownCompositor(context, helper)
+            return null
+        }
+        log("cluster display created by activation: id=${target.displayId} \"${target.name}\" " +
+            "${target.width}x${target.height}")
+        return target
+    }
+
+    /**
+     * Quiet probe for the activation wait: the same two sources [resolveClusterTarget] reads, but
+     * without its per-call journal lines, which a 500 ms poll would repeat twenty times.
+     */
+    private suspend fun clusterDisplayVisible(context: Context, helper: HelperClient): Boolean {
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        if (dm.displays.any { it.displayId != Display.DEFAULT_DISPLAY && isFissionSurfaceName(it.name) }) {
+            return true
+        }
+        val devices = runCatching { helper.listDisplays() }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull() ?: return false
+        return pickClusterFromDaemon(devices) != null
+    }
+
+    /**
      * The cluster surface for this attempt: the app-uid lookup first, the daemon's inventory only
      * when the app uid found nothing (#194).
      *
@@ -2074,6 +2166,11 @@ object ClusterProjectionManager {
         val pickedName = pickProjectionDisplayName(projectionDisplays.map { it.name }, preferFull)
         val match = projectionDisplays.firstOrNull { it.name == pickedName }
             ?: dm.getDisplay(DEFAULT_CLUSTER_DISPLAY_ID)
+            // DiLink 3.0 after activation: `fission_bg_xdjaVirtualSurface`, usually id 1. Last in
+            // the chain, so only cars that resolved nothing before can take this branch.
+            ?: dm.displays.firstOrNull {
+                it.displayId != Display.DEFAULT_DISPLAY && isFissionSurfaceName(it.name)
+            }
         if (match == null) {
             // Song family / DiLink 3-4 report no projection surface at all; the full list
             // is the only clue whether a cluster display exists under another name.
