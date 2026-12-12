@@ -23,15 +23,34 @@ import kotlin.math.roundToLong
  * (raw word → [com.bydmate.app.data.nativestack.ParamDecoder]) are unit-testable without
  * Robolectric.
  */
-class EmulatorCarModel {
+class EmulatorCarModel(saved: Map<String, Double> = emptyMap()) {
 
-    /** The semantic store; writes land here, reads come back from here. */
-    private val store = EmulatorValues(INITIAL_VALUES)
+    /** The semantic store; writes land here, reads come back from here. A persisted snapshot
+     *  (EmulatorPrefs.loadModelState) rides on top of the seeds: keys the seeds know restore
+     *  their saved value, unknown/missing keys keep the seed — so a newly added field always
+     *  has a plausible value even in an old snapshot. */
+    private val store = EmulatorValues(
+        if (saved.isEmpty()) INITIAL_VALUES else INITIAL_VALUES + saved.filterKeys { it in INITIAL_VALUES },
+    )
+
+    init {
+        // A restored snapshot can end with the car «driving» while parked (the last test left
+        // speed 80 in gear P). A real car never restarts mid-motion: on P the speed and
+        // everything derived from it start at zero.
+        if (store.get("gear") == 1.0 && store.get("speed") > 0.0) {
+            store.set("speed", 0.0)
+            store.set("motorRpmFront", 0.0)
+            store.set("motorRpmRear", 0.0)
+            store.set("motorCurrentFront", 0.0)
+            store.set("motorCurrentRear", 0.0)
+            store.set("hvCurrent", 0.0)
+        }
+    }
 
     /** (device, fid) → entry, over every READ address the app knows, hybrid included, plus the
      *  emulator-only fields (wiper service read-back, cabin lights on their SET addresses). */
     private val byAddress: Map<Pair<Int, Int>, FidEntry> =
-        (FidMap.all + FidMap.hybrid + WIPER_SERVICE_ENTRY + INTERIOR_LIGHT_ENTRY + AMBIENT_LIGHT_ENTRY)
+        (FidMap.all + FidMap.hybrid + EXTRA_ENTRIES)
             .associateBy { it.device to it.fid }
 
     /** Every field name the car knows; the bridge's writes are refused outside it. */
@@ -46,7 +65,7 @@ class EmulatorCarModel {
      */
     fun rawWord(dev: Int, fid: Int): Int? {
         val entry = byAddress[dev to fid] ?: return null
-        return encodeRaw(entry, store.get(entry.field))
+        return WireCodec.encodeRaw(entry, store.get(entry.field))
     }
 
     /** Semantic value at an autoservice address, for the push events' double lane. */
@@ -93,12 +112,20 @@ class EmulatorCarModel {
     }
 
     private fun writeResult(dev: Int, fid: Int, raw: Int): CommandResult {
-        val entry = byAddress[dev to fid] ?: WRITE_ALIASES[dev to fid] ?: return CommandResult.UNKNOWN_FIELD
-        if (entry.field !in WRITABLE_FIELDS) return CommandResult.REFUSED
+        val cmd = COMMAND_WRITES[dev to fid]
+        val entry = byAddress[dev to fid] ?: WRITE_ALIASES[dev to fid]
+        if (cmd == null && entry == null) return CommandResult.UNKNOWN_FIELD
+        val field = cmd?.field ?: entry!!.field
+        if (field !in WRITABLE_FIELDS) return CommandResult.REFUSED
         if (commandPolicy?.invoke(dev, fid, raw) == false) return CommandResult.REFUSED
-        val semantic = decodeRaw(entry, raw)
-        val previous = store.get(entry.field)
-        store.set(entry.field, semantic)
+        val semantic: Double = when {
+            cmd != null -> cmd.transform(raw) ?: return CommandResult.NOOP
+            else -> WireCodec.decodeRaw(entry!!, raw)
+        }
+        if (semantic.isNaN()) return CommandResult.REFUSED
+        val previous = store.get(field)
+        store.set(field, semantic)
+        syncReadbackTwin(store, field, semantic)
         return if (previous != semantic) CommandResult.ACTED else CommandResult.NOOP
     }
 
@@ -151,11 +178,6 @@ class EmulatorCarModel {
     )
 
     // ------------------------------------------------------------- encoding
-
-    private fun encodeRaw(entry: FidEntry, semantic: Double): Int = WireCodec.encodeRaw(entry, semantic)
-
-    /** The inverse of [encodeRaw] for getInt fields; float fields never accept writes. */
-    private fun decodeRaw(entry: FidEntry, raw: Int): Double = WireCodec.decodeRaw(entry, raw)
 
     private companion object {
         // --- enums (gear codes per AutomationCatalog.kt: 1=P 2=R 3=N 4=D; powerState per
@@ -243,13 +265,20 @@ class EmulatorCarModel {
             // Modes
             "driveMode" to 3.0,
             "driveModeTarget" to 3.0,
+            // support-флаги ИНВЕРТИРОВАНЫ: 0 = режим поддержан (канал требует flagValue == 0)
+            "driveModeSupportNormal" to 0.0, "driveModeSupportEco" to 0.0,
+            "driveModeSupportSport" to 0.0, "driveModeSupportSnow" to 0.0,
+            "driveModeSupportSand" to 0.0, "driveModeSupportMud" to 0.0,
+            "driveModeSupportMountain" to 0.0, "driveModeSupportRock" to 0.0,
+            "driveModeSupportSmart" to 0.0,
             "workMode" to 0.0,
             "powerState" to POWER_STATE_ON,
             "cruiseMode" to 2.0,
             // Climate extras + seats
             "acDefrostFront" to 0.0,
             "acWindMode" to 0.0,
-            "acCtrlMode" to 0.0,
+            "acCtrlMode" to 1.0,
+            "acVentilation" to 0.0,
             "seatHeatDriver" to 0.0,
             "seatVentDriver" to 0.0,
             "seatHeatPassenger" to 0.0,
@@ -284,6 +313,26 @@ class EmulatorCarModel {
             "wiperRelay" to 0.0,
             "autoWipers" to 1.0,
             "wiperService" to 2.0,
+            "wiperServiceHas" to 2.0,
+            // состояния, в которые пишет приложение (правила/«Тестовый запуск»):
+            "sunshade" to 1.0,
+            "rearDefrost" to 0.0,
+            "seatHeatRL" to 0.0,
+            "seatHeatRR" to 0.0,
+            "rearLogoLight" to 2.0,
+            "hudOn" to 2.0,
+            "spoiler" to 2.0,
+            "batteryPreheat" to 2.0,
+            "batteryPreheatConfig" to 0.0,
+            "batteryPreheatStatus" to 2.0,
+            "batteryPreheatPermit" to 0.0,
+            "fridgeMode" to 1.0,
+            "fridgeTemp" to 13.0,
+            "steeringHeat" to 1.0,
+            // конфиг 6 = 5 уровней (мэппинг канала: 2/5 → 3, 3/6 → 5); gear 0 = уровень не задан
+            "steeringHeatLevels" to 6.0,
+            "steeringHeatLevel" to 0.0,
+            "steeringHeatGear" to 0.0,
             "interiorLight" to 1.0,
             "ambientLight" to 1.0,
             // Charging extras (AutoserviceClient snapshots)
@@ -335,6 +384,9 @@ class EmulatorCarModel {
             "lightLow", "lightSide", "lightHigh", "drl", "turnSignal",
             "wiperService", "interiorLight", "ambientLight",
             "seatHeatDriver", "seatVentDriver", "seatHeatPassenger", "seatVentPassenger",
+            "sunshade", "rearDefrost", "acVentilation", "seatHeatRL", "seatHeatRR",
+            "rearLogoLight", "hudOn", "spoiler", "batteryPreheat",
+            "fridgeMode", "fridgeTemp", "steeringHeat", "steeringHeatLevel", "steeringHeatLevels",
             "driveMode", "driveModeTarget",
         )
 
@@ -348,21 +400,25 @@ class EmulatorCarModel {
          */
         private val WIPER_SERVICE_ENTRY = FidEntry(
             "wiperService",
-            WIPER_SERVICE_DEV,
-            WIPER_SERVICE_STATE_FID,
+            1023,
+            1196425244,
             5,
             Decoder.INT_ENUM,
             symbol = "SET_FRONT_WINDSCREEN_WIPER_OVERHAUL_STATE",
         )
-        private const val WIPER_SERVICE_DEV = 1023
-        private const val WIPER_SERVICE_STATE_FID = 1196425244
-        private const val WIPER_SERVICE_SET_FID = 1330642972
 
         /** Write addresses that resolve to their read-back twin's field (wiper service SET). */
         private val WRITE_ALIASES: Map<Pair<Int, Int>, FidEntry> = mapOf(
-            (WIPER_SERVICE_DEV to WIPER_SERVICE_SET_FID) to WIPER_SERVICE_ENTRY,
+            (1023 to 1330642972) to WIPER_SERVICE_ENTRY,
         )
 
+        /**
+         * Emulator-only state entries for fields the app writes by command addresses that are
+         * NOT read addresses in FidMap (rule actions, «Тестовый запуск»): rear-window/mirror
+         * defrost, climate auto, rear seat heat, rear logo light, HUD, spoiler, battery preheat,
+         * fridge, steering wheel heat (+level), sunshade. INT_RAW: semantic = raw word, exactly
+         * what the WriteAllowlist entry sends. Kept out of FidMap on purpose.
+         */
         /**
          * Emulator-only fields: cabin lights of the same dev=1023 carve-out family
          * (WriteAllowlist, live-validated on leopard3 2026-05-29; CommandTranslator
@@ -371,25 +427,134 @@ class EmulatorCarModel {
          * (level 0), 2..5 = levels 1..4. Both entries sit on the SET addresses themselves —
          * FidMap has no STATE read-back for them, so write and pseudo-read share the address.
          */
-        private val INTERIOR_LIGHT_ENTRY = FidEntry(
-            "interiorLight",
-            CABIN_LIGHT_DEV,
-            INTERIOR_LIGHT_SET_FID,
-            5,
-            Decoder.INT_ENUM,
-            symbol = "SET_INSIDE_LIGHT_STATE_SET",
+        private val EXTRA_ENTRIES = listOf(
+            WIPER_SERVICE_ENTRY, // нужен как val: на него ссылается WRITE_ALIASES
+            FidEntry("wiperServiceHas", 1023, -951058404, 5, Decoder.INT_RAW,
+                symbol = "SET_HAS_FRONT_WINDSCREEN_WIPER_OVERHAUL"),
+            FidEntry("interiorLight", 1023, 1330643002, 5, Decoder.INT_ENUM,
+                symbol = "SET_INSIDE_LIGHT_STATE_SET"),
+            FidEntry("ambientLight", 1023, 1069547536, 5, Decoder.INT_RAW,
+                symbol = "SET_INTERIOR_ATMOSPHERE_LAMP_BRIGHTNESS_SET"),
+            FidEntry("rearDefrost", 1000, 501219357, 5, Decoder.INT_RAW, symbol = "Ac.AC_DEFROST_REAR"),
+            FidEntry("sunshade", 1001, 1125122060, 5, Decoder.INT_RAW, symbol = "Setting.SET_SUNSHADE"),
+            FidEntry("acVentilation", 1000, 501219394, 5, Decoder.INT_RAW, symbol = "Ac.AC_VENTILATION_STATE_SET"),
+            FidEntry("seatHeatRL", 1001, 1125122091, 5, Decoder.INT_RAW, symbol = "Setting.SET_REAR_LEFT_SEAT_HEAT"),
+            FidEntry("seatHeatRR", 1001, 1125122099, 5, Decoder.INT_RAW, symbol = "Setting.SET_REAR_RIGHT_SEAT_HEAT"),
+            FidEntry("rearLogoLight", 1004, 1324621876, 5, Decoder.INT_RAW, symbol = "Light.LIGHT_REAR_GLOW_LOGO_STATE_SET"),
+            FidEntry("hudOn", 1023, 1276174371, 5, Decoder.INT_RAW, symbol = "Setting.SET_HUD"),
+            FidEntry("spoiler", 1023, 1276182582, 5, Decoder.INT_RAW, symbol = "Bodywork.SET_SPOILER"),
+            FidEntry("batteryPreheat", 1009, 1324617774, 5, Decoder.INT_RAW, symbol = "Battery.SET_BATTERY_PREHEAT"),
+            FidEntry("batteryPreheatConfig", 1009, 879755304, 5, Decoder.INT_RAW, symbol = "Battery.SET_BATTERY_PREHEAT_CONFIG"),
+            FidEntry("batteryPreheatStatus", 1009, 879755302, 5, Decoder.INT_RAW, symbol = "Battery.SET_BATTERY_PREHEAT_STATUS"),
+            FidEntry("batteryPreheatPermit", 1009, 1151336468, 5, Decoder.INT_RAW, symbol = "Battery.SET_BATTERY_PREHEAT_PERMIT"),
+            FidEntry("fridgeMode", 1023, 850427920, 5, Decoder.INT_RAW, symbol = "Setting.SET_FRIDGE_MODE"),
+            FidEntry("fridgeTemp", 1023, 850427928, 5, Decoder.INT_RAW, symbol = "Setting.SET_FRIDGE_TEMP"),
+            FidEntry("steeringHeat", 1023, 1116733454, 5, Decoder.INT_RAW, symbol = "Setting.SET_STEERING_WHEEL_HEAT_STATE"),
+            FidEntry("steeringHeatLevels", 1023, 1116733496, 5, Decoder.INT_RAW, symbol = "Setting.SET_STEERING_WHEEL_HEAT_LEVEL_COUNT"),
+            FidEntry("steeringHeatLevel", 1023, 1276256274, 5, Decoder.INT_RAW, symbol = "Setting.SET_STEERING_WHEEL_HEAT_LEVEL"),
+            // readback текущего уровня: канал уровня подтверждает запись чтением этого фида
+            FidEntry("steeringHeatGear", 1023, 1116733465, 5, Decoder.INT_RAW, symbol = "Setting.SET_AUTO_STEER_WHEEL_HEATING_GEAR"),
+            // support-флаги режимов движения (DriveModeChannel читает перед записью) и флотация (target=10)
+            FidEntry("driveModeSupportNormal", 1023, 1219518497, 5, Decoder.INT_RAW, symbol = "Setting.SET_SUPPORT_NORMAL"),
+            FidEntry("driveModeSupportEco", 1023, 1219518496, 5, Decoder.INT_RAW, symbol = "Setting.SET_SUPPORT_ECO"),
+            FidEntry("driveModeSupportSport", 1023, 1219518498, 5, Decoder.INT_RAW, symbol = "Setting.SET_SUPPORT_SPORT"),
+            FidEntry("driveModeSupportSnow", 1023, 1219518499, 5, Decoder.INT_RAW, symbol = "Setting.SET_SUPPORT_SNOW"),
+            FidEntry("driveModeSupportSand", 1023, 1219518501, 5, Decoder.INT_RAW, symbol = "Setting.SET_SUPPORT_SAND"),
+            FidEntry("driveModeSupportMud", 1023, 1219518500, 5, Decoder.INT_RAW, symbol = "Setting.SET_SUPPORT_MUD"),
+            FidEntry("driveModeSupportMountain", 1023, 1219518502, 5, Decoder.INT_RAW, symbol = "Setting.SET_SUPPORT_MOUNTAIN"),
+            FidEntry("driveModeSupportRock", 1023, 1219518503, 5, Decoder.INT_RAW, symbol = "Setting.SET_SUPPORT_ROCK"),
+            FidEntry("driveModeSupportSmart", 1023, 1219518505, 5, Decoder.INT_RAW, symbol = "Setting.SET_SUPPORT_SMART"),
         )
-        private val AMBIENT_LIGHT_ENTRY = FidEntry(
-            "ambientLight",
-            CABIN_LIGHT_DEV,
-            AMBIENT_LIGHT_SET_FID,
-            5,
-            Decoder.INT_RAW,
-            symbol = "SET_INTERIOR_ATMOSPHERE_LAMP_BRIGHTNESS_SET",
+
+        /** Одна командная запись: поле модели + пересчёт raw в semantic.
+         *  null = NOOP (например, «стоп» — позиция не меняется), NaN = REFUSED. */
+        private class CommandWrite(val field: String, val transform: (Int) -> Double?)
+
+        private fun identity(raw: Int): Double = raw.toDouble()
+
+        /**
+         * Все командные записи приложения, чьи адреса не совпадают с read-адресами FidMap:
+         * окна (короткая форма + процентный путь Leopard 3), переключатели/уровни сидений,
+         * люк (1=открыть 2=закрыть 3=откинуть 4=стоп 5=подъём 6=комфорт), аварийка
+         * (1=вкл -> turnSignal=6, 0=выкл -> 1). Поля, у которых командный адрес совпадает с
+         * read-адресом (DRL, климат, замки/багажники по EXTRA_ENTRIES), идут обычным
+         * byAddress-путём.
+         */
+        private val COMMAND_WRITES: Map<Pair<Int, Int>, CommandWrite> = mapOf(
+            // окна: короткая форма (1=открыть -> 100%, 2=закрыть -> 0%)
+            (1001 to 1125122104) to CommandWrite("windowFL") { raw -> when (raw) { 1 -> 100.0; 2 -> 0.0; else -> Double.NaN } },
+            (1001 to 1125122107) to CommandWrite("windowFR") { raw -> when (raw) { 1 -> 100.0; 2 -> 0.0; else -> Double.NaN } },
+            (1001 to 1125122112) to CommandWrite("windowRL") { raw -> when (raw) { 1 -> 100.0; 2 -> 0.0; else -> Double.NaN } },
+            (1001 to 1125122115) to CommandWrite("windowRR") { raw -> when (raw) { 1 -> 100.0; 2 -> 0.0; else -> Double.NaN } },
+            // окна: процентный путь (0..100 = позиция, 255 = стоп — позиция не меняется)
+            (1001 to 1276219408) to CommandWrite("windowFL") { raw -> if (raw == 255) null else if (raw in 0..100) raw.toDouble() else Double.NaN },
+            (1001 to 1276219416) to CommandWrite("windowRL") { raw -> if (raw == 255) null else if (raw in 0..100) raw.toDouble() else Double.NaN },
+            (1001 to 1276219424) to CommandWrite("windowFR") { raw -> if (raw == 255) null else if (raw in 0..100) raw.toDouble() else Double.NaN },
+            (1001 to 1276219432) to CommandWrite("windowRR") { raw -> if (raw == 255) null else if (raw in 0..100) raw.toDouble() else Double.NaN },
+            // климат: командные адреса отличаются от read-адресов (FidMap)
+            (1000 to 501219336) to CommandWrite("acWindMode") { raw -> if (raw in 1..5) raw.toDouble() else Double.NaN },
+            (1000 to 501219340) to CommandWrite("fanLevel") { raw -> if (raw in 0..7) raw.toDouble() else Double.NaN },
+            // автоклимат ИНВЕРТИРОВАН: 0=включить авто (acCtrlMode=1 авто), 1=ручной (=2)
+            (1000 to 501219352) to CommandWrite("acCtrlMode") { raw -> when (raw) { 0 -> 1.0; 1 -> 2.0; else -> Double.NaN } },
+            (1000 to 501219355) to CommandWrite("acCirc") { raw -> if (raw == 1) 1.0 else if (raw == 0) 0.0 else Double.NaN },
+            (1000 to 501219364) to CommandWrite("acStatus") { raw -> if (raw == 1) 1.0 else if (raw == 0) 0.0 else Double.NaN },
+            (1000 to 501219368) to CommandWrite("acTemp") { raw -> if (raw in 0..100) raw.toDouble() else Double.NaN },
+            // сиденья: переключатели (1=вкл, 0=выкл), fallback-канал (1=вкл), уровни (1..5)
+            (1000 to 1276248080) to CommandWrite("seatVentDriver") { raw -> when (raw) { 1, 2 -> 1.0; 0 -> 0.0; else -> Double.NaN } },
+            (1000 to 1276248084) to CommandWrite("seatHeatDriver") { raw -> when (raw) { 1, 2 -> 1.0; 0 -> 0.0; else -> Double.NaN } },
+            (1000 to 1276248088) to CommandWrite("seatVentPassenger") { raw -> when (raw) { 1, 2 -> 1.0; 0 -> 0.0; else -> Double.NaN } },
+            (1000 to 1276248092) to CommandWrite("seatHeatPassenger") { raw -> when (raw) { 1, 2 -> 1.0; 0 -> 0.0; else -> Double.NaN } },
+            (1000 to 1276252176) to CommandWrite("seatVentDriver", ::identity),
+            (1000 to 1276252180) to CommandWrite("seatHeatDriver", ::identity),
+            (1000 to 1276252184) to CommandWrite("seatVentPassenger", ::identity),
+            (1000 to 1276252188) to CommandWrite("seatHeatPassenger", ::identity),
+            // обогрев руля: командный адрес (1023) и fallback dev=1000 (тот же fid): 2=вкл, 1=выкл
+            (1023 to 944767029) to CommandWrite("steeringHeat") { raw -> when (raw) { 2 -> 2.0; 1 -> 1.0; else -> Double.NaN } },
+            (1000 to 944767029) to CommandWrite("steeringHeat") { raw -> when (raw) { 2 -> 2.0; 1 -> 1.0; else -> Double.NaN } },
+            (1001 to 1125122064) to CommandWrite("seatVentDriver") { raw -> if (raw == 1) 1.0 else Double.NaN },
+            (1001 to 1125122068) to CommandWrite("seatHeatDriver") { raw -> if (raw == 1) 1.0 else Double.NaN },
+            (1001 to 1125122072) to CommandWrite("seatVentPassenger") { raw -> if (raw == 1) 1.0 else Double.NaN },
+            (1001 to 1125122076) to CommandWrite("seatHeatPassenger") { raw -> if (raw == 1) 1.0 else Double.NaN },
+            // люк: 1=открыть (100%), 2=закрыть (0%), 3=откинуть (25%), 4=стоп, 5=подъём (10%), 6=комфорт (80%)
+            (1001 to 1125122056) to CommandWrite("sunroof") { raw -> when (raw) { 1 -> 100.0; 2 -> 0.0; 3 -> 25.0; 4 -> null; 5 -> 10.0; 6 -> 80.0; else -> Double.NaN } },
+            // обдув лобового: 1=вкл, 0=выкл (AC_DEFROST_FRONT_STATE_SET; действие «Обдув лобового»)
+            (1000 to 501219362) to CommandWrite("acDefrostFront") { raw -> when (raw) { 1 -> 1.0; 0 -> 0.0; else -> Double.NaN } },
+            // багажник: SET_VOICE_CTRL_BACK_DOOR_SET (канал багажника): 1=открыть, 3=закрыть
+            (1001 to 1125122080) to CommandWrite("trunk") { raw -> when (raw) { 1 -> 1.0; 3 -> 2.0; else -> Double.NaN } },
+            // замки: 1=открыть (lockFL=открыт), 2=закрыть
+            (1001 to 1276141590) to CommandWrite("lockFL") { raw -> when (raw) { 1 -> 1.0; 2 -> 2.0; else -> Double.NaN } },
+            // передний багажник: 1=открыть, 3=закрыть
+            (1001 to 1276182560) to CommandWrite("frontTrunk") { raw -> when (raw) { 1 -> 1.0; 3 -> 2.0; else -> Double.NaN } },
+            // аварийка: 1=вкл (turnSignal=6), 0=выкл (turnSignal=1)
+            (1004 to 871366669) to CommandWrite("turnSignal") { raw -> when (raw) { 1 -> 6.0; 0 -> 1.0; else -> Double.NaN } },
+            // ДХО: 1=вкл, 2=выкл (командный адрес 1125122118; read-back drl — на 1231040528)
+            (1004 to 1125122118) to CommandWrite("drl") { raw -> when (raw) { 1 -> 1.0; 2 -> 2.0; else -> Double.NaN } },
+            // спойлер: авто-режим -> состояние 3 (перед/зад/авто)
+            (1023 to 1276182596) to CommandWrite("spoiler") { raw -> if (raw == 1) 3.0 else Double.NaN },
+            // режимы движения: 1=обычный 2=ECO 3=спорт 4=снег 5=песок 6=грязь 7=горы 8=скалы 21=умный
+            (1023 to 1276260400) to CommandWrite("driveMode", ::identity),
         )
-        private const val CABIN_LIGHT_DEV = 1023
-        private const val INTERIOR_LIGHT_SET_FID = 1330643002
-        private const val AMBIENT_LIGHT_SET_FID = 1069547536
+
+    }
+}
+
+/**
+ * Follow-up writes keeping read-back twins in sync: the app's channels confirm execution by
+ * READING a twin field (battery preheat status, steering wheel heat gear, drive mode target),
+ * so every command landing on the primary field moves its twin too.
+ */
+private fun syncReadbackTwin(store: EmulatorValues, field: String, semantic: Double) {
+    // канал прогрева батареи после записи перечитывает статус: вкл → heating (1), выкл → finished (2)
+    if (field == "batteryPreheat") {
+        store.set("batteryPreheatStatus", if (semantic == 1.0) 1.0 else 2.0)
+    }
+    // канал уровня руля подтверждает запись чтением гир-fid: текущий уровень = записанному
+    if (field == "steeringHeatLevel") {
+        store.set("steeringHeatGear", semantic)
+    }
+    // канал режимов движения подтверждает смену чтением цели: цель следует за командой
+    if (field == "driveMode") {
+        store.set("driveModeTarget", semantic)
     }
 }
 

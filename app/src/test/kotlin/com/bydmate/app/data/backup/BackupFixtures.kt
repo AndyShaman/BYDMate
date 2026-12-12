@@ -84,7 +84,9 @@ internal object BackupFixtures {
         db.rawQuery("SELECT COUNT(*) FROM `$table`", null).use { it.moveToFirst(); it.getInt(0) }
 
     fun text(db: SQLiteDatabase, sql: String): String? =
-        db.rawQuery(sql, null).use { if (it.moveToFirst() && !it.isNull(0)) it.getString(0) else null }
+        db.rawQuery(sql, null).use {
+            if (it.moveToFirst() && !it.isNull(0)) it.getString(0)?.replace(',', '.') else null
+        }
 
     /** Archive zip in the export format, in a fresh temp file; [parts] null = an old manifest without `parts`. */
     fun archive(

@@ -33,6 +33,12 @@
   .row { display: flex; align-items: center; gap: 10px; margin: 8px 0; flex-wrap: wrap; }
   .row label { min-width: 150px; color: var(--dim); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+  .card.model-card { display: flex; flex-direction: column; gap: 3px; border-color: #3d4653; }
+  .card.model-card.active { border-color: var(--accent); }
+  .model-card .mc-name { font-weight: 700; font-size: 14.5px; }
+  .model-card .mc-kind { color: var(--blue); font-size: 12.5px; }
+  .model-card .mc-desc { color: var(--dim); font-size: 12.5px; }
+  .model-card button { margin-top: auto; align-self: flex-end; }
   button.act { background: var(--line); color: var(--fg); border: 1px solid var(--line);
     border-radius: 8px; padding: 8px 12px; cursor: pointer; font-size: 14px; min-width: 52px; font-weight: 600; }
   button.act.on { background: var(--accent); color: #04180a; }
@@ -54,9 +60,11 @@
   #writerr { position: fixed; right: 12px; bottom: 12px; background: var(--err); color: #fff;
     padding: 8px 14px; border-radius: 8px; font-size: 13px; z-index: 10; }
   .switch { position: relative; width: 42px; height: 24px; background: var(--line);
-    border-radius: 12px; cursor: pointer; display: inline-block; vertical-align: middle; }
+    border: 1px solid #3d4653; border-radius: 12px; cursor: pointer;
+    display: inline-block; vertical-align: middle; }
   .switch.on { background: var(--accent); }
-  .switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px;
+  .switch.disabled { opacity: .45; }
+  .switch::after { content: ''; position: absolute; top: 1px; left: 1px; width: 20px; height: 20px;
     border-radius: 50%; background: #fff; transition: left .15s; }
   .switch.on::after { left: 20px; }
 </style>
@@ -71,7 +79,7 @@
 
 <div class="tabs" id="tabs">
   <button data-t="dash" class="active">Приборка</button>
-  <button data-t="climate">Климат</button>
+  <button data-t="climate">Температура и климат</button>
   <button data-t="body">Кузов и салон</button>
   <button data-t="machine">Электрика</button>
   <button data-t="models">Модели</button>
@@ -103,6 +111,16 @@
     <div class="row"><label>Круиз</label>
       <span class="switch" id="w-cruise" onclick="toggleCruise(this)"></span>
     </div>
+    <div class="row"><label>Режим движения</label>
+      <button class="act" data-f="driveMode" data-v="1" onclick="set('driveMode',1)">Normal</button>
+      <button class="act" data-f="driveMode" data-v="2" onclick="set('driveMode',2)">Eco</button>
+      <button class="act" data-f="driveMode" data-v="3" onclick="set('driveMode',3)">Спорт</button>
+      <button class="act" data-f="driveMode" data-v="4" onclick="set('driveMode',4)">Снег</button>
+      <button class="act" data-f="driveMode" data-v="5" onclick="set('driveMode',5)">Песок</button>
+      <button class="act" data-f="driveMode" data-v="6" onclick="set('driveMode',6)">Грязь</button>
+      <button class="act" data-f="driveMode" data-v="7" onclick="set('driveMode',7)">Горы</button>
+      <button class="act" data-f="driveMode" data-v="8" onclick="set('driveMode',8)">Камни</button>
+      <button class="act" data-f="driveMode" data-v="21" onclick="set('driveMode',21)">Умный</button></div>
   </div>
   <div class="card">
     <h3>Свет</h3>
@@ -114,7 +132,7 @@
       <span class="switch" id="w-lightSide" onclick="toggleBool('lightSide',1,0,this)"></span></div>
     <div class="row"><label>Ходовые огни</label>
       <span class="switch" id="w-drl" onclick="toggleBool('drl',1,2,this)"></span></div>
-    <div class="row"><label>Поворотник</label>
+    <div class="row"><label>Поворотники</label>
       <button class="act" data-f="turnSignal" data-v="1" onclick="set('turnSignal',1)">выкл</button>
       <button class="act" data-f="turnSignal" data-v="2" onclick="set('turnSignal',2)">←</button>
       <button class="act" data-f="turnSignal" data-v="4" onclick="set('turnSignal',4)">→</button>
@@ -142,13 +160,18 @@
       <button class="act" data-f="hood" data-v="0" onclick="set('hood',0)">закрыт</button>
       <button class="act" data-f="hood" data-v="1" onclick="set('hood',1)">открыт</button></div>
     <div class="row"><label>Багажник</label>
-      <button class="act" onclick="set('trunk',2)">закрыть</button>
-      <button class="act" onclick="set('trunk',1)">открыть</button></div>
+      <button class="act" data-f="trunk" data-v="2" onclick="set('trunk',2)">закрыт</button>
+      <button class="act" data-f="trunk" data-v="1" onclick="set('trunk',1)">открыт</button></div>
     <div class="row"><label>Передний багажник</label>
-      <button class="act" onclick="set('frontTrunk',2)">закрыть</button>
-      <button class="act" onclick="set('frontTrunk',1)">открыть</button></div>
-    <div class="row"><label>Люк крыши, %</label><input type="range" min="0" max="100" step="1" id="s-sunroof">
+      <button class="act" data-f="frontTrunk" data-v="2" onclick="set('frontTrunk',2)">закрыт</button>
+      <button class="act" data-f="frontTrunk" data-v="1" onclick="set('frontTrunk',1)">открыт</button></div>
+    <div class="row"><label>Люк крыши</label><input type="range" min="0" max="100" step="1" id="s-sunroof">
       <span class="val"><span data-v="sunroof">0</span> <small>%</small></span></div>
+    <div class="row"><label>Шторка люка</label>
+      <button class="act" data-f="sunshade" data-v="1" onclick="set('sunshade',1)">открыта</button>
+      <button class="act" data-f="sunshade" data-v="2" onclick="set('sunshade',2)">закрыта</button>
+      <button class="act" data-f="sunshade" data-v="3" onclick="set('sunshade',3)">наполовину</button>
+      <button class="act" data-f="sunshade" data-v="4" onclick="set('sunshade',4)">стоп</button></div>
   </div>
   <div class="card">
     <h3>Стёкла</h3>
@@ -177,20 +200,53 @@
 
 <section id="t-climate">
   <div class="card">
+    <h3>Температура</h3>
+    <div class="row"><label>Температура в салоне</label><input type="range" min="-30" max="50" step="0.5" id="s-insideTemp">
+      <span class="val"><span data-v="insideTemp">21</span> <small>°C</small></span></div>
+    <div class="row"><label>Температура за бортом</label><input type="range" min="-30" max="50" step="0.5" id="s-exteriorTemp">
+      <span class="val"><span data-v="exteriorTemp">8</span> <small>°C</small></span></div>
+    <div class="row"><label>Мотор передний</label><input type="range" min="-30" max="150" step="1" id="s-motorTempFront">
+      <span class="val"><span data-v="motorTempFront">24</span> <small>°C</small></span></div>
+    <div class="row"><label>Мотор задний</label><input type="range" min="-30" max="150" step="1" id="s-motorTempRear">
+      <span class="val"><span data-v="motorTempRear">26</span> <small>°C</small></span></div>
+    <div class="row"><label>Инвертор передний</label><input type="range" min="-30" max="150" step="1" id="s-inverterTempFront">
+      <span class="val"><span data-v="inverterTempFront">31</span> <small>°C</small></span></div>
+    <div class="row"><label>Инвертор задний</label><input type="range" min="-30" max="150" step="1" id="s-inverterTempRear">
+      <span class="val"><span data-v="inverterTempRear">33</span> <small>°C</small></span></div>
+    <div class="row"><label>Батарея мин</label><input type="range" min="-30" max="60" step="1" id="s-minBatTemp">
+      <span class="val"><span data-v="minBatTemp">19</span> <small>°C</small></span></div>
+    <div class="row"><label>Батарея макс</label><input type="range" min="-30" max="60" step="1" id="s-maxBatTemp">
+      <span class="val"><span data-v="maxBatTemp">23</span> <small>°C</small></span></div>
+  </div>
+  <div class="card">
     <h3>Климат</h3>
     <div class="row"><label>Климат</label>
       <span class="switch" id="w-acStatus" onclick="toggleBool('acStatus',1,0,this)"></span>
     </div>
+    <div class="row"><label>Режим</label>
+      <button class="act" data-f="acCtrlMode" data-v="1" onclick="set('acCtrlMode',1)">авто</button>
+      <button class="act" data-f="acCtrlMode" data-v="2" onclick="set('acCtrlMode',2)">ручной</button></div>
+    <div class="row"><label>Обдув</label>
+      <button class="act" data-f="acWindMode" data-v="1" onclick="set('acWindMode',1)">в лицо</button>
+      <button class="act" data-f="acWindMode" data-v="2" onclick="set('acWindMode',2)">лицо+ноги</button>
+      <button class="act" data-f="acWindMode" data-v="3" onclick="set('acWindMode',3)">в ноги</button>
+      <button class="act" data-f="acWindMode" data-v="4" onclick="set('acWindMode',4)">ноги+лобовое</button>
+      <button class="act" data-f="acWindMode" data-v="5" onclick="set('acWindMode',5)">лобовое</button></div>
+    <div class="row"><label>Обдув без AC</label>
+      <span class="switch" id="w-acVentilation" onclick="toggleBool('acVentilation',1,0,this)"></span></div>
     <div class="row"><label>Температура</label><input type="range" min="16" max="30" step="0.5" id="s-acTemp">
       <span class="val"><span data-v="acTemp">22</span> <small>°C</small></span></div>
     <div class="row"><label>Вентилятор</label><input type="range" min="0" max="7" step="1" id="s-fanLevel">
       <span class="val"><span data-v="fanLevel">0</span></span></div>
-    <div class="row"><label>Рециркуляция</label>
-      <span class="switch" id="w-acCirc" onclick="toggleBool('acCirc',1,0,this)"></span></div>
-    <div class="row"><label>Температура в салоне</label><input type="range" min="-30" max="50" step="0.5" id="s-insideTemp">
-      <span class="val"><span data-v="insideTemp">21</span> <small>°C</small></span></div>
-    <div class="row"><label>Внешняя температура</label><input type="range" min="-30" max="50" step="0.5" id="s-exteriorTemp">
-      <span class="val"><span data-v="exteriorTemp">8</span> <small>°C</small></span></div>
+    <div class="row"><label>Циркуляция</label>
+      <button class="act" data-f="acCirc" data-v="1" onclick="set('acCirc',1)">внутренняя</button>
+      <button class="act" data-f="acCirc" data-v="0" onclick="set('acCirc',0)">внешняя</button></div>
+    <div class="row"><label>Обдув лобового</label>
+      <span class="switch" id="w-acDefrostFront" onclick="toggleBool('acDefrostFront',1,0,this)"></span></div>
+    <div class="row"><label>Обогрев заднего стекла/зеркал</label>
+      <span class="switch" id="w-rearDefrost" onclick="toggleBool('rearDefrost',1,0,this)"></span></div>
+    <div class="row"><label>Подогрев руля</label>
+      <span class="switch" id="w-steeringHeat" onclick="toggleBool('steeringHeat',2,1,this)"></span></div>
   </div>
   <div class="card">
     <h3>Сиденья</h3>
@@ -202,14 +258,21 @@
       <span class="val"><span data-v="seatHeatPassenger">0</span></span></div>
     <div class="row"><label>Вентиляция пассажира</label><input type="range" min="0" max="5" step="1" id="s-seatVentPassenger">
       <span class="val"><span data-v="seatVentPassenger">0</span></span></div>
+    <div class="row"><label>Обогрев заднего левого</label>
+      <span class="switch" id="w-seatHeatRL" onclick="toggleBool('seatHeatRL',1,0,this)"></span></div>
+    <div class="row"><label>Обогрев заднего правого</label>
+      <span class="switch" id="w-seatHeatRR" onclick="toggleBool('seatHeatRR',1,0,this)"></span></div>
   </div>
 </section>
 
 <section id="t-machine">
   <div class="card">
     <h3>Батарея</h3>
-    <div class="row"><label>Остаток энергии</label><input type="range" min="0" max="72.9" step="0.1" id="s-batteryRemainKwh">
-      <span class="val"><span data-v="batteryRemainKwh">0</span> <small>кВт·ч</small></span></div>
+    <div class="row"><label>Заряд (SOC), %</label><input type="range" min="0" max="100" step="1" id="s-soc">
+      <span class="val"><span data-v="soc">50</span> <small>%</small></span></div>
+    <div class="row"><span class="val" style="color:var(--dim);text-align:left">≈ <span data-v="batteryRemainKwh">36.5</span> кВт·ч · <span data-v="evRangeKm">205</span> км</span></div>
+    <div class="row"><label>Напряжение HV</label><input type="range" min="280" max="480" step="1" id="s-hvVoltage">
+      <span class="val"><span data-v="hvVoltage">368</span> <small>В</small></span></div>
     <div class="grid">
       <div class="row"><label>SoH</label><span class="val"><span data-v="soh">97</span> <small>%</small></span></div>
       <div class="row"><label>Ячейка min</label><span class="val"><span data-v="minCellVoltage">3.867</span> <small>В</small></span></div>
@@ -218,6 +281,8 @@
       <div class="row"><label>Темп max</label><span class="val"><span data-v="maxBatTemp">23</span> <small>°C</small></span></div>
       <div class="row"><label>12В</label><span class="val"><span data-v="voltage12v">13.6</span> <small>В</small></span></div>
     </div>
+    <div class="row"><label>Подогрев батареи</label>
+      <span class="switch" id="w-batteryPreheat" onclick="toggleBool('batteryPreheat',1,2,this)"></span></div>
   </div>
   <div class="card">
     <h3>Мощность и моторы</h3>
@@ -232,26 +297,9 @@
     </div>
   </div>
   <div class="card">
-    <h3>Зарядка</h3>
-    <div class="row"><label>Пистолет</label>
-      <button class="act" data-f="chargeGunState" data-v="1" onclick="gunOut()">вынут</button>
-      <button class="act" data-f="chargeGunState" data-v="2" onclick="set('chargeGunState',2)">AC</button>
-      <button class="act" data-f="chargeGunState" data-v="3" onclick="set('chargeGunState',3)">DC</button>
-      <button class="act" data-f="chargeGunState" data-v="4" onclick="set('chargeGunState',4)">AC+DC</button>
-      <button class="act" data-f="chargeGunState" data-v="5" onclick="set('chargeGunState',5)">VTOL</button></div>
-    <div class="row"><label>BMS</label>
-      <button class="act" data-f="bmsState" data-v="1" onclick="bmsCharging()">заряжает</button>
-      <button class="act" data-f="bmsState" data-v="2" onclick="set('bmsState',2)">финиш</button>
-      <button class="act" data-f="bmsState" data-v="13" onclick="set('bmsState',13)">пауза</button>
-      <button class="act" data-f="bmsState" data-v="0" onclick="set('bmsState',0)">idle</button></div>
-    <div class="row"><label>Тип зарядки</label>
-      <button class="act" data-f="chargingType" data-v="1" onclick="set('chargingType',1)">default</button>
-      <button class="act" data-f="chargingType" data-v="2" onclick="set('chargingType',2)">AC</button>
-      <button class="act" data-f="chargingType" data-v="4" onclick="set('chargingType',4)">GB/T DC</button>
-      <button class="act" data-f="chargingType" data-v="5" onclick="set('chargingType',5)">GB/T AC</button>
-      <button class="act" data-f="chargingType" data-v="3" onclick="set('chargingType',3)">VTOG</button></div>
-    <div class="row"><label>Напряжение HV</label><input type="range" min="280" max="480" step="1" id="s-hvVoltage">
-      <span class="val"><span data-v="hvVoltage">368</span> <small>В</small></span></div>
+    <h3>Компрессор</h3>
+    <div class="row"><label>Мощность компрессора</label><input type="range" min="0" max="8000" step="100" id="s-compressorW">
+      <span class="val"><span data-v="compressorW">0</span> <small>Вт</small></span></div>
   </div>
 </section>
 
@@ -282,7 +330,10 @@
     </div>
   </div>
   <div class="card">
-    <h3>Журнал команд (что приложение шлёт машине)</h3>
+    <div class="row" style="justify-content:space-between">
+      <h3 style="margin:0">Журнал команд (что приложение шлёт машине)</h3>
+      <button class="act" onclick="clearJournal()">Очистить</button>
+    </div>
     <div id="cmdlog"><div class="dim" style="color:var(--dim)">пусто</div></div>
   </div>
 </section>
@@ -306,13 +357,13 @@ const SEED = {
   motorRpmFront: 0, motorRpmRear: 0, motorCurrentFront: 0, motorCurrentRear: 0,
   doorFL: 0, doorFR: 0, doorRL: 0, doorRR: 0,
   windowFL: 0, windowFR: 0, windowRL: 0, windowRR: 0, sunroof: 0,
-  hood: 0, trunk: 2, frontTrunk: 2,
+  hood: 0, trunk: 2, frontTrunk: 2, sunshade: 1,
   seatbeltFL: 0, seatbeltFR: 0, seatbeltRL: 0, seatbeltRM: 0, seatbeltRR: 0,
   occupancyFL: 1, occupancyFR: 1, occupancyRL: 1, occupancyRM: 1, occupancyRR: 1,
   lightLow: 0, lightSide: 0, lightHigh: 0, drl: 2, turnSignal: 1,
   interiorLight: 1, ambientLight: 1,
   pedalAccel: 0, pedalBrake: 0,
-  acStatus: 0, acTemp: 22, fanLevel: 0, acCirc: 0, acDefrostFront: 0,
+  acStatus: 0, acTemp: 22, fanLevel: 0, acCirc: 0, acDefrostFront: 0, acCtrlMode: 1, acVentilation: 0,
   seatHeatDriver: 0, seatVentDriver: 0, seatHeatPassenger: 0, seatVentPassenger: 0,
   tirePressFL: 252, tirePressFR: 250, tirePressRL: 248, tirePressRR: 251,
   tyreTempFL: 32, tyreTempFR: 31, tyreTempRL: 30, tyreTempRR: 31,
@@ -366,6 +417,7 @@ function canWrite() {
 
 function set(name, value) {
   if (!canWrite()) return;
+  if (name === 'soc') return setSoc(value);
   if (!(name in undoWrite)) undoWrite[name] = state[name];
   state[name] = value;
   refreshChanged({ [name]: value });
@@ -430,8 +482,7 @@ function slider(id, field, min, max, step, fmt) {
   sync[field] = () => {
     const v = state[field]; if (v === undefined) return;
     input.value = v;
-    const label = document.querySelector(`[data-v="${field}"]`);
-    if (label) label.textContent = fmt ? fmt(v) : v;
+    document.querySelectorAll(`[data-v="${field}"]`).forEach(el => { el.textContent = fmt ? fmt(v) : v; });
   };
 }
 
@@ -448,42 +499,22 @@ function physicsSlider(id, field, min, max, step, fmt) {
   sync[field] = () => {
     const v = state[field]; if (v === undefined) return;
     input.value = v;
-    const label = document.querySelector(`[data-v="${field}"]`);
-    if (label) label.textContent = fmt ? fmt(v) : v;
+    document.querySelectorAll(`[data-v="${field}"]`).forEach(el => { el.textContent = fmt ? fmt(v) : v; });
   };
 }
 
 const sync = {};
 let ready = false;
 
-/** SOC / остаток / запас — одна батарея в трёх единицах: правка любого двигает остальные. */
-function energySlider(id, field, min, max, step) {
-  const input = $(id);
-  input.min = min; input.max = max; input.step = step;
-  input.oninput = () => setEnergyTriple(field, parseFloat(input.value));
-  sync[field] = () => {
-    const v = state[field]; if (v === undefined) return;
-    input.value = v;
-    const label = document.querySelector(`[data-v="${field}"]`);
-    if (label) label.textContent = v;
-  };
-}
+let batteryKwhFull = 72.96, rangeKmPerPct = 5.05; // ёмкость/расход текущего пресета (applyModel)
 
-function setEnergyTriple(field, newValue) {
-  if (isNaN(newValue)) return;
-  const trio = {
-    soc: state.soc ?? 72,
-    batteryRemainKwh: state.batteryRemainKwh ?? 0,
-    evRangeKm: state.evRangeKm ?? 0,
-  };
-  const old = trio[field];
-  trio[field] = newValue;
-  const k = old > 0 ? newValue / old : 1;
-  for (const f of Object.keys(trio)) {
-    if (f === field) continue;
-    trio[f] = +(trio[f] * k).toFixed(1);
-  }
-  setBundle(trio);
+function setSoc(v) {
+  v = Math.min(100, Math.max(0, v));
+  setBundle({
+    soc: v,
+    batteryRemainKwh: +(v / 100 * batteryKwhFull).toFixed(1),
+    evRangeKm: +(v * rangeKmPerPct).toFixed(1),
+  });
 }
 
 function buildStaticWidgets() {
@@ -491,7 +522,7 @@ function buildStaticWidgets() {
   physicsSlider('s-pedalAccel', 'pedalAccel', 0, 100, 1);
   physicsSlider('s-pedalBrake', 'pedalBrake', 0, 100, 1);
   physicsSlider('s-power', 'power', -60, 160, 0.5);
-  energySlider('s-batteryRemainKwh', 'batteryRemainKwh', 0, 72.9, 0.1);
+  slider('s-soc', 'soc', 0, 100, 1);
   slider('s-sunroof', 'sunroof', 0, 100, 1);
   slider('s-acTemp', 'acTemp', 16, 30, 0.5);
   slider('s-fanLevel', 'fanLevel', 0, 7, 1);
@@ -502,6 +533,13 @@ function buildStaticWidgets() {
   slider('s-seatHeatPassenger', 'seatHeatPassenger', 0, 5, 1);
   slider('s-seatVentPassenger', 'seatVentPassenger', 0, 5, 1);
   slider('s-hvVoltage', 'hvVoltage', 280, 480, 1);
+  slider('s-compressorW', 'compressorW', 0, 8000, 100);
+  slider('s-motorTempFront', 'motorTempFront', -30, 150, 1);
+  slider('s-motorTempRear', 'motorTempRear', -30, 150, 1);
+  slider('s-inverterTempFront', 'inverterTempFront', -30, 150, 1);
+  slider('s-inverterTempRear', 'inverterTempRear', -30, 150, 1);
+  slider('s-minBatTemp', 'minBatTemp', -30, 60, 1);
+  slider('s-maxBatTemp', 'maxBatTemp', -30, 60, 1);
 
   const doors = $('doors');
   for (const [f, label] of DOORS) {
@@ -544,8 +582,9 @@ function buildStaticWidgets() {
 }
 
 function markVal(field, text) {
-  const label = document.querySelector(`[data-v="${field}"]`);
-  if (label) label.textContent = text;
+  // одно поле может отображаться в нескольких местах (например, темпы батареи в
+  // «Температуре» и «Электрике») — обновляем все копии
+  document.querySelectorAll(`[data-v="${field}"]`).forEach(el => { el.textContent = text; });
 }
 
 /** Подсветка кнопок состояния: активна та, чьё data-v совпадает с текущим значением поля. */
@@ -558,6 +597,7 @@ function refreshStateButtons() {
 // --- drive type physics --------------------------------------------------
 
 const HV_VOLTAGE = 368;
+// Тип привода — переживает перезагрузку страницы (в паре с appliedModel из пресета).
 let driveMode = 'rear';
 
 /**
@@ -566,6 +606,7 @@ let driveMode = 'rear';
  */
 function setDrive(d) {
   driveMode = d;
+  saveAppliedModel();
   for (const b of document.querySelectorAll('[data-drive]')) {
     b.classList.toggle('on', b.dataset.drive === d);
   }
@@ -669,7 +710,13 @@ const SWITCHES = [
   ['drl', 'w-drl', [1]],
   ['interiorLight', 'w-interiorLight', [2]],
   ['acStatus', 'w-acStatus', [1]],
-  ['acCirc', 'w-acCirc', [1]],
+  ['acVentilation', 'w-acVentilation', [1]],
+  ['acDefrostFront', 'w-acDefrostFront', [1]],
+  ['rearDefrost', 'w-rearDefrost', [1]],
+  ['steeringHeat', 'w-steeringHeat', [2]],
+  ['batteryPreheat', 'w-batteryPreheat', [1]],
+  ['seatHeatRL', 'w-seatHeatRL', [1]],
+  ['seatHeatRR', 'w-seatHeatRR', [1]],
 ];
 
 function refreshChanged(changed) {
@@ -685,6 +732,8 @@ function refreshChanged(changed) {
   }
   const gearNow = state.gear;
   for (const code of [1, 2, 3, 4]) $('g' + code).classList.toggle('on', gearNow === code);
+  const ps = $('w-powerState');
+  if (ps) ps.classList.toggle('disabled', (state.speed || 0) > POWER_OFF_MAX_SPEED);
   refreshStateButtons();
 }
 
@@ -722,6 +771,12 @@ function setAll(field) {
 
 // --- command journal -----------------------------------------------------
 
+/** Очистка журнала: вернуть плейсхолдер «пусто» (logCommand распознаёт его и заменяет). */
+function clearJournal() {
+  const log = $('cmdlog');
+  log.innerHTML = '<div class="dim" style="color:var(--dim)">пусто</div>';
+}
+
 function logCommand(m) {
   const log = $('cmdlog');
   if (log.firstChild && log.firstChild.classList && log.firstChild.classList.contains('dim')) log.innerHTML = '';
@@ -757,21 +812,6 @@ function setPowerState(el) {
   setBundle({ powerState: state.powerState });
 }
 
-/** Зарядка: BMS «заряжает» сам вставляет пистолет (заряд без него нелогичен). */
-function bmsCharging() {
-  setBundle({ chargeGunState: 2, bmsState: 1, chargingType: 2 });
-}
-
-/** «Вынут» останавливает заряд и убирает тип зарядки. */
-function gunOut() {
-  setBundle({ chargeGunState: 1, bmsState: 0 });
-}
-
-/** «Вставлен» — подключили, но ещё не заряжаем. */
-function gunIn() {
-  set('chargeGunState', 2);
-}
-
 // --- model profiles (stage 2) -------------------------------------------
 
 /**
@@ -782,103 +822,90 @@ function gunIn() {
  */
 const MODELS = {
   leopard3: {
-    name: 'Leopard 3 (Tai 3)', kind: 'EV · RWD', desc: '72.9 кВт·ч · эталон из кода',
-    drive: 'rear',
-    fields: {
-      soc: 72, batteryRemainKwh: 51.2, evRangeKm: 295, soh: 97, mileage: 41230.5,
-      totalElecConsumption: 8234.6, voltage12v: 13.6, maxCellVoltage: 3.912, minCellVoltage: 3.867,
-      maxBatTemp: 23, minBatTemp: 19, tirePressFL: 252, tirePressFR: 250, tirePressRL: 248, tirePressRR: 251,
-      insulationKohm: 500, hvVoltage: 368, chargeBatteryVolt: 368,
-      chargeGunState: 1, bmsState: 0, chargingType: 1, chargerConnectState: 0, chargeConnectIndicator: 0,
-      bmsMaxChargeKw: 88, bmsMaxDischargeAllowKw: 135, bmsMaxDischargeKw: 98,
-      fuelPercent: 255, fuelRangeKm: 2046, engineRpm: 8191, fuelTotalL: 0,
-      mileageHevKm: 1048575, mileageEvKm: 1048575,
-    },
-  },
-  atto3: {
-    name: 'Atto 3 (Yuan Plus)', kind: 'EV · FWD', desc: '60.5 кВт·ч · FWD',
-    drive: 'front',
-    fields: {
-      soc: 65, batteryRemainKwh: 39.3, evRangeKm: 342, soh: 94, mileage: 61400,
-      totalElecConsumption: 9950, voltage12v: 13.8, maxCellVoltage: 3.9, minCellVoltage: 3.85,
-      maxBatTemp: 26, minBatTemp: 22, tirePressFL: 240, tirePressFR: 240, tirePressRL: 238, tirePressRR: 239,
-      insulationKohm: 480, hvVoltage: 355, chargeBatteryVolt: 355,
-      chargeGunState: 1, bmsState: 0, chargingType: 1, chargerConnectState: 0, chargeConnectIndicator: 0,
-      bmsMaxChargeKw: 78, bmsMaxDischargeAllowKw: 110, bmsMaxDischargeKw: 80,
-      fuelPercent: 255, fuelRangeKm: 2046, engineRpm: 8191, fuelTotalL: 0,
-      mileageHevKm: 1048575, mileageEvKm: 1048575,
-    },
-  },
-  atto2: {
-    name: 'Atto 2 (Yuan Up 2025)', kind: 'EV · FWD', desc: '45.1 кВт·ч · FWD',
-    drive: 'front',
-    fields: {
-      soc: 62, batteryRemainKwh: 28.0, evRangeKm: 198, soh: 99, mileage: 6200,
-      totalElecConsumption: 756.4, voltage12v: 13.7, maxCellVoltage: 3.9, minCellVoltage: 3.84,
-      maxBatTemp: 25, minBatTemp: 21, tirePressFL: 245, tirePressFR: 245, tirePressRL: 243, tirePressRR: 244,
-      insulationKohm: 510, hvVoltage: 384, chargeBatteryVolt: 384,
-      chargeGunState: 1, bmsState: 0, chargingType: 1, chargerConnectState: 0, chargeConnectIndicator: 0,
-      bmsMaxChargeKw: 65, bmsMaxDischargeAllowKw: 130, bmsMaxDischargeKw: 110,
-      fuelPercent: 255, fuelRangeKm: 2046, engineRpm: 8191, fuelTotalL: 0,
-      mileageHevKm: 1048575, mileageEvKm: 1048575,
-    },
-  },
-  seal: {
-    name: 'Seal', kind: 'EV · RWD', desc: '82.5 кВт·ч · RWD',
-    drive: 'rear',
-    fields: {
-      soc: 58, batteryRemainKwh: 47.8, evRangeKm: 465, soh: 96, mileage: 18500,
-      totalElecConsumption: 3120, voltage12v: 13.7, maxCellVoltage: 3.95, minCellVoltage: 3.89,
-      maxBatTemp: 25, minBatTemp: 21, tirePressFL: 250, tirePressFR: 250, tirePressRL: 249, tirePressRR: 250,
-      insulationKohm: 620, hvVoltage: 397, chargeBatteryVolt: 397,
-      chargeGunState: 1, bmsState: 0, chargingType: 1, chargerConnectState: 0, chargeConnectIndicator: 0,
-      bmsMaxChargeKw: 110, bmsMaxDischargeAllowKw: 150, bmsMaxDischargeKw: 120,
-      fuelPercent: 255, fuelRangeKm: 2046, engineRpm: 8191, fuelTotalL: 0,
-      mileageHevKm: 1048575, mileageEvKm: 1048575,
-    },
-  },
-  songProDmi: {
-    name: 'Song Pro DM-i', kind: 'Гибрид · FWD', desc: 'плагин-гибрид · бак + EV',
-    drive: 'front',
-    fields: {
-      soc: 64, batteryRemainKwh: 11.8, evRangeKm: 98, soh: 98, mileage: 38000,
-      totalElecConsumption: 4210, voltage12v: 13.5, maxCellVoltage: 3.88, minCellVoltage: 3.83,
-      maxBatTemp: 24, minBatTemp: 20, tirePressFL: 245, tirePressFR: 245, tirePressRL: 243, tirePressRR: 244,
-      insulationKohm: 540, hvVoltage: 340, chargeBatteryVolt: 340,
-      chargeGunState: 1, bmsState: 0, chargingType: 1, chargerConnectState: 0, chargeConnectIndicator: 0,
-      bmsMaxChargeKw: 45, bmsMaxDischargeAllowKw: 60, bmsMaxDischargeKw: 55,
-      // гибрид: счётчики живые — VehicleKindDetector читает HYBRID
-      fuelPercent: 55, fuelRangeKm: 410, engineRpm: 0, fuelTotalL: 2104.5,
-      mileageHevKm: 9800, mileageEvKm: 28200,
-    },
-  },
-  leopard8: {
-    name: 'Leopard 8 (Bao 8)', kind: 'Гибрид · AWD', desc: 'полноприводный гибрид',
+    kwhFull: 72.96, kmPerPct: 5.05,
+    name: 'Leopard 3', kind: 'EV · AWD', desc: '72,96 кВт·ч Blade 2 · CLTC 505 км',
     drive: 'awd',
     fields: {
-      soc: 78, batteryRemainKwh: 28.1, evRangeKm: 198, soh: 99, mileage: 12500,
-      totalElecConsumption: 1620, voltage12v: 13.9, maxCellVoltage: 3.94, minCellVoltage: 3.9,
-      maxBatTemp: 22, minBatTemp: 18, tirePressFL: 255, tirePressFR: 255, tirePressRL: 253, tirePressRR: 254,
-      insulationKohm: 750, hvVoltage: 420, chargeBatteryVolt: 420,
+      soc: 72, batteryRemainKwh: 52.5, evRangeKm: 363, soh: 97, mileage: 41230.5,
+      totalElecConsumption: 8234.6, voltage12v: 13.6, maxCellVoltage: 3.912, minCellVoltage: 3.867,
+      maxBatTemp: 23, minBatTemp: 19, tirePressFL: 255, tirePressFR: 255, tirePressRL: 253, tirePressRR: 254,
+      insulationKohm: 500, hvVoltage: 420, chargeBatteryVolt: 420,
       chargeGunState: 1, bmsState: 0, chargingType: 1, chargerConnectState: 0, chargeConnectIndicator: 0,
-      bmsMaxChargeKw: 100, bmsMaxDischargeAllowKw: 200, bmsMaxDischargeKw: 180,
-      fuelPercent: 62, fuelRangeKm: 560, engineRpm: 0, fuelTotalL: 820.3,
-      mileageHevKm: 5200, mileageEvKm: 7300,
+      bmsMaxChargeKw: 150, bmsMaxDischargeAllowKw: 200, bmsMaxDischargeKw: 180,
+      fuelPercent: 255, fuelRangeKm: 2046, engineRpm: 8191, fuelTotalL: 0,
+      mileageHevKm: 1048575, mileageEvKm: 1048575,
+    },
+  },
+  yuanup: {
+    kwhFull: 45.12, kmPerPct: 4.01,
+    name: 'Yuan Up', kind: 'EV · FWD', desc: '45,12 кВт·ч Blade LFP · CLTC 401 км',
+    drive: 'front',
+    fields: {
+      soc: 64, batteryRemainKwh: 28.9, evRangeKm: 257, soh: 98, mileage: 15600,
+      totalElecConsumption: 1560, voltage12v: 13.6, maxCellVoltage: 3.38, minCellVoltage: 3.33,
+      maxBatTemp: 25, minBatTemp: 21, tirePressFL: 245, tirePressFR: 245, tirePressRL: 243, tirePressRR: 244,
+      insulationKohm: 500, hvVoltage: 388, chargeBatteryVolt: 388,
+      chargeGunState: 1, bmsState: 0, chargingType: 1, chargerConnectState: 0, chargeConnectIndicator: 0,
+      bmsMaxChargeKw: 65, bmsMaxDischargeAllowKw: 120, bmsMaxDischargeKw: 100,
+      fuelPercent: 255, fuelRangeKm: 2046, engineRpm: 8191, fuelTotalL: 0,
+      mileageHevKm: 1048575, mileageEvKm: 1048575,
+    },
+  },
+  songplus: {
+    kwhFull: 18.3, kmPerPct: 1.0,
+    name: 'Song Plus DM-i', kind: 'Гибрид · FWD', desc: '18,3 кВт·ч + 60 л бак · EV 112 км CLTC',
+    drive: 'front',
+    fields: {
+      soc: 64, batteryRemainKwh: 11.7, evRangeKm: 64, soh: 98, mileage: 24500,
+      totalElecConsumption: 860.0, voltage12v: 13.5, maxCellVoltage: 3.38, minCellVoltage: 3.33,
+      maxBatTemp: 22, minBatTemp: 19, tirePressFL: 245, tirePressFR: 245, tirePressRL: 243, tirePressRR: 244,
+      insulationKohm: 500, hvVoltage: 340, chargeBatteryVolt: 340,
+      chargeGunState: 1, bmsState: 0, chargingType: 1, chargerConnectState: 0, chargeConnectIndicator: 0,
+      bmsMaxChargeKw: 42, bmsMaxDischargeAllowKw: 58, bmsMaxDischargeKw: 52,
+      fuelPercent: 58, fuelRangeKm: 520, engineRpm: 0, fuelTotalL: 980.0,
+      mileageHevKm: 8600, mileageEvKm: 15900,
     },
   },
 };
 
+// Пульт помнит применённый пресет (подсветка, ёмкость, расход, привод) — переживает F5.
+// Поля машины при загрузке НЕ переприменяются: состояние живёт в модели и приходит по hello.
 let appliedModel = null;
+
+function loadAppliedModel() {
+  try {
+    const o = JSON.parse(localStorage.getItem('appliedModel') || 'null');
+    if (!o) return;
+    appliedModel = MODELS[o.key] ? o.key : null;
+    if (o.kwhFull) batteryKwhFull = o.kwhFull;
+    if (o.kmPerPct) rangeKmPerPct = o.kmPerPct;
+    if (o.drive) driveMode = o.drive;
+  } catch (_) {
+    // битый JSON — остаёмся на дефолтах (rear, 72.9, 4.1)
+  }
+}
+
+function saveAppliedModel() {
+  localStorage.setItem('appliedModel', JSON.stringify({
+    key: appliedModel, kwhFull: batteryKwhFull, kmPerPct: rangeKmPerPct, drive: driveMode,
+  }));
+}
 
 /** Applies a preset: one bundle write + drive switch; EV profiles restore the sentinels. */
 function applyModel(key) {
   const m = MODELS[key];
   if (!m) return;
+  if (m.kwhFull) batteryKwhFull = m.kwhFull;
+  if (m.kmPerPct) rangeKmPerPct = m.kmPerPct;
   setBundle({ ...m.fields });
-  setDrive(m.drive);
   appliedModel = key;
+  setDrive(m.drive); // внутри — saveAppliedModel уже с новым key
   renderModels();
+  // Просим мост сохранить снапшот модели: пресет переживает рестарт приложения.
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'save' }));
 }
+
+loadAppliedModel();
 
 function renderModels() {
   const box = $('models');
@@ -886,12 +913,12 @@ function renderModels() {
   box.innerHTML = '';
   for (const [key, m] of Object.entries(MODELS)) {
     const card = document.createElement('div');
-    card.className = 'card';
+    card.className = 'card model-card' + (appliedModel === key ? ' active' : '');
     card.innerHTML =
-      `<div class="row" style="justify-content:space-between"><strong>${m.name}</strong>` +
-      `<span class="val">${m.kind}</span></div>` +
-      `<div class="row" style="justify-content:space-between"><span class="val" style="color:var(--dim)">${m.desc}</span>` +
-      `<button class="act${appliedModel === key ? ' on' : ''}" data-model="${key}" onclick="applyModel('${key}')">Применить</button></div>`;
+      `<div class="mc-name">${m.name}</div>` +
+      `<div class="mc-kind">${m.kind}</div>` +
+      `<div class="mc-desc">${m.desc}</div>` +
+      `<button class="act${appliedModel === key ? ' on' : ''}" data-model="${key}" onclick="applyModel('${key}')">Применить</button>`;
     box.appendChild(card);
   }
 }

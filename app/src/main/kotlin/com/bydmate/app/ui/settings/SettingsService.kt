@@ -650,7 +650,6 @@ internal fun EmulatorCard() {
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             if (!com.bydmate.app.emulator.EmulatorPrefs.hasVendorFramework()) {
-                SettingDivider()
                 val emulatorContext = LocalContext.current
                 var emulatorEnabled by remember { mutableStateOf(com.bydmate.app.emulator.EmulatorPrefs.enabled(emulatorContext)) }
                 var emulatorRestartAsk by remember { mutableStateOf(false) }

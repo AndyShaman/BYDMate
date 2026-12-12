@@ -540,8 +540,12 @@ object AppModule {
      */
     @Provides
     @Singleton
-    fun provideEmulatorCarModel(): com.bydmate.app.emulator.EmulatorCarModel =
-        com.bydmate.app.emulator.EmulatorCarModel()
+    fun provideEmulatorCarModel(
+        @ApplicationContext context: Context,
+    ): com.bydmate.app.emulator.EmulatorCarModel =
+        com.bydmate.app.emulator.EmulatorCarModel(
+            com.bydmate.app.emulator.EmulatorPrefs.loadModelState(context) ?: emptyMap(),
+        )
 
     /**
      * In emulation mode the ADB-backed autoservice client is replaced by the model-reading one:

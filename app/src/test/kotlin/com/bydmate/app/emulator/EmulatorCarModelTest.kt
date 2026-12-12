@@ -103,6 +103,157 @@ class EmulatorCarModelTest {
     }
 
     @Test
+    fun `saved state restores over seeds and ignores unknown keys`() {
+        val model = EmulatorCarModel(mapOf("soc" to 55.0, "batteryRemainKwh" to 40.1, "gear" to 4.0, "no_such_field" to 5.0))
+        assertEquals(55.0, model.value("soc"), 0.01)
+        assertEquals(40.1, model.value("batteryRemainKwh"), 0.01)
+        assertEquals(4, rawOf("gear", model))
+        // незатронутые поля остаются на сидах
+        assertEquals(97.0, model.value("soh"), 0.01)
+        // мусорный ключ не завёл призрачное поле
+        assertEquals(0.0, model.value("no_such_field"), 0.01)
+    }
+
+    @Test
+    fun `short-form window commands transform raw into percent`() {
+        val model = model()
+        model.setSemantic("windowFL", 60.0)
+        // raw 2 = close (0 %), raw 1 = open (100 %) — WriteAllowlist window_driver_open/close
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1001, 1125122104, 2))
+        assertEquals(0.0, model.value("windowFL"), 0.01)
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1001, 1125122104, 1))
+        assertEquals(100.0, model.value("windowFL"), 0.01)
+        // посторонний raw не проходит
+        assertEquals(EmulatorCarModel.CommandResult.REFUSED, model.applyWrite(1001, 1125122104, 5))
+    }
+
+    @Test
+    fun `percent-path window commands take raw position and 255 stops`() {
+        val model = model()
+        model.setSemantic("windowRL", 60.0)
+        // WriteAllowlist window_rear_left_pos: 0..100 = позиция, live-validated
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1001, 1276219416, 10))
+        assertEquals(10.0, model.value("windowRL"), 0.01)
+        // 255 = стоп: позиция не меняется, фиксируется как NOOP
+        assertEquals(EmulatorCarModel.CommandResult.NOOP, model.applyWrite(1001, 1276219416, 255))
+        assertEquals(10.0, model.value("windowRL"), 0.01)
+        assertEquals(EmulatorCarModel.CommandResult.REFUSED, model.applyWrite(1001, 1276219416, 150))
+    }
+
+    @Test
+    fun `climate command addresses land on climate fields`() {
+        val model = model()
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1000, 501219364, 1))
+        assertEquals(1.0, model.value("acStatus"), 0.01)
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1000, 501219336, 3))
+        assertEquals(3.0, model.value("acWindMode"), 0.01)
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1000, 501219340, 4))
+        assertEquals(4.0, model.value("fanLevel"), 0.01)
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1000, 501219355, 1))
+        assertEquals(1.0, model.value("acCirc"), 0.01)
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1000, 501219368, 25))
+        assertEquals(25.0, model.value("acTemp"), 0.01)
+    }
+
+    @Test
+    fun `drl spoiler auto and drive modes land on fields`() {
+        val model = model()
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1004, 1125122118, 1))
+        assertEquals(1.0, model.value("drl"), 0.01)
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1004, 1125122118, 2))
+        assertEquals(2.0, model.value("drl"), 0.01)
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1023, 1276182596, 1))
+        assertEquals(3.0, model.value("spoiler"), 0.01)
+        // режим движения: цель следует за командой (readback канала)
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1023, 1276260400, 2))
+        assertEquals(2.0, model.value("driveMode"), 0.01)
+        assertEquals(2.0, model.value("driveModeTarget"), 0.01)
+        // повтор той же команды: значение не изменилось — NOOP (0), канал принимает его наравне с ACTED (1)
+        assertEquals(EmulatorCarModel.CommandResult.NOOP, model.applyWrite(1023, 1276260400, 2))
+        assertEquals(2.0, model.value("driveMode"), 0.01)
+        assertEquals(2.0, model.value("driveModeTarget"), 0.01)
+        assertEquals(2, model.rawWord(1023, 255852712))
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1023, 1276260400, 21))
+        assertEquals(21.0, model.value("driveMode"), 0.01)
+        // support-флаги ИНВЕРТИРОВАНЫ: 0 = режим поддержан (канал требует flagValue == 0)
+        assertEquals(0, model.rawWord(1023, 1219518497))
+        assertEquals(0, model.rawWord(1023, 1219518505))
+        // обдув лобового (действие «Обдув лобового: вкл»): командный адрес 501219362
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1000, 501219362, 1))
+        assertEquals(1.0, model.value("acDefrostFront"), 0.01)
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1000, 501219362, 0))
+        assertEquals(0.0, model.value("acDefrostFront"), 0.01)
+        // автоклимат ИНВЕРТИРОВАН: raw 0 = авто (acCtrlMode=1), raw 1 = manual (=2); сид = авто
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1000, 501219352, 1))
+        assertEquals(2.0, model.value("acCtrlMode"), 0.01)
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1000, 501219352, 0))
+        assertEquals(1.0, model.value("acCtrlMode"), 0.01)
+        // обогрев руля: командный адрес 1023/944767029, readback state 1023/1116733454, config 6 = 5 уровней
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1023, 944767029, 2))
+        assertEquals(2.0, model.value("steeringHeat"), 0.01)
+        assertEquals(2, model.rawWord(1023, 1116733454))
+        assertEquals(6, model.rawWord(1023, 1116733496))
+        // уровень: запись 1023/1276256274 синкает гир-fid 1116733465 — им канал подтверждает запись
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1023, 1276256274, 3))
+        assertEquals(3.0, model.value("steeringHeatLevel"), 0.01)
+        assertEquals(3, model.rawWord(1023, 1116733465))
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1023, 1276256274, 5))
+        assertEquals(5, model.rawWord(1023, 1116733465))
+    }
+
+    @Test
+    fun `battery preheat channel gates pass and status follows the command`() {
+        val model = model()
+        // канал читает config (0=fitted), permit (0=granted) и статус до записи
+        assertEquals(0, model.rawWord(1009, 879755304))
+        assertEquals(0, model.rawWord(1009, 1151336468))
+        assertEquals(2, model.rawWord(1009, 879755302))
+        // «вкл» (raw 1): команда ACTED, статус становится heating (1)
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1009, 1324617774, 1))
+        assertEquals(1.0, model.value("batteryPreheat"), 0.01)
+        assertEquals(1, model.rawWord(1009, 879755302))
+        // «выкл» (raw 2): статус finished (2)
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1009, 1324617774, 2))
+        assertEquals(2.0, model.value("batteryPreheat"), 0.01)
+        assertEquals(2, model.rawWord(1009, 879755302))
+    }
+
+    @Test
+    fun `ventilation command and seat raw-2 toggle land on fields`() {
+        val model = model()
+        // вентиляция: командный адрес 501219394, raw 1 = включить
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1000, 501219394, 1))
+        assertEquals(1.0, model.value("acVentilation"), 0.01)
+        // сид-переключатель из приложения шлёт raw 2 = вкл
+        assertEquals(EmulatorCarModel.CommandResult.ACTED, model.applyWrite(1000, 1276248084, 2))
+        assertEquals(1.0, model.value("seatHeatDriver"), 0.01)
+    }
+
+    @Test
+    fun `restored snapshot with speed while parked starts at zero`() {
+        val model = EmulatorCarModel(
+            mapOf(
+                "gear" to 1.0, "speed" to 80.0,
+                "motorRpmRear" to 4800.0, "motorCurrentRear" to 122.3, "hvCurrent" to 122.3,
+            ),
+        )
+        assertEquals(1.0, model.value("gear"), 0.01)
+        assertEquals(0.0, model.value("speed"), 0.01)
+        assertEquals(0.0, model.value("motorRpmRear"), 0.01)
+        assertEquals(0.0, model.value("motorCurrentRear"), 0.01)
+        assertEquals(0.0, model.value("hvCurrent"), 0.01)
+        // на другой передаче скорость сохраняется (машина «продолжает ехать»)
+        val driving = EmulatorCarModel(mapOf("gear" to 4.0, "speed" to 80.0))
+        assertEquals(80.0, driving.value("speed"), 0.01)
+    }
+
+    @Test
+    fun `wiper support flag reads as fitted`() {
+        // WiperServiceChannel refuses every write unless SET_HAS_... answers 2 = fitted
+        assertEquals(2, model().rawWord(1023, -951058404))
+    }
+
+    @Test
     fun `unknown address has no raw word`() {
         assertNull(model().rawWord(9999, 9999))
     }

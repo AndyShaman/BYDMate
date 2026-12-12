@@ -2,6 +2,7 @@ package com.bydmate.app.emulator
 
 import android.content.Context
 import android.util.Log
+import org.json.JSONObject
 
 /**
  * The emulation mode switch and the one guard that keeps the emulator off a real car.
@@ -48,4 +49,31 @@ object EmulatorPrefs {
      */
     fun shouldEngage(context: Context): Boolean =
         enabled(context) && !hasVendorFramework()
+
+    // --- the model's persisted state -------------------------------------
+
+    private const val KEY_MODEL_STATE = "model_state_json"
+
+    /**
+     * The last "save" the panel asked for: the model's full snapshot as one flat JSON of
+     * field-name → number. Restored by AppModule at model construction, so the emulated car —
+     * the applied model preset, SOC, lights, whatever the controller set — survives the app
+     * being killed and relaunched.
+     */
+    fun saveModelState(context: Context, snapshot: Map<String, Double>) {
+        val json = JSONObject()
+        for ((field, value) in snapshot) json.put(field, value)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putString(KEY_MODEL_STATE, json.toString()).apply()
+    }
+
+    /** Null when nothing has ever been saved (or the JSON is unusable). */
+    fun loadModelState(context: Context): Map<String, Double>? = runCatching {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_MODEL_STATE, null) ?: return null
+        val json = JSONObject(raw)
+        val out = mutableMapOf<String, Double>()
+        for (key in json.keys()) out[key] = json.getDouble(key)
+        out.toMap()
+    }.getOrNull()
 }

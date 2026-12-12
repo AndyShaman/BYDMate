@@ -183,6 +183,7 @@ class EmulatorBridge(
             when (json.optString("type")) {
                 "set" -> handleSet(json)
                 "policy" -> handlePolicy(json)
+                "save" -> handleSave()
                 else -> send(JSONObject().put("type", "error").put("message", "unknown verb").toString())
             }
         }
@@ -218,6 +219,12 @@ class EmulatorBridge(
                 null
             }
             send(JSONObject().put("type", "ack").put("policy", refuse).toString())
+        }
+
+        /** {"type":"save"} — persist the model snapshot; it reloads at the next app start. */
+        private fun handleSave() {
+            EmulatorPrefs.saveModelState(context, model.snapshot())
+            send(JSONObject().put("type", "ack").put("saved", true).toString())
         }
 
         override fun onClose(code: CloseCode?, reason: String?, initiatedByRemote: Boolean) {

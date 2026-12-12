@@ -17,6 +17,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -24,6 +25,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import java.util.Locale
 
 /** #238: a subset of parts is merged into the live database instead of replacing the file. */
 @RunWith(RobolectricTestRunner::class)
@@ -45,13 +47,23 @@ class BackupManagerPartialRestoreTest {
 
     private fun prefs(name: String) = context.getSharedPreferences(name, Context.MODE_PRIVATE)
 
+    private val systemLocale = Locale.getDefault()
+
     @Before
     fun setUp() {
+        // SQLite/Cursor на ru_RU-локали отдаёт REAL как «11042,4» -> NFE на toDouble();
+        // тесты пишут/assert'ят с точкой (как на CI), поэтому фиксируем US-локаль.
+        Locale.setDefault(Locale.US)
         every { appDatabase.openHelper.writableDatabase } returns mockk<SupportSQLiteDatabase>(relaxed = true)
         every { appDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)", null) } answers { BackupFixtures.checkpointCursor() }
         liveDb = BackupFixtures.createCurrentDb(context, "bydmate.db")
         BackupFixtures.withDb(liveDb) { BackupFixtures.seedCurrent(it, "live", 1L, token = "live-token") }
         prefs("automation").edit().putString("pref", "live").commit()
+    }
+
+    @After
+    fun restoreLocale() {
+        Locale.setDefault(systemLocale)
     }
 
     /** Current-schema archive database with the "archive" rows (ids 7), trimmed to [parts] like an export. */
