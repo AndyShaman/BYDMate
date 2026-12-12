@@ -7,7 +7,11 @@ import android.util.Log
 import com.bydmate.app.data.autoservice.AdbOnDeviceClient
 import com.bydmate.app.helper.HelperBinderHolder
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.security.SecureRandom
@@ -43,12 +47,34 @@ class HelperBootstrap @Inject constructor(
     // stale-daemon hazard this class exists to prevent.
     private val lock = Mutex()
 
+    /** True while [ensureRunning] holds the bootstrap lock. */
+    @Volatile
+    var isBootstrapping: Boolean = false
+        private set
+
+    private val _bootstrapEvents = MutableSharedFlow<Boolean>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+
+    /** Emits after each [ensureRunning] pass finishes and [isBootstrapping] is reset to false. */
+    val bootstrapEvents: SharedFlow<Boolean> = _bootstrapEvents.asSharedFlow()
+
     /**
      * Returns true if a helper daemon matching the current app version is reachable
      * after this call. Serialized: concurrent callers run one at a time.
      */
     suspend fun ensureRunning(): Boolean = lock.withLock {
-        ensureRunningLocked().also { if (it) markEverAlive() }
+        isBootstrapping = true
+        var result = false
+        try {
+            result = ensureRunningLocked().also { if (it) markEverAlive() }
+            result
+        } finally {
+            // Volatile write happens-before tryEmit so collectors woken by the event read false.
+            isBootstrapping = false
+            _bootstrapEvents.tryEmit(result)
+        }
     }
 
     /**

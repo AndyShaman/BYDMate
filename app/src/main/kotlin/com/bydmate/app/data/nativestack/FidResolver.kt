@@ -150,12 +150,17 @@ object FidResolver {
     /**
      * Physical envelope of a decoded probe reading, for the decoders whose own decode
      * step does not already enforce one (INT_PERCENT, INT_TEMP_C and INT_TEMP_C_OFS40
-     * reject out-of-range values themselves). Deliberately short: a range that is too
-     * tight would refuse a good fid, and the sentinel filter already catches the
-     * "this address means nothing" case.
+     * reject out-of-range values themselves).
+     *
+     * For [Decoder.INT_KPA], requiring 100..600 kPa during one-time catalog resolution
+     * rejects decibars (bar * 10, e.g. 24..27), PSI, and unpopulated 0 readings that
+     * `Instrument.INSTRUMENT_2IN1_*_TYRE_PRESSURE` reports on DiLink 5.0 (Leopard 3,
+     * Yuan Plus, Yuan Up), keeping DiLink 5.0 on the exact `Tyre` module while still
+     * adopting DiLink 150 kPa readings (257..262, #513). `FieldGuards.RANGES` keeps
+     * 0..600 so runtime flat tyres still display.
      */
     private val INT_RANGES: Map<Decoder, IntRange> = mapOf(
-        Decoder.INT_KPA to 0..600,
+        Decoder.INT_KPA to 100..600,
     )
 
     private val FLOAT_RANGES: Map<Decoder, ClosedFloatingPointRange<Double>> = mapOf(

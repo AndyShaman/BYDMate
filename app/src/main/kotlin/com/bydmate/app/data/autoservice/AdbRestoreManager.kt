@@ -314,7 +314,14 @@ class AdbRestoreManager @Inject constructor(
                 val granted = system.selfGrantWriteSecureSettings()
                 Log.i(TAG, "self-grant WRITE_SECURE_SETTINGS over classic port: $granted")
             }
-            // The grant suspended: a toggle flipped meanwhile must not be overwritten by NotNeeded.
+            // The grant suspended: a toggle flipped meanwhile must not start the helper or publish NotNeeded.
+            if (abandoned(gen)) return
+            // The classic port may have come alive outside restoreOverTls (e.g. manual dialog
+            // approval or another app); bring the helper up BEFORE publishing NotNeeded so
+            // observers never evaluate the verdict while the daemon is still starting (#491).
+            ensureHelperRunning("on classic port")
+            // The helper bootstrap suspended: a toggle flipped meanwhile must not overwrite
+            // Disabled with NotNeeded or proceed to enable accessibility.
             if (abandoned(gen)) return
             // Our own restore is what keeps the port alive: the later check must not hide it.
             if (_state.value is AdbRestoreState.Restored) {
@@ -322,10 +329,6 @@ class AdbRestoreManager @Inject constructor(
             } else {
                 transition(AdbRestoreState.NotNeeded, "classic port alive")
             }
-            // The classic port may have come alive outside restoreOverTls (e.g. manual dialog
-            // approval or another app); bring the helper up now instead of waiting for the
-            // periodic watchdog (#491).
-            ensureHelperRunning("on classic port")
             ensureAccessibilityForDialog(gen)
             return
         }
@@ -460,10 +463,13 @@ class AdbRestoreManager @Inject constructor(
         return TcpipOutcome.FAILED
     }
 
-    /** Publishes the success state and brings the helper daemon up behind it. */
+    /** Brings the helper daemon up first, then publishes the success state. */
     private suspend fun markRestored(gen: Int, reason: String) {
-        transition(AdbRestoreState.Restored(system.nowMs()), reason)
         ensureHelperRunning("after restore")
+        // The helper bootstrap suspended: a toggle flipped meanwhile must not overwrite
+        // Disabled with Restored or proceed to enable accessibility.
+        if (abandoned(gen)) return
+        transition(AdbRestoreState.Restored(system.nowMs()), reason)
         ensureAccessibilityForDialog(gen)
     }
 

@@ -621,6 +621,9 @@ class TrackingService : Service(), LocationListener {
             // Tell the daemon we hold its binder so it stops re-announcing it (#64/#148).
             // Must not block the receiver thread — registerClient is a binder transact.
             serviceScope.launch { helperClient.registerClient() }
+            // Refresh the ADB verdict immediately on late broadcast binder arrival (DiLink 3.0 /
+            // trinket after DAEMON_SILENT) instead of waiting for the 30-tick watchdog.
+            serviceScope.launch { runCatching { adbVerdictMonitor.recompute() } }
         }
         startFidResolveRetryTimer()
 
