@@ -1356,4 +1356,29 @@ class AdbRestoreManagerTest {
         assertEquals(0, system.a11yEnableCalls)
         assertEquals(AdbRestoreState.Disabled, m.state.value)
     }
+
+    @Test
+    fun `external cancellation during markRestored bootstrap records Restored instead of leaving Connecting`() =
+        runTest {
+            val system = FakeSystem().apply { classicResults = mutableListOf(false, true) }
+            val m = manager(FakePrefs(), system, backgroundScope)
+            val gate = CompletableDeferred<Unit>()
+            system.helperGate = gate
+
+            val job = launch { m.attemptIfNeeded("wifi_validated") }
+            runCurrent()
+            assertEquals(1, system.helperStarts)
+            assertEquals(AdbRestoreState.Connecting, m.state.value)
+
+            try {
+                job.cancel()
+            } finally {
+                gate.complete(Unit)
+            }
+            job.join()
+            runCurrent()
+
+            assertTrue("expected Restored, got ${m.state.value}", m.state.value is AdbRestoreState.Restored)
+            assertEquals(0, system.a11yEnableCalls)
+        }
 }

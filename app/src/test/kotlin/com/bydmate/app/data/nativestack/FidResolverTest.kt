@@ -465,6 +465,36 @@ class FidResolverTest {
         assertEquals(50, FieldGuards.int("tirePressFL", 50))
     }
 
+    @Test
+    fun `a moved Tyre fallback fid still accepts a flat-tyre 50 kPa reading while Instrument decibars are rejected`() =
+        runTest {
+            val catalog = FidCatalog(
+                mapOf(
+                    "Instrument.INSTRUMENT_2IN1_LF_TYRE_PRESSURE" to 1246781456,
+                    "Instrument.INSTRUMENT_2IN1_RF_TYRE_PRESSURE" to 1246781468,
+                    "Instrument.INSTRUMENT_2IN1_LB_TYRE_PRESSURE" to 1246781480,
+                    "Instrument.INSTRUMENT_2IN1_RB_TYRE_PRESSURE" to 1246781492,
+                    "Tyre.TYRE_PRESSURE_VALUE_LEFT_FRONT" to 111111,
+                ),
+                mapOf("TYRE" to 1016, "INSTRUMENT" to 1007),
+            )
+            val probe = FidProbe { requests ->
+                requests.map { request ->
+                    when {
+                        request.device == 1007 -> 26
+                        request.device == 1016 && request.fid == 111111 -> 50
+                        else -> null
+                    }
+                }
+            }
+            val outcome = FidResolver.resolve(FidMap.all, catalog, probe, "test")
+            assertEquals(1016, outcome.table.device("tirePressFL"))
+            assertEquals(111111, outcome.table.fid("tirePressFL"))
+            val note = outcome.table.notes.first { it.field == "tirePressFL" }
+            assertEquals(FidResolution.CATALOG, note.outcome)
+            assertEquals("Tyre.TYRE_PRESSURE_VALUE_LEFT_FRONT", note.symbol)
+        }
+
     private companion object {
         const val STALE_BY_DESIGN = "chargeBatteryVolt"
     }

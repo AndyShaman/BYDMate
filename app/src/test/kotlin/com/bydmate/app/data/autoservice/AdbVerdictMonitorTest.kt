@@ -10,6 +10,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -205,6 +206,80 @@ class AdbVerdictMonitorTest {
         coVerifyOrder {
             restore.setEnabled(true)
             restore.attemptIfNeeded("verdict_dialog")
+        }
+    }
+
+    @Test
+    fun `a stale overlapping recompute does not overwrite a newer OK`() = runTest {
+        val m = monitor()
+        m.onServiceStarted()
+        advanceTimeBy(AdbVerdictMonitor.GATE_MS + 1)
+        runCurrent()
+
+        var healthy = false
+        var suspendedFirst = false
+        val adbGate = CompletableDeferred<Boolean>()
+        coEvery { bootstrap.isHealthy() } answers { healthy }
+        coEvery { adb.isConnected() } coAnswers {
+            if (!healthy && !suspendedFirst) {
+                suspendedFirst = true
+                adbGate.await()
+            } else {
+                true
+            }
+        }
+
+        try {
+            val jobA = launch { m.recompute() }
+            runCurrent()
+
+            healthy = true
+            m.recompute()
+            runCurrent()
+            assertEquals(AdbVerdict.OK, m.verdict.value)
+
+            adbGate.complete(true)
+            jobA.join()
+            runCurrent()
+            assertEquals(AdbVerdict.OK, m.verdict.value)
+        } finally {
+            adbGate.complete(true)
+        }
+    }
+
+    @Test
+    fun `an in-flight recompute from before stop does not publish after an immediate restart`() = runTest {
+        val m = monitor()
+        m.onServiceStarted()
+        advanceTimeBy(AdbVerdictMonitor.GATE_MS + 1)
+        runCurrent()
+
+        var suspendedFirst = false
+        val adbGate = CompletableDeferred<Boolean>()
+        coEvery { bootstrap.isHealthy() } returns false
+        coEvery { adb.isConnected() } coAnswers {
+            if (!suspendedFirst) {
+                suspendedFirst = true
+                adbGate.await()
+            } else {
+                true
+            }
+        }
+
+        try {
+            val jobA = launch { m.recompute() }
+            runCurrent()
+
+            m.onServiceStopped()
+            m.onServiceStarted()
+            assertNull(m.verdict.value)
+
+            adbGate.complete(true)
+            jobA.join()
+            runCurrent()
+            assertNull(m.verdict.value)
+        } finally {
+            adbGate.complete(true)
         }
     }
 }
