@@ -112,4 +112,19 @@ class TripRepositoryWeightedAvgTest {
         )
         assertEquals(23.75, result, 0.001)
     }
+
+    @Test fun `getRecentForEmaFiltered applies sanity range before LIMIT so older sane trips are not cut off`() = runBlocking {
+        // Older sane trip (20 kWh/100km) followed by 3 newer insane trips (>100 or <3 kWh/100km).
+        repo.insertTrip(TripEntity(startTs = 1000, endTs = 1500, distanceKm = 10.0, kwhConsumed = 2.0))
+        repo.insertTrip(TripEntity(startTs = 2000, endTs = 2500, distanceKm = 10.0, kwhConsumed = 15.0))
+        repo.insertTrip(TripEntity(startTs = 3000, endTs = 3500, distanceKm = 10.0, kwhConsumed = 20.0))
+        repo.insertTrip(TripEntity(startTs = 4000, endTs = 4500, distanceKm = 10.0, kwhConsumed = 0.1))
+
+        val result = repo.getWeightedHistoricalAvg(
+            minKm = 3.0,
+            weights = listOf(0.5, 0.3, 0.2),
+            fallback = 18.0,
+        )
+        assertEquals(20.0, result, 0.001)
+    }
 }

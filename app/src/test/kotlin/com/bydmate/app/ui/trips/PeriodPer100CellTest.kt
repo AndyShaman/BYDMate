@@ -52,11 +52,26 @@ class PeriodPer100CellTest {
             TripEntity(startTs = 1L, distanceKm = 50.0, kwhConsumed = 5.0),
             TripEntity(startTs = 2L, distanceKm = 50.0, kwhConsumed = null),
         )
-        assertEquals(5.0, periodKwhPer100(mixed)!!, 1e-9)
+        assertEquals(10.0, periodKwhPer100(mixed)!!, 1e-9)
 
         val zeroDistance = listOf(
             TripEntity(startTs = 1L, distanceKm = 0.0, kwhConsumed = 5.0),
         )
         assertNull(periodKwhPer100(zeroDistance))
+    }
+
+    @Test
+    fun `periodKwhPer100 includes confirmed zero-km idle and excludes null-distance rows`() {
+        val withConfirmedIdle = listOf(
+            TripEntity(startTs = 1L, distanceKm = 100.0, kwhConsumed = 25.0),
+            TripEntity(startTs = 2L, distanceKm = 0.0, kwhConsumed = 2.0),
+        )
+        assertEquals(27.0, periodKwhPer100(withConfirmedIdle)!!, 1e-9)
+
+        val withUnknownDistance = listOf(
+            TripEntity(startTs = 1L, distanceKm = 100.0, kwhConsumed = 25.0),
+            TripEntity(startTs = 2L, distanceKm = null, kwhConsumed = 2.0),
+        )
+        assertEquals(25.0, periodKwhPer100(withUnknownDistance)!!, 1e-9)
     }
 }

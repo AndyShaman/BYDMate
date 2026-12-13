@@ -131,4 +131,38 @@ class TripCounterStatsTest {
         assertEquals(5.5, stats.straddlingTempSum, 0.001)
         assertEquals(1, stats.straddlingTempCount)
     }
+
+    @Test
+    fun `null distance row with energy is not counted as idleKwh and excluded from knownDistKwh`() = runBlocking {
+        val dao = db.tripDao()
+        dao.insert(TripEntity(startTs = 6_000L, endTs = 7_000L, distanceKm = 100.0, kwhConsumed = 25.0, source = "energydata"))
+        // Implausible odometer dropped by TripRecorder -> distanceKm = null, energy recorded.
+        dao.insert(TripEntity(startTs = 8_000L, endTs = 9_000L, distanceKm = null, kwhConsumed = 2.0, source = "energydata"))
+
+        val stats = dao.observeCounterStats(5_000L, Long.MAX_VALUE).first()
+        assertEquals(100.0, stats.totalKm, 0.001)
+        assertEquals(27.0, stats.totalKwh, 0.001)
+        assertEquals(25.0, stats.drivingKwh, 0.001)
+        assertEquals(0.0, stats.idleKwh, 0.001)
+        assertEquals(100.0, stats.kwhKm, 0.001)
+        assertEquals(25.0, stats.knownDistKwh, 0.001)
+    }
+
+    @Test
+    fun `null kwh row does not inflate kwhKm in observeCounterStats or getPeriodSummary`() = runBlocking {
+        val dao = db.tripDao()
+        dao.insert(TripEntity(startTs = 6_000L, endTs = 7_000L, distanceKm = 100.0, kwhConsumed = 25.0, source = "energydata"))
+        dao.insert(TripEntity(startTs = 8_000L, endTs = 9_000L, distanceKm = 10.0, kwhConsumed = null, source = "energydata"))
+
+        val stats = dao.observeCounterStats(5_000L, Long.MAX_VALUE).first()
+        val summary = dao.getPeriodSummary(5_000L, 10_000L)
+
+        assertEquals(110.0, stats.totalKm, 0.001)
+        assertEquals(100.0, stats.kwhKm, 0.001)
+        assertEquals(25.0, stats.totalKwh, 0.001)
+
+        assertEquals(110.0, summary.totalKm, 0.001)
+        assertEquals(100.0, summary.kwhKm, 0.001)
+        assertEquals(25.0, summary.totalKwh, 0.001)
+    }
 }

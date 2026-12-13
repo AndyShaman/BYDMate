@@ -2,6 +2,7 @@ package com.bydmate.app.data.remote
 
 import com.bydmate.app.data.local.entity.ChargeEntity
 import com.bydmate.app.data.local.entity.IdleDrainEntity
+import com.bydmate.app.data.local.entity.TripEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -48,5 +49,32 @@ class InsightStatsAggregatorTest {
         assertEquals(5.0, week.acCostPerKwh!!, 0.001)
         assertEquals(10.0, week.dcCostPerKwh!!, 0.001)
         assertEquals(250.0, week.totalCost, 0.001)
+    }
+
+    @Test
+    fun `avgConsumptionKwhPer100 excludes null kwh and unknown distance rows while keeping confirmed idle`() {
+        val withNullKwh = listOf(
+            TripEntity(startTs = 1L, distanceKm = 100.0, kwhConsumed = 25.0),
+            TripEntity(startTs = 2L, distanceKm = 10.0, kwhConsumed = null),
+        )
+        assertEquals(25.0, InsightStatsAggregator.avgConsumptionKwhPer100(withNullKwh), 0.001)
+
+        val withConfirmedIdle = listOf(
+            TripEntity(startTs = 1L, distanceKm = 100.0, kwhConsumed = 25.0),
+            TripEntity(startTs = 2L, distanceKm = 0.0, kwhConsumed = 2.0),
+        )
+        assertEquals(27.0, InsightStatsAggregator.avgConsumptionKwhPer100(withConfirmedIdle), 0.001)
+
+        val withUnknownDistance = listOf(
+            TripEntity(startTs = 1L, distanceKm = 100.0, kwhConsumed = 25.0),
+            TripEntity(startTs = 2L, distanceKm = null, kwhConsumed = 2.0),
+        )
+        assertEquals(25.0, InsightStatsAggregator.avgConsumptionKwhPer100(withUnknownDistance), 0.001)
+
+        val allNullKwh = listOf(
+            TripEntity(startTs = 1L, distanceKm = 50.0, kwhConsumed = null),
+            TripEntity(startTs = 2L, distanceKm = 25.0, kwhConsumed = null),
+        )
+        assertEquals(0.0, InsightStatsAggregator.avgConsumptionKwhPer100(allNullKwh), 0.001)
     }
 }
