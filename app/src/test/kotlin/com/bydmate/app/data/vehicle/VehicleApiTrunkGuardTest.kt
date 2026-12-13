@@ -129,13 +129,24 @@ class VehicleApiTrunkGuardTest {
         }
     }
 
-    private val trunkActions = listOf("front_trunk_open", "trunk_open")
+    private val trunkActions = listOf("front_trunk_open", "trunk_open", "open_trunk")
 
     private val allowlist = WriteAllowlist(
         mapOf(
             "front_trunk_open" to WriteAllowlist.LIVE_VALIDATED.first { it.actionName == "front_trunk_open" },
             "trunk_open" to WriteEntry(
                 actionName = "trunk_open",
+                dev = 1001,
+                writeFid = 1125122080,
+                readbackFid = null,
+                valueMin = 1,
+                valueMax = 1,
+                category = "trunk",
+                validated = false,
+                source = "competitor-actions",
+            ),
+            "open_trunk" to WriteEntry(
+                actionName = "open_trunk",
                 dev = 1001,
                 writeFid = 1125122080,
                 readbackFid = null,

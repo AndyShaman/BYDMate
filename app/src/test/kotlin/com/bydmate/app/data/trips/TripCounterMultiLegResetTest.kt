@@ -77,7 +77,10 @@ class TripCounterMultiLegResetTest {
         sessionStartedAt: Long?,
         nowMs: Long,
     ): TripCounterUi {
-        val stats = db.tripDao().observeCounterStats(from = 3_000L, sessionStart = sessionStartedAt ?: Long.MAX_VALUE).first()
+        val stats = db.tripDao().observeCounterStats(
+            from = resetState.resetTs,
+            sessionStart = sessionStartedAt ?: Long.MAX_VALUE,
+        ).first()
         return TripCounterMath.compute(
             stats = stats,
             reset = resetState,
@@ -140,5 +143,76 @@ class TripCounterMultiLegResetTest {
         val uiEnded = computeUi(resetState, null, null, null, 5_000L)
         assertEquals(5.0, uiEnded.km, 0.001)
         assertEquals(1.0, uiEnded.kwh, 0.001)
+    }
+
+    @Test
+    fun `mid-leg reset after null-kWh Leg 1 excludes Leg 1 distance from consumption denominator`() = runBlocking {
+        val tripDao = db.tripDao()
+        val sessionStart = 1_000L
+
+        tripDao.insert(
+            TripEntity(
+                startTs = sessionStart,
+                endTs = 2_000L,
+                distanceKm = 10.0,
+                kwhConsumed = null,
+                source = TripSource.NATIVE_POLLING,
+            )
+        )
+
+        setSessionState(startedAt = sessionStart, distanceKm = 15.0, kwhConsumed = 3.0, wholeSession = true)
+        val resets = TripCounterResets(settings, tripDao)
+        resets.reset(1, now = 3_000L)
+        val resetState = resets.state(1).value!!
+
+        val ui = computeUi(resetState, 20.0, 4.0, sessionStart, 3_500L)
+        assertEquals(5.0, ui.km, 0.001)
+        assertEquals(1.0, ui.kwh, 0.001)
+        assertEquals(5.0, ui.consumptionKm, 0.001)
+        assertEquals(1.0, ui.consumptionKwh, 0.001)
+        assertEquals(20.0, ui.avgConsumptionPer100!!, 0.001)
+    }
+
+    @Test
+    fun `mid-leg reset after ACC pause preserves post-reset driving time before and after Leg 2 lands`() = runBlocking {
+        val tripDao = db.tripDao()
+        val sessionStart = 0L
+
+        tripDao.insert(
+            TripEntity(
+                startTs = sessionStart,
+                endTs = 600_000L,
+                distanceKm = 10.0,
+                kwhConsumed = 2.0,
+                source = TripSource.NATIVE_POLLING,
+            )
+        )
+
+        setSessionState(startedAt = sessionStart, distanceKm = 15.0, kwhConsumed = 3.0, wholeSession = true)
+        val resets = TripCounterResets(settings, tripDao, openTripStartTs = { 1_200_000L })
+        resets.reset(1, now = 1_500_000L)
+        val resetState = resets.state(1).value!!
+
+        val uiAtReset = computeUi(resetState, 15.0, 3.0, sessionStart, 1_500_000L)
+        assertEquals(0L, uiAtReset.drivingMs)
+
+        val uiMidLeg2 = computeUi(resetState, 18.0, 3.6, sessionStart, 1_680_000L)
+        assertEquals(180_000L, uiMidLeg2.drivingMs)
+
+        tripDao.insert(
+            TripEntity(
+                startTs = 1_200_000L,
+                endTs = 1_800_000L,
+                distanceKm = 10.0,
+                kwhConsumed = 2.0,
+                source = TripSource.NATIVE_POLLING,
+            )
+        )
+
+        val uiLeg2Active = computeUi(resetState, 20.0, 4.0, sessionStart, 1_800_000L)
+        assertEquals(300_000L, uiLeg2Active.drivingMs)
+
+        val uiEnded = computeUi(resetState, null, null, null, 1_800_000L)
+        assertEquals(300_000L, uiEnded.drivingMs)
     }
 }

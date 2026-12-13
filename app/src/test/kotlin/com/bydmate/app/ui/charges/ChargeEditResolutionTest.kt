@@ -112,7 +112,7 @@ class ChargeEditResolutionTest {
         assertTrue(result.usingSocEstimate)
         assertEquals(expected, result.kwhCharged!!, 1e-6)
         assertEquals(expected, result.kwhChargedSoc!!, 1e-6)
-        assertEquals("manual", result.detectionSource)
+        assertEquals("manual_soc", result.detectionSource)
     }
 
     @Test
@@ -133,8 +133,8 @@ class ChargeEditResolutionTest {
     }
 
     @Test
-    fun `F9 recalculates kWh from updated batteryCapacityKwh for manual_soc and soc_estimate charges`() {
-        for (source in listOf("manual_soc", "soc_estimate")) {
+    fun `F9 recalculates kWh from updated batteryCapacityKwh for manual_soc, autoservice_soc_estimate, and autoservice_soc_fallback`() {
+        for (source in listOf("manual_soc", "autoservice_soc_estimate", "autoservice_soc_fallback")) {
             val socCharge = ChargeEntity(
                 id = 20L,
                 startTs = 1_000L,

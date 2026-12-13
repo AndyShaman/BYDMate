@@ -123,17 +123,24 @@ class YuanPlusPr518ReviewR2FixTest {
             ),
             devices = mapOf("TYRE" to 1016, "INSTRUMENT" to 1007, "OTHER" to 1007),
         )
+        var probeCalls = 0
         val probe = FidProbe { requests ->
-            requests.map { req ->
-                when {
-                    req.device == 1007 && req.fid == instrumentLf.fid -> 245
-                    else -> null
+            probeCalls++
+            if (probeCalls == 1) {
+                List(requests.size) { null }
+            } else {
+                requests.map { req ->
+                    when {
+                        req.device == 1007 && req.fid == instrumentLf.fid -> 245
+                        else -> null
+                    }
                 }
             }
         }
 
         val outcome = FidResolver.resolve(entries, catalog, probe, "test")
 
+        assertEquals(2, probeCalls)
         assertNotEquals(
             "tirePressFL fallback must not share instrumentLf address with reverted otherSensor",
             outcome.table.address("tirePressFL"),

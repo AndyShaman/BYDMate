@@ -82,6 +82,7 @@ class TripRecorderCacheInvalidationTest {
         val initialCap = repo.getEffectiveCapacityKwh(80.0, sohPercent = 95.0)
         val initialSeasonal = repo.getSeasonalGrossHistoricalAvg(exteriorTempC = 20)
         val initialWeighted = repo.getWeightedHistoricalAvg()
+        val initialEma = repo.getEmaConsumption()
 
         var savedCallbacks = 0
         var recorderNow = 5_000_000L
@@ -124,9 +125,11 @@ class TripRecorderCacheInvalidationTest {
         val updatedCap = repo.getEffectiveCapacityKwh(80.0, sohPercent = 95.0)
         val updatedSeasonal = repo.getSeasonalGrossHistoricalAvg(exteriorTempC = 20)
         val updatedWeighted = repo.getWeightedHistoricalAvg()
+        val updatedEma = repo.getEmaConsumption()
         assertTrue("effective capacity must reflect new trip (was $initialCap, got $updatedCap)", updatedCap > initialCap + 1.0)
         assertTrue("seasonal avg must reflect new trip (was $initialSeasonal, got $updatedSeasonal)", updatedSeasonal > initialSeasonal + 1.0)
         assertTrue("weighted avg must reflect new trip (was $initialWeighted, got $updatedWeighted)", updatedWeighted > initialWeighted + 1.0)
+        assertTrue("EMA consumption must reflect new trip (was $initialEma, got $updatedEma)", updatedEma > initialEma + 1.0)
     }
 
     @Test
@@ -135,6 +138,7 @@ class TripRecorderCacheInvalidationTest {
         val initialCap = repo.getEffectiveCapacityKwh(80.0, sohPercent = 95.0)
         val initialSeasonal = repo.getSeasonalGrossHistoricalAvg(exteriorTempC = 20)
         val initialWeighted = repo.getWeightedHistoricalAvg()
+        val initialEma = repo.getEmaConsumption()
 
         db.lastStateDao().upsert(
             LastStateEntity(
@@ -173,8 +177,10 @@ class TripRecorderCacheInvalidationTest {
         val updatedCap = repo.getEffectiveCapacityKwh(80.0, sohPercent = 95.0)
         val updatedSeasonal = repo.getSeasonalGrossHistoricalAvg(exteriorTempC = 20)
         val updatedWeighted = repo.getWeightedHistoricalAvg()
+        val updatedEma = repo.getEmaConsumption()
         assertTrue("effective capacity must reflect recovered trip (was $initialCap, got $updatedCap)", updatedCap > initialCap + 1.0)
         assertTrue("seasonal avg must reflect recovered trip (was $initialSeasonal, got $updatedSeasonal)", updatedSeasonal > initialSeasonal + 1.0)
         assertTrue("weighted avg must reflect recovered trip (was $initialWeighted, got $updatedWeighted)", updatedWeighted > initialWeighted + 1.0)
+        assertTrue("EMA consumption must reflect recovered trip (was $initialEma, got $updatedEma)", updatedEma > initialEma + 1.0)
     }
 }

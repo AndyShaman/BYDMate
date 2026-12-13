@@ -85,4 +85,24 @@ class BatteryHealthRepositoryTest {
         assertNotNull(stillValid)
         assertEquals(90.0, stillValid!!, 1e-6)
     }
+
+    @Test
+    fun `resolveSohPercent rejects out-of-range live SoH and falls back to getLastSoh`() = runBlocking {
+        val dao = db.batterySnapshotDao()
+        dao.insert(
+            BatterySnapshotEntity(
+                timestamp = 1_000L,
+                socStart = 20,
+                socEnd = 80,
+                kwhCharged = 40.0,
+                sohPercent = 90.0,
+            )
+        )
+        val repo = BatteryHealthRepository(dao)
+
+        assertEquals(90.0, repo.resolveSohPercent(liveSohPercent = 12.0)!!, 1e-6)
+        assertEquals(90.0, repo.resolveSohPercent(liveSohPercent = 150.0)!!, 1e-6)
+        assertEquals(90.0, repo.resolveSohPercent(liveSohPercent = null)!!, 1e-6)
+        assertEquals(94.5, repo.resolveSohPercent(liveSohPercent = 94.5)!!, 1e-6)
+    }
 }

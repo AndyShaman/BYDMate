@@ -75,6 +75,35 @@ class RangeHistoryMathTest {
         )
     }
 
+    @Test fun `effectiveCapacityKwh excludes legacy null energySource trips and accepts BMS_COUNTER`() {
+        val metered = (0 until 5).map { i ->
+            trip(i, distanceKm = 20.0, kwhConsumed = 6.2, socStart = 80, socEnd = 70, energySource = TripEnergySource.ENERGYDATA)
+        }
+        val legacy = (5 until 10).map { i ->
+            trip(i, distanceKm = 20.0, kwhConsumed = 7.29, socStart = 80, socEnd = 70, energySource = null)
+        }
+        assertEquals(
+            62.0,
+            RangeHistoryMath.effectiveCapacityKwh(metered + legacy, nominalCapacityKwh = 72.9, sohPercent = 95.0),
+            1e-6,
+        )
+
+        val bms = (0 until 5).map { i ->
+            trip(i, distanceKm = 20.0, kwhConsumed = 6.2, socStart = 80, socEnd = 70, energySource = TripEnergySource.BMS_COUNTER)
+        }
+        assertEquals(
+            62.0,
+            RangeHistoryMath.effectiveCapacityKwh(bms, nominalCapacityKwh = 72.9, sohPercent = 95.0),
+            1e-6,
+        )
+
+        assertEquals(
+            72.9 * 0.95,
+            RangeHistoryMath.effectiveCapacityKwh(legacy, nominalCapacityKwh = 72.9, sohPercent = 95.0),
+            1e-6,
+        )
+    }
+
     @Test fun `effectiveCapacityKwh excludes trips under 10 km or SOC delta under 5`() {
         val qualifying = (0 until 5).map { i ->
             trip(i, distanceKm = 20.0, kwhConsumed = 6.2, socStart = 80, socEnd = 70)
