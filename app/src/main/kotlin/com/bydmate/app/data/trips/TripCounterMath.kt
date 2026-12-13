@@ -133,7 +133,7 @@ object TripCounterMath {
             sessionStartedAt == null -> 0L
             midSessionTimeReset -> ((nowMs - reset.resetTs) - (stats.landedPostResetMs - msSub).coerceAtLeast(0L))
                 .coerceAtLeast(0L)
-            else -> ((nowMs - sessionStartedAt) - stats.landedSessionMs).coerceAtLeast(0L)
+            else -> ((nowMs - sessionStartedAt) - stats.landedPostResetMs).coerceAtLeast(0L)
         }
         val kmLive = liveContrib(liveKm, reset.corrKm, stats.landedSessionKm, kmSub)
         val effectiveLiveKwh = if (straddling) {

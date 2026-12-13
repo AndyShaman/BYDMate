@@ -61,7 +61,9 @@ class TripCounterResets internal constructor(
         val sessionStart = TrackingService.sessionStartedAt.value
         val continuous = TrackingService.liveWholeSession.value && sessionStart != null
         val landed = if (sessionStart != null) tripDao?.getLandedSessionTotals(sessionStart) else null
-        val leg = openLeg()?.takeIf { sessionStart != null && it.startTs >= sessionStart && it.startTs <= now }
+        val hasPriorLandedLeg = landed != null && (landed.km > 0.0 || landed.ms > 0L)
+        val leg = if (hasPriorLandedLeg) activeOpenLeg(sessionStart, now) else null
+        val openStart = if (hasPriorLandedLeg) activeOpenStart(sessionStart, now, leg) else null
         val (corrKwh, unrecordedLandedKwh) = computeCorrKwh(continuous, landed?.kwh ?: 0.0, leg)
         val state = TripResetState(
             resetTs = now,
@@ -71,7 +73,7 @@ class TripCounterResets internal constructor(
                 0.0
             },
             corrKwh = corrKwh,
-            corrMs = computeCorrMs(sessionStart, now, landed?.ms ?: 0L, leg?.startTs),
+            corrMs = computeCorrMs(sessionStart, now, landed?.ms ?: 0L, openStart),
             excludeStraddling = !continuous,
             unrecordedLandedKwh = unrecordedLandedKwh,
         )
@@ -99,9 +101,16 @@ class TripCounterResets internal constructor(
         }
     }
 
-    private fun computeCorrMs(sessionStart: Long?, now: Long, landedMs: Long, legStartTs: Long?): Long {
+    private fun activeOpenLeg(sessionStart: Long?, now: Long): TripRecorder.LiveLeg? =
+        if (sessionStart != null) openLeg()?.takeIf { it.startTs in sessionStart..now } else null
+
+    private fun activeOpenStart(sessionStart: Long?, now: Long, leg: TripRecorder.LiveLeg?): Long? {
+        if (sessionStart == null) return null
+        return leg?.startTs ?: openTripStartTs()?.takeIf { it in sessionStart..now }
+    }
+
+    private fun computeCorrMs(sessionStart: Long?, now: Long, landedMs: Long, openStart: Long?): Long {
         if (sessionStart == null) return 0L
-        val openStart = legStartTs ?: openTripStartTs()?.takeIf { it >= sessionStart && it <= now }
         return if (openStart != null) {
             (now - openStart).coerceAtLeast(0L)
         } else {
