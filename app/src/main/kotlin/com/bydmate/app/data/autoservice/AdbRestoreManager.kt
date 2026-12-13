@@ -319,17 +319,7 @@ class AdbRestoreManager @Inject constructor(
             // The classic port may have come alive outside restoreOverTls (e.g. manual dialog
             // approval or another app); bring the helper up BEFORE publishing NotNeeded so
             // observers never evaluate the verdict while the daemon is still starting (#491).
-            ensureHelperRunning("on classic port")
-            // The helper bootstrap suspended: a toggle flipped meanwhile must not overwrite
-            // Disabled with NotNeeded or proceed to enable accessibility.
-            if (abandoned(gen)) return
-            // Our own restore is what keeps the port alive: the later check must not hide it.
-            if (_state.value is AdbRestoreState.Restored) {
-                Log.i(TAG, "classic port alive, keeping ${_state.value}")
-            } else {
-                transition(AdbRestoreState.NotNeeded, "classic port alive")
-            }
-            ensureAccessibilityForDialog(gen)
+            markClassicAlive(gen)
             return
         }
         if (abandoned(gen)) return
@@ -461,6 +451,25 @@ class AdbRestoreManager @Inject constructor(
         }
         Log.i(TAG, "port 5555 silent after tcpip on $port (answer=${answer?.take(120)})")
         return TcpipOutcome.FAILED
+    }
+
+    /** Brings the helper daemon up first, then publishes NotNeeded (keeping Restored if already set). */
+    private suspend fun markClassicAlive(gen: Int) {
+        try {
+            ensureHelperRunning("on classic port")
+        } finally {
+            // Port 5555 is alive: record NotNeeded (keeping Restored if already set) even if
+            // the caller's scope was cancelled mid-bootstrap, unless the toggle went off.
+            when {
+                abandoned(gen) -> Unit
+                // Our own restore is what keeps the port alive: the later check must not hide it.
+                _state.value is AdbRestoreState.Restored ->
+                    Log.i(TAG, "classic port alive, keeping ${_state.value}")
+                else -> transition(AdbRestoreState.NotNeeded, "classic port alive")
+            }
+        }
+        if (abandoned(gen)) return
+        ensureAccessibilityForDialog(gen)
     }
 
     /** Brings the helper daemon up first, then publishes the success state. */

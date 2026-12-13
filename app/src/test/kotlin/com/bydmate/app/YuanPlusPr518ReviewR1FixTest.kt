@@ -287,7 +287,8 @@ class YuanPlusPr518ReviewR1FixTest {
         val resolvedTable = FidResolver.resolve(
             FidMap.all,
             di150VcpCatalog(),
-            FidProbe { reqs -> reqs.map { 245 } },
+            // Di150VCP Tyre returns corrupted high-byte word (1025), falling back to Instrument (245 kPa, #513/#539)
+            FidProbe { reqs -> reqs.map { req -> if (req.device == 1016) 1025 else 245 } },
             "test",
         ).table
 

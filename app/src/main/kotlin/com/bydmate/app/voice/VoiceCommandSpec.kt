@@ -126,6 +126,9 @@ object VoiceCatalog {
         VoiceCommandSpec(OPEN, SPOILER) { "打开尾翼" },
         VoiceCommandSpec(CLOSE, SPOILER) { "关闭尾翼" },
         VoiceCommandSpec(ON, SPOILER_AUTO) { "尾翼自动模式" },
+        // Wiper service position (#527): OPEN raises (P + 0 km/h), CLOSE parks back
+        VoiceCommandSpec(OPEN, WIPER_SERVICE) { "雨刮维修模式" },
+        VoiceCommandSpec(CLOSE, WIPER_SERVICE) { "退出雨刮维修模式" },
         // Drive mode (terrain modes speed-gated to 15 km/h by the dispatcher)
         VoiceCommandSpec(SET, DRIVE_ECO) { "ECO模式" },
         VoiceCommandSpec(SET, DRIVE_NORMAL) { "普通模式" },

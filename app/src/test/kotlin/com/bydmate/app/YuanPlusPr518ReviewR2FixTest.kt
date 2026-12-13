@@ -97,10 +97,10 @@ class YuanPlusPr518ReviewR2FixTest {
         assertEquals(-1728052952, outcome.table.fid("tirePressFR"))
     }
 
-    // ─── R2-Y5: retry cold-boot silent Instrument despite Tyre fallback answer ─
+    // ─── R2-Y5: retry cold-boot silent primary Tyre despite Instrument fallback answer ─
 
     @Test
-    fun `R2-Y5 ensureResolved retries cold-boot silent Instrument even when moved Tyre fallback answers`() = runTest {
+    fun `R2-Y5 ensureResolved retries cold-boot silent primary Tyre even when Instrument fallback answers`() = runTest {
         val dump = """
             BYDAutoConstants.BYDAUTO_DEVICE_TYRE=1016
             BYDAutoConstants.BYDAUTO_DEVICE_INSTRUMENT=1007
@@ -125,8 +125,9 @@ class YuanPlusPr518ReviewR2FixTest {
 
         FidCatalogManager(ctx, helper, silentAutoservice()).ensureResolved()
 
-        assertEquals(1007, FidAddresses.device("tirePressFL"))
-        assertEquals(1246781456, FidAddresses.fid("tirePressFL"))
+        assertEquals(3, helper.batchCalls)
+        assertEquals(1016, FidAddresses.device("tirePressFL"))
+        assertEquals(111111, FidAddresses.fid("tirePressFL"))
     }
 
     // ─── R2-Y8: keep same-firmware older-schema cache until re-dump succeeds ───

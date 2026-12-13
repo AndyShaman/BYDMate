@@ -207,12 +207,13 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
         val actionName = routed.actionName
         val value = routed.value
 
-        val entry = allowlist.find(actionName) ?: run {
+        val baseEntry = allowlist.find(actionName) ?: run {
             Log.w(TAG, "doWrite: action=$actionName not in allowlist")
             logWrite(actionName, -1, -1, value, null, false, "allowlist_miss", validated = false)
             val err = VehicleWriteError.AllowlistMiss(actionName)
             return Result.failure(err)
         }
+        val entry = WriteAllowlist.resolveEntry(baseEntry, rearCatalog())
 
         if (value < entry.valueMin || value > entry.valueMax) {
             Log.w(TAG, "doWrite: action=$actionName value=$value out of range [${entry.valueMin}..${entry.valueMax}]")

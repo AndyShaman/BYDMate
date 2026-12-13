@@ -196,6 +196,16 @@ list home_work: a casa => home ; al trabajo => work
 <set> [el] aleron en automatico => 尾翼自动模式
 <on> modo automatico del aleron => 尾翼自动模式
 
+# ---- Wiper service position ----------------------------------------------------------------
+
+rule wipers: [los|el] limpiaparabrisas|[las] escobillas
+rule wiper_service_en: en posicion de servicio|en modo de servicio|en modo servicio
+(sube|subir|levanta|levantar) <wipers> [<wiper_service_en>] => 雨刮维修模式
+(pon|poner) <wipers> <wiper_service_en> => 雨刮维修模式
+<on> [el] modo [de] servicio (del limpiaparabrisas|de [los] limpiaparabrisas|de [las] escobillas) => 雨刮维修模式
+(baja|bajar|devuelve|devolver|regresa|regresar) <wipers> [a su lugar|a posicion normal] => 退出雨刮维修模式
+<off> [el] modo [de] servicio (del limpiaparabrisas|de [los] limpiaparabrisas|de [las] escobillas) => 退出雨刮维修模式
+
 # ---- Lights --------------------------------------------------------------------------------
 
 rule ambient: [la] luz ambiental|[las] luces ambientales
