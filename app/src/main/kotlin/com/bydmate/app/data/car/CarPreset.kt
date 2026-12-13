@@ -52,7 +52,9 @@ enum class DashboardBgMode(val key: String) {
 }
 
 /**
- * Maps BYD AutoType codes (all 65 entries from `assets/dtc/models.tsv`) to [CarPresetId].
+ * Maps known BYD AutoType codes (from `assets/dtc/models.tsv` and confirmed fleet logs) to
+ * [CarPresetId]. Models without a dedicated silhouette (such as Sea Lion 05 EV `213` and
+ * Denza N7 `152`) are intentionally omitted so they fall back to [CarPresetId.GENERIC_SUV].
  */
 object CarVisualCatalog {
 
@@ -64,17 +66,20 @@ object CarVisualCatalog {
         bind(CarPresetId.LEOPARD_3, 164, 259, 260, 261, 262, 357)
         bind(CarPresetId.LEOPARD_5, 153, 222, 237, 304, 376)
         bind(CarPresetId.LEOPARD_8, 155, 279, 313, 340, 381, 447)
+        bind(CarPresetId.SONG_PLUS, 162, 173, 243, 330)
         bind(CarPresetId.SONG_L, 265)
+        bind(CarPresetId.YUAN_PLUS, 91)
+        bind(CarPresetId.YUAN_UP, 345, 418)
         bind(
             CarPresetId.TANG,
-            125, 126, 156, 157, 195, 202, 203, 209, 223, 224, 228, 236, 354, 355, 356,
+            52, 125, 126, 156, 157, 195, 202, 203, 209, 223, 224, 228, 236, 354, 355, 356,
         )
         bind(CarPresetId.HAN, 121, 135, 176, 177, 210, 263, 264)
         bind(CarPresetId.DOLPHIN, 127, 218)
         bind(CarPresetId.SEAL, 138, 216)
-        bind(CarPresetId.SEALION_07, 182, 205, 207, 213, 286)
+        bind(CarPresetId.SEALION_07, 182, 205, 207, 286)
         bind(CarPresetId.DENZA_D9, 56, 57, 60, 107, 180, 221, 257, 258, 300, 408)
-        bind(CarPresetId.DENZA_Z9GT, 152, 170, 171, 211, 212, 229)
+        bind(CarPresetId.DENZA_Z9GT, 170, 171, 211, 212, 229)
     }
 
     /** Returns the preset for [autoType], or [CarPresetId.GENERIC_SUV] when unknown or null. */

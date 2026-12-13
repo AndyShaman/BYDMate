@@ -1225,6 +1225,7 @@
     <string name="gate_forbidden_command">Comando prohibido</string>
     <string name="gate_frunk_speed_unknown">Velocidad desconocida, no se puede abrir el maletero delantero</string>
     <string name="gate_frunk_moving">El maletero delantero solo abre aparcado (velocidad %1$d km/h)</string>
+    <string name="gate_frunk_not_parked">El maletero delantero solo abre en posición P (estacionamiento)</string>
     <string name="gate_trunk_speed_unknown">Velocidad desconocida, no se puede abrir el maletero</string>
     <string name="gate_trunk_moving">El maletero solo abre aparcado (velocidad %1$d km/h)</string>
     <string name="gate_trunk_not_parked">El maletero solo abre en posición P (estacionamiento)</string>
@@ -2638,6 +2639,7 @@
     <string name="settings_car_custom_photo_clear">Quitar foto</string>
     <string name="settings_car_custom_photo_saved">Foto propia activa</string>
     <string name="settings_car_custom_photo_error">No se pudo cargar la foto</string>
+    <string name="settings_car_custom_photo_hint">Mejor con una foto cuadrada o ligeramente vertical (1:1 o 4:5), con el coche centrado y margen en los bordes</string>
     <string name="settings_screens_tile_widget">Widget flotante</string>
     <string name="settings_screens_tile_cluster">Cuadro</string>
     <string name="settings_screens_tile_hud">Proyección HUD</string>

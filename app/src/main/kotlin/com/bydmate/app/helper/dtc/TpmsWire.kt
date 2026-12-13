@@ -49,9 +49,22 @@ object TpmsWire {
     private const val ID_ALL_SET = -1
     private const val SEED_BYTES = 4
 
-    /** Exact 12-byte F194 answer of the verified Song L EV 2025 K1 tyre block. */
-    private val SONG_L_EV_2025_F194: ByteArray = bytes(
-        0x62, 0xF1, 0x94, 0x4B, 0x31, 0x00, 0x13, 0x1B, 0xF0, 0x00, 0x51, 0xE0,
+    /** Exact 12-byte F194 answers of verified `0x720` `67 02` tyre blocks outside the Leopard 3 family. */
+    private val VERIFIED_EXACT_F194: List<ByteArray> = listOf(
+        // Song L EV 2025 K1
+        bytes(0x62, 0xF1, 0x94, 0x4B, 0x31, 0x00, 0x13, 0x1B, 0xF0, 0x00, 0x51, 0xE0),
+        // #538 Yuan Plus 2025 (autotype=91)
+        bytes(0x62, 0xF1, 0x94, 0x48, 0x49, 0x00, 0x13, 0x9F, 0xF0, 0x00, 0x46, 0xE0),
+        // #524 Song Plus EV 2025 (autotype=330)
+        bytes(0x62, 0xF1, 0x94, 0x4B, 0x31, 0x00, 0x14, 0x82, 0xF0, 0x00, 0x46, 0xEA),
+        // #517 Sea Lion 05 EV 2025 (autotype=213)
+        bytes(0x62, 0xF1, 0x94, 0x4B, 0x31, 0x01, 0x13, 0x93, 0x01, 0x9A, 0x04, 0x23),
+        // #514 SeaLion 06 EV (autotype=201)
+        bytes(0x62, 0xF1, 0x94, 0x48, 0x49, 0x00, 0x12, 0x4D, 0xF0, 0x00, 0x45, 0xE0),
+        // #481 Denza N7 (autotype=152)
+        bytes(0x62, 0xF1, 0x94, 0x4B, 0x31, 0x00, 0x11, 0x96, 0xF0, 0x00, 0x01, 0x05),
+        // #461 Yuan Up 2025 (autotype=345)
+        bytes(0x62, 0xF1, 0x94, 0x4B, 0x31, 0x00, 0x11, 0xE7, 0xF0, 0x00, 0x11, 0x04),
     )
 
     /** Any positive answer to `10 03` (`50 03`, then the block's own timing): what the probe takes. */
@@ -83,10 +96,10 @@ object TpmsWire {
 
     /**
      * True iff [idUds] matches a block whose tyre-sensor write is verified: the Leopard 3 family
-     * ([l3Identity]) or the exact 12-byte Song L EV 2025 F194 answer.
+     * ([l3Identity]) or an exact 12-byte F194 entry in [VERIFIED_EXACT_F194].
      */
     fun writableIdentity(idUds: ByteArray?): Boolean =
-        l3Identity(idUds) || (idUds != null && idUds.contentEquals(SONG_L_EV_2025_F194))
+        l3Identity(idUds) || (idUds != null && VERIFIED_EXACT_F194.any { idUds.contentEquals(it) })
 
     /** True iff F194 is writable ([writableIdentity]) and all four slots have the 14-byte shape. */
     fun l3Shape(idUds: ByteArray?, slots: Map<Int, ByteArray?>): Boolean =

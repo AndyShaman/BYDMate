@@ -1372,6 +1372,7 @@
     <string name="gate_forbidden_command">Zabroniona komenda</string>
     <string name="gate_frunk_speed_unknown">Prędkość nieznana, nie otworzę przedniego bagażnika</string>
     <string name="gate_frunk_moving">Przedni bagażnik otwiera się tylko na postoju (prędkość %1$d km/h)</string>
+    <string name="gate_frunk_not_parked">Przedni bagażnik otwiera się tylko w trybie P (parking)</string>
     <string name="gate_trunk_speed_unknown">Prędkość nieznana, nie otworzę bagażnika</string>
     <string name="gate_trunk_moving">Bagażnik otwiera się tylko na postoju (prędkość %1$d km/h)</string>
     <string name="gate_trunk_not_parked">Bagażnik otwiera się tylko w trybie P (parking)</string>
@@ -2805,6 +2806,7 @@
     <string name="settings_car_custom_photo_clear">Usuń zdjęcie</string>
     <string name="settings_car_custom_photo_saved">Ustawiono własne zdjęcie</string>
     <string name="settings_car_custom_photo_error">Nie udało się wczytać zdjęcia</string>
+    <string name="settings_car_custom_photo_hint">Najlepiej sprawdza się zdjęcie kwadratowe lub lekko pionowe (1:1 lub 4:5), z autem pośrodku i zapasem przy krawędziach</string>
     <string name="settings_screens_tile_widget">Pływający widżet</string>
     <string name="settings_screens_tile_cluster">Licznik</string>
     <string name="settings_screens_tile_hud">Projekcja HUD</string>

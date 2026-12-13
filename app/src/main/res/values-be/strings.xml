@@ -157,8 +157,7 @@
     <string name="settings_car_language_unavailable">Дыялог выбару мовы недаступны на гэтай прашыўцы</string>
     <string name="settings_section_places_title">Месцы</string>
     <string name="settings_section_application_title">Праграма</string>
-    <!-- Smart Home section nav label stays Russian per design spec (hidden section) -->
-    <string name="settings_smart_home_section_title">Умный дом</string>
+    <string name="settings_smart_home_section_title">Разумны дом</string>
 
     <!-- Settings: Auto and battery section -->
     <string name="settings_battery_section_header">Батарэя і тарыфы</string>
@@ -1372,6 +1371,7 @@
     <string name="gate_forbidden_command">Забароненая каманда</string>
     <string name="gate_frunk_speed_unknown">Хуткасць невядомая, пярэдні багажнік не адкрыць</string>
     <string name="gate_frunk_moving">Пярэдні багажнік адкрываецца толькі на стаянцы (хуткасць %1$d км/г)</string>
+    <string name="gate_frunk_not_parked">Пярэдні багажнік адкрываецца толькі ў становішчы P (паркінг)</string>
     <string name="gate_trunk_speed_unknown">Хуткасць невядомая, багажнік не адкрыць</string>
     <string name="gate_trunk_moving">Багажнік адкрываецца толькі на стаянцы (хуткасць %1$d км/г)</string>
     <string name="gate_trunk_not_parked">Багажнік адкрываецца толькі ў становішчы P (паркінг)</string>
@@ -2805,6 +2805,7 @@
     <string name="settings_car_custom_photo_clear">Выдаліць фота</string>
     <string name="settings_car_custom_photo_saved">Усталявана сваё фота</string>
     <string name="settings_car_custom_photo_error">Не ўдалося загрузіць фота</string>
+    <string name="settings_car_custom_photo_hint">Лепш падыходзіць квадратнае або крыху вертыкальнае фота (1:1 ці 4:5), машына па цэнтры з запасам па краях</string>
     <string name="settings_screens_tile_widget">Плавальны віджэт</string>
     <string name="settings_screens_tile_cluster">Прыборка</string>
     <string name="settings_screens_tile_hud">Праекцыя HUD</string>

@@ -1230,6 +1230,7 @@
     <string name="gate_forbidden_command">Forbidden command</string>
     <string name="gate_frunk_speed_unknown">Speed unknown, cannot open the front trunk</string>
     <string name="gate_frunk_moving">The front trunk opens only when parked (speed %1$d km/h)</string>
+    <string name="gate_frunk_not_parked">The front trunk opens only in Park (P)</string>
     <string name="gate_trunk_speed_unknown">Speed unknown, cannot open the trunk</string>
     <string name="gate_trunk_moving">The trunk opens only when parked (speed %1$d km/h)</string>
     <string name="gate_trunk_not_parked">The trunk opens only in Park (P)</string>
@@ -2653,6 +2654,7 @@
     <string name="settings_car_custom_photo_clear">Remove photo</string>
     <string name="settings_car_custom_photo_saved">Custom photo active</string>
     <string name="settings_car_custom_photo_error">Failed to load photo</string>
+    <string name="settings_car_custom_photo_hint">Works best with a square or slightly vertical photo (1:1 or 4:5), with the car centered and space around the edges</string>
     <string name="settings_screens_tile_widget">Floating widget</string>
     <string name="settings_screens_tile_cluster">Cluster</string>
     <string name="settings_screens_tile_hud">HUD projection</string>

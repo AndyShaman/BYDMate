@@ -222,11 +222,24 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
 
         /**
          * True if [command] would OPEN the front trunk — a powered external panel
-         * gated to standstill (speed 0). Close is not gated. Pure predicate, kept in
-         * the companion so it is unit-testable without Android deps.
+         * gated to standstill and Park (speed 0, gear 1). Close is not gated. Pure
+         * predicate, kept in the companion so it is unit-testable without Android deps.
          */
         internal fun isFrontTrunkOpenCommand(command: String): Boolean =
             command.contains("前备箱") && command.contains("打开") && !command.contains("关")
+
+        /**
+         * Returns a block reason if [command] opens the front trunk while moving,
+         * at unknown speed (fail-closed), or outside Park ([gear] != 1, including null).
+         * Closing is never gated. Pure function.
+         */
+        internal fun frontTrunkGateBlockReason(command: String, speed: Int?, gear: Int? = null): BlockReason? {
+            if (!isFrontTrunkOpenCommand(command)) return null
+            val s = speed ?: return BlockReason.FrunkSpeedUnknown
+            if (s > 0) return BlockReason.FrunkMoving(s)
+            if (gear != 1) return BlockReason.FrunkNotParked
+            return null
+        }
 
         /**
          * True if [command] would OPEN the rear trunk / tailgate — "开后备箱".
@@ -463,10 +476,7 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
          *  windows and sunroof included, fails closed when [speed] is null. Pure function. */
         internal fun speedOnlyBlockReason(command: String, speed: Int?): BlockReason? {
             if (BLOCKED_PATTERNS.any { command.contains(it) }) return BlockReason.Forbidden
-            if (isFrontTrunkOpenCommand(command)) {
-                val s = speed ?: return BlockReason.FrunkSpeedUnknown
-                if (s > 0) return BlockReason.FrunkMoving(s)
-            }
+            frontTrunkGateBlockReason(command, speed)?.let { return it }
             rearTrunkGateBlockReason(command, speed)?.let { return it }
             unlockGateBlockReason(command, speed)?.let { return it }
             driveModeGateBlockReason(command, speed)?.let { return it }
@@ -590,11 +600,8 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
             if (BLOCKED_PATTERNS.any { command.contains(it) }) return BlockReason.Forbidden
             // Frunk and rear trunk are powered external panels — fail SAFE. Checked BEFORE
             // the data==null guard so missing telemetry (or unknown speed) blocks the open
-            // rather than allowing it. Neither aperture may open above standstill.
-            if (isFrontTrunkOpenCommand(command)) {
-                val speed = data?.speed ?: return BlockReason.FrunkSpeedUnknown
-                if (speed > 0) return BlockReason.FrunkMoving(speed)
-            }
+            // rather than allowing it. Neither aperture may open outside standstill + Park.
+            frontTrunkGateBlockReason(command, data?.speed, data?.gear)?.let { return it }
             rearTrunkGateBlockReason(command, data?.speed, data?.gear)?.let { return it }
             // Door unlock is a safety gate like the frunk: checked BEFORE the
             // data==null guard so unknown speed blocks the unlock.
@@ -671,6 +678,11 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         data class FrunkMoving(val speed: Int) : BlockReason() {
             override val errorCode = "park_required"
             override fun render(lc: Context) = lc.getString(R.string.gate_frunk_moving, speed)
+        }
+
+        data object FrunkNotParked : BlockReason() {
+            override val errorCode = "park_required"
+            override fun render(lc: Context) = lc.getString(R.string.gate_frunk_not_parked)
         }
 
         data object RearTrunkSpeedUnknown : BlockReason() {
@@ -1236,10 +1248,15 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
      * Full safety gate for a raw vehicle [command] on any path that writes through [vehicleApi]
      * (rule steps, manual editor test, Alice remote polling). Speed-gated commands read speed
      * fresh from the car right now (never a cached poll snapshot) and fail closed when the read
-     * fails or times out; rear trunk open additionally reads fresh gear and requires Park (1).
+     * fails or times out; front and rear trunk open additionally read fresh gear and require Park (1).
      */
     suspend fun gateCommand(command: String): BlockReason? {
         if (BLOCKED_PATTERNS.any { command.contains(it) }) return BlockReason.Forbidden
+        if (isFrontTrunkOpenCommand(command)) {
+            val speed = gateSpeed(command)
+            if (speed == null || speed > 0) return frontTrunkGateBlockReason(command, speed, gear = null)
+            return frontTrunkGateBlockReason(command, speed, gateGear(command))
+        }
         if (isRearTrunkOpenCommand(command)) {
             val speed = gateSpeed(command)
             if (speed == null || speed > 0) return rearTrunkGateBlockReason(command, speed, gear = null)

@@ -1377,6 +1377,7 @@
     <string name="gate_forbidden_command">Запрещённая команда</string>
     <string name="gate_frunk_speed_unknown">Скорость неизвестна, передний багажник не открыть</string>
     <string name="gate_frunk_moving">Передний багажник открывается только на стоянке (скорость %1$d км/ч)</string>
+    <string name="gate_frunk_not_parked">Передний багажник открывается только в положении P (паркинг)</string>
     <string name="gate_trunk_speed_unknown">Скорость неизвестна, багажник не открыть</string>
     <string name="gate_trunk_moving">Багажник открывается только на стоянке (скорость %1$d км/ч)</string>
     <string name="gate_trunk_not_parked">Багажник открывается только в положении P (паркинг)</string>
@@ -2822,6 +2823,7 @@
     <string name="settings_car_custom_photo_clear">Удалить фото</string>
     <string name="settings_car_custom_photo_saved">Установлено своё фото</string>
     <string name="settings_car_custom_photo_error">Не удалось загрузить фото</string>
+    <string name="settings_car_custom_photo_hint">Лучше подходит квадратное или слегка вертикальное фото (1:1 или 4:5), машина по центру с запасом по краям</string>
     <string name="settings_screens_tile_widget">Плавающий виджет</string>
     <string name="settings_screens_tile_cluster">Приборка</string>
     <string name="settings_screens_tile_hud">Проекция HUD</string>
