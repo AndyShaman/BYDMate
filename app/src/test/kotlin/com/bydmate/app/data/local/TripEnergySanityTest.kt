@@ -98,4 +98,34 @@ class TripEnergySanityTest {
         assertNull(TripEnergySanity.per100For(4.8, 0.0))
         assertEquals(12.0, TripEnergySanity.per100For(6.0, 50.0)!!, 1e-9)
     }
+
+    @Test fun `sohFactor returns soh over 100 in 50 to 100 and 1_0 otherwise`() {
+        assertEquals(0.95, TripEnergySanity.sohFactor(95.0), 1e-9)
+        assertEquals(0.50, TripEnergySanity.sohFactor(50.0), 1e-9)
+        assertEquals(1.0, TripEnergySanity.sohFactor(100.0), 1e-9)
+        assertEquals(1.0, TripEnergySanity.sohFactor(49.9), 1e-9)
+        assertEquals(1.0, TripEnergySanity.sohFactor(105.0), 1e-9)
+        assertEquals(1.0, TripEnergySanity.sohFactor(null), 1e-9)
+        assertEquals(1.0, TripEnergySanity.sohFactor(Double.NaN), 1e-9)
+    }
+
+    @Test fun `socEstimate and kwhFor apply sohPercent when provided`() {
+        assertEquals(
+            0.10 * 80.6 * 0.95,
+            TripEnergySanity.socEstimate(socStart = 90, socEnd = 80, capacityKwh = 80.6, sohPercent = 95.0)!!,
+            1e-9,
+        )
+        assertEquals(
+            0.08 * 80.6 * 0.95,
+            TripEnergySanity.kwhFor(
+                54681.2,
+                tripKm = 38.2,
+                socStart = 92,
+                socEnd = 84,
+                capacityKwh = 80.6,
+                sohPercent = 95.0,
+            )!!,
+            1e-9,
+        )
+    }
 }

@@ -146,6 +146,10 @@ class TripCounterStatsTest {
         assertEquals(0.0, stats.idleKwh, 0.001)
         assertEquals(100.0, stats.kwhKm, 0.001)
         assertEquals(25.0, stats.knownDistKwh, 0.001)
+
+        val summary = dao.getPeriodSummary(5_000L, 10_000L)
+        assertEquals(27.0, summary.totalKwh, 0.001)
+        assertEquals(25.0, summary.knownDistKwh, 0.001)
     }
 
     @Test
