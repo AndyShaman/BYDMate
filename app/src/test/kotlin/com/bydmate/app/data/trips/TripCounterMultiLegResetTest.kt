@@ -1,0 +1,144 @@
+package com.bydmate.app.data.trips
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.bydmate.app.data.local.LocalePreferences
+import com.bydmate.app.data.local.dao.FakeSettingsDao
+import com.bydmate.app.data.local.database.AppDatabase
+import com.bydmate.app.data.local.entity.TripEntity
+import com.bydmate.app.data.repository.SettingsRepository
+import com.bydmate.app.service.TrackingService
+import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Multi-leg session TRIP reset regression (F6):
+ * Leg 1 lands before the reset; Leg 2 is in progress when the driver resets mid-drive;
+ * after Leg 2 lands and the session ends, post-reset distance/energy (5 km / 1 kWh)
+ * must survive instead of being wiped out by Leg 1's already-excluded 10 km / 2 kWh.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29])
+class TripCounterMultiLegResetTest {
+
+    private lateinit var db: AppDatabase
+    private lateinit var settings: SettingsRepository
+
+    private fun sessionFlow(name: String): MutableStateFlow<Any?> {
+        @Suppress("UNCHECKED_CAST")
+        return TrackingService::class.java
+            .getDeclaredField(name)
+            .apply { isAccessible = true }
+            .get(null) as MutableStateFlow<Any?>
+    }
+
+    private fun setSessionState(
+        startedAt: Long?,
+        distanceKm: Double?,
+        kwhConsumed: Double?,
+        wholeSession: Boolean,
+    ) {
+        sessionFlow("_sessionStartedAt").value = startedAt
+        sessionFlow("_tripDistanceKm").value = distanceKm
+        sessionFlow("_tripKwhConsumed").value = kwhConsumed
+        sessionFlow("_liveWholeSession").value = wholeSession
+    }
+
+    @Before
+    fun setUp() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        settings = SettingsRepository(FakeSettingsDao(), mockk<LocalePreferences>(relaxed = true))
+        setSessionState(startedAt = null, distanceKm = null, kwhConsumed = null, wholeSession = true)
+    }
+
+    @After
+    fun tearDown() {
+        setSessionState(startedAt = null, distanceKm = null, kwhConsumed = null, wholeSession = true)
+        db.close()
+    }
+
+    private suspend fun computeUi(
+        resetState: TripResetState,
+        liveKm: Double?,
+        liveKwh: Double?,
+        sessionStartedAt: Long?,
+        nowMs: Long,
+    ): TripCounterUi {
+        val stats = db.tripDao().observeCounterStats(from = 3_000L, sessionStart = sessionStartedAt ?: Long.MAX_VALUE).first()
+        return TripCounterMath.compute(
+            stats = stats,
+            reset = resetState,
+            liveKm = liveKm,
+            liveKwh = liveKwh,
+            sessionStartedAt = sessionStartedAt,
+            liveWholeSession = sessionStartedAt != null,
+            nowMs = nowMs,
+            tariff = 0.2,
+        )
+    }
+
+    @Test
+    fun `mid-leg reset in a 2-leg session preserves post-reset distance and energy after session ends`() = runBlocking {
+        val tripDao = db.tripDao()
+        val sessionStart = 1_000L
+
+        // 1-2. Session starts at 1_000L; Leg 1 (10 km, 2 kWh) lands in Room while session stays active.
+        tripDao.insert(
+            TripEntity(
+                startTs = sessionStart,
+                endTs = 2_000L,
+                distanceKm = 10.0,
+                kwhConsumed = 2.0,
+                source = TripSource.NATIVE_POLLING,
+            )
+        )
+
+        // 3. On Leg 2 after +5 km / +1 kWh (live 15 km / 3 kWh), driver hits TRIP 1 reset at now = 3_000L.
+        setSessionState(startedAt = sessionStart, distanceKm = 15.0, kwhConsumed = 3.0, wholeSession = true)
+        val resets = TripCounterResets(settings, tripDao)
+        resets.reset(1, now = 3_000L)
+        val resetState = resets.state(1).value!!
+
+        // 4a. Right after reset (live = 15.0 km, 3.0 kWh): 0.0 km, 0.0 kWh.
+        val uiRightAfterReset = computeUi(resetState, 15.0, 3.0, sessionStart, 3_000L)
+        assertEquals(0.0, uiRightAfterReset.km, 0.001)
+        assertEquals(0.0, uiRightAfterReset.kwh, 0.001)
+
+        // 4b. After driving +5 km / +1 kWh more (live = 20.0 km, 4.0 kWh, Leg 2 not landed yet): 5.0 km, 1.0 kWh.
+        val uiMidLeg2 = computeUi(resetState, 20.0, 4.0, sessionStart, 3_500L)
+        assertEquals(5.0, uiMidLeg2.km, 0.001)
+        assertEquals(1.0, uiMidLeg2.kwh, 0.001)
+
+        // 5a. Leg 2 lands (start=2_000L, end=4_000L, 10 km, 2 kWh) while session is still active.
+        tripDao.insert(
+            TripEntity(
+                startTs = 2_000L,
+                endTs = 4_000L,
+                distanceKm = 10.0,
+                kwhConsumed = 2.0,
+                source = TripSource.NATIVE_POLLING,
+            )
+        )
+        val uiLeg2Active = computeUi(resetState, 20.0, 4.0, sessionStart, 4_000L)
+        assertEquals(5.0, uiLeg2Active.km, 0.001)
+        assertEquals(1.0, uiLeg2Active.kwh, 0.001)
+
+        // 5b. After session ends (no live session): post-reset 5.0 km / 1.0 kWh must be preserved!
+        val uiEnded = computeUi(resetState, null, null, null, 5_000L)
+        assertEquals(5.0, uiEnded.km, 0.001)
+        assertEquals(1.0, uiEnded.kwh, 0.001)
+    }
+}

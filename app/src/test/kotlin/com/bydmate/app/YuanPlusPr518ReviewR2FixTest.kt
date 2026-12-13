@@ -4,12 +4,16 @@ import android.content.Context
 import android.os.Build
 import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.data.autoservice.AutoserviceClient
+import com.bydmate.app.data.nativestack.Decoder
+import com.bydmate.app.data.nativestack.FidAddress
 import com.bydmate.app.data.nativestack.FidAddresses
 import com.bydmate.app.data.nativestack.FidCatalog
 import com.bydmate.app.data.nativestack.FidCatalogCache
 import com.bydmate.app.data.nativestack.FidCatalogManager
+import com.bydmate.app.data.nativestack.FidEntry
 import com.bydmate.app.data.nativestack.FidMap
 import com.bydmate.app.data.nativestack.FidProbe
+import com.bydmate.app.data.nativestack.FidResolution
 import com.bydmate.app.data.nativestack.FidResolver
 import com.bydmate.app.data.vehicle.BatchReadItem
 import com.bydmate.app.data.vehicle.DumpFidsResult
@@ -95,6 +99,51 @@ class YuanPlusPr518ReviewR2FixTest {
         )
         assertEquals(FidMap.byField.getValue("tirePressFL").fid, outcome.table.fid("tirePressFL"))
         assertEquals(-1728052952, outcome.table.fid("tirePressFR"))
+    }
+
+    @Test
+    fun `fallback-round post-probe collision rejects Instrument fallback when sibling reverts onto its address`() = runTest {
+        val instrumentLf = FidAddress(1007, 1246781456)
+        val entries = listOf(
+            FidMap.byField.getValue("tirePressFL"),
+            FidEntry(
+                field = "otherSensor",
+                device = instrumentLf.device,
+                fid = instrumentLf.fid,
+                transact = 5,
+                decoder = Decoder.INT_RAW,
+                symbol = "Other.PRIMARY_SYMBOL",
+                preferredSymbol = "Other.FALLBACK_SYMBOL",
+            ),
+        )
+        val catalog = FidCatalog(
+            symbols = mapOf(
+                "Instrument.INSTRUMENT_2IN1_LF_TYRE_PRESSURE" to instrumentLf.fid,
+                "Other.FALLBACK_SYMBOL" to 888888,
+            ),
+            devices = mapOf("TYRE" to 1016, "INSTRUMENT" to 1007, "OTHER" to 1007),
+        )
+        val probe = FidProbe { requests ->
+            requests.map { req ->
+                when {
+                    req.device == 1007 && req.fid == instrumentLf.fid -> 245
+                    else -> null
+                }
+            }
+        }
+
+        val outcome = FidResolver.resolve(entries, catalog, probe, "test")
+
+        assertNotEquals(
+            "tirePressFL fallback must not share instrumentLf address with reverted otherSensor",
+            outcome.table.address("tirePressFL"),
+            outcome.table.address("otherSensor"),
+        )
+        assertEquals(FidMap.byField.getValue("tirePressFL").fid, outcome.table.fid("tirePressFL"))
+        assertEquals(instrumentLf, outcome.table.address("otherSensor"))
+        val note = outcome.table.notes.first { it.field == "tirePressFL" }
+        assertEquals(FidResolution.REJECTED, note.outcome)
+        assertEquals("collision", note.reason)
     }
 
     // ─── R2-Y5: retry cold-boot silent primary Tyre despite Instrument fallback answer ─

@@ -131,4 +131,119 @@ class ChargeEditResolutionTest {
         assertNull(result.kwhChargedSoc)
         assertEquals("manual", result.detectionSource)
     }
+
+    @Test
+    fun `F9 recalculates kWh from updated batteryCapacityKwh for manual_soc and soc_estimate charges`() {
+        for (source in listOf("manual_soc", "soc_estimate")) {
+            val socCharge = ChargeEntity(
+                id = 20L,
+                startTs = 1_000L,
+                socStart = 20,
+                socEnd = 80,
+                kwhCharged = 48.0,
+                kwhChargedSoc = 48.0,
+                detectionSource = source,
+            )
+            val result = ChargeEditResolution.resolve(
+                original = socCharge,
+                socStart = 20,
+                socEnd = 80,
+                enteredKwh = 48.0,
+                kwhEdited = false,
+                batteryCapacityKwh = 70.0,
+            )
+            assertTrue("expected usingSocEstimate=true for $source", result.usingSocEstimate)
+            assertEquals("expected recalculated 42.0 for $source", 42.0, result.kwhCharged!!, 1e-6)
+        }
+    }
+
+    @Test
+    fun `F9 preserves measured or manual kWh when batteryCapacityKwh changes without editing SOC`() {
+        val bmsCapCharge = ChargeEntity(
+            id = 21L,
+            startTs = 1_000L,
+            socStart = 20,
+            socEnd = 80,
+            kwhCharged = 44.12,
+            detectionSource = "autoservice_cap_1",
+        )
+        val bmsResult = ChargeEditResolution.resolve(
+            original = bmsCapCharge,
+            socStart = 20,
+            socEnd = 80,
+            enteredKwh = 44.12,
+            kwhEdited = false,
+            batteryCapacityKwh = 70.0,
+        )
+        assertFalse(bmsResult.usingSocEstimate)
+        assertEquals(44.12, bmsResult.kwhCharged!!, 1e-6)
+
+        val manualCharge = ChargeEntity(
+            id = 22L,
+            startTs = 1_000L,
+            socStart = 20,
+            socEnd = 80,
+            kwhCharged = 45.5,
+            detectionSource = "manual",
+        )
+        val manualResult = ChargeEditResolution.resolve(
+            original = manualCharge,
+            socStart = 20,
+            socEnd = 80,
+            enteredKwh = 45.5,
+            kwhEdited = false,
+            batteryCapacityKwh = 70.0,
+        )
+        assertFalse(manualResult.usingSocEstimate)
+        assertEquals(45.5, manualResult.kwhCharged!!, 1e-6)
+    }
+
+    @Test
+    fun `F10 editing kWh then changing and reverting SOC keeps displayed kWh matching saved value`() {
+        val bms = ChargeEntity(
+            id = 30L,
+            startTs = 1_000L,
+            socStart = 20,
+            socEnd = 80,
+            kwhCharged = 44.1234,
+            kwhChargedSoc = 48.0,
+            detectionSource = "autoservice_cap_delta",
+        )
+
+        // Step 1: User edits kWh to "45.5"
+        var kwhText = "45.5"
+        var kwhEdited = true
+        val editedResolution = ChargeEditResolution.resolve(
+            original = bms,
+            socStart = 20,
+            socEnd = 80,
+            enteredKwh = kwhText.toDoubleOrNull(),
+            kwhEdited = kwhEdited,
+            batteryCapacityKwh = 80.0,
+        )
+        assertEquals(45.5, editedResolution.kwhCharged!!, 1e-6)
+
+        // Step 2: User changes socStart to 25 -> kwhEdited resets AND kwhText resets to "44.12"
+        val socChanged = ChargeEditResolution.onSocFieldChanged(bms, kwhText)
+        kwhText = socChanged.kwhText
+        kwhEdited = socChanged.kwhEdited
+        assertFalse(kwhEdited)
+        assertEquals("44.12", kwhText)
+
+        // Step 3: User reverts socStart back to 20 -> displayed text is "44.12", saved is 44.1234 (not stale 45.5)
+        val revertedChange = ChargeEditResolution.onSocFieldChanged(bms, kwhText)
+        kwhText = revertedChange.kwhText
+        kwhEdited = revertedChange.kwhEdited
+        val revertedResolution = ChargeEditResolution.resolve(
+            original = bms,
+            socStart = 20,
+            socEnd = 80,
+            enteredKwh = kwhText.toDoubleOrNull(),
+            kwhEdited = kwhEdited,
+            batteryCapacityKwh = 80.0,
+        )
+        assertEquals("44.12", kwhText)
+        assertFalse(revertedResolution.usingSocEstimate)
+        assertEquals(44.1234, revertedResolution.kwhCharged!!, 1e-6)
+    }
 }

@@ -49,4 +49,23 @@ class NluParserWiperServiceTest {
             assertEquals(phrase, ParseResult.Command("退出雨刮维修模式"), NluParser.parse(phrase, VoiceLanguage.EN))
         }
     }
+
+    @Test fun `spanish wiper service phrases parse to wiper service commands`() {
+        val raisePhrases = listOf(
+            "sube los limpiaparabrisas",
+            "pon los limpiaparabrisas en posicion de servicio",
+            "activa el modo de servicio del limpiaparabrisas",
+        )
+        for (phrase in raisePhrases) {
+            assertEquals(phrase, ParseResult.Command("雨刮维修模式"), NluParser.parse(phrase, VoiceLanguage.ES))
+        }
+
+        val parkPhrases = listOf(
+            "baja los limpiaparabrisas",
+            "desactiva el modo de servicio del limpiaparabrisas",
+        )
+        for (phrase in parkPhrases) {
+            assertEquals(phrase, ParseResult.Command("退出雨刮维修模式"), NluParser.parse(phrase, VoiceLanguage.ES))
+        }
+    }
 }
