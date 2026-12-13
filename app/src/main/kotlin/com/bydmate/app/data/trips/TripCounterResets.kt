@@ -1,6 +1,7 @@
 package com.bydmate.app.data.trips
 
 import android.util.Log
+import com.bydmate.app.data.local.dao.TripDao
 import com.bydmate.app.data.local.entity.ChargeEntity
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.service.TrackingService
@@ -16,9 +17,24 @@ import javax.inject.Singleton
  *  long-press reset) and the tracking service (auto-reset after charging), so a reset
  *  from either side reaches the counters on screen. */
 @Singleton
-class TripCounterResets @Inject constructor(
-    private val settings: SettingsRepository,
-) {
+class TripCounterResets {
+    private val settings: SettingsRepository
+    private val tripDao: TripDao?
+
+    @Inject constructor(
+        settings: SettingsRepository,
+        tripDao: TripDao,
+    ) {
+        this.settings = settings
+        this.tripDao = tripDao
+    }
+
+    internal constructor(
+        settings: SettingsRepository,
+    ) {
+        this.settings = settings
+        this.tripDao = null
+    }
     private val trip1 = MutableStateFlow<TripResetState?>(null)
     private val trip2 = MutableStateFlow<TripResetState?>(null)
 
@@ -49,13 +65,26 @@ class TripCounterResets @Inject constructor(
      *  valid pre-reset measurement: store zero corrections and mark the straddling row for
      *  whole-row exclusion instead (counting restarts from the next trip). */
     suspend fun reset(n: Int, now: Long = System.currentTimeMillis()) = mutex.withLock {
-        val continuous = TrackingService.liveWholeSession.value &&
-            TrackingService.sessionStartedAt.value != null
+        val sessionStart = TrackingService.sessionStartedAt.value
+        val continuous = TrackingService.liveWholeSession.value && sessionStart != null
+        val landed = if (sessionStart != null) tripDao?.getLandedSessionTotals(sessionStart) else null
         val state = TripResetState(
             resetTs = now,
-            corrKm = if (continuous) TrackingService.tripDistanceKm.value ?: 0.0 else 0.0,
-            corrKwh = if (continuous) TrackingService.tripKwhConsumed.value ?: 0.0 else 0.0,
-            corrMs = TrackingService.sessionStartedAt.value?.let { now - it } ?: 0L,
+            corrKm = if (continuous) {
+                ((TrackingService.tripDistanceKm.value ?: 0.0) - (landed?.km ?: 0.0)).coerceAtLeast(0.0)
+            } else {
+                0.0
+            },
+            corrKwh = if (continuous) {
+                ((TrackingService.tripKwhConsumed.value ?: 0.0) - (landed?.kwh ?: 0.0)).coerceAtLeast(0.0)
+            } else {
+                0.0
+            },
+            corrMs = if (sessionStart != null) {
+                ((now - sessionStart) - (landed?.ms ?: 0L)).coerceAtLeast(0L)
+            } else {
+                0L
+            },
             excludeStraddling = !continuous,
         )
         settings.setTripResetState(n, state)

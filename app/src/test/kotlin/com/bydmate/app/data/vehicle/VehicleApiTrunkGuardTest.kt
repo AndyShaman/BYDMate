@@ -330,23 +330,30 @@ class VehicleApiTrunkGuardTest {
         val strings = AppStrings(app)
 
         assertEquals(
-            app.getString(R.string.gate_frunk_not_parked),
+            strings.get(R.string.gate_frunk_not_parked),
             ActionDispatcher.paramFailureReason(
                 VehicleWriteError.StateBlocked("front_trunk_open", "park_required"),
                 strings,
             ),
         )
         assertEquals(
-            app.getString(R.string.gate_trunk_not_parked),
+            strings.get(R.string.gate_trunk_not_parked),
             ActionDispatcher.paramFailureReason(
                 VehicleWriteError.StateBlocked("trunk_open", "park_required"),
+                strings,
+            ),
+        )
+        assertEquals(
+            strings.get(R.string.gate_trunk_not_parked),
+            ActionDispatcher.paramFailureReason(
+                VehicleWriteError.StateBlocked("open_trunk", "park_required"),
                 strings,
             ),
         )
 
         val cases = listOf(
             Triple("前备箱打开", "front_trunk_open", R.string.gate_frunk_not_parked),
-            Triple("开后备箱", "trunk_open", R.string.gate_trunk_not_parked),
+            Triple("开后备箱", "open_trunk", R.string.gate_trunk_not_parked),
         )
         for ((command, action, expectedRes) in cases) {
             val vehicleApi = mockk<VehicleApi>(relaxed = true) {
@@ -354,13 +361,13 @@ class VehicleApiTrunkGuardTest {
                     VehicleWriteError.StateBlocked(action, "park_required"),
                 )
             }
-            val dispatcher = testDispatcher(vehicleApi, mockk(relaxed = true), app).apply {
+            val dispatcher = testDispatcher(vehicleApi, mockk(relaxed = true), app, appStrings = strings).apply {
                 readSpeedNow = { 0 }
                 readGearNow = { 1 }
             }
             val res = dispatcher.dispatch(ActionDef(command = command, displayName = command, kind = "param"), null)
             assertFalse(res.success)
-            assertEquals(app.getString(expectedRes), res.reason)
+            assertEquals(strings.get(expectedRes), res.reason)
             assertEquals("park_required", res.errorCode)
         }
     }

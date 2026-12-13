@@ -21,13 +21,44 @@ import kotlin.math.roundToInt
  * sentinel).
  */
 @Singleton
-class NativeParsReader @Inject constructor(
-    private val autoservice: AutoserviceClient,
-    private val settings: SettingsRepository,
-    private val helperClient: HelperClient,
-    private val gate: BatchReadGate,
-    private val vehicleKind: VehicleKindMonitor,
-) : ParsReader {
+class NativeParsReader : ParsReader {
+    private val autoservice: AutoserviceClient
+    private val settings: SettingsRepository
+    private val helperClient: HelperClient
+    private val gate: BatchReadGate
+    private val vehicleKind: VehicleKindMonitor
+    private val fidCatalogManager: FidCatalogManager?
+
+    @Inject constructor(
+        autoservice: AutoserviceClient,
+        settings: SettingsRepository,
+        helperClient: HelperClient,
+        gate: BatchReadGate,
+        vehicleKind: VehicleKindMonitor,
+        fidCatalogManager: FidCatalogManager,
+    ) {
+        this.autoservice = autoservice
+        this.settings = settings
+        this.helperClient = helperClient
+        this.gate = gate
+        this.vehicleKind = vehicleKind
+        this.fidCatalogManager = fidCatalogManager
+    }
+
+    internal constructor(
+        autoservice: AutoserviceClient,
+        settings: SettingsRepository,
+        helperClient: HelperClient,
+        gate: BatchReadGate,
+        vehicleKind: VehicleKindMonitor,
+    ) {
+        this.autoservice = autoservice
+        this.settings = settings
+        this.helperClient = helperClient
+        this.gate = gate
+        this.vehicleKind = vehicleKind
+        this.fidCatalogManager = null
+    }
 
     /**
      * Batch request for one poll tick, built against [table] — the snapshot of
@@ -100,7 +131,9 @@ class NativeParsReader @Inject constructor(
         val pairs = helperClient.readBatch(batchItems(table, hybrid)) ?: return null
         val decoded = decodeBatch(pairs, table, hybrid != null)
         resolveHvCurrentFromBatch(helperClient, pairs, decoded, table, hvCurrentIndex, rememberMode = true)
-        return assembleSnapshot(decoded, windowRrRawFromBatch(pairs))
+        val snapshot = assembleSnapshot(decoded, windowRrRawFromBatch(pairs))
+        if (snapshot != null) checkCorruptedPrimaryTyre(fidCatalogManager, decoded, table)
+        return snapshot
     }
 
     /** Raw pre-decode windowRR value when the read itself succeeded, else null. */
@@ -210,7 +243,9 @@ class NativeParsReader @Inject constructor(
         }
         if (hybrid != null) decoded.putAll(readHybridViaAdb(autoservice, hybrid))
 
-        return assembleSnapshot(decoded, windowRrRaw)
+        val snapshot = assembleSnapshot(decoded, windowRrRaw)
+        if (snapshot != null) checkCorruptedPrimaryTyre(fidCatalogManager, decoded, table)
+        return snapshot
     }
 
     // Range rejects (INT_TEMP_C / INT_PERCENT) used to vanish silently: a car answering a
@@ -478,6 +513,29 @@ class NativeParsReader @Inject constructor(
 }
 
 private const val HV_CURRENT_FLOAT_SENTINEL = -1.0f
+
+/**
+ * Triggers a rate-limited preferred-fallback re-probe (at most once per tick) when a tyre
+ * pressure reading from the primary Tyre module (dev=1016) is rejected by [FieldGuards].
+ */
+private suspend fun checkCorruptedPrimaryTyre(
+    fidCatalogManager: FidCatalogManager?,
+    decoded: Map<String, Any?>,
+    table: ResolvedFidTable,
+) {
+    val manager = fidCatalogManager ?: return
+    val corrupted = FidCatalogManager.TYRE_FIELDS.firstNotNullOfOrNull { name ->
+        val raw = decoded[name] as? Int ?: return@firstNotNullOfOrNull null
+        if (FieldGuards.int(name, raw) == null && table.device(name) == FidCatalogManager.TYRE_DEV) {
+            name to raw
+        } else {
+            null
+        }
+    }
+    if (corrupted != null) {
+        manager.onPrimaryTyreOutOfRange(corrupted.first, corrupted.second)
+    }
+}
 
 /**
  * #429: on firmwares where hvCurrent tx 7 answers the -1.0f float sentinel while tx 5 carries

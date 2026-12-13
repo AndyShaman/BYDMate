@@ -604,6 +604,7 @@ object AppModule {
         vehicleKindMonitor: com.bydmate.app.data.nativestack.VehicleKindMonitor,
         batteryStateRepository: BatteryStateRepository,
         batteryHealthRepository: BatteryHealthRepository,
+        tripRepository: TripRepository,
     ): TripRecorder = TripRecorder(
         tripDao = tripDao,
         lastStateDao = lastStateDao,
@@ -615,6 +616,7 @@ object AppModule {
             batteryStateRepository.cached()?.sohPercent?.toDouble()
                 ?: batteryHealthRepository.getLastSoh()
         },
+        onTripSaved = { tripRepository.invalidateCaches() },
     )
 
     @Provides

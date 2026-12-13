@@ -55,13 +55,13 @@ class TripRepository(
 
     suspend fun insertTrip(trip: TripEntity): Long {
         val id = tripDao.insert(trip)
-        invalidateEmaCache()
+        invalidateCaches()
         return id
     }
 
     suspend fun updateTrip(trip: TripEntity) {
         tripDao.update(trip)
-        invalidateEmaCache()
+        invalidateCaches()
     }
 
     /**
@@ -69,7 +69,7 @@ class TripRepository(
      * energydata-backed trips also drop a tombstone so import paths never resurrect it.
      * All three DAO calls run in a single Room transaction — a crash between deleteByTripId
      * and deleteById cannot leave the trip record pointing to non-existent GPS points.
-     * invalidateEmaCache() runs outside the transaction (no DB write, just a volatile null).
+     * invalidateCaches() runs outside the transaction (no DB write, just volatile clears).
      */
     suspend fun deleteTrip(trip: TripEntity) {
         db.withTransaction {
@@ -77,7 +77,7 @@ class TripRepository(
             tripPointDao.deleteByTripId(trip.id)
             tripDao.deleteById(trip.id)
         }
-        invalidateEmaCache()
+        invalidateCaches()
     }
 
     fun getAllTrips(): Flow<List<TripEntity>> = tripDao.getAll()
@@ -228,7 +228,8 @@ class TripRepository(
         return snapshot to true
     }
 
-    private fun invalidateEmaCache() {
+    /** Clears both the EMA consumption cache and the range-history snapshot/derived caches. */
+    fun invalidateCaches() {
         cachedEmaConsumption = null
         rangeCacheVersion.incrementAndGet()
         cachedRangeTrips = null

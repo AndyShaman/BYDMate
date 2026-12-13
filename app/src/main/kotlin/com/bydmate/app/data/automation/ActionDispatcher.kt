@@ -433,13 +433,19 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
             err is VehicleWriteError && DriveMode.ofAction(err.action) != null -> driveModeFailureReason(err, strings)
             err is VehicleWriteError && err.action.startsWith("battery_preheat_") -> batteryPreheatFailureReason(err, strings)
             err is VehicleWriteError.NotEquipped -> strings.get(notEquippedText(err.action))
-            err is VehicleWriteError.StateBlocked && err.action.startsWith("spoiler_") ->
-                strings.get(spoilerBlockedText(err.details))
-            err is VehicleWriteError.StateBlocked && err.action.startsWith("wiper_service_") ->
-                strings.get(R.string.wiper_service_only_park)
+            err is VehicleWriteError.StateBlocked ->
+                stateBlockedReason(err, strings) ?: strings.get(writeErrorText(err))
             err is VehicleWriteError.ReadbackMismatch && err.stuckPanes.isNotEmpty() ->
                 stuckWindowsReason(err.stuckPanes, strings)
             else -> strings.get(writeErrorText(err))
+        }
+
+        private fun stateBlockedReason(err: VehicleWriteError.StateBlocked, strings: AppStrings): String? = when {
+            err.action.startsWith("spoiler_") -> strings.get(spoilerBlockedText(err.details))
+            err.action.startsWith("wiper_service_") -> strings.get(R.string.wiper_service_only_park)
+            err.action == "front_trunk_open" -> strings.get(R.string.gate_frunk_not_parked)
+            err.action in REAR_TRUNK_OPEN_ACTIONS -> strings.get(R.string.gate_trunk_not_parked)
+            else -> null
         }
 
         private fun writeErrorText(err: Throwable?): Int = when (err) {
@@ -452,11 +458,20 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
             else -> R.string.auto_err_failed
         }
 
+        private val REAR_TRUNK_OPEN_ACTIONS = setOf("trunk_open", "open_trunk")
+
         private fun paramFailureErrorCode(err: Throwable?): String = when (err) {
             is VehicleWriteError.NotEquipped -> "not_equipped"
             is VehicleWriteError.SpeedBlocked -> if (err.speed == null) "speed_unknown" else "speed_limit"
             is VehicleWriteError.StateBlocked ->
-                if (err.action.startsWith("wiper_service_")) "park_required" else "state_blocked"
+                if (err.action.startsWith("wiper_service_") ||
+                    err.action == "front_trunk_open" ||
+                    err.action in REAR_TRUNK_OPEN_ACTIONS
+                ) {
+                    "park_required"
+                } else {
+                    "state_blocked"
+                }
             is VehicleWriteError.HelperUnreachable -> "helper_unreachable"
             is VehicleWriteError.OutOfRange -> "out_of_range"
             is VehicleWriteError.AllowlistMiss -> "not_supported"

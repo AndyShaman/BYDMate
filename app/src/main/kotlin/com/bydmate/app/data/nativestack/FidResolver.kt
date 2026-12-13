@@ -213,35 +213,19 @@ object FidResolver {
      * an EV gives for an absent signal included, is alive and keeps the field on it, so every
      * car that reads its hybrid fids today keeps reading exactly those.
      */
+    @Suppress("LongParameterList") // resolver configuration + optional forced-failure re-probe set
     suspend fun resolve(
         entries: List<FidEntry>,
         catalog: FidCatalog,
         probe: FidProbe,
         source: String,
         onlyWhereConstantFails: Boolean = false,
+        forcedPrimaryFailures: Set<String> = emptySet(),
     ): Outcome {
         val constant = entries.associate { it.field to FidAddress(it.device, it.fid) }
         val symbols = entries.associateTo(HashMap()) { it.field to it.symbol }
-        val candidates = LinkedHashMap<String, FidAddress>()
-        val constantHealthChecks = ArrayList<FidEntry>()
-        for (entry in entries) {
-            val symbol = entry.symbol
-            val catalogFid = symbol?.let { catalog.fidOf(it) }
-            // The device of a primary symbol is only re-derived when the fid moved:
-            // autoWipers and compressorW read a prefix-namespace device that is not their
-            // own, and re-deriving it on an unchanged fid would break a working read.
-            if (symbol != null && catalogFid != null && catalogFid != entry.fid) {
-                val address = FidAddress(deviceFor(entry, symbol, catalog), catalogFid)
-                if (address != constant.getValue(entry.field)) {
-                    candidates[entry.field] = address
-                }
-            }
-            // Primary symbol did not move, yet the catalog offers an eligible fallback:
-            // probe the compiled primary address first so a healthy Tyre source keeps CONST.
-            if (entry.field !in candidates && preferredFallbackAddress(entry, catalog) != null) {
-                constantHealthChecks += entry
-            }
-        }
+        val plan = buildPrimaryPlan(entries, catalog, constant, forcedPrimaryFailures)
+        val candidates = plan.candidates
 
         // Collision guard. An address another entry already reads means something else on
         // this car, so the candidate cannot be this entry's fid. Entries that share a symbol
@@ -252,7 +236,7 @@ object FidResolver {
         // One primary probe round for moved primary candidates + compiled primary health checks.
         val toProbe = candidates.keys.filter { it !in rejected }.map { field -> entries.first { it.field == field } }
         val ctx = ProbeContext(probe, onlyWhereConstantFails)
-        val round = probeCandidates(toProbe, candidates, ctx, healthChecks = constantHealthChecks)
+        val round = probeCandidates(toProbe, candidates, ctx, healthChecks = plan.constantHealthChecks)
         rejected.putAll(round.rejected)
 
         val state = ResolutionState(
@@ -264,19 +248,10 @@ object FidResolver {
         )
         state.rejectPrimaryCollisions(entries, toProbe)
 
-        val fallbackNeeded = HashSet<String>(round.failedHealthChecks)
-        for (entry in entries) {
-            if (entry.field in candidates && entry.field in rejected) {
-                fallbackNeeded += entry.field
-            }
-        }
+        val fallbackNeeded = buildFallbackNeeded(entries, candidates, rejected, round.failedHealthChecks, plan.forcedFallbacks)
         val fallbackDead = resolvePreferredFallbacks(entries, catalog, ctx, fallbackNeeded, state)
-        val primaryProbed = toProbe.isNotEmpty() || constantHealthChecks.isNotEmpty()
-        val transportDead = when {
-            fallbackDead == null -> round.transportDead
-            !primaryProbed -> fallbackDead
-            else -> round.transportDead && fallbackDead
-        }
+        val primaryProbed = toProbe.isNotEmpty() || plan.constantHealthChecks.isNotEmpty()
+        val transportDead = combinedTransportDead(primaryProbed, round.transportDead, fallbackDead)
         val preferredTransportSilent = fallbackDead != null && primaryProbed && round.transportDead
         return Outcome(state.toTable(entries, source), transportDead, preferredTransportSilent)
     }
@@ -460,11 +435,15 @@ object FidResolver {
         return round.transportDead
     }
 
+    /** True when [catalog] exposes an eligible [FidEntry.preferredSymbol] fallback for [entry]. */
+    internal fun hasEligiblePreferredFallback(entry: FidEntry, catalog: FidCatalog): Boolean =
+        preferredFallbackAddress(entry, catalog) != null
+
     /**
      * Address of [FidEntry.preferredSymbol] when [catalog] knows it (and carries its target
      * device id for a cross-device fallback) and it differs from the compiled constant.
      */
-    private fun preferredFallbackAddress(entry: FidEntry, catalog: FidCatalog): FidAddress? {
+    internal fun preferredFallbackAddress(entry: FidEntry, catalog: FidCatalog): FidAddress? {
         val preferred = entry.preferredSymbol ?: return null
         val catalogFid = catalog.fidOf(preferred) ?: return null
         val preferredPrefix = preferred.substringBefore('.')
@@ -545,7 +524,7 @@ object FidResolver {
      * own namespace, falling back to the entry's device for a prefix we do not map or a
      * device name this firmware does not list.
      */
-    private fun deviceFor(entry: FidEntry, symbol: String, catalog: FidCatalog): Int {
+    internal fun deviceFor(entry: FidEntry, symbol: String, catalog: FidCatalog): Int {
         val prefix = symbol.substringBefore('.')
         val deviceName = PREFIX_DEVICE[prefix] ?: return entry.device
         return catalog.deviceOf(deviceName) ?: entry.device
@@ -604,4 +583,76 @@ object FidResolver {
     }
 
     private const val TAG = "FidCatalog"
+}
+
+private class PrimaryPlan(
+    val candidates: LinkedHashMap<String, FidAddress>,
+    val constantHealthChecks: List<FidEntry>,
+    val forcedFallbacks: Set<String>,
+)
+
+private fun buildPrimaryPlan(
+    entries: List<FidEntry>,
+    catalog: FidCatalog,
+    constant: Map<String, FidAddress>,
+    forcedPrimaryFailures: Set<String>,
+): PrimaryPlan {
+    val candidates = LinkedHashMap<String, FidAddress>()
+    val constantHealthChecks = ArrayList<FidEntry>()
+    val forcedFallbacks = HashSet<String>()
+    for (entry in entries) {
+        if (entry.field in forcedPrimaryFailures && FidResolver.preferredFallbackAddress(entry, catalog) != null) {
+            forcedFallbacks += entry.field
+            continue
+        }
+        primaryCandidateAddress(entry, catalog, constant)?.let { candidates[entry.field] = it }
+        // Primary symbol did not move, yet the catalog offers an eligible fallback:
+        // probe the compiled primary address first so a healthy Tyre source keeps CONST.
+        if (entry.field !in candidates && FidResolver.preferredFallbackAddress(entry, catalog) != null) {
+            constantHealthChecks += entry
+        }
+    }
+    return PrimaryPlan(candidates, constantHealthChecks, forcedFallbacks)
+}
+
+private fun primaryCandidateAddress(
+    entry: FidEntry,
+    catalog: FidCatalog,
+    constant: Map<String, FidAddress>,
+): FidAddress? {
+    val symbol = entry.symbol ?: return null
+    val catalogFid = catalog.fidOf(symbol) ?: return null
+    // The device of a primary symbol is only re-derived when the fid moved:
+    // autoWipers and compressorW read a prefix-namespace device that is not their
+    // own, and re-deriving it on an unchanged fid would break a working read.
+    if (catalogFid == entry.fid) return null
+    val address = FidAddress(FidResolver.deviceFor(entry, symbol, catalog), catalogFid)
+    return address.takeIf { it != constant.getValue(entry.field) }
+}
+
+private fun buildFallbackNeeded(
+    entries: List<FidEntry>,
+    candidates: Map<String, FidAddress>,
+    rejected: Map<String, String>,
+    failedHealthChecks: Set<String>,
+    forcedFallbacks: Set<String>,
+): Set<String> {
+    val out = HashSet<String>(failedHealthChecks)
+    out.addAll(forcedFallbacks)
+    for (entry in entries) {
+        if (entry.field in candidates && entry.field in rejected) {
+            out += entry.field
+        }
+    }
+    return out
+}
+
+private fun combinedTransportDead(
+    primaryProbed: Boolean,
+    primaryDead: Boolean,
+    fallbackDead: Boolean?,
+): Boolean = when {
+    fallbackDead == null -> primaryDead
+    !primaryProbed -> fallbackDead
+    else -> primaryDead && fallbackDead
 }

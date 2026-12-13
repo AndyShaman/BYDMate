@@ -66,7 +66,7 @@ class TripRecorderCacheInvalidationTest {
                     startTs = ts,
                     endTs = ts + 10_000L,
                     distanceKm = 20.0,
-                    kwhConsumed = 4.0, // 20 kWh/100km, 10% SOC => 40 kWh calibrated
+                    kwhConsumed = 6.0, // 30 kWh/100km, 10% SOC => 60 kWh calibrated (above 57 kWh floor)
                     socStart = 80,
                     socEnd = 70,
                     exteriorTemp = 20,

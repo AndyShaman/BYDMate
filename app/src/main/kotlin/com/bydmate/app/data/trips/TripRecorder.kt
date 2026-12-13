@@ -26,6 +26,7 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
     /** Car type; every DM-i branch below is behind HYBRID, EV and UNKNOWN take the old path. */
     private val kind: () -> VehicleKind = { VehicleKind.UNKNOWN },
     private val sohPercentProvider: suspend () -> Double? = { null },
+    private val onTripSaved: () -> Unit = {},
 ) {
     // In-memory mirror of last_state.open_trip_*; rebuilt at cold-start from DAO.
     internal data class Open(
@@ -247,6 +248,7 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
                 energySource = energySource,
             )
         )
+        onTripSaved()
         if (kind() == VehicleKind.HYBRID) {
             Log.i(TAG, "trip close fuel: l=${fuel.fuelLiters} hev=${fuel.hevKm} " +
                 "total=${fuel.fuelTotalStart}/${fuel.fuelTotalEnd} hevOdo=${fuel.mileageHevStart}/${fuel.mileageHevEnd} " +
@@ -320,6 +322,7 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
                 energySource = energySource,
             )
         )
+        onTripSaved()
         if (kind() == VehicleKind.HYBRID) {
             Log.i(TAG, "trip close fuel (cold start): onTs=${state.onTs} used=${lastOn != null} " +
                 "l=${fuel.fuelLiters} hev=${fuel.hevKm} total=${fuel.fuelTotalStart}/${fuel.fuelTotalEnd}")

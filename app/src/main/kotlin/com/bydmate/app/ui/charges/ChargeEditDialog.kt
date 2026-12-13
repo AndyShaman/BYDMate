@@ -243,7 +243,9 @@ fun ChargeEditDialog(
                                         value = socStartText,
                                         onValueChange = {
                                             socStartText = it.filter { ch -> ch.isDigit() }.take(3)
-                                            kwhEdited = false
+                                            val reset = ChargeEditResolution.onSocFieldChanged(charge, kwhText)
+                                            kwhText = reset.kwhText
+                                            kwhEdited = reset.kwhEdited
                                         },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         modifier = Modifier.weight(1f).widthIn(min = 72.dp),
@@ -260,7 +262,9 @@ fun ChargeEditDialog(
                                         value = socEndText,
                                         onValueChange = {
                                             socEndText = it.filter { ch -> ch.isDigit() }.take(3)
-                                            kwhEdited = false
+                                            val reset = ChargeEditResolution.onSocFieldChanged(charge, kwhText)
+                                            kwhText = reset.kwhText
+                                            kwhEdited = reset.kwhEdited
                                         },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         modifier = Modifier.weight(1f).widthIn(min = 72.dp),

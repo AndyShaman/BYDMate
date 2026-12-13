@@ -15,19 +15,21 @@ class BatteryHealthRepository @Inject constructor(
 
     suspend fun insert(snapshot: BatterySnapshotEntity): Long {
         val id = batterySnapshotDao.insert(snapshot)
-        snapshot.sohPercent?.let {
-            cachedLastSoh = it
-            sohLoaded = true
-        }
+        snapshot.sohPercent
+            ?.takeIf { it in AutoserviceChargingDetector.SOH_SANITY_MIN..100.0 }
+            ?.let {
+                cachedLastSoh = it
+                sohLoaded = true
+            }
         return id
     }
 
     suspend fun getLast(): BatterySnapshotEntity? = batterySnapshotDao.getLast()
 
-    /** Cached last recorded SoH (%) so 1 Hz range ticks never run a Room query. */
+    /** Cached last recorded valid SoH (%) so 1 Hz range ticks never run a Room query. */
     suspend fun getLastSoh(): Double? {
         if (!sohLoaded) {
-            val loaded = batterySnapshotDao.getLast()?.sohPercent
+            val loaded = batterySnapshotDao.getLastValidSoh()
             if (!sohLoaded) {
                 cachedLastSoh = loaded
                 sohLoaded = true
