@@ -3,18 +3,25 @@ package com.bydmate.app.data.trips
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.bydmate.app.data.local.EnergyDataDeadDetector
+import com.bydmate.app.data.local.EnergyDataReader
 import com.bydmate.app.data.local.LocalePreferences
 import com.bydmate.app.data.local.dao.FakeSettingsDao
+import com.bydmate.app.data.local.dao.LastStateDao
+import com.bydmate.app.data.local.dao.TripDao
 import com.bydmate.app.data.local.database.AppDatabase
 import com.bydmate.app.data.local.entity.TripEntity
+import com.bydmate.app.data.remote.diParsData
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.service.TrackingService
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,6 +61,19 @@ class TripCounterMultiLegResetTest {
         sessionFlow("_liveWholeSession").value = wholeSession
     }
 
+    private fun passiveRecorder(tripDao: TripDao, now: () -> Long): TripRecorder {
+        val energy = mockk<EnergyDataReader> { every { isAvailable() } returns true }
+        val deadDetector = mockk<EnergyDataDeadDetector>(relaxed = true) { every { isDead() } returns false }
+        return TripRecorder(
+            tripDao = tripDao,
+            lastStateDao = mockk<LastStateDao>(relaxed = true),
+            energyDataReader = energy,
+            deadDetector = deadDetector,
+            batteryCapacityKwh = { 72.9 },
+            now = now,
+        )
+    }
+
     @Before
     fun setUp() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
@@ -62,11 +82,13 @@ class TripCounterMultiLegResetTest {
             .build()
         settings = SettingsRepository(FakeSettingsDao(), mockk<LocalePreferences>(relaxed = true))
         setSessionState(startedAt = null, distanceKm = null, kwhConsumed = null, wholeSession = true)
+        sessionFlow("_lastData").value = null
     }
 
     @After
     fun tearDown() {
         setSessionState(startedAt = null, distanceKm = null, kwhConsumed = null, wholeSession = true)
+        sessionFlow("_lastData").value = null
         db.close()
     }
 
@@ -212,6 +234,119 @@ class TripCounterMultiLegResetTest {
         val uiLeg2Active = computeUi(resetState, 20.0, 4.0, sessionStart, 1_800_000L)
         assertEquals(300_000L, uiLeg2Active.drivingMs)
 
+        val uiEnded = computeUi(resetState, null, null, null, 1_800_000L)
+        assertEquals(300_000L, uiEnded.drivingMs)
+    }
+
+    @Test
+    fun `mid-leg reset after null-kWh Leg 1 preserves Leg 2 energy after session ends`() = runBlocking {
+        val tripDao = db.tripDao()
+        val sessionStart = 1_000L
+        var nowMs = sessionStart
+        val recorder = passiveRecorder(tripDao) { nowMs }
+
+        recorder.consume(diParsData(powerState = 2, soc = 80, mileage = 100.0, totalElecConsumption = 500.0))
+        nowMs = 2_000L
+        recorder.consume(diParsData(powerState = 1, soc = 78, mileage = 110.0, totalElecConsumption = 502.0))
+        tripDao.insert(
+            TripEntity(
+                startTs = sessionStart,
+                endTs = 2_000L,
+                distanceKm = 10.0,
+                kwhConsumed = null,
+                source = TripSource.ENERGYDATA,
+            )
+        )
+        recorder.consume(diParsData(powerState = 2, soc = 78, mileage = 110.0, totalElecConsumption = 502.0))
+        nowMs = 3_000L
+        val resetSnapshot = diParsData(powerState = 2, soc = 77, mileage = 115.0, totalElecConsumption = 503.0)
+        recorder.consume(resetSnapshot)
+        sessionFlow("_lastData").value = resetSnapshot
+
+        setSessionState(startedAt = sessionStart, distanceKm = 15.0, kwhConsumed = 3.0, wholeSession = true)
+        val resets = TripCounterResets(settings, tripDao, recorder)
+        resets.reset(1, now = 3_000L)
+        val resetState = resets.state(1).value!!
+
+        // 1. Right after reset (liveKm = 15.0, liveKwh = 3.0): 0.0 km, 0.0 kWh.
+        val uiRightAfterReset = computeUi(resetState, 15.0, 3.0, sessionStart, 3_000L)
+        assertEquals(0.0, uiRightAfterReset.km, 0.001)
+        assertEquals(0.0, uiRightAfterReset.kwh, 0.001)
+
+        // 2. Mid-Leg 2 (liveKm = 20.0, liveKwh = 4.0): 5.0 km, 1.0 kWh, 20.0 kWh/100km.
+        val uiMidLeg2 = computeUi(resetState, 20.0, 4.0, sessionStart, 3_500L)
+        assertEquals(5.0, uiMidLeg2.km, 0.001)
+        assertEquals(1.0, uiMidLeg2.kwh, 0.001)
+        assertEquals(5.0, uiMidLeg2.consumptionKm, 0.001)
+        assertEquals(1.0, uiMidLeg2.consumptionKwh, 0.001)
+        assertEquals(20.0, uiMidLeg2.avgConsumptionPer100!!, 0.001)
+
+        // 3. Leg 2 lands (startTs = 2_000L, endTs = 4_000L, 10 km, 2 kWh), session still active.
+        tripDao.insert(
+            TripEntity(
+                startTs = 2_000L,
+                endTs = 4_000L,
+                distanceKm = 10.0,
+                kwhConsumed = 2.0,
+                source = TripSource.ENERGYDATA,
+            )
+        )
+        val uiLeg2Active = computeUi(resetState, 20.0, 4.0, sessionStart, 4_000L)
+        assertEquals(5.0, uiLeg2Active.km, 0.001)
+        assertEquals(1.0, uiLeg2Active.kwh, 0.001)
+
+        // 4. Session ends: 5.0 km / 1.0 kWh must be preserved (NOT 0.0).
+        val uiEnded = computeUi(resetState, null, null, null, 5_000L)
+        assertEquals(5.0, uiEnded.km, 0.001)
+        assertEquals(1.0, uiEnded.kwh, 0.001)
+    }
+
+    @Test
+    fun `passive energydata car tracks live leg across ACC pause for drivingMs reset`() = runBlocking {
+        val tripDao = db.tripDao()
+        val sessionStart = 0L
+        var nowMs = sessionStart
+        val recorder = passiveRecorder(tripDao) { nowMs }
+
+        // Leg 1 DRIVE (0..600_000L), then ACC pause, Leg 1 lands in Room.
+        recorder.consume(diParsData(powerState = 2, soc = 80, mileage = 100.0, totalElecConsumption = 500.0))
+        nowMs = 600_000L
+        recorder.consume(diParsData(powerState = 1, soc = 76, mileage = 110.0, totalElecConsumption = 502.0))
+        tripDao.insert(
+            TripEntity(
+                startTs = sessionStart,
+                endTs = 600_000L,
+                distanceKm = 10.0,
+                kwhConsumed = 2.0,
+                source = TripSource.ENERGYDATA,
+            )
+        )
+
+        // Leg 2 DRIVE starts at 1_200_000L; open stays null because energydata is active.
+        nowMs = 1_200_000L
+        recorder.consume(diParsData(powerState = 2, soc = 76, mileage = 110.0, totalElecConsumption = 502.0))
+        assertNull(recorder.open)
+
+        nowMs = 1_500_000L
+        val atReset = diParsData(powerState = 2, soc = 75, mileage = 115.0, totalElecConsumption = 503.0)
+        recorder.consume(atReset)
+        sessionFlow("_lastData").value = atReset
+        setSessionState(startedAt = sessionStart, distanceKm = 15.0, kwhConsumed = 3.0, wholeSession = true)
+
+        val resets = TripCounterResets(settings, tripDao, recorder)
+        resets.reset(1, now = 1_500_000L)
+        val resetState = resets.state(1).value!!
+        assertEquals(300_000L, resetState.corrMs)
+
+        tripDao.insert(
+            TripEntity(
+                startTs = 1_200_000L,
+                endTs = 1_800_000L,
+                distanceKm = 10.0,
+                kwhConsumed = 2.0,
+                source = TripSource.ENERGYDATA,
+            )
+        )
         val uiEnded = computeUi(resetState, null, null, null, 1_800_000L)
         assertEquals(300_000L, uiEnded.drivingMs)
     }

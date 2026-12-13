@@ -499,4 +499,27 @@ class TripCounterMathTest {
         assertEquals(25.0, ui.consumptionKwh, 0.001)
         assertEquals(25.0, ui.avgConsumptionPer100!!, 0.001)
     }
+
+    @Test fun resetWholeSession_preserves_pre_reset_elapsed_drivingMs_of_active_session() {
+        val reset = TripResetState(
+            resetTs = 601_000L,
+            corrKm = 0.0,
+            corrKwh = 0.0,
+            corrMs = 0L,
+            excludeStraddling = false,
+        )
+        val ui = TripCounterMath.compute(
+            stats = emptyStats,
+            reset = reset,
+            liveKm = 12.0,
+            liveKwh = 2.4,
+            sessionStartedAt = 1_000L,
+            liveWholeSession = true,
+            nowMs = 901_000L,
+            tariff = 0.2,
+        )
+        assertEquals(12.0, ui.km, 0.001)
+        assertEquals(2.4, ui.kwh, 0.001)
+        assertEquals(900_000L, ui.drivingMs)
+    }
 }

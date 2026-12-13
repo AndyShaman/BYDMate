@@ -184,7 +184,7 @@ class FidCatalogManagerLateTyreFallbackTest {
         decibarManager.ensureResolved()
         assertEquals(1016, FidAddresses.device("tirePressFL"))
         decibarHelper.probeBatchCalls = 0
-        decibarHelper.tyreWord = 1537
+        decibarHelper.flWord = 1537
 
         repeat(5) {
             val tick = decibarReader.fetch()
@@ -264,5 +264,44 @@ class FidCatalogManagerLateTyreFallbackTest {
             FidPushApplier.patch(snapshotFlow, field, 257, 0.0)
         }
         assertEquals(262, snapshotFlow.value?.tirePressFL)
+    }
+
+    @Test
+    fun `simultaneous 4-wheel high-byte corruption switches all four wheels including RR to Instrument`() = runTest {
+        val helper = ScriptedTyreHelper(tyreWord = 257, instrumentWord = 262)
+        val auto = silentAutoservice()
+        val manager = FidCatalogManager(ctx, helper, auto)
+        val reader = NativeParsReader(auto, settings(), helper, activeGate(), kindMonitor(), manager)
+
+        manager.ensureResolved()
+        listOf("tirePressFL", "tirePressFR", "tirePressRL", "tirePressRR").forEach { field ->
+            assertEquals(1016, FidAddresses.device(field))
+        }
+
+        helper.tyreWord = 1537
+        val corruptedTick = reader.fetch()
+        assertNotNull(corruptedTick)
+        assertNull(corruptedTick!!.tirePressFL)
+        assertNull(corruptedTick.tirePressFR)
+        assertNull(corruptedTick.tirePressRL)
+        assertNull(corruptedTick.tirePressRR)
+
+        val expectedInstrumentFids = mapOf(
+            "tirePressFL" to 1246781456,
+            "tirePressFR" to 1246781468,
+            "tirePressRL" to 1246781480,
+            "tirePressRR" to 1246781492,
+        )
+        expectedInstrumentFids.forEach { (field, expectedFid) ->
+            assertEquals("field $field must switch to Instrument", 1007, FidAddresses.device(field))
+            assertEquals(expectedFid, FidAddresses.fid(field))
+        }
+
+        val recoveredTick = reader.fetch()
+        assertNotNull(recoveredTick)
+        assertEquals(262, recoveredTick!!.tirePressFL)
+        assertEquals(262, recoveredTick.tirePressFR)
+        assertEquals(262, recoveredTick.tirePressRL)
+        assertEquals(262, recoveredTick.tirePressRR)
     }
 }
