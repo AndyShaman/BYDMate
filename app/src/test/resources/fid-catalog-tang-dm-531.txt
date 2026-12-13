@@ -1,0 +1,3 @@
+# Tang DM DiLink 3.0 (car_autotype=52), issue #531
+BYDAutoConstants.BYDAUTO_DEVICE_BODYWORK=1001
+Bodywork.BODYWORK_FOUR_DOOR_SET=383

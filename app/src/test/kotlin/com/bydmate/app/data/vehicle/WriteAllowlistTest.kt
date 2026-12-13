@@ -1,5 +1,6 @@
 package com.bydmate.app.data.vehicle
 
+import com.bydmate.app.data.nativestack.FidCatalog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -10,6 +11,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 
+@Suppress("LargeClass") // allowlist invariants and regression tests across all write families
 class WriteAllowlistTest {
 
     private val bannedDevs = setOf(1004, 1006, 1007, 1009, 1011, 1012, 1013, 1014, 1016, 1023, 1032)
@@ -709,5 +711,25 @@ class WriteAllowlistTest {
         val fids = setOf(1125122091, 1125122099, 1214251019, 1214251027)
         assertTrue(allowlist.allEntries().none { it.dev == 1023 && it.writeFid in fids })
         assertTrue(WriteAllowlist.isBanned(1023, 1125122091))
+    }
+
+    // ── #531: Tang DM DiLink 3.0 doors_unlock / doors_lock fid=383 only via catalog ──
+    @Test fun `issue 531 - resolveEntry uses fid 383 only with matching catalog confirmation`() {
+        val allowlist = WriteAllowlist.loadProduction { "{}" }
+        val parse = { name: String ->
+            FidCatalog.parse(javaClass.classLoader!!.getResourceAsStream(name)!!.bufferedReader().readText())
+        }
+        val tang = parse("fid-catalog-tang-dm-531.txt")
+        for (action in listOf("doors_unlock", "doors_lock")) {
+            val resolved = WriteAllowlist.resolveEntry(allowlist.find(action)!!, tang)
+            assertEquals(1001, resolved.dev); assertEquals(383, resolved.writeFid)
+        }
+        val unapproved = FidCatalog(mapOf("Bodywork.BODYWORK_FOUR_DOOR_SET" to 999), mapOf("BODYWORK" to 1001))
+        for (catalog in listOf(null, parse("fid-catalog-leopard3.txt"), unapproved)) {
+            assertEquals(1276141590, WriteAllowlist.resolveEntry(allowlist.find("doors_unlock")!!, catalog).writeFid)
+            assertEquals(1276141590, WriteAllowlist.resolveEntry(allowlist.find("doors_lock")!!, catalog).writeFid)
+        }
+        val sunroof = allowlist.find("sunroof_open")!!
+        assertEquals(sunroof, WriteAllowlist.resolveEntry(sunroof, tang))
     }
 }

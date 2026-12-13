@@ -1,0 +1,8 @@
+# Sanitized DiLink 3.0 regression fixture for issue #527 (Song Plus DM-i, car_autotype=162).
+# wiper_service_up succeeded (rb=1 ok verdict=OK); immediate wiper_service_park failed
+# (verdict=no wiper service) because HAS_FID stopped reporting 2 while wipers were raised (state=1).
+car_autotype=162 source=fid
+wiper_service_up dev=1023 fid=1330642972 req=1 rb=- fail err=attempt unvalidated
+wiper_service_up dev=1023 fid=1330642972 req=1 rb=1 ok unvalidated
+wiper_service_up dev=1023 fid=1330642972 req=1 rb=1 ok err=verdict=OK unvalidated
+wiper_service_park dev=0 fid=1330642972 req=2 rb=- fail err=verdict=no wiper service unvalidated

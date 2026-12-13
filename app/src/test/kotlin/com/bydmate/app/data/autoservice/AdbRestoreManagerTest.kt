@@ -1381,4 +1381,69 @@ class AdbRestoreManagerTest {
             assertTrue("expected Restored, got ${m.state.value}", m.state.value is AdbRestoreState.Restored)
             assertEquals(0, system.a11yEnableCalls)
         }
+
+    @Test
+    fun `R2-2 - cancellation during ensureHelperRunning on classicConnect still transitions NeedsDialog to NotNeeded`() =
+        runTest {
+            val system = FakeSystem().apply {
+                classicResults = mutableListOf(false)
+                settingSticks = false
+            }
+            val m = manager(FakePrefs(), system, backgroundScope)
+            m.attemptIfNeeded("wifi_validated")
+            runCurrent()
+            assertEquals(AdbRestoreState.NeedsDialog, m.state.value)
+
+            system.classicResults = mutableListOf(true)
+            system.classicCalls = 0
+            val gate = CompletableDeferred<Unit>()
+            system.helperGate = gate
+
+            val job = launch { m.attemptIfNeeded("settings") }
+            runCurrent()
+            assertEquals(1, system.helperStarts)
+
+            try {
+                job.cancel()
+            } finally {
+                gate.complete(Unit)
+            }
+            job.join()
+            runCurrent()
+
+            assertEquals(AdbRestoreState.NotNeeded, m.state.value)
+        }
+
+    @Test
+    fun `R2-2 - toggle off during ensureHelperRunning on classicConnect keeps Disabled`() =
+        runTest {
+            val system = FakeSystem().apply {
+                classicResults = mutableListOf(false)
+                settingSticks = false
+            }
+            val m = manager(FakePrefs(), system, backgroundScope)
+            m.attemptIfNeeded("wifi_validated")
+            runCurrent()
+            assertEquals(AdbRestoreState.NeedsDialog, m.state.value)
+
+            system.classicResults = mutableListOf(true)
+            system.classicCalls = 0
+            val gate = CompletableDeferred<Unit>()
+            system.helperGate = gate
+
+            val job = launch { m.attemptIfNeeded("settings") }
+            runCurrent()
+            assertEquals(1, system.helperStarts)
+
+            try {
+                m.setEnabled(false)
+                job.cancel()
+            } finally {
+                gate.complete(Unit)
+            }
+            job.join()
+            runCurrent()
+
+            assertEquals(AdbRestoreState.Disabled, m.state.value)
+        }
 }
