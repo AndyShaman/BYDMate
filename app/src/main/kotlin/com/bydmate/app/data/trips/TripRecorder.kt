@@ -390,14 +390,18 @@ private fun resumeHybrid(edge: HybridIgnitionEdge, endEdge: ReadableOnTick, stat
     endEdge.seed(onTs, saved.onFuelTotal, saved.onMileageHev, saved.onMileage)
 }
 
-/** Distinguishes an unread/cold `powerState == null` tick from a confirmed ACC/OFF state. */
+/** Distinguishes an unread/cold `powerState == null` or moving tick from a confirmed ACC/OFF state. */
 private fun isConfirmedOff(
     data: DiParsData,
     ignitionOn: Boolean,
     hybrid: Boolean,
     nullPowerStreak: Int,
-): Boolean = when {
-    ignitionOn -> false
-    hybrid -> data.powerState != null || data.gear != null || data.speed != null
-    else -> data.powerState != null || nullPowerStreak >= 5
+): Boolean {
+    if (ignitionOn) return false
+    if ((data.speed ?: 0) > 0 || data.gear == 4) return false
+    return if (hybrid) {
+        data.powerState != null && (data.engineRpm == null || data.engineRpm <= 0)
+    } else {
+        data.powerState != null || nullPowerStreak >= 5
+    }
 }
