@@ -389,4 +389,40 @@ class TripCounterMultiLegResetTest {
         assertEquals(300_000L, uiEnded.drivingMs)
         assertEquals(1.0, uiEnded.kwh, 0.001)
     }
+
+    @Test
+    fun accThenFirstDriveLegResetPreservesPostResetDuration() = runBlocking {
+        val tripDao = db.tripDao()
+        val sessionStart = 0L
+        var nowMs = sessionStart
+        val recorder = passiveRecorder(tripDao) { nowMs }
+
+        recorder.consume(diParsData(powerState = 1, soc = 80, mileage = 100.0, totalElecConsumption = 500.0))
+        nowMs = 600_000L
+        recorder.consume(diParsData(powerState = 2, soc = 80, mileage = 100.0, totalElecConsumption = 500.0))
+        assertNull(recorder.open)
+
+        nowMs = 900_000L
+        val atReset = diParsData(powerState = 2, soc = 79, mileage = 105.0, totalElecConsumption = 501.0)
+        recorder.consume(atReset)
+        sessionFlow("_lastData").value = atReset
+        setSessionState(startedAt = sessionStart, distanceKm = 5.0, kwhConsumed = 1.0, wholeSession = true)
+
+        val resets = TripCounterResets(settings, tripDao, recorder)
+        resets.reset(1, now = 900_000L)
+        val resetState = resets.state(1).value!!
+        assertEquals(300_000L, resetState.corrMs)
+
+        tripDao.insert(
+            TripEntity(
+                startTs = 600_000L,
+                endTs = 1_200_000L,
+                distanceKm = 10.0,
+                kwhConsumed = 2.0,
+                source = TripSource.ENERGYDATA,
+            )
+        )
+        val uiEnded = computeUi(resetState, null, null, null, 1_200_000L)
+        assertEquals(300_000L, uiEnded.drivingMs)
+    }
 }
