@@ -218,13 +218,13 @@ class TripsViewModel @Inject constructor(
                 val filtered = when (currentFilter) {
                     TripFilter.ALL -> allTrips
                     TripFilter.TRIPS_ONLY -> allTrips.filter { (it.distanceKm ?: 0.0) > 0 }
-                    TripFilter.STOPS_ONLY -> allTrips.filter { (it.distanceKm ?: 0.0) == 0.0 }
+                    TripFilter.STOPS_ONLY -> allTrips.filter { it.distanceKm != null && it.distanceKm <= 0.0 }
                 }
 
                 val months = groupIntoMonths(filtered)
                 val totalKm = filtered.sumOf { it.distanceKm ?: 0.0 }
                 val totalKwh = filtered.sumOf { it.kwhConsumed ?: 0.0 }
-                val avgConsumption = if (totalKm > 0) totalKwh / totalKm * 100.0 else 0.0
+                val avgConsumption = periodKwhPer100(filtered) ?: 0.0
                 val totalCost = filtered.sumOf { it.cost ?: 0.0 }
 
                 // Auto-expand first month and first day
@@ -328,13 +328,10 @@ class TripsViewModel @Inject constructor(
         return groups.values
             .sortedBy { it.sortKey }
             .map { group ->
-                val totalKm = group.trips.sumOf { it.distanceKm ?: 0.0 }
-                val totalKwh = group.trips.sumOf { it.kwhConsumed ?: 0.0 }
-                val totalCost = group.trips.sumOf { it.cost ?: 0.0 }
                 val value = when (effectiveMetric) {
-                    ChartMetric.PER_100 -> if (totalKm > 0) totalKwh / totalKm * 100.0 else 0.0
-                    ChartMetric.KWH -> totalKwh
-                    ChartMetric.COST -> totalCost
+                    ChartMetric.PER_100 -> periodKwhPer100(group.trips) ?: 0.0
+                    ChartMetric.KWH -> group.trips.sumOf { it.kwhConsumed ?: 0.0 }
+                    ChartMetric.COST -> group.trips.sumOf { it.cost ?: 0.0 }
                 }
                 ChartBar(
                     label = group.label,
@@ -367,32 +364,34 @@ class TripsViewModel @Inject constructor(
             val days = dayMap.map { (dayKey, dayTrips) ->
                 val km = dayTrips.sumOf { it.distanceKm ?: 0.0 }
                 val kwh = dayTrips.sumOf { it.kwhConsumed ?: 0.0 }
+                val kwhPer100 = periodKwhPer100(dayTrips)
                 DayGroup(
                     date = dayDisplayFmt.format(Date(dayTrips.first().startTs)),
                     totalKm = km,
                     totalKwh = kwh,
-                    avgConsumption = if (km > 0) kwh / km * 100.0 else 0.0,
+                    avgConsumption = kwhPer100 ?: 0.0,
                     totalCost = dayTrips.sumOf { it.cost ?: 0.0 },
                     trips = dayTrips,
                     totalLiters = sumLiters(dayTrips),
                     litersKm = litersKm(dayTrips),
-                    kwhPer100 = periodKwhPer100(dayTrips),
+                    kwhPer100 = kwhPer100,
                     key = dayKey,
                 )
             }
 
             val km = monthTrips.sumOf { it.distanceKm ?: 0.0 }
             val kwh = monthTrips.sumOf { it.kwhConsumed ?: 0.0 }
+            val kwhPer100 = periodKwhPer100(monthTrips)
             MonthGroup(
                 yearMonth = monthKey,
                 totalKm = km,
                 totalKwh = kwh,
-                avgConsumption = if (km > 0) kwh / km * 100.0 else 0.0,
+                avgConsumption = kwhPer100 ?: 0.0,
                 totalCost = monthTrips.sumOf { it.cost ?: 0.0 },
                 days = days,
                 totalLiters = sumLiters(monthTrips),
                 litersKm = litersKm(monthTrips),
-                kwhPer100 = periodKwhPer100(monthTrips),
+                kwhPer100 = kwhPer100,
             )
         }
     }

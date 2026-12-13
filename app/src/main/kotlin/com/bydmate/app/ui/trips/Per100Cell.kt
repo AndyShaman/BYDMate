@@ -78,11 +78,13 @@ internal fun litersKm(trips: List<TripEntity>): Double? =
 
 /**
  * Electric consumption per 100 km of a period (#458): null when no trip has a kWh reading or the
- * summed distance is not positive, so a hybrid header without kWh keeps the litres-only cell.
+ * distance of trips with known kWh is not positive, so a hybrid header without kWh keeps the
+ * litres-only cell and rows missing kWh or distance do not distort the average.
  */
 internal fun periodKwhPer100(trips: List<TripEntity>): Double? {
     if (trips.none { it.kwhConsumed != null }) return null
-    val km = trips.sumOf { it.distanceKm ?: 0.0 }
+    val km = trips.filter { it.kwhConsumed != null }.sumOf { it.distanceKm ?: 0.0 }
     if (km <= 0.0) return null
-    return trips.sumOf { it.kwhConsumed ?: 0.0 } / km * 100.0
+    val kwh = trips.filter { it.distanceKm != null }.sumOf { it.kwhConsumed ?: 0.0 }
+    return kwh / km * 100.0
 }

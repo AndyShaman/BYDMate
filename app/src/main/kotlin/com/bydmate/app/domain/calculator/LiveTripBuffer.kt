@@ -27,17 +27,20 @@ class LiveTripBuffer @Inject constructor() {
 
     private val samples = ArrayDeque<Sample>()
     private var currentSessionId: Long? = null
+    private var sessionStartMileage: Double? = null
     private val mutex = Mutex()
 
     suspend fun onSample(mileage: Double?, totalElec: Double?, sessionId: Long?): Unit = mutex.withLock {
         if (sessionId == null) {
             samples.clear()
             currentSessionId = null
+            sessionStartMileage = null
             return@withLock
         }
         if (sessionId != currentSessionId) {
             samples.clear()
             currentSessionId = sessionId
+            sessionStartMileage = null
         }
         if (mileage == null || totalElec == null) return@withLock
         // DiPars startup race: occasional `Mileage:0` before the CAN bus delivers
@@ -52,20 +55,34 @@ class LiveTripBuffer @Inject constructor() {
                 // wipe and re-anchor on the new reading instead of letting a
                 // fake huge dKm into the sliding window.
                 samples.clear()
+                sessionStartMileage = null
             }
         }
-        samples.addLast(Sample(mileage, totalElec, System.currentTimeMillis()))
-        while (samples.size > MAX_SAMPLES) samples.removeFirst()
+        if (sessionStartMileage == null) {
+            sessionStartMileage = mileage
+        }
+        val sample = Sample(mileage, totalElec, System.currentTimeMillis())
+        // Compact closely spaced samples (slow traffic, long red lights) by replacing the tail
+        // instead of appending, preserving the earlier distance anchor and the latest energy.
+        if (samples.size >= 2 && mileage - samples[samples.size - 2].mileage < MIN_SAMPLE_STEP_KM) {
+            samples.removeLast()
+            samples.addLast(sample)
+        } else {
+            samples.addLast(sample)
+            while (samples.size > MAX_SAMPLES) samples.removeFirst()
+        }
     }
 
     suspend fun reset(): Unit = mutex.withLock {
         samples.clear()
         currentSessionId = null
+        sessionStartMileage = null
     }
 
     suspend fun sessionKm(): Double = mutex.withLock {
-        if (samples.size < 2) return@withLock 0.0
-        (samples.last().mileage - samples.first().mileage).coerceAtLeast(0.0)
+        val start = sessionStartMileage
+        if (samples.size < 2 || start == null) return@withLock 0.0
+        (samples.last().mileage - start).coerceAtLeast(0.0)
     }
 
     suspend fun sampleCount(): Int = mutex.withLock { samples.size }
@@ -96,5 +113,6 @@ class LiveTripBuffer @Inject constructor() {
         const val MAX_SAMPLES = 1000
         const val MIN_VALID_MILEAGE_KM = 1.0
         const val MAX_VALID_JUMP_KM = 100.0
+        const val MIN_SAMPLE_STEP_KM = 0.05
     }
 }

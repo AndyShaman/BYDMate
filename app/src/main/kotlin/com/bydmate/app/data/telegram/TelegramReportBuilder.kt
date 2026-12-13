@@ -429,7 +429,8 @@ object TelegramReportBuilder {
     private fun counterBlock(field: ReportField, inputs: ReportInputs, strings: ReportStrings): String? {
         val counter = if (field == ReportField.TRIP1) inputs.trip1 else inputs.trip2
         val c = counter?.takeIf { it.km > 0.0 } ?: return null
-        val consumption = c.kwh.takeIf { it > 0.0 && c.km >= MIN_LIVE_CONSUMPTION_KM }?.let { it / c.km * 100.0 }
+        val consumption = c.consumptionKwh.takeIf { it > 0.0 && c.consumptionKm >= MIN_LIVE_CONSUMPTION_KM }
+            ?.let { it / c.consumptionKm * 100.0 }
         val since = if (c.resetTs <= 0L) text(strings, R.string.dashboard_trip_since_all_time)
         else text(strings, R.string.tg_report_counter_since, formatDate(c.resetTs))
         val title = "🔁 ${bold(escape(text(strings, field.labelRes)))} ${escape(since)}"
