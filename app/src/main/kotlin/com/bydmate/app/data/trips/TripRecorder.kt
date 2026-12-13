@@ -85,14 +85,15 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
         // Issue #63: feed the dead-leftover detector on every tick, even while passive —
         // it is the only component that can flip this device to native recording.
         deadDetector.onTick(ignitionOn, data.mileage)
+        val confirmedOff = isConfirmedOff(data, ignitionOn, kind() == VehicleKind.HYBRID, nullPowerStreak)
         val openedNow = when {
-            !ignitionOn -> {
+            ignitionOn && liveLeg == null -> now().also {
+                liveLeg = LiveLeg(it, data.totalElecConsumption, observedEdge = sawIgnitionOff)
+            }
+            confirmedOff -> {
                 sawIgnitionOff = true
                 liveLeg = null
                 null
-            }
-            liveLeg == null -> now().also {
-                liveLeg = LiveLeg(it, data.totalElecConsumption, observedEdge = sawIgnitionOff)
             }
             else -> null
         }
@@ -387,4 +388,16 @@ private fun resumeHybrid(edge: HybridIgnitionEdge, endEdge: ReadableOnTick, stat
     val saved = lastOnOfOpenTrip(state, hybrid = true) ?: return
     val onTs = saved.onTs ?: return
     endEdge.seed(onTs, saved.onFuelTotal, saved.onMileageHev, saved.onMileage)
+}
+
+/** Distinguishes an unread/cold `powerState == null` tick from a confirmed ACC/OFF state. */
+private fun isConfirmedOff(
+    data: DiParsData,
+    ignitionOn: Boolean,
+    hybrid: Boolean,
+    nullPowerStreak: Int,
+): Boolean = when {
+    ignitionOn -> false
+    hybrid -> data.powerState != null || data.gear != null || data.speed != null
+    else -> data.powerState != null || nullPowerStreak >= 5
 }
