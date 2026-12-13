@@ -11,6 +11,7 @@ import com.bydmate.app.data.local.dao.LastStateDao
 import com.bydmate.app.data.local.dao.TripDao
 import com.bydmate.app.data.local.database.AppDatabase
 import com.bydmate.app.data.local.entity.TripEntity
+import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.data.remote.diParsData
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.service.TrackingService
@@ -61,7 +62,11 @@ class TripCounterMultiLegResetTest {
         sessionFlow("_liveWholeSession").value = wholeSession
     }
 
-    private fun passiveRecorder(tripDao: TripDao, now: () -> Long): TripRecorder {
+    private fun passiveRecorder(
+        tripDao: TripDao,
+        kind: () -> VehicleKind = { VehicleKind.UNKNOWN },
+        now: () -> Long,
+    ): TripRecorder {
         val energy = mockk<EnergyDataReader> { every { isAvailable() } returns true }
         val deadDetector = mockk<EnergyDataDeadDetector>(relaxed = true) { every { isDead() } returns false }
         return TripRecorder(
@@ -71,6 +76,7 @@ class TripCounterMultiLegResetTest {
             deadDetector = deadDetector,
             batteryCapacityKwh = { 72.9 },
             now = now,
+            kind = kind,
         )
     }
 
@@ -442,6 +448,50 @@ class TripCounterMultiLegResetTest {
 
         nowMs = 900_000L
         val atReset = diParsData(powerState = 2, mileage = 115.0, totalElecConsumption = 503.0)
+        recorder.consume(atReset)
+        sessionFlow("_lastData").value = atReset
+        setSessionState(startedAt = sessionStart, distanceKm = 15.0, kwhConsumed = 3.0, wholeSession = true)
+
+        val resets = TripCounterResets(settings, tripDao, recorder)
+        resets.reset(1, now = 900_000L)
+        val resetState = resets.state(1).value!!
+        assertEquals(900_000L, resetState.corrMs)
+        assertEquals(3.0, resetState.corrKwh, 0.001)
+    }
+
+    @Test
+    fun hybridMovingColdTickWithNullPowerStateDoesNotFakeAccToDriveEdge() = runBlocking {
+        val tripDao = db.tripDao()
+        val sessionStart = 0L
+        var nowMs = 600_000L
+        val recorder = passiveRecorder(tripDao, kind = { VehicleKind.HYBRID }) { nowMs }
+
+        recorder.consume(
+            diParsData(
+                powerState = null,
+                speed = 60,
+                mileage = 110.0,
+                totalElecConsumption = 502.0,
+            ).copy(engineRpm = null)
+        )
+        nowMs = 602_000L
+        recorder.consume(
+            diParsData(
+                powerState = 2,
+                speed = 60,
+                mileage = 110.1,
+                totalElecConsumption = 502.0,
+            )
+        )
+        assertNull(recorder.open)
+
+        nowMs = 900_000L
+        val atReset = diParsData(
+            powerState = 2,
+            speed = 60,
+            mileage = 115.0,
+            totalElecConsumption = 503.0,
+        )
         recorder.consume(atReset)
         sessionFlow("_lastData").value = atReset
         setSessionState(startedAt = sessionStart, distanceKm = 15.0, kwhConsumed = 3.0, wholeSession = true)
