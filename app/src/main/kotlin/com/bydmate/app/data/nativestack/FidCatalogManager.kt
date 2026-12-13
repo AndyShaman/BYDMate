@@ -16,6 +16,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -88,19 +89,18 @@ class FidCatalogManager @Inject constructor(
     @Volatile
     var onAddressesUpdated: (() -> Unit)? = null
 
-    @Volatile
-    private var lastCorruptReprobeMs: Long = Long.MIN_VALUE
+    private val lastCorruptReprobeMs = ConcurrentHashMap<String, Long>()
 
-    @Volatile
-    private var corruptReprobeCount: Int = 0
+    private val corruptReprobeCount = ConcurrentHashMap<String, Int>()
 
     internal var nowMs: () -> Long = { System.currentTimeMillis() }
 
     /**
-     * Rate-limited re-probe triggered when a primary Tyre (dev 1016) reading falls outside its
-     * physical envelope after boot (e.g. Di150VCP high-byte corruption appearing mid-drive).
-     * Surgically probes only [field]'s [FidEntry.preferredSymbol] fallback (`Instrument`,
-     * dev 1007, 100..600 kPa) and installs the updated table without disturbing other fields.
+     * Per-wheel rate-limited re-probe triggered when a primary Tyre (dev 1016) reading falls
+     * outside its physical envelope after boot (e.g. Di150VCP high-byte corruption appearing
+     * mid-drive). Surgically probes only [field]'s [FidEntry.preferredSymbol] fallback
+     * (`Instrument`, dev 1007, 100..600 kPa) and installs the updated table without disturbing
+     * other fields.
      */
     @Suppress("TooGenericExceptionCaught") // re-probe failure must never disrupt live polling
     suspend fun onPrimaryTyreOutOfRange(field: String, rawValue: Int) {
@@ -113,12 +113,13 @@ class FidCatalogManager @Inject constructor(
             val currentCatalog = catalog ?: return
             val entry = FidMap.byField[field] ?: return
             if (!FidResolver.hasEligiblePreferredFallback(entry, currentCatalog)) return
-            lastCorruptReprobeMs = lockedNow
-            corruptReprobeCount++
+            lastCorruptReprobeMs[field] = lockedNow
+            val attemptCount = (corruptReprobeCount[field] ?: 0) + 1
+            corruptReprobeCount[field] = attemptCount
             Log.w(
                 TAG,
                 "fid resolve: primary tyre $field out of range (raw=$rawValue) on dev=$TYRE_DEV, " +
-                    "re-probing preferred fallback ($corruptReprobeCount/$MAX_CORRUPT_REPROBES)",
+                    "re-probing preferred fallback ($attemptCount/$MAX_CORRUPT_REPROBES)",
             )
             val updated = try {
                 FidResolver.resolveSingleFallback(FidAddresses.table, entry, currentCatalog, probe)
@@ -140,9 +141,9 @@ class FidCatalogManager @Inject constructor(
     private fun canCorruptReprobe(field: String, now: Long): Boolean {
         if (!resolved || catalog == null) return false
         if (FidAddresses.device(field) != TYRE_DEV) return false
-        if (corruptReprobeCount >= MAX_CORRUPT_REPROBES) return false
-        val last = lastCorruptReprobeMs
-        return last == Long.MIN_VALUE || now - last >= CORRUPT_REPROBE_COOLDOWN_MS
+        if ((corruptReprobeCount[field] ?: 0) >= MAX_CORRUPT_REPROBES) return false
+        val last = lastCorruptReprobeMs[field]
+        return last == null || now - last >= CORRUPT_REPROBE_COOLDOWN_MS
     }
 
     /**

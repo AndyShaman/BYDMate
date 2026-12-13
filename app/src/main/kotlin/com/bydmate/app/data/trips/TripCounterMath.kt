@@ -14,6 +14,9 @@ data class TripResetState(
      *  or no session); the straddling row's km/kWh are then subtracted whole because the
      *  pre-reset partial is unmeasurable; counting effectively restarts from the next trip. */
     val excludeStraddling: Boolean = false,
+    /** Pre-reset energy of landed session legs whose Room rows carried null kWh (already inside
+     *  the session-cumulative live kWh counter, but absent from landedSessionKwh). */
+    val unrecordedLandedKwh: Double = 0.0,
 )
 
 /** Aggregated values behind one TRIP button and its popup. */
@@ -125,13 +128,20 @@ object TripCounterMath {
                 val remainingCorr = if (straddling) (corr - roomSubtracted).coerceAtLeast(0.0) else 0.0
                 (it - landed - remainingCorr).coerceAtLeast(0.0)
             } ?: 0.0
+        val midSessionTimeReset = straddling && (reset.corrMs > 0L || reset.excludeStraddling)
         val liveMsContrib = when {
             sessionStartedAt == null -> 0L
-            straddling -> ((nowMs - reset.resetTs) - (stats.landedPostResetMs - msSub).coerceAtLeast(0L)).coerceAtLeast(0L)
+            midSessionTimeReset -> ((nowMs - reset.resetTs) - (stats.landedPostResetMs - msSub).coerceAtLeast(0L))
+                .coerceAtLeast(0L)
             else -> ((nowMs - sessionStartedAt) - stats.landedSessionMs).coerceAtLeast(0L)
         }
         val kmLive = liveContrib(liveKm, reset.corrKm, stats.landedSessionKm, kmSub)
-        val kwhLive = liveContrib(liveKwh, reset.corrKwh, stats.landedSessionKwh, kwhSub)
+        val effectiveLiveKwh = if (straddling) {
+            liveKwh?.let { (it - reset.unrecordedLandedKwh).coerceAtLeast(0.0) }
+        } else {
+            liveKwh
+        }
+        val kwhLive = liveContrib(effectiveLiveKwh, reset.corrKwh, stats.landedSessionKwh, kwhSub)
         val kwhKmLive = if (liveKwh != null) kmLive else 0.0
         val knownDistKwhLive = if (liveKm != null) kwhLive else 0.0
         val consumptionKm = (stats.kwhKm - kwhKmSub).coerceAtLeast(0.0) + kwhKmLive

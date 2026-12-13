@@ -515,8 +515,8 @@ class NativeParsReader : ParsReader {
 private const val HV_CURRENT_FLOAT_SENTINEL = -1.0f
 
 /**
- * Triggers a rate-limited preferred-fallback re-probe (at most once per tick) when a tyre
- * pressure reading from the primary Tyre module (dev=1016) is rejected by [FieldGuards].
+ * Triggers a per-wheel rate-limited preferred-fallback re-probe for every tyre pressure
+ * reading from the primary Tyre module (dev=1016) rejected by [FieldGuards].
  */
 private suspend fun checkCorruptedPrimaryTyre(
     fidCatalogManager: FidCatalogManager?,
@@ -524,16 +524,16 @@ private suspend fun checkCorruptedPrimaryTyre(
     table: ResolvedFidTable,
 ) {
     val manager = fidCatalogManager ?: return
-    val corrupted = FidCatalogManager.TYRE_FIELDS.firstNotNullOfOrNull { name ->
-        val raw = decoded[name] as? Int ?: return@firstNotNullOfOrNull null
+    val corrupted = FidCatalogManager.TYRE_FIELDS.mapNotNull { name ->
+        val raw = decoded[name] as? Int ?: return@mapNotNull null
         if (FieldGuards.int(name, raw) == null && table.device(name) == FidCatalogManager.TYRE_DEV) {
             name to raw
         } else {
             null
         }
     }
-    if (corrupted != null) {
-        manager.onPrimaryTyreOutOfRange(corrupted.first, corrupted.second)
+    for ((field, raw) in corrupted) {
+        manager.onPrimaryTyreOutOfRange(field, raw)
     }
 }
 

@@ -43,6 +43,19 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
     )
     internal var open: Open? = null
 
+    /** Lightweight in-memory snapshot of the currently running DRIVE leg for all cars
+     *  (including passive energydata cars where [open] stays null). */
+    internal data class LiveLeg(
+        val startTs: Long,
+        val startTotalElec: Double?,
+    )
+
+    @Volatile
+    private var liveLeg: LiveLeg? = null
+
+    internal fun currentLeg(): LiveLeg? =
+        open?.let { LiveLeg(it.startTs, it.startTotalElec) } ?: liveLeg
+
     private val hybridEdge = HybridIgnitionEdge()
     /** DM-i: the trip's end edge, one ON tick with its time, counters and odometer. */
     private val endEdge = ReadableOnTick()
@@ -69,18 +82,25 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
         // Issue #63: feed the dead-leftover detector on every tick, even while passive —
         // it is the only component that can flip this device to native recording.
         deadDetector.onTick(ignitionOn, data.mileage)
+        val openedNow = when {
+            liveLeg == null && ignitionOn -> now().also { liveLeg = LiveLeg(it, data.totalElecConsumption) }
+            liveLeg != null && !ignitionOn -> {
+                liveLeg = null
+                null
+            }
+            else -> null
+        }
         val active = !energyDataReader.isAvailable() || deadDetector.isDead()
         if (!active) return  // passive on live energydata — never write trips or open-trip state
 
         val cur = open
         when {
-            cur == null && ignitionOn -> openTrip(data)
+            cur == null && ignitionOn -> openTrip(data, openedNow ?: now())
             cur != null && !ignitionOn -> close(cur, data)
         }
     }
 
-    private suspend fun openTrip(data: DiParsData) {
-        val startTs = now()
+    private suspend fun openTrip(data: DiParsData, startTs: Long) {
         val hybrid = kind() == VehicleKind.HYBRID
         val startFuel = if (hybrid) data.fuelTotalL else null
         val startHev = if (hybrid) data.mileageHevKm?.toDouble() else null
@@ -165,18 +185,6 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
             return null
         }
         return delta
-    }
-
-    /**
-     * Odometer at both ends of a trip, rounded to 0.1 km. A reading under 1 km is the startup
-     * zero, not the odometer; a pair further apart than a plausible drive belongs to two
-     * different odometer scales, so neither end is trusted.
-     */
-    private fun odometerPair(start: Double?, end: Double?): Pair<Double?, Double?> {
-        val s = start?.takeIf { it >= MIN_VALID_ODOMETER_KM }
-        val e = end?.takeIf { it >= MIN_VALID_ODOMETER_KM }
-        if (s != null && e != null && abs(e - s) > MAX_PLAUSIBLE_TRIP_KM) return null to null
-        return s?.let(::round1) to e?.let(::round1)
     }
 
     /**
@@ -333,14 +341,26 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
 
     private companion object {
         const val TAG = "TripRecorder"
-
-        /** Upper bound of a single trip's distance; above it the odometer delta is a
-         *  scale change or a bad baseline, not a drive. */
-        const val MAX_PLAUSIBLE_TRIP_KM = 1500.0
-
-        /** Startup guard: the odometer fid reads 0 before the car reports it. */
-        const val MIN_VALID_ODOMETER_KM = 1.0
     }
+}
+
+/** Upper bound of a single trip's distance; above it the odometer delta is a
+ *  scale change or a bad baseline, not a drive. */
+private const val MAX_PLAUSIBLE_TRIP_KM = 1500.0
+
+/** Startup guard: the odometer fid reads 0 before the car reports it. */
+private const val MIN_VALID_ODOMETER_KM = 1.0
+
+/**
+ * Odometer at both ends of a trip, rounded to 0.1 km. A reading under 1 km is the startup
+ * zero, not the odometer; a pair further apart than a plausible drive belongs to two
+ * different odometer scales, so neither end is trusted.
+ */
+private fun odometerPair(start: Double?, end: Double?): Pair<Double?, Double?> {
+    val s = start?.takeIf { it >= MIN_VALID_ODOMETER_KM }
+    val e = end?.takeIf { it >= MIN_VALID_ODOMETER_KM }
+    if (s != null && e != null && abs(e - s) > MAX_PLAUSIBLE_TRIP_KM) return null to null
+    return s?.let(::round1) to e?.let(::round1)
 }
 
 /** DM-i: [state] when its last ON tick belongs to the open trip; null on another car or for an older tick. */

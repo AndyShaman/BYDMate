@@ -491,9 +491,10 @@ open class SettingsRepository @Inject constructor(
         corrKwh = getString("trip${n}_corr_kwh", "0").toDoubleOrNull() ?: 0.0,
         corrMs = getString("trip${n}_corr_ms", "0").toLongOrNull() ?: 0L,
         excludeStraddling = getString("trip${n}_corr_excl", "0") == "1",
+        unrecordedLandedKwh = getString("trip${n}_corr_unrec_kwh", "0").toDoubleOrNull() ?: 0.0,
     )
 
-    /** All 5 keys written in a single Room transaction so a process kill cannot
+    /** All 6 keys written in a single Room transaction so a process kill cannot
      *  leave a partial anchor (e.g. resetTs updated but corrMs stale). */
     suspend fun setTripResetState(n: Int, state: TripResetState) = setStrings(mapOf(
         "trip${n}_reset_ts" to state.resetTs.toString(),
@@ -501,6 +502,7 @@ open class SettingsRepository @Inject constructor(
         "trip${n}_corr_kwh" to state.corrKwh.toString(),
         "trip${n}_corr_ms" to state.corrMs.toString(),
         "trip${n}_corr_excl" to if (state.excludeStraddling) "1" else "0",
+        "trip${n}_corr_unrec_kwh" to state.unrecordedLandedKwh.toString(),
     ))
 
     /** Trip 1/2 auto-reset after charging (#235); unknown or absent value = OFF. */

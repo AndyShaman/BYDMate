@@ -21,12 +21,13 @@ class TripCounterResets internal constructor(
     private val settings: SettingsRepository,
     private val tripDao: TripDao? = null,
     private val openTripStartTs: () -> Long? = { null },
+    private val openLeg: () -> TripRecorder.LiveLeg? = { null },
 ) {
     @Inject constructor(
         settings: SettingsRepository,
         tripDao: TripDao,
         tripRecorder: TripRecorder,
-    ) : this(settings, tripDao, { tripRecorder.open?.startTs })
+    ) : this(settings, tripDao, openLeg = { tripRecorder.currentLeg() })
     private val trip1 = MutableStateFlow<TripResetState?>(null)
     private val trip2 = MutableStateFlow<TripResetState?>(null)
 
@@ -60,6 +61,8 @@ class TripCounterResets internal constructor(
         val sessionStart = TrackingService.sessionStartedAt.value
         val continuous = TrackingService.liveWholeSession.value && sessionStart != null
         val landed = if (sessionStart != null) tripDao?.getLandedSessionTotals(sessionStart) else null
+        val leg = openLeg()?.takeIf { sessionStart != null && it.startTs >= sessionStart && it.startTs <= now }
+        val (corrKwh, unrecordedLandedKwh) = computeCorrKwh(continuous, landed?.kwh ?: 0.0, leg)
         val state = TripResetState(
             resetTs = now,
             corrKm = if (continuous) {
@@ -67,21 +70,38 @@ class TripCounterResets internal constructor(
             } else {
                 0.0
             },
-            corrKwh = if (continuous) {
-                ((TrackingService.tripKwhConsumed.value ?: 0.0) - (landed?.kwh ?: 0.0)).coerceAtLeast(0.0)
-            } else {
-                0.0
-            },
-            corrMs = computeCorrMs(sessionStart, now, landed?.ms ?: 0L),
+            corrKwh = corrKwh,
+            corrMs = computeCorrMs(sessionStart, now, landed?.ms ?: 0L, leg?.startTs),
             excludeStraddling = !continuous,
+            unrecordedLandedKwh = unrecordedLandedKwh,
         )
         settings.setTripResetState(n, state)
         flow(n).value = state
     }
 
-    private fun computeCorrMs(sessionStart: Long?, now: Long, landedMs: Long): Long {
+    private fun computeCorrKwh(
+        continuous: Boolean,
+        landedKwh: Double,
+        leg: TripRecorder.LiveLeg?,
+    ): Pair<Double, Double> {
+        if (!continuous) return 0.0 to 0.0
+        val liveKwh = TrackingService.tripKwhConsumed.value ?: 0.0
+        val curTotalElec = TrackingService.lastData.value?.totalElecConsumption
+        val legDeltaKwh = if (leg?.startTotalElec != null && curTotalElec != null && curTotalElec >= leg.startTotalElec) {
+            curTotalElec - leg.startTotalElec
+        } else {
+            null
+        }
+        return if (legDeltaKwh != null) {
+            legDeltaKwh to (liveKwh - landedKwh - legDeltaKwh).coerceAtLeast(0.0)
+        } else {
+            (liveKwh - landedKwh).coerceAtLeast(0.0) to 0.0
+        }
+    }
+
+    private fun computeCorrMs(sessionStart: Long?, now: Long, landedMs: Long, legStartTs: Long?): Long {
         if (sessionStart == null) return 0L
-        val openStart = openTripStartTs()?.takeIf { it >= sessionStart && it <= now }
+        val openStart = legStartTs ?: openTripStartTs()?.takeIf { it >= sessionStart && it <= now }
         return if (openStart != null) {
             (now - openStart).coerceAtLeast(0L)
         } else {
@@ -101,6 +121,7 @@ class TripCounterResets internal constructor(
             corrKwh = 0.0,
             corrMs = 0L,
             excludeStraddling = false,
+            unrecordedLandedKwh = 0.0,
         )
         settings.setTripResetState(n, state)
         flow(n).value = state
