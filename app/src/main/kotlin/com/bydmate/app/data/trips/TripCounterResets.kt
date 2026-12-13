@@ -61,9 +61,8 @@ class TripCounterResets internal constructor(
         val sessionStart = TrackingService.sessionStartedAt.value
         val continuous = TrackingService.liveWholeSession.value && sessionStart != null
         val landed = if (sessionStart != null) tripDao?.getLandedSessionTotals(sessionStart) else null
-        val hasPriorLandedLeg = landed != null && (landed.km > 0.0 || landed.ms > 0L)
-        val leg = if (hasPriorLandedLeg) activeOpenLeg(sessionStart, now) else null
-        val openStart = if (hasPriorLandedLeg) activeOpenStart(sessionStart, now, leg) else null
+        val leg = activeOpenLeg(sessionStart, now)?.takeIf { it.observedEdge }
+        val openStart = activeOpenStart(sessionStart, now, leg)
         val (corrKwh, unrecordedLandedKwh) = computeCorrKwh(continuous, landed?.kwh ?: 0.0, leg)
         val state = TripResetState(
             resetTs = now,

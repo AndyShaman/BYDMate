@@ -48,13 +48,16 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
     internal data class LiveLeg(
         val startTs: Long,
         val startTotalElec: Double?,
+        val observedEdge: Boolean = true,
     )
 
     @Volatile
     private var liveLeg: LiveLeg? = null
 
+    private var sawIgnitionOff: Boolean = false
+
     internal fun currentLeg(): LiveLeg? =
-        open?.let { LiveLeg(it.startTs, it.startTotalElec) } ?: liveLeg
+        open?.let { LiveLeg(it.startTs, it.startTotalElec, observedEdge = true) } ?: liveLeg
 
     private val hybridEdge = HybridIgnitionEdge()
     /** DM-i: the trip's end edge, one ON tick with its time, counters and odometer. */
@@ -83,10 +86,13 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
         // it is the only component that can flip this device to native recording.
         deadDetector.onTick(ignitionOn, data.mileage)
         val openedNow = when {
-            liveLeg == null && ignitionOn -> now().also { liveLeg = LiveLeg(it, data.totalElecConsumption) }
-            liveLeg != null && !ignitionOn -> {
+            !ignitionOn -> {
+                sawIgnitionOff = true
                 liveLeg = null
                 null
+            }
+            liveLeg == null -> now().also {
+                liveLeg = LiveLeg(it, data.totalElecConsumption, observedEdge = sawIgnitionOff)
             }
             else -> null
         }
