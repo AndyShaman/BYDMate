@@ -378,7 +378,7 @@ class DashboardViewModel @Inject constructor(
             val period = _uiState.value.period
             val (from, to) = periodRange(period)
             val summary = tripRepository.getPeriodSummary(from, to)
-            val avg = if (summary.kwhKm > 0) summary.totalKwh / summary.kwhKm * 100.0 else 0.0
+            val avg = if (summary.kwhKm > 0) summary.knownDistKwh / summary.kwhKm * 100.0 else 0.0
             // Fuel sums are read only on a hybrid: an EV keeps exactly the one summary query.
             val hybrid = _uiState.value.vehicleKind == VehicleKind.HYBRID
             val totals = if (hybrid) hybridPeriodTotals(tripRepository.getTripsByDateRange(from, to).first()) else null

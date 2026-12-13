@@ -356,6 +356,7 @@ class TripRecorderHybridTest {
                 socStart = 80, socEnd = 70,
                 odometerStartKm = 100.0, odometerEndKm = 110.0,
                 source = TripSource.NATIVE_POLLING,
+                energySource = TripEnergySource.SOC_ESTIMATE,
             )
             val trip = slot<TripEntity>()
             coVerify(exactly = 1) { dao.insert(capture(trip)) }
@@ -397,6 +398,7 @@ class TripRecorderHybridTest {
                 socStart = 80, socEnd = 70,
                 odometerStartKm = 100.0, odometerEndKm = 110.0,
                 source = TripSource.NATIVE_POLLING,
+                energySource = TripEnergySource.SOC_ESTIMATE,
             )
             val trip = slot<TripEntity>()
             coVerify(exactly = 1) { dao.insert(capture(trip)) }

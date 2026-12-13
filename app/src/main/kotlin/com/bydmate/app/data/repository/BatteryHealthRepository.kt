@@ -10,10 +10,31 @@ import javax.inject.Singleton
 class BatteryHealthRepository @Inject constructor(
     private val batterySnapshotDao: BatterySnapshotDao
 ) {
-    suspend fun insert(snapshot: BatterySnapshotEntity): Long =
-        batterySnapshotDao.insert(snapshot)
+    @Volatile private var cachedLastSoh: Double? = null
+    @Volatile private var sohLoaded: Boolean = false
+
+    suspend fun insert(snapshot: BatterySnapshotEntity): Long {
+        val id = batterySnapshotDao.insert(snapshot)
+        snapshot.sohPercent?.let {
+            cachedLastSoh = it
+            sohLoaded = true
+        }
+        return id
+    }
 
     suspend fun getLast(): BatterySnapshotEntity? = batterySnapshotDao.getLast()
+
+    /** Cached last recorded SoH (%) so 1 Hz range ticks never run a Room query. */
+    suspend fun getLastSoh(): Double? {
+        if (!sohLoaded) {
+            val loaded = batterySnapshotDao.getLast()?.sohPercent
+            if (!sohLoaded) {
+                cachedLastSoh = loaded
+                sohLoaded = true
+            }
+        }
+        return cachedLastSoh
+    }
 
     /**
      * Calculate usable capacity from a charge session.

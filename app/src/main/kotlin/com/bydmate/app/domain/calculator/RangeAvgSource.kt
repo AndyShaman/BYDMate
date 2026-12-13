@@ -6,8 +6,8 @@ import javax.inject.Singleton
 
 /**
  * Consumption source for RangeCalculator. Blends:
- *   - historical: weighted avg of last 3 completed trips (via TripRepository),
- *     50/30/20 weights, minKm=3, fallback 18 kWh/100km.
+ *   - historical: seasonal gross avg over recent ~150 km + ±5 °C history (via TripRepository),
+ *     fallback 18 kWh/100km.
  *   - live: avg over last [LIVE_WINDOW_KM] km of current session (via LiveTripBuffer).
  *
  * Live weight scales linearly from 0 at [LIVE_WEIGHT_FLOOR_KM] to [LIVE_WEIGHT_CAP]
@@ -17,7 +17,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class RangeAvgSource(
-    private val historicalProvider: suspend () -> Double,
+    private val historicalProvider: suspend (Int?) -> Double,
     private val liveAvgProvider: suspend () -> Double?,
     private val sessionKmProvider: suspend () -> Double,
 ) : ConsumptionAvgSource {
@@ -26,10 +26,9 @@ class RangeAvgSource(
         tripRepository: TripRepository,
         liveBuffer: LiveTripBuffer,
     ) : this(
-        historicalProvider = {
-            tripRepository.getWeightedHistoricalAvg(
-                minKm = MIN_HISTORICAL_KM,
-                weights = HISTORICAL_WEIGHTS,
+        historicalProvider = { temp ->
+            tripRepository.getSeasonalGrossHistoricalAvg(
+                exteriorTempC = temp,
                 fallback = FALLBACK_KWH_PER_100KM,
             )
         },
@@ -37,8 +36,10 @@ class RangeAvgSource(
         sessionKmProvider = { liveBuffer.sessionKm() },
     )
 
-    override suspend fun recentAvgConsumption(): Double {
-        val historical = historicalProvider()
+    override suspend fun recentAvgConsumption(): Double = recentAvgConsumption(null)
+
+    override suspend fun recentAvgConsumption(exteriorTempC: Int?): Double {
+        val historical = historicalProvider(exteriorTempC)
         val live = liveAvgProvider() ?: return sane(historical)
         val sessionKm = sessionKmProvider()
         val w = liveWeight(sessionKm)

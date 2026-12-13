@@ -1279,6 +1279,7 @@ class TrackingService : Service(), LocationListener {
         }
         val carry = socInterpolator.carryOver(totalElecKwh, soc)
         Log.d(TAG, "range: avg=${"%.1f".format(estimate.avgKwhPer100)} " +
+            "cap=${"%.1f".format(estimate.capacityKwh)} " +
             "carry=${"%.3f".format(carry)} remainingKwh=${"%.2f".format(estimate.remainingKwh)} " +
             "rangeKm=${"%.1f".format(estimate.rangeKm)} soc=$soc")
     }
@@ -1716,6 +1717,7 @@ class TrackingService : Service(), LocationListener {
                             soc = data.soc,
                             totalElecKwh = data.totalElecConsumption,
                             batteryTempC = data.avgBatTemp,
+                            exteriorTempC = data.exteriorTemp,
                         )
                         logRangeIfChanged(rangeEstimate, data.soc, data.totalElecConsumption)
                         rangeEstimate?.rangeKm

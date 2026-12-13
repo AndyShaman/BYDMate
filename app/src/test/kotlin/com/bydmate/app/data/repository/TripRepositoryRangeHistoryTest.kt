@@ -46,21 +46,13 @@ class TripRepositoryRangeHistoryTest {
         db.close()
     }
 
-    @Test
-    fun `getEffectiveCapacityKwh and getSeasonalGrossHistoricalAvg cache results across ticks and invalidate on insertTrip and TTL expiry`() = runBlocking {
-        // Seed 10 cold trips (-2C, 28 kWh/100km) and 5 mild trips (+20C, 18 kWh/100km) directly in Room.
+    private suspend fun seedColdAndMildTrips() {
         for (i in 0 until 10) {
             val ts = 1_000_000L + i * 10_000L
             db.tripDao().insert(
                 TripEntity(
-                    startTs = ts,
-                    endTs = ts + 5_000L,
-                    distanceKm = 20.0,
-                    kwhConsumed = 5.6,
-                    socStart = 80,
-                    socEnd = 70,
-                    exteriorTemp = -2,
-                    energySource = TripEnergySource.ENERGYDATA,
+                    startTs = ts, endTs = ts + 5_000L, distanceKm = 20.0, kwhConsumed = 5.6,
+                    socStart = 80, socEnd = 70, exteriorTemp = -2, energySource = TripEnergySource.ENERGYDATA,
                 )
             )
         }
@@ -68,21 +60,20 @@ class TripRepositoryRangeHistoryTest {
             val ts = 2_000_000L + i * 10_000L
             db.tripDao().insert(
                 TripEntity(
-                    startTs = ts,
-                    endTs = ts + 5_000L,
-                    distanceKm = 30.0,
-                    kwhConsumed = 5.4,
-                    socStart = 80,
-                    socEnd = 70,
-                    exteriorTemp = 20,
-                    energySource = TripEnergySource.ENERGYDATA,
+                    startTs = ts, endTs = ts + 5_000L, distanceKm = 30.0, kwhConsumed = 5.4,
+                    socStart = 80, socEnd = 70, exteriorTemp = 20, energySource = TripEnergySource.ENERGYDATA,
                 )
             )
         }
+    }
+
+    @Test
+    fun `getEffectiveCapacityKwh and getSeasonalGrossHistoricalAvg cache results across ticks and invalidate on insertTrip and TTL expiry`() = runBlocking {
+        seedColdAndMildTrips()
 
         // 10 calls within 10 seconds -> only 1 getAllSnapshot() query.
         var avgCold = 0.0
-        for (tick in 0 until 10) {
+        repeat(10) {
             clock += 1_000L
             avgCold = repo.getSeasonalGrossHistoricalAvg(exteriorTempC = -2)
         }

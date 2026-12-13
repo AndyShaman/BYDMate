@@ -25,11 +25,14 @@ import com.bydmate.app.data.local.database.AppDatabase
 import com.bydmate.app.data.local.EnergyDataReader
 import com.bydmate.app.data.local.LocalePreferences
 import com.bydmate.app.data.local.dao.LastStateDao
+import com.bydmate.app.data.repository.BatteryHealthRepository
 import com.bydmate.app.data.repository.SettingsRepository
+import com.bydmate.app.data.repository.TripRepository
 import com.bydmate.app.data.loop.CadenceConfig
 import com.bydmate.app.data.loop.SharedAdaptiveLoop
 import com.bydmate.app.data.nativestack.ParsReader
 import com.bydmate.app.data.trips.TripRecorder
+import com.bydmate.app.domain.battery.BatteryStateRepository
 import com.bydmate.app.domain.calculator.OdometerConsumptionBuffer
 import com.bydmate.app.domain.calculator.RangeAvgSource
 import com.bydmate.app.domain.calculator.ManualRangeCalculator
@@ -422,6 +425,13 @@ object AppModule {
         }
     }
 
+    /** Energy provenance on trips (#535): distinguishes measured BMS energy from SOC-delta fallback. */
+    internal val MIGRATION_25_26 = object : Migration(25, 26) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE trips ADD COLUMN energy_source TEXT")
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase {
@@ -437,7 +447,7 @@ object AppModule {
 
     /** Every production migration: the app database and a restored archive of an older schema share them. */
     fun withMigrations(builder: RoomDatabase.Builder<AppDatabase>): RoomDatabase.Builder<AppDatabase> =
-        builder.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25)
+        builder.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26)
 
     @Provides fun provideTripDao(db: AppDatabase): TripDao = db.tripDao()
     @Provides fun provideTripPointDao(db: AppDatabase): TripPointDao = db.tripPointDao()
@@ -496,11 +506,15 @@ object AppModule {
 
     @Provides
     @Singleton
+    @Suppress("LongParameterList") // Hilt-injected dependencies
     fun provideRangeCalculator(
         rangeAvgSource: RangeAvgSource,
         settingsRepository: SettingsRepository,
         socInterpolator: SocInterpolator,
         manualRangeCalculator: ManualRangeCalculator,
+        tripRepository: TripRepository,
+        batteryStateRepository: BatteryStateRepository,
+        batteryHealthRepository: BatteryHealthRepository,
     ): RangeCalculator = RangeCalculator(
         buffer = rangeAvgSource,
         capacityProvider = { settingsRepository.getBatteryCapacity() },
@@ -508,6 +522,11 @@ object AppModule {
         manualCalculator = manualRangeCalculator,
         methodProvider = { settingsRepository.getRangeCalcMethod() },
         manualTableProvider = { settingsRepository.getManualRangeTable() },
+        effectiveCapacityProvider = { nominal ->
+            val soh = batteryStateRepository.cached()?.sohPercent?.toDouble()
+                ?: batteryHealthRepository.getLastSoh()
+            tripRepository.getEffectiveCapacityKwh(nominal, soh)
+        },
     )
 
     @Provides
@@ -583,6 +602,8 @@ object AppModule {
         deadDetector: com.bydmate.app.data.local.EnergyDataDeadDetector,
         settingsRepository: SettingsRepository,
         vehicleKindMonitor: com.bydmate.app.data.nativestack.VehicleKindMonitor,
+        batteryStateRepository: BatteryStateRepository,
+        batteryHealthRepository: BatteryHealthRepository,
     ): TripRecorder = TripRecorder(
         tripDao = tripDao,
         lastStateDao = lastStateDao,
@@ -590,6 +611,10 @@ object AppModule {
         deadDetector = deadDetector,
         batteryCapacityKwh = { settingsRepository.getBatteryCapacity() },
         kind = { vehicleKindMonitor.kind.value },
+        sohPercentProvider = {
+            batteryStateRepository.cached()?.sohPercent?.toDouble()
+                ?: batteryHealthRepository.getLastSoh()
+        },
     )
 
     @Provides

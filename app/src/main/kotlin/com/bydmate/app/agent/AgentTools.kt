@@ -933,7 +933,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             put("trips", s.tripCount)
             put("distance_km", round1(s.totalKm))
             put("energy_kwh", round1(s.totalKwh))
-            if (s.kwhKm > 0.5) put("avg_kwh_per_100km", round1(s.totalKwh / s.kwhKm * 100))
+            if (s.kwhKm > 0.5) put("avg_kwh_per_100km", round1(s.knownDistKwh / s.kwhKm * 100))
             put("cost", round1(s.totalCost))
             if (s.totalFuelLiters > 0.0) {
                 put("fuel_liters", round1(s.totalFuelLiters))

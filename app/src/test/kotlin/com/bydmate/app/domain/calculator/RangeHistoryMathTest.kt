@@ -7,6 +7,7 @@ import org.junit.Test
 
 class RangeHistoryMathTest {
 
+    @Suppress("LongParameterList") // test fixture builder with sensible defaults
     private fun trip(
         index: Int,
         distanceKm: Double?,

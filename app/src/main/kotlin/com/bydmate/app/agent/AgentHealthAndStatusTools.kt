@@ -288,7 +288,7 @@ internal suspend fun buildTripCountersJson(ctx: TripQueryContext): String {
                 nowMs = ctx.nowMs,
                 tariff = tariff,
             )
-            val avg = if (ui.km > 0.5) Math.round(ui.kwh / ui.km * 1000.0) / 10.0 else null
+            val avg = if (ui.consumptionKm > 0.5) Math.round(ui.consumptionKwh / ui.consumptionKm * 1000.0) / 10.0 else null
             out.put(
                 "trip$n",
                 JSONObject()

@@ -45,21 +45,31 @@ object TripEnergySanity {
         return true
     }
 
+    /** Multiplier for [sohPercent] when within plausible 50..100% bounds; 1.0 otherwise. */
+    fun sohFactor(sohPercent: Double?): Double =
+        if (sohPercent != null && sohPercent.isFinite() && sohPercent in 50.0..100.0) {
+            sohPercent / 100.0
+        } else {
+            1.0
+        }
+
     /**
      * The kWh value to store: the raw one when it is plausible, the SOC-delta estimate when it
      * is not, and null when even that is unavailable (unknown consumption — never the raw value).
      * [capacityKwh] is used for that fallback only; 0 means "unset" and leaves nothing to fall
      * back to.
      */
+    @Suppress("LongParameterList") // pure sanity check forwarding optional SoH
     fun kwhFor(
         electricityKwh: Double,
         tripKm: Double?,
         socStart: Int?,
         socEnd: Int?,
         capacityKwh: Double,
+        sohPercent: Double? = null,
     ): Double? {
         if (isPlausible(electricityKwh, tripKm)) return electricityKwh
-        return socEstimate(socStart, socEnd, capacityKwh)
+        return socEstimate(socStart, socEnd, capacityKwh, sohPercent)
     }
 
     /**
@@ -67,10 +77,16 @@ object TripEnergySanity {
      * the capacity be set. An estimate above [MAX_KWH_PER_TRIP] can only come from a mistyped
      * capacity and is dropped like any other impossible value.
      */
-    fun socEstimate(socStart: Int?, socEnd: Int?, capacityKwh: Double): Double? {
+    fun socEstimate(
+        socStart: Int?,
+        socEnd: Int?,
+        capacityKwh: Double,
+        sohPercent: Double? = null,
+    ): Double? {
         if (socStart == null || socEnd == null || socStart <= socEnd) return null
-        if (capacityKwh <= 0.0) return null
-        return ((socStart - socEnd) / 100.0 * capacityKwh).takeIf { it <= MAX_KWH_PER_TRIP }
+        if (capacityKwh <= 0.0 || !capacityKwh.isFinite()) return null
+        return ((socStart - socEnd) / 100.0 * capacityKwh * sohFactor(sohPercent))
+            .takeIf { it <= MAX_KWH_PER_TRIP }
     }
 
     /** Consumption per 100 km for a (possibly dropped) kWh value. */

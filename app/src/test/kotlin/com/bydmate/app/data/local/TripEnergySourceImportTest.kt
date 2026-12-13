@@ -21,6 +21,7 @@ import org.junit.Test
 
 class TripEnergySourceImportTest {
 
+    @Suppress("LongParameterList") // test factory exposing the 6 collaborators under test
     private fun newImporter(
         energyDataReader: EnergyDataReader,
         tripRepository: TripRepository,

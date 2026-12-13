@@ -69,7 +69,8 @@ interface TripDao {
                COALESCE(SUM(cost), 0.0) as totalCost,
                COALESCE(SUM(fuel_liters), 0.0) as totalFuelLiters,
                COALESCE(SUM(fuel_cost), 0.0) as totalFuelCost,
-               COALESCE(SUM(CASE WHEN kwh_consumed IS NOT NULL THEN distance_km ELSE 0.0 END), 0.0) as kwhKm
+               COALESCE(SUM(CASE WHEN kwh_consumed IS NOT NULL THEN distance_km ELSE 0.0 END), 0.0) as kwhKm,
+               COALESCE(SUM(CASE WHEN distance_km IS NOT NULL THEN COALESCE(kwh_consumed, 0.0) ELSE 0.0 END), 0.0) as knownDistKwh
         FROM trips
         WHERE start_ts >= :from AND start_ts <= :to
     """)
@@ -214,6 +215,7 @@ data class TripSummary(
     val totalFuelLiters: Double = 0.0,
     val totalFuelCost: Double = 0.0,
     val kwhKm: Double = totalKm,
+    val knownDistKwh: Double = totalKwh,
 )
 
 data class TripCounterStats(
