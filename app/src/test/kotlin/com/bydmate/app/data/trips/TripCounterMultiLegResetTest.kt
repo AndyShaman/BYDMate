@@ -425,4 +425,31 @@ class TripCounterMultiLegResetTest {
         val uiEnded = computeUi(resetState, null, null, null, 1_200_000L)
         assertEquals(300_000L, uiEnded.drivingMs)
     }
+
+    @Test
+    fun nullPowerStateColdTicksAfterRestartDoNotFakeAccToDriveEdge() = runBlocking {
+        val tripDao = db.tripDao()
+        val sessionStart = 0L
+        var nowMs = 600_000L
+        val recorder = passiveRecorder(tripDao) { nowMs }
+
+        recorder.consume(diParsData(powerState = null, mileage = 110.0, totalElecConsumption = 502.0))
+        nowMs = 601_000L
+        recorder.consume(diParsData(powerState = null, mileage = 110.0, totalElecConsumption = 502.0))
+        nowMs = 602_000L
+        recorder.consume(diParsData(powerState = 2, mileage = 110.0, totalElecConsumption = 502.0))
+        assertNull(recorder.open)
+
+        nowMs = 900_000L
+        val atReset = diParsData(powerState = 2, mileage = 115.0, totalElecConsumption = 503.0)
+        recorder.consume(atReset)
+        sessionFlow("_lastData").value = atReset
+        setSessionState(startedAt = sessionStart, distanceKm = 15.0, kwhConsumed = 3.0, wholeSession = true)
+
+        val resets = TripCounterResets(settings, tripDao, recorder)
+        resets.reset(1, now = 900_000L)
+        val resetState = resets.state(1).value!!
+        assertEquals(900_000L, resetState.corrMs)
+        assertEquals(3.0, resetState.corrKwh, 0.001)
+    }
 }
