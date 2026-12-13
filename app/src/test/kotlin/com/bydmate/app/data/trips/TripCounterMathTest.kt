@@ -522,4 +522,30 @@ class TripCounterMathTest {
         assertEquals(2.4, ui.kwh, 0.001)
         assertEquals(900_000L, ui.drivingMs)
     }
+
+    @Test fun resetWholeSession_with_pre_reset_landed_leg_preserves_full_session_duration() {
+        val reset = TripResetState(
+            resetTs = 120_000L,
+            corrKm = 0.0,
+            corrKwh = 0.0,
+            corrMs = 0L,
+            excludeStraddling = false,
+        )
+        val stats = emptyStats.copy(
+            drivingMs = 0L,
+            landedSessionMs = 120_000L,
+            landedPostResetMs = 0L,
+        )
+        val ui = TripCounterMath.compute(
+            stats = stats,
+            reset = reset,
+            liveKm = 5.0,
+            liveKwh = 1.0,
+            sessionStartedAt = 0L,
+            liveWholeSession = true,
+            nowMs = 300_000L,
+            tariff = 0.2,
+        )
+        assertEquals(300_000L, ui.drivingMs)
+    }
 }

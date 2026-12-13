@@ -350,4 +350,43 @@ class TripCounterMultiLegResetTest {
         val uiEnded = computeUi(resetState, null, null, null, 1_800_000L)
         assertEquals(300_000L, uiEnded.drivingMs)
     }
+
+    @Test
+    fun singleLegEnergyDataRestartMidDriveKeepsFullSessionCorrection() = runBlocking {
+        val tripDao = db.tripDao()
+        val sessionStart = 0L
+        var nowMs = 600_000L
+        val recorder = passiveRecorder(tripDao) { nowMs }
+
+        // Process restarts at minute 10 during a single continuous drive; fresh recorder opens liveLeg at 600_000L.
+        recorder.consume(diParsData(powerState = 2, soc = 76, mileage = 110.0, totalElecConsumption = 502.0))
+        assertNull(recorder.open)
+
+        // At minute 15, driver resets TRIP 1 while sessionStartedAt=0L and liveWholeSession=true.
+        nowMs = 900_000L
+        val atReset = diParsData(powerState = 2, soc = 75, mileage = 115.0, totalElecConsumption = 503.0)
+        recorder.consume(atReset)
+        sessionFlow("_lastData").value = atReset
+        setSessionState(startedAt = sessionStart, distanceKm = 15.0, kwhConsumed = 3.0, wholeSession = true)
+
+        val resets = TripCounterResets(settings, tripDao, recorder)
+        resets.reset(1, now = 900_000L)
+        val resetState = resets.state(1).value!!
+        assertEquals(900_000L, resetState.corrMs)
+        assertEquals(3.0, resetState.corrKwh, 0.001)
+
+        // Full 20-minute trip (0..1_200_000L, 20 km, 4 kWh) lands in Room and session ends.
+        tripDao.insert(
+            TripEntity(
+                startTs = sessionStart,
+                endTs = 1_200_000L,
+                distanceKm = 20.0,
+                kwhConsumed = 4.0,
+                source = TripSource.ENERGYDATA,
+            )
+        )
+        val uiEnded = computeUi(resetState, null, null, null, 1_200_000L)
+        assertEquals(300_000L, uiEnded.drivingMs)
+        assertEquals(1.0, uiEnded.kwh, 0.001)
+    }
 }
