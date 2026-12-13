@@ -83,14 +83,12 @@ internal object ChargeEditResolution {
         originalSource: String?,
         capacityRecalc: Boolean,
         socChanged: Boolean,
-    ): String? = when {
-        capacityRecalc && !socChanged -> originalSource
-        originalSource == "manual" -> "manual"
-        else -> "manual_soc"
-    }
+    ): String? = if (capacityRecalc && !socChanged) originalSource else "manual_soc"
 
     private fun isSocDerivedSource(source: String?): Boolean =
-        source == "manual_soc" || source == "soc_estimate"
+        source == "manual_soc" ||
+            source == "autoservice_soc_estimate" ||
+            source == "autoservice_soc_fallback"
 
     private fun socEstimateKwh(socStart: Int?, socEnd: Int?, batteryCapacityKwh: Double): Double? =
         if (socStart != null && socEnd != null && socEnd > socStart) {

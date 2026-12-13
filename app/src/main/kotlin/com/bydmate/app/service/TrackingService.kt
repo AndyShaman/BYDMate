@@ -625,6 +625,11 @@ class TrackingService : Service(), LocationListener {
             // trinket after DAEMON_SILENT) instead of waiting for the 30-tick watchdog.
             serviceScope.launch { runCatching { adbVerdictMonitor.recompute() } }
         }
+        fidCatalogManager.onAddressesUpdated = {
+            serviceScope.launch {
+                fidPushChannel.resubscribe("tyre fallback") { fidCatalogManager.catalog }
+            }
+        }
         startFidResolveRetryTimer()
 
         // Reset the live trip-distance companion flow — stale value from a prior
@@ -1396,6 +1401,7 @@ class TrackingService : Service(), LocationListener {
         // (WorkManager restarts the service into the same process, reusing the
         // singleton). Cancelling here left confirm-action callbacks dead until
         // process death.
+        fidCatalogManager.onAddressesUpdated = null
         HelperBinderHolder.installOnAccepted(null)
         serviceScope.cancel()
 

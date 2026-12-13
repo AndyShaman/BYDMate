@@ -113,7 +113,8 @@ object RangeHistoryMath {
         if (!km.isFinite() || km < MIN_CAPACITY_TRIP_KM) return false
         if (!kwh.isFinite() || kwh <= 0.0 || kwh > TripEnergySanity.MAX_KWH_PER_TRIP) return false
         if (s0 - s1 < MIN_CAPACITY_SOC_DELTA) return false
-        return trip.energySource != TripEnergySource.SOC_ESTIMATE
+        return trip.energySource == TripEnergySource.ENERGYDATA ||
+            trip.energySource == TripEnergySource.BMS_COUNTER
     }
 
     private fun isValidRecentRow(trip: TripEntity): Boolean {

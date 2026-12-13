@@ -169,6 +169,7 @@ interface TripDao {
                COALESCE(SUM(CASE WHEN start_ts >= :sessionStart AND COALESCE(distance_km, 0) > 0 THEN COALESCE(distance_km, 0) ELSE 0 END), 0.0) AS landedSessionKm,
                COALESCE(SUM(CASE WHEN start_ts >= :sessionStart AND COALESCE(distance_km, 0) > 0 THEN COALESCE(kwh_consumed, 0) ELSE 0 END), 0.0) AS landedSessionKwh,
                COALESCE(SUM(CASE WHEN start_ts >= :sessionStart AND COALESCE(distance_km, 0) > 0 AND end_ts IS NOT NULL THEN end_ts - start_ts ELSE 0 END), 0) AS landedSessionMs,
+               COALESCE(SUM(CASE WHEN COALESCE(end_ts, start_ts) >= :from AND start_ts >= :sessionStart AND COALESCE(distance_km, 0) > 0 AND end_ts IS NOT NULL THEN end_ts - start_ts ELSE 0 END), 0) AS landedPostResetMs,
                COALESCE(SUM(CASE
                    WHEN COALESCE(end_ts, start_ts) >= :from AND COALESCE(distance_km, 0) > 0 AND exterior_temp IS NOT NULL AND exterior_temp_end IS NOT NULL THEN (exterior_temp + exterior_temp_end) / 2.0
                    WHEN COALESCE(end_ts, start_ts) >= :from AND COALESCE(distance_km, 0) > 0 AND exterior_temp IS NOT NULL THEN CAST(exterior_temp AS REAL)
@@ -284,4 +285,6 @@ data class TripCounterStats(
     val landedSessionKwhKm: Double = landedSessionKm,
     /** Energy (kWh) across rows with a known distance (driving + confirmed zero-km idle). */
     val knownDistKwh: Double = drivingKwh + idleKwh,
+    /** Duration ms from driving rows of the current live session that ended at or after the reset anchor. */
+    val landedPostResetMs: Long = landedSessionMs,
 )

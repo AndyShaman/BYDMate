@@ -125,15 +125,14 @@ object TripCounterMath {
                 val remainingCorr = if (straddling) (corr - roomSubtracted).coerceAtLeast(0.0) else 0.0
                 (it - landed - remainingCorr).coerceAtLeast(0.0)
             } ?: 0.0
-        val liveMs = sessionStartedAt?.let { nowMs - it } ?: 0L
-        val liveMsContrib = if (sessionStartedAt == null) 0L
-        else {
-            val remainingMsCorr = if (straddling) (reset.corrMs - msSub).coerceAtLeast(0L) else 0L
-            (liveMs - stats.landedSessionMs - remainingMsCorr).coerceAtLeast(0L)
+        val liveMsContrib = when {
+            sessionStartedAt == null -> 0L
+            straddling -> ((nowMs - reset.resetTs) - (stats.landedPostResetMs - msSub).coerceAtLeast(0L)).coerceAtLeast(0L)
+            else -> ((nowMs - sessionStartedAt) - stats.landedSessionMs).coerceAtLeast(0L)
         }
         val kmLive = liveContrib(liveKm, reset.corrKm, stats.landedSessionKm, kmSub)
         val kwhLive = liveContrib(liveKwh, reset.corrKwh, stats.landedSessionKwh, kwhSub)
-        val kwhKmLive = if (liveKwh != null) liveContrib(liveKm, reset.corrKm, stats.landedSessionKwhKm, kwhKmSub) else 0.0
+        val kwhKmLive = if (liveKwh != null) kmLive else 0.0
         val knownDistKwhLive = if (liveKm != null) kwhLive else 0.0
         val consumptionKm = (stats.kwhKm - kwhKmSub).coerceAtLeast(0.0) + kwhKmLive
         val consumptionKwh = (stats.knownDistKwh - kwhSub).coerceAtLeast(0.0) + knownDistKwhLive

@@ -38,6 +38,11 @@ class BatteryHealthRepository @Inject constructor(
         return cachedLastSoh
     }
 
+    /** Returns [liveSohPercent] when in [50.0..100.0], otherwise falls back to [getLastSoh]. */
+    suspend fun resolveSohPercent(liveSohPercent: Double?): Double? =
+        liveSohPercent?.takeIf { it in AutoserviceChargingDetector.SOH_SANITY_MIN..100.0 }
+            ?: getLastSoh()
+
     /**
      * Calculate usable capacity from a charge session.
      * Formula: kwhCharged / (socEnd - socStart) * 100

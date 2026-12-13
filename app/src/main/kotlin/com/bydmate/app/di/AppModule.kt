@@ -523,8 +523,9 @@ object AppModule {
         methodProvider = { settingsRepository.getRangeCalcMethod() },
         manualTableProvider = { settingsRepository.getManualRangeTable() },
         effectiveCapacityProvider = { nominal ->
-            val soh = batteryStateRepository.cached()?.sohPercent?.toDouble()
-                ?: batteryHealthRepository.getLastSoh()
+            val soh = batteryHealthRepository.resolveSohPercent(
+                batteryStateRepository.cached()?.sohPercent?.toDouble()
+            )
             tripRepository.getEffectiveCapacityKwh(nominal, soh)
         },
     )
@@ -613,8 +614,9 @@ object AppModule {
         batteryCapacityKwh = { settingsRepository.getBatteryCapacity() },
         kind = { vehicleKindMonitor.kind.value },
         sohPercentProvider = {
-            batteryStateRepository.cached()?.sohPercent?.toDouble()
-                ?: batteryHealthRepository.getLastSoh()
+            batteryHealthRepository.resolveSohPercent(
+                batteryStateRepository.cached()?.sohPercent?.toDouble()
+            )
         },
         onTripSaved = { tripRepository.invalidateCaches() },
     )

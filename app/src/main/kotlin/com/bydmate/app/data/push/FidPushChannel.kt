@@ -77,8 +77,9 @@ class FidPushChannel @Inject constructor(
     /** fid → FidMap field, for the address table the current subscription was built from. */
     @Volatile private var fieldByFid: Map<Int, String> = emptyMap()
 
-    /** FidMap field the fid belongs to in the subscription in force, or null when it is not ours. */
-    fun fieldFor(fid: Int): String? = fieldByFid[fid]
+    /** FidMap field the fid belongs to in the subscription in force, or null when it is not ours or moved. */
+    fun fieldFor(fid: Int): String? =
+        fieldByFid[fid]?.takeIf { FidAddresses.fid(it) == fid }
 
     /** Snapshot of the wave and ADAS subscriptions installed by one [subscribeOnce] pass. */
     private data class InstalledSubscription(

@@ -66,7 +66,9 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
         settingsRepository, lastSessionRepository, tripTombstoneDao, costCalculator, odometerMarks,
         vehicleKind, counterSnapshotDao, counterSnapshotWriter, lastStateDao,
         sohPercentProvider = {
-            batteryStateRepository.cached()?.sohPercent?.toDouble() ?: batteryHealthRepository.getLastSoh()
+            batteryHealthRepository.resolveSohPercent(
+                batteryStateRepository.cached()?.sohPercent?.toDouble()
+            )
         },
     )
     companion object {

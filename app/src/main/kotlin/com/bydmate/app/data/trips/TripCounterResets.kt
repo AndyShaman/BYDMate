@@ -17,24 +17,16 @@ import javax.inject.Singleton
  *  long-press reset) and the tracking service (auto-reset after charging), so a reset
  *  from either side reaches the counters on screen. */
 @Singleton
-class TripCounterResets {
-    private val settings: SettingsRepository
-    private val tripDao: TripDao?
-
+class TripCounterResets internal constructor(
+    private val settings: SettingsRepository,
+    private val tripDao: TripDao? = null,
+    private val openTripStartTs: () -> Long? = { null },
+) {
     @Inject constructor(
         settings: SettingsRepository,
         tripDao: TripDao,
-    ) {
-        this.settings = settings
-        this.tripDao = tripDao
-    }
-
-    internal constructor(
-        settings: SettingsRepository,
-    ) {
-        this.settings = settings
-        this.tripDao = null
-    }
+        tripRecorder: TripRecorder,
+    ) : this(settings, tripDao, { tripRecorder.open?.startTs })
     private val trip1 = MutableStateFlow<TripResetState?>(null)
     private val trip2 = MutableStateFlow<TripResetState?>(null)
 
@@ -80,15 +72,21 @@ class TripCounterResets {
             } else {
                 0.0
             },
-            corrMs = if (sessionStart != null) {
-                ((now - sessionStart) - (landed?.ms ?: 0L)).coerceAtLeast(0L)
-            } else {
-                0L
-            },
+            corrMs = computeCorrMs(sessionStart, now, landed?.ms ?: 0L),
             excludeStraddling = !continuous,
         )
         settings.setTripResetState(n, state)
         flow(n).value = state
+    }
+
+    private fun computeCorrMs(sessionStart: Long?, now: Long, landedMs: Long): Long {
+        if (sessionStart == null) return 0L
+        val openStart = openTripStartTs()?.takeIf { it >= sessionStart && it <= now }
+        return if (openStart != null) {
+            (now - openStart).coerceAtLeast(0L)
+        } else {
+            ((now - sessionStart) - landedMs).coerceAtLeast(0L)
+        }
     }
 
     /** Reset that keeps the whole current ignition session. A charge recorded at service

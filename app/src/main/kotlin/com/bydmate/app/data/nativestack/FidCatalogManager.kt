@@ -84,6 +84,10 @@ class FidCatalogManager @Inject constructor(
     var catalog: FidCatalog? = null
         private set
 
+    /** Invoked after [FidAddresses.install] updates an address at runtime (e.g. late tyre fallback). */
+    @Volatile
+    var onAddressesUpdated: (() -> Unit)? = null
+
     @Volatile
     private var lastCorruptReprobeMs: Long = Long.MIN_VALUE
 
@@ -95,14 +99,14 @@ class FidCatalogManager @Inject constructor(
     /**
      * Rate-limited re-probe triggered when a primary Tyre (dev 1016) reading falls outside its
      * physical envelope after boot (e.g. Di150VCP high-byte corruption appearing mid-drive).
-     * Forces all tyre pressure entries onto their [FidEntry.preferredSymbol] fallback round
-     * (`Instrument`, dev 1007, 100..600 kPa) and installs the updated table only if at least one
-     * tyre field moves off dev 1016.
+     * Surgically probes only [field]'s [FidEntry.preferredSymbol] fallback (`Instrument`,
+     * dev 1007, 100..600 kPa) and installs the updated table without disturbing other fields.
      */
     @Suppress("TooGenericExceptionCaught") // re-probe failure must never disrupt live polling
     suspend fun onPrimaryTyreOutOfRange(field: String, rawValue: Int) {
         if (field !in TYRE_FIELDS) return
         if (!canCorruptReprobe(field, nowMs())) return
+        var switched = false
         lock.withLock {
             val lockedNow = nowMs()
             if (!canCorruptReprobe(field, lockedNow)) return
@@ -116,25 +120,21 @@ class FidCatalogManager @Inject constructor(
                 "fid resolve: primary tyre $field out of range (raw=$rawValue) on dev=$TYRE_DEV, " +
                     "re-probing preferred fallback ($corruptReprobeCount/$MAX_CORRUPT_REPROBES)",
             )
-            val outcome = try {
-                FidResolver.resolve(
-                    FidMap.all,
-                    currentCatalog,
-                    probe,
-                    FidAddresses.table.source,
-                    forcedPrimaryFailures = TYRE_FIELDS,
-                )
+            val updated = try {
+                FidResolver.resolveSingleFallback(FidAddresses.table, entry, currentCatalog, probe)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "fid resolve: corrupt tyre re-probe failed (${e.message})")
                 return
             }
-            if (!outcome.probeTransportDead && TYRE_FIELDS.any { outcome.table.device(it) != TYRE_DEV }) {
-                FidAddresses.install(outcome.table)
-                Log.i(TAG, "fid resolve: switched tyres off dev=$TYRE_DEV (${outcome.table.summary()})")
+            if (updated != null) {
+                FidAddresses.install(updated)
+                switched = true
+                Log.i(TAG, "fid resolve: switched $field off dev=$TYRE_DEV (${updated.summary()})")
             }
         }
+        if (switched) onAddressesUpdated?.invoke()
     }
 
     private fun canCorruptReprobe(field: String, now: Long): Boolean {
