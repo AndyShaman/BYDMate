@@ -4,9 +4,10 @@ import android.util.Log
 import com.bydmate.app.data.repository.SettingsRepository
 import javax.inject.Singleton
 
-/** Test-friendly seam: production binding is OdometerConsumptionBuffer. */
+/** Test-friendly seam: production binding is RangeAvgSource. */
 interface ConsumptionAvgSource {
-    suspend fun recentAvgConsumption(): Double
+    suspend fun recentAvgConsumption(): Double = recentAvgConsumption(null)
+    suspend fun recentAvgConsumption(exteriorTempC: Int?): Double = recentAvgConsumption()
 }
 
 /**
@@ -23,6 +24,7 @@ data class RangeEstimate(
 )
 
 @Singleton
+@Suppress("LongParameterList") // injected providers + test seams
 class RangeCalculator(
     private val buffer: ConsumptionAvgSource,
     private val capacityProvider: suspend () -> Double,
@@ -30,6 +32,7 @@ class RangeCalculator(
     private val manualCalculator: ManualRangeCalculator = ManualRangeCalculator(),
     private val methodProvider: suspend () -> String = { SettingsRepository.RANGE_CALC_AUTO },
     private val manualTableProvider: suspend () -> List<SettingsRepository.ManualRangePoint> = { emptyList() },
+    private val effectiveCapacityProvider: suspend (nominalCapacityKwh: Double) -> Double = { it },
 ) {
     /**
      * Returns full estimation breakdown, or null when inputs are insufficient.
@@ -44,7 +47,12 @@ class RangeCalculator(
      *   remaining_kwh = SOC * cap / 100 - socInterpolator.carryOver(totalElec, soc)
      *   range_km      = remaining_kwh / recent_avg * 100
      */
-    suspend fun estimateDetailed(soc: Int?, totalElecKwh: Double?, batteryTempC: Int? = null): RangeEstimate? {
+    suspend fun estimateDetailed(
+        soc: Int?,
+        totalElecKwh: Double?,
+        batteryTempC: Int? = null,
+        exteriorTempC: Int? = null,
+    ): RangeEstimate? {
         if (methodProvider() == SettingsRepository.RANGE_CALC_MANUAL && batteryTempC != null) {
             manualCalculator.estimateDetailed(
                 soc = soc,
@@ -53,23 +61,24 @@ class RangeCalculator(
                 fallbackCapacityKwh = capacityProvider(),
             )?.let { return it }
         }
+        return estimateAuto(soc, totalElecKwh, exteriorTempC)
+    }
 
-        if (soc == null || soc <= 0 || soc > 100) return null
-        val cap = capacityProvider()
+    private suspend fun estimateAuto(
+        soc: Int?,
+        totalElecKwh: Double?,
+        exteriorTempC: Int?,
+    ): RangeEstimate? {
+        if (soc == null || soc !in 1..100) return null
+        val nominalCap = capacityProvider()
         // Capacity is a free-form user setting: outside the sane EV range it is a
         // typo, not a battery (also rejects NaN/Infinity via the range check).
-        if (cap !in CAPACITY_SANE_KWH) return null
-        val avg = buffer.recentAvgConsumption()
+        if (nominalCap !in CAPACITY_SANE_KWH) return null
+        val cap = effectiveCapacityProvider(nominalCap)
+        if (!cap.isFinite() || cap <= 0.0) return null
+        val avg = buffer.recentAvgConsumption(exteriorTempC)
         if (!avg.isFinite() || avg <= 0.0) return null
-        var carry = socInterpolator.carryOver(totalElecKwh, soc)
-        if (!carry.isFinite()) return null
-        // carry is the energy spent since the last 1% SOC step, so it cannot sanely exceed a
-        // few percent of capacity. A single odometer/counter glitch can otherwise hand back
-        // carry close to the full capacity, zeroing remainingKwh on an otherwise normal drive.
-        if (carry > cap * CARRY_SANE_FRACTION) {
-            Log.w(TAG, "carryOver=$carry exceeds sane bound (cap=$cap); treating as 0")
-            carry = 0.0
-        }
+        val carry = saneCarryOver(totalElecKwh, soc, cap) ?: return null
         val remainingKwh = (soc / 100.0) * cap - carry
         if (!remainingKwh.isFinite() || remainingKwh <= 0.0) return null
         val rangeKm = remainingKwh / avg * 100.0
@@ -82,9 +91,26 @@ class RangeCalculator(
         )
     }
 
+    private fun saneCarryOver(totalElecKwh: Double?, soc: Int, cap: Double): Double? {
+        val carry = socInterpolator.carryOver(totalElecKwh, soc)
+        if (!carry.isFinite()) return null
+        // carry is the energy spent since the last 1% SOC step, so it cannot sanely exceed a
+        // few percent of capacity. A single odometer/counter glitch can otherwise hand back
+        // carry close to the full capacity, zeroing remainingKwh on an otherwise normal drive.
+        if (carry > cap * CARRY_SANE_FRACTION) {
+            Log.w(TAG, "carryOver=$carry exceeds sane bound (cap=$cap); treating as 0")
+            return 0.0
+        }
+        return carry
+    }
+
     /** Returns estimated range in km, or null when inputs are insufficient. */
-    suspend fun estimate(soc: Int?, totalElecKwh: Double?, batteryTempC: Int? = null): Double? =
-        estimateDetailed(soc, totalElecKwh, batteryTempC)?.rangeKm
+    suspend fun estimate(
+        soc: Int?,
+        totalElecKwh: Double?,
+        batteryTempC: Int? = null,
+        exteriorTempC: Int? = null,
+    ): Double? = estimateDetailed(soc, totalElecKwh, batteryTempC, exteriorTempC)?.rangeKm
 
     companion object {
         private const val TAG = "RangeCalculator"

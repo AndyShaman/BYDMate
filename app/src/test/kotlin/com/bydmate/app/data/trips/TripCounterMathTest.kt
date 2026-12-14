@@ -446,4 +446,106 @@ class TripCounterMathTest {
         val empty = TripCounterMath.compute(emptyStats, reset(ts = 5_000L), 0.0, 0.0, 10_000L, true, 30_000L, 0.2, liveAvgTempC = 18.0)
         assertEquals(null, empty.avgTempC)
     }
+
+    @Test
+    fun mid_session_reset_with_landed_leg_and_continued_driving_does_not_double_subtract_correction() {
+        val r = reset(ts = 5_000L, km = 5.0, kwh = 1.0, ms = 4_000L)
+        val stats = TripCounterStats(
+            totalKm = 10.0, totalKwh = 2.0, totalCost = 0.4,
+            drivingKwh = 2.0, idleKwh = 0.0, tripCount = 1, drivingMs = 8_000L,
+            straddlingKm = 10.0, straddlingKwh = 2.0, straddlingMs = 8_000L, straddlingTripCount = 1,
+            landedSessionKm = 10.0, landedSessionKwh = 2.0, landedSessionMs = 8_000L,
+        )
+        val ui = TripCounterMath.compute(
+            stats = stats,
+            reset = r,
+            liveKm = 12.0,
+            liveKwh = 2.4,
+            sessionStartedAt = 1_000L,
+            liveWholeSession = true,
+            nowMs = 11_000L,
+            tariff = 0.2,
+        )
+        assertEquals(7.0, ui.km, 0.001)
+        assertEquals(1.4, ui.kwh, 0.001)
+        assertEquals(6_000L, ui.drivingMs)
+    }
+
+    @Test
+    fun avgConsumptionPer100_uses_kwhKm_and_knownDistKwh_excluding_null_rows() {
+        // Represents: 100km/25kWh + 10km/null-kWh + null-km/2kWh.
+        val stats = TripCounterStats(
+            totalKm = 110.0,
+            totalKwh = 27.0,
+            totalCost = 5.4,
+            drivingKwh = 25.0,
+            idleKwh = 0.0,
+            tripCount = 1,
+            drivingMs = 3_600_000L,
+            straddlingKm = 0.0,
+            straddlingKwh = 0.0,
+            straddlingMs = 0L,
+            straddlingTripCount = 0,
+            landedSessionKm = 0.0,
+            landedSessionKwh = 0.0,
+            landedSessionMs = 0L,
+            kwhKm = 100.0,
+            knownDistKwh = 25.0,
+        )
+        val ui = TripCounterMath.compute(stats, reset(), null, null, null, false, 100_000L, 0.2)
+        assertEquals(110.0, ui.km, 0.001)
+        assertEquals(27.0, ui.kwh, 0.001)
+        assertEquals(100.0, ui.consumptionKm, 0.001)
+        assertEquals(25.0, ui.consumptionKwh, 0.001)
+        assertEquals(25.0, ui.avgConsumptionPer100!!, 0.001)
+    }
+
+    @Test fun resetWholeSession_preserves_pre_reset_elapsed_drivingMs_of_active_session() {
+        val reset = TripResetState(
+            resetTs = 601_000L,
+            corrKm = 0.0,
+            corrKwh = 0.0,
+            corrMs = 0L,
+            excludeStraddling = false,
+        )
+        val ui = TripCounterMath.compute(
+            stats = emptyStats,
+            reset = reset,
+            liveKm = 12.0,
+            liveKwh = 2.4,
+            sessionStartedAt = 1_000L,
+            liveWholeSession = true,
+            nowMs = 901_000L,
+            tariff = 0.2,
+        )
+        assertEquals(12.0, ui.km, 0.001)
+        assertEquals(2.4, ui.kwh, 0.001)
+        assertEquals(900_000L, ui.drivingMs)
+    }
+
+    @Test fun resetWholeSession_with_pre_reset_landed_leg_preserves_full_session_duration() {
+        val reset = TripResetState(
+            resetTs = 120_000L,
+            corrKm = 0.0,
+            corrKwh = 0.0,
+            corrMs = 0L,
+            excludeStraddling = false,
+        )
+        val stats = emptyStats.copy(
+            drivingMs = 0L,
+            landedSessionMs = 120_000L,
+            landedPostResetMs = 0L,
+        )
+        val ui = TripCounterMath.compute(
+            stats = stats,
+            reset = reset,
+            liveKm = 5.0,
+            liveKwh = 1.0,
+            sessionStartedAt = 0L,
+            liveWholeSession = true,
+            nowMs = 300_000L,
+            tariff = 0.2,
+        )
+        assertEquals(300_000L, ui.drivingMs)
+    }
 }

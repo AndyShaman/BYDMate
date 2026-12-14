@@ -46,4 +46,6 @@ data class TripEntity(
     @ColumnInfo(name = "mileage_hev_end") val mileageHevEnd: Double? = null,
     /** Fuel part of [cost]; null while the price per litre is not set. */
     @ColumnInfo(name = "fuel_cost") val fuelCost: Double? = null,
+    /** Energy provenance ([com.bydmate.app.data.trips.TripEnergySource]); null on rows written before schema 26. */
+    @ColumnInfo(name = "energy_source") val energySource: String? = null,
 )

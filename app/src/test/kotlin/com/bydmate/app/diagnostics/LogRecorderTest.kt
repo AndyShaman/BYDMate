@@ -655,4 +655,18 @@ class LogRecorderTest {
 
         assertTrue(started.file.readText().endsWith("--- end snapshot ---\n(failed: IllegalStateException)\n"))
     }
+
+    @Test
+    fun `issue 527 - logcat args include WiperServiceChannel`() = runTest {
+        val recorder = recorder()
+        val result = recorder.startWithHeader()
+
+        assertTrue(result is LogRecorder.StartResult.Started)
+        assertTrue(
+            "expected WiperServiceChannel:* in ${spawned[0].toList()}",
+            spawned[0].contains("WiperServiceChannel:*"),
+        )
+
+        recorder.stop()
+    }
 }

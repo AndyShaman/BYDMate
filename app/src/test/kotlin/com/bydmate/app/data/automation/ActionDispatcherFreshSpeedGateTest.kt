@@ -63,6 +63,7 @@ class ActionDispatcherFreshSpeedGateTest {
 
     @Test fun `a fresh zero opens even when the step came with no data`() = runBlocking {
         dispatcher.readSpeedNow = { 0 }
+        dispatcher.readGearNow = { 1 }
 
         assertTrue(dispatcher.dispatch(param(WINDOW_OPEN), null).success)
         assertTrue(dispatcher.dispatch(param("前备箱打开"), diParsData(speed = 60)).success)
@@ -131,8 +132,38 @@ class ActionDispatcherFreshSpeedGateTest {
         coVerify(exactly = 0) { vehicleApi.dispatch(any()) }
 
         dispatcher.readSpeedNow = { 0 }
+        dispatcher.readGearNow = { 1 }
         assertTrue("standstill", dispatcher.dispatch(param(FRUNK_OPEN), diParsData(speed = 0)).success)
         coVerify(exactly = 1) { vehicleApi.dispatch(FRUNK_OPEN) }
+    }
+
+    @Test fun `frunk open at standstill requires fresh Park gear and moving speed skips gear read`() = runBlocking {
+        val staleParked = diParsData(speed = 0, gear = 1)
+        dispatcher.readSpeedNow = { 0 }
+
+        for (gearRead in listOf<suspend () -> Int?>(
+            { 4 },
+            { null },
+            { error("binder died") },
+        )) {
+            dispatcher.readGearNow = gearRead
+            val res = dispatcher.dispatch(param(FRUNK_OPEN), staleParked)
+            assertFalse(res.success)
+            assertEquals("park_required", res.errorCode)
+        }
+
+        var gearReadCalls = 0
+        dispatcher.readSpeedNow = { 5 }
+        dispatcher.readGearNow = {
+            gearReadCalls++
+            1
+        }
+        val movingRes = dispatcher.dispatch(param(FRUNK_OPEN), staleParked)
+        assertFalse(movingRes.success)
+        assertEquals("park_required", movingRes.errorCode)
+        assertEquals(0, gearReadCalls)
+
+        coVerify(exactly = 0) { vehicleApi.dispatch(any()) }
     }
 
     @Test fun `frunk close is ungated even with null telemetry`() = runBlocking {

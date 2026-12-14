@@ -89,7 +89,7 @@ class AgentToolsChargersTest {
 
     @Before fun setUp() {
         every { gate.vehicleSnapshot() } returns null
-        coEvery { range.estimate(any(), any(), any()) } returns null
+        coEvery { range.estimate(any(), any(), any(), any()) } returns null
         coEvery { settingsRepository.getChargeConnector() } returns ChargeConnector.GBT
     }
 
@@ -463,7 +463,7 @@ class AgentToolsChargersTest {
 
     @Test fun stations_beyond_the_range_are_marked_not_dropped() = runTest {
         moving(speed = 90)
-        coEvery { range.estimate(any(), any(), any()) } returns 30.0
+        coEvery { range.estimate(any(), any(), any(), any()) } returns 30.0
         coEvery { chargerSearchClient.find(any(), any(), any(), any()) } returns osm(
             stationAt("10 км", 10.0), stationAt("50 км", 50.0))
         val chargers = findChargers().getJSONArray("chargers")

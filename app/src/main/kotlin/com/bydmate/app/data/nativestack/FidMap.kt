@@ -24,14 +24,15 @@ data class FidEntry(
      */
     val symbol: String? = null,
     /**
-     * Catalog symbol to use INSTEAD of [symbol] when the firmware's catalog knows it.
+     * Fallback catalog symbol used when the primary [symbol] source fails, answers a sentinel,
+     * or reads outside its decoder envelope.
      *
-     * Some modules answer the same logical signal on more than one device, and only one
-     * of them is trustworthy on a given platform: the Tyre module (dev 1016) answers one
-     * shared word for all four tyre pressures on the Di150VCP, while the Instrument module
-     * (dev 1007) carries the per-wheel values (#513). [FidResolver] resolves this symbol
-     * first; when the catalog does not list it, the entry keeps [symbol] and its compiled
-     * address, so every car that reads the old source stays on it. Null = no preference.
+     * Some modules answer the same logical signal on more than one device: on the Di150VCP the
+     * Tyre module (dev 1016) intermittently corrupts the high byte (257 → 1025/1537/2305), while
+     * the Instrument module (dev 1007) carries per-wheel kPa values (#513). On PSI/bar clusters
+     * Instrument reports display units instead of kPa (#539), so [FidResolver] always probes
+     * [symbol] first and falls back to [preferredSymbol] only when the primary source fails.
+     * Null = no fallback symbol.
      */
     val preferredSymbol: String? = null,
 )
@@ -79,10 +80,10 @@ object FidMap {
         FidEntry("hood",                 1001, 692060188,    5, Decoder.INT_ENUM, symbol = "Bodywork.BODYWORK_HOOD"),
         // Safety
         FidEntry("seatbeltFL",           1007, 692060184,    5, Decoder.INT_ENUM, symbol = "Instrument.INSTRUMENT_DD_MAIN_SAFETYBELT_STATE"),
-        // Tires. The Tyre module stays the compiled fallback, but on the Di150VCP it answers
-        // one shared word for all four wheels and intermittently corrupts the high byte
-        // (257 → 1025/1537/2305). The per-wheel Instrument fids are preferred wherever the
-        // catalog exposes them; cars without those symbols keep reading the Tyre module.
+        // Tires. The Tyre module (dev 1016, kPa) is always tried first so PSI/bar clusters
+        // never switch to Instrument display units (#539). On the Di150VCP where Tyre corrupts
+        // the high byte (257 → 1025/1537/2305, #513), FidResolver falls back to the per-wheel
+        // Instrument symbols (100..600 kPa envelope).
         FidEntry("tirePressFL",          1016, -1728052956,  5, Decoder.INT_KPA,
             symbol = "Tyre.TYRE_PRESSURE_VALUE_LEFT_FRONT",
             preferredSymbol = "Instrument.INSTRUMENT_2IN1_LF_TYRE_PRESSURE"),

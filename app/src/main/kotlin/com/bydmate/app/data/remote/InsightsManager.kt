@@ -229,13 +229,8 @@ class InsightsManager @Inject constructor(
         val consRecent = InsightStatsAggregator.consumptionTrips(recentTrips, hybrid)
         val consPrev = InsightStatsAggregator.consumptionTrips(prevTrips, hybrid)
 
-        val consRecentKm = consRecent.sumOf { it.distanceKm ?: 0.0 }
-        val recentKwh = consRecent.sumOf { it.kwhConsumed ?: 0.0 }
-        val recentCons = if (consRecentKm > 0) recentKwh / consRecentKm * 100 else 0.0
-
-        val consPrevKm = consPrev.sumOf { it.distanceKm ?: 0.0 }
-        val prevKwh = consPrev.sumOf { it.kwhConsumed ?: 0.0 }
-        val prevCons = if (consPrevKm > 0) prevKwh / consPrevKm * 100 else 0.0
+        val recentCons = InsightStatsAggregator.avgConsumptionKwhPer100(consRecent)
+        val prevCons = InsightStatsAggregator.avgConsumptionKwhPer100(consPrev)
 
         if (recentCons > 0) {
             val pct = if (prevCons > 0) (recentCons - prevCons) / prevCons * 100 else null
@@ -442,18 +437,14 @@ class InsightsManager @Inject constructor(
         val hybrid = isHybrid()
         val consRecent = InsightStatsAggregator.consumptionTrips(recentTrips, hybrid)
         val consPrev = InsightStatsAggregator.consumptionTrips(prevTrips, hybrid)
-        val consRecentKm = consRecent.sumOf { it.distanceKm ?: 0.0 }
-        val consRecentKwh = consRecent.sumOf { it.kwhConsumed ?: 0.0 }
-        val recentAvgCons = if (consRecentKm > 0) consRecentKwh / consRecentKm * 100 else 0.0
+        val recentAvgCons = InsightStatsAggregator.avgConsumptionKwhPer100(consRecent)
         val recentAvgSpeed = recentTrips.mapNotNull { it.avgSpeedKmh }.let {
             if (it.isNotEmpty()) it.average() else 0.0
         }
         val shortTripCount = recentTrips.count { (it.distanceKm ?: 0.0) < 5.0 }
 
         val prevKm = prevTrips.sumOf { it.distanceKm ?: 0.0 }
-        val consPrevKm = consPrev.sumOf { it.distanceKm ?: 0.0 }
-        val prevKwh = consPrev.sumOf { it.kwhConsumed ?: 0.0 }
-        val prevAvgCons = if (consPrevKm > 0) prevKwh / consPrevKm * 100 else 0.0
+        val prevAvgCons = InsightStatsAggregator.avgConsumptionKwhPer100(consPrev)
         // Both windows need trips with battery consumption: a DM-i week on fuel has none (#511).
         val consumptionChangePct = if (prevAvgCons > 0 && recentAvgCons > 0) {
             (recentAvgCons - prevAvgCons) / prevAvgCons * 100

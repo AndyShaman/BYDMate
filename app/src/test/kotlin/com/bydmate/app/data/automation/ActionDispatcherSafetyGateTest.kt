@@ -36,8 +36,37 @@ class ActionDispatcherSafetyGateTest {
 
     @Test fun `frunk open only when parked and fails closed`() {
         assertEquals(BlockReason.FrunkMoving(1), gate("前备箱打开", 1))
-        assertNull(gate("前备箱打开", 0))
+        assertNull(ActionDispatcher.safetyBlockReason("前备箱打开", diParsData(speed = 0, gear = 1)))
+        assertEquals(
+            BlockReason.FrunkNotParked,
+            ActionDispatcher.safetyBlockReason("前备箱打开", diParsData(speed = 0, gear = 4)),
+        )
+        assertEquals(
+            BlockReason.FrunkNotParked,
+            ActionDispatcher.safetyBlockReason("前备箱打开", diParsData(speed = 0, gear = null)),
+        )
         assertEquals(BlockReason.FrunkSpeedUnknown, ActionDispatcher.safetyBlockReason("前备箱打开", null))
+    }
+
+    @Test fun `frontTrunkGateBlockReason requires speed 0 and gear Park`() {
+        assertEquals(
+            BlockReason.FrunkSpeedUnknown,
+            ActionDispatcher.frontTrunkGateBlockReason("前备箱打开", speed = null, gear = 1),
+        )
+        assertEquals(
+            BlockReason.FrunkMoving(5),
+            ActionDispatcher.frontTrunkGateBlockReason("前备箱打开", speed = 5, gear = 1),
+        )
+        assertEquals(
+            BlockReason.FrunkNotParked,
+            ActionDispatcher.frontTrunkGateBlockReason("前备箱打开", speed = 0, gear = 4),
+        )
+        assertEquals(
+            BlockReason.FrunkNotParked,
+            ActionDispatcher.frontTrunkGateBlockReason("前备箱打开", speed = 0, gear = null),
+        )
+        assertNull(ActionDispatcher.frontTrunkGateBlockReason("前备箱打开", speed = 0, gear = 1))
+        assertNull(ActionDispatcher.frontTrunkGateBlockReason("前备箱关闭", speed = null, gear = 4))
     }
 
     @Test fun `unlock blocked above 30 and fails closed`() {

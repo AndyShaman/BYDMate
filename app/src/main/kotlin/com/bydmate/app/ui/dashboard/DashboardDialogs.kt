@@ -138,8 +138,8 @@ internal fun TripCounterDialog(
         TripDetailRow(stringResource(R.string.dashboard_trip_kwh_idle_label),
             stringResource(R.string.dashboard_trip_kwh_value, "%.1f".format(ui.idleKwh)),
             labelColor = colors.textMuted, indent = true, small = true)
-        if (ui.km > 0.0) TripDetailRow(stringResource(R.string.dashboard_trip_avg_label),
-            stringResource(R.string.dashboard_trip_avg_value, "%.1f".format(ui.kwh / ui.km * 100.0)))
+        if (ui.consumptionKm > 0.0) TripDetailRow(stringResource(R.string.dashboard_trip_avg_label),
+            stringResource(R.string.dashboard_trip_avg_value, "%.1f".format(ui.consumptionKwh / ui.consumptionKm * 100.0)))
         HorizontalDivider(color = colors.cardBorder)
         TripDetailRow(stringResource(R.string.dashboard_trip_cost_label),
             "%.2f %s".format(ui.cost, currencySymbol))

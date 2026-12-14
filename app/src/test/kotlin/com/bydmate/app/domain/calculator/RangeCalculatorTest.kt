@@ -154,10 +154,68 @@ class RangeCalculatorTest {
         assertEquals(18.0, est.avgKwhPer100, 1e-9)
         assertEquals(30.0 / 18.0 * 100.0, est.rangeKm, 1e-9)
     }
+
+    @Test fun `auto mode uses effectiveCapacityProvider for remainingKwh and carry sanity clamp`() = runTest {
+        var carry = 0.0
+        val calc = RangeCalculator(
+            buffer = StubBuffer(20.0),
+            capacityProvider = { 72.9 },
+            socInterpolator = object : SocInterpolator(NoOpPrefs()) {
+                override fun carryOver(totalElecKwh: Double?, soc: Int?): Double = carry
+            },
+            effectiveCapacityProvider = { 60.0 },
+        )
+
+        val est = calc.estimateDetailed(50, null)!!
+        assertEquals(60.0, est.capacityKwh, 1e-9)
+        assertEquals(30.0, est.remainingKwh, 1e-9)
+        assertEquals(150.0, est.rangeKm, 1e-9)
+
+        // 2.0 > 60.0 * 0.03 (1.8), even though 2.0 < 72.9 * 0.03 (2.187) -> discarded as glitch.
+        carry = 2.0
+        val estGlitch = calc.estimateDetailed(50, null)!!
+        assertEquals(30.0, estGlitch.remainingKwh, 1e-9)
+        assertEquals(150.0, estGlitch.rangeKm, 1e-9)
+    }
+
+    @Test fun `auto mode forwards exteriorTempC to ConsumptionAvgSource`() = runTest {
+        val tempSource = object : ConsumptionAvgSource {
+            override suspend fun recentAvgConsumption(exteriorTempC: Int?): Double =
+                if (exteriorTempC == -5) 25.0 else 18.0
+        }
+        val calc = RangeCalculator(
+            buffer = tempSource,
+            capacityProvider = { 60.0 },
+            socInterpolator = StubInterpolator(0.0),
+        )
+
+        val cold = calc.estimateDetailed(50, null, exteriorTempC = -5)!!
+        val warm = calc.estimateDetailed(50, null, exteriorTempC = 20)!!
+        assertEquals(25.0, cold.avgKwhPer100, 1e-9)
+        assertEquals(18.0, warm.avgKwhPer100, 1e-9)
+    }
+
+    @Test fun `manual mode keeps nominal capacity and ignores effectiveCapacityProvider`() = runTest {
+        val table = listOf(
+            SettingsRepository.ManualRangePoint(temperatureC = 20, consumptionKwhPer100Km = 10.0),
+        )
+        val calc = RangeCalculator(
+            buffer = StubBuffer(18.0),
+            capacityProvider = { 60.0 },
+            socInterpolator = StubInterpolator(0.0),
+            methodProvider = { SettingsRepository.RANGE_CALC_MANUAL },
+            manualTableProvider = { table },
+            effectiveCapacityProvider = { 50.0 },
+        )
+
+        val est = calc.estimateDetailed(soc = 50, totalElecKwh = null, batteryTempC = 20)!!
+        assertEquals(60.0, est.capacityKwh, 1e-9)
+        assertEquals(300.0, est.rangeKm, 1e-9)
+    }
 }
 
 private class StubBuffer(private val avg: Double) : ConsumptionAvgSource {
-    override suspend fun recentAvgConsumption(): Double = avg
+    override suspend fun recentAvgConsumption(exteriorTempC: Int?): Double = avg
 }
 
 private class StubInterpolator(private val carry: Double) : SocInterpolator(

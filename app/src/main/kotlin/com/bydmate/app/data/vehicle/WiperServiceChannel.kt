@@ -15,10 +15,12 @@ fun interface WiperReader {
 
 /**
  * Front wiper service position (chat case 266, Seagull catalog): raise (1) into service position
- * and park (2) back to rest. Not validated on Leopard 3, so nothing is written unless the support
- * flag says the function is fitted (2):
+ * and park (2) back to rest. Not validated on Leopard 3, so raise writes nothing unless the support
+ * flag says the function is fitted (2); park reads the service state first and allows parking when
+ * the wipers are already raised (state == 1) even if HAS_FID stopped reporting 2 (#527):
  *  - support read failed, threw, or returned a sentinel other than 65535 → UNREACHABLE, nothing written
  *  - support value other than 2 (0, 1, 3, 65535 …)                      → NOT_EQUIPPED, nothing written
+ *    (bypassed for park only when state == 1)
  *  - state already equals the target (1 for raise, 2 for park)          → OK "already", nothing written
  *  - raise only: gear must be P (1) and speed 0 km/h, checked before the write and again in the
  *    writer's beforeSend guard through [LockedReader]; unknown gear or speed holds it → BLOCKED
@@ -48,16 +50,28 @@ class WiperServiceChannel(
 
     private val mutex = Mutex()
 
-    suspend fun raise(): Outcome = mutex.withLock { actuate(Move.RAISE) }
-
-    suspend fun park(): Outcome = mutex.withLock { actuate(Move.PARK) }
-
-    private suspend fun actuate(move: Move): Outcome {
+    suspend fun raise(): Outcome = mutex.withLock {
         val has = read(WriteAllowlist.WIPER_SERVICE_HAS_FID)
-        if (has != HAS_FITTED) return refused(move.want, has)
-
+        if (has != HAS_FITTED) return@withLock refused(Move.RAISE.want, has)
         val before = read(WriteAllowlist.WIPER_SERVICE_STATE_FID)
-        val head = "Wiper: want=${move.want} has=$has before=${render(before)}"
+        actuate(Move.RAISE, before, "Wiper: want=${Move.RAISE.want} has=$has before=${render(before)}")
+    }
+
+    suspend fun park(): Outcome = mutex.withLock {
+        // #527: some DiLink 3.0 firmwares stop reporting HAS_FID=2 while wipers are raised
+        // (state=1). Check state first so the driver is never stuck with raised wipers.
+        val before = read(WriteAllowlist.WIPER_SERVICE_STATE_FID)
+        val head = if (before == Move.RAISE.target) {
+            "Wiper: want=${Move.PARK.want} before=${render(before)} (bypass has)"
+        } else {
+            val has = read(WriteAllowlist.WIPER_SERVICE_HAS_FID)
+            if (has != HAS_FITTED) return@withLock refused(Move.PARK.want, has)
+            "Wiper: want=${Move.PARK.want} has=$has before=${render(before)}"
+        }
+        actuate(Move.PARK, before, head)
+    }
+
+    private suspend fun actuate(move: Move, before: Int?, head: String): Outcome {
         if (before == move.target) {
             Log.i(TAG, "$head -> already, nothing written")
             return Outcome(Result.OK, "already", false, before)

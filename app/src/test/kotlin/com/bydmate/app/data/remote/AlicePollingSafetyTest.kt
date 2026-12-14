@@ -40,6 +40,7 @@ class AlicePollingSafetyTest {
     private lateinit var dispatcher: ActionDispatcher
     private lateinit var manager: AlicePollingManager
     private var freshSpeed: Int? = null
+    private var freshGear: Int? = 1
 
     @Before
     fun setUp() {
@@ -55,6 +56,7 @@ class AlicePollingSafetyTest {
             context = ApplicationProvider.getApplicationContext<Context>(),
         ).apply {
             readSpeedNow = { freshSpeed }
+            readGearNow = { freshGear }
         }
         manager = AlicePollingManager(settings, mockk<SharedAdaptiveLoop>(relaxed = true), vehicleApi, dispatcher)
     }
@@ -127,6 +129,19 @@ class AlicePollingSafetyTest {
         assertEquals(setOf("d"), takeAckIds())
 
         freshSpeed = 0
+        freshGear = 4
+        enqueueCommands("e1" to "前备箱打开")
+        manager.poll()
+        coVerify(exactly = 0) { vehicleApi.dispatch("前备箱打开") }
+        assertEquals(setOf("e1"), takeAckIds())
+
+        freshGear = null
+        enqueueCommands("e2" to "前备箱打开")
+        manager.poll()
+        coVerify(exactly = 0) { vehicleApi.dispatch("前备箱打开") }
+        assertEquals(setOf("e2"), takeAckIds())
+
+        freshGear = 1
         enqueueCommands("e" to "前备箱打开")
         manager.poll()
         coVerify(exactly = 1) { vehicleApi.dispatch("前备箱打开") }

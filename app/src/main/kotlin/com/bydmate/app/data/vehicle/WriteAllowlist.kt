@@ -1,6 +1,7 @@
 package com.bydmate.app.data.vehicle
 
 import android.util.Log
+import com.bydmate.app.data.nativestack.FidCatalog
 import org.json.JSONObject
 
 /**
@@ -174,6 +175,28 @@ class WriteAllowlist(private val map: Map<String, WriteEntry>) {
         const val WIPER_SERVICE_STATE_FID = 1196425244
         /** SET_HAS_FRONT_WINDSCREEN_WIPER_OVERHAUL (tx=5): 2 = fitted. */
         const val WIPER_SERVICE_HAS_FID = -951058404
+
+        /** Bodywork device (dev=1001) catalog-confirmed alternate door lock/unlock fid (#531). */
+        const val BODYWORK_DEV = 1001
+        const val DOORS_LOCK_ALT_FID = 383
+        const val DOORS_LOCK_SYMBOL = "Bodywork.BODYWORK_FOUR_DOOR_SET"
+        private val DOORS_LOCK_ACTIONS = setOf("doors_unlock", "doors_lock")
+
+        /**
+         * Catalog-confirmed alternate write fid resolution (#531).
+         * Only explicitly allowlisted per-symbol alternates are permitted — never arbitrary catalog fids.
+         * Currently: `doors_unlock` / `doors_lock` (dev=1001) uses fid 383 ONLY when the loaded
+         * firmware catalog confirms `Bodywork.BODYWORK_FOUR_DOOR_SET == 383` (Tang DM DiLink 3.0).
+         */
+        fun resolveEntry(entry: WriteEntry, catalog: FidCatalog?): WriteEntry {
+            if (entry.dev == BODYWORK_DEV &&
+                entry.actionName in DOORS_LOCK_ACTIONS &&
+                catalog?.fidOf(DOORS_LOCK_SYMBOL) == DOORS_LOCK_ALT_FID
+            ) {
+                return entry.copy(writeFid = DOORS_LOCK_ALT_FID)
+            }
+            return entry
+        }
 
         /**
          * Carve-outs that open only some values of their fid: an entry on such a fid must be a

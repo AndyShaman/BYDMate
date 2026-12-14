@@ -207,12 +207,13 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
         val actionName = routed.actionName
         val value = routed.value
 
-        val entry = allowlist.find(actionName) ?: run {
+        val baseEntry = allowlist.find(actionName) ?: run {
             Log.w(TAG, "doWrite: action=$actionName not in allowlist")
             logWrite(actionName, -1, -1, value, null, false, "allowlist_miss", validated = false)
             val err = VehicleWriteError.AllowlistMiss(actionName)
             return Result.failure(err)
         }
+        val entry = WriteAllowlist.resolveEntry(baseEntry, rearCatalog())
 
         if (value < entry.valueMin || value > entry.valueMax) {
             Log.w(TAG, "doWrite: action=$actionName value=$value out of range [${entry.valueMin}..${entry.valueMax}]")
@@ -242,6 +243,7 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
         // the refusal code is the second sign for the CTRL fallback (#417). Every other write
         // goes out through helper.write exactly as before.
         val percentSymbolAbsent = reset != null && percentSymbolAbsent(entry)
+        val beforeSend = trunkOpenBeforeSend(actionName)
         var percentStatus: Int? = null
         try {
             wrote = try {
@@ -251,13 +253,23 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
                     withTimeoutOrNull(WINDOW_BEFORE_READ_BUDGET_MS) { windowCheck.before.await() }
                 }
                 sent = true
-                if (percentSymbolAbsent) {
-                    // Same transact and acceptance rule as helper.write, status kept.
-                    percentStatus = helper.writeStatus(entry.dev, entry.writeFid, value)
-                    percentStatus?.let(HelperClientImpl::writeAccepted) ?: false
-                } else {
-                    helper.write(entry.dev, entry.writeFid, value)
+                when {
+                    percentSymbolAbsent -> {
+                        // Same transact and acceptance rule as helper.write, status kept.
+                        percentStatus = helper.writeStatus(entry.dev, entry.writeFid, value)
+                        percentStatus?.let(HelperClientImpl::writeAccepted) ?: false
+                    }
+                    beforeSend != null -> {
+                        helper.writeStatus(entry.dev, entry.writeFid, value, beforeSend)
+                            ?.let(HelperClientImpl::writeAccepted) ?: false
+                    }
+                    else -> helper.write(entry.dev, entry.writeFid, value)
                 }
+            } catch (e: WriteGuardRefused) {
+                Log.w(TAG, "doWrite: action=$actionName refused by beforeSend guard: ${e.message}")
+                windowCheck?.before?.cancel()
+                logWrite(actionName, entry.dev, entry.writeFid, value, null, false, "pre_send_refused", entry.validated)
+                return Result.failure(VehicleWriteError.StateBlocked(actionName, "park_required"))
             } catch (e: Exception) {
                 if (sent && reset != null) releasePercentTarget(reset, value)
                 // Rethrow cancellation so callers outside the NonCancellable write unit
@@ -357,6 +369,25 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
         logSuccess(actionName, entry, value, readback)
         if (entry.readbackFid == null && windowCheck == null) verifyLate(actionName, entry, value)
         return Result.success(Unit)
+    }
+
+    /**
+     * Last-instant Park (gear == 1) + standstill (speed == 0) guard run inside HelperClient's
+     * transport mutex immediately before TX_WRITE for powered trunk opens. Fail-closed on any
+     * unreadable/sentinel value, movement, or non-Park gear.
+     */
+    private fun trunkOpenBeforeSend(actionName: String): (suspend (LockedReader) -> Boolean)? {
+        if (actionName !in TRUNK_OPEN_ACTIONS) return null
+        return { locked ->
+            // Speed first, gear last: a shift out of P during the speed read must not go out on
+            // the old P, and P read last stands for the car not moving at the send.
+            val kmh = lockedGuardSpeedKmh(locked)
+            val gearAddr = FidAddresses.of("gear")
+            val gear = readGuarded({ Log.w(TAG, "doWrite: locked gear read failed: ${it.message}") }) {
+                locked.readInt(gearAddr.device, gearAddr.fid)?.let(SentinelDecoder::decodeInt)
+            }
+            kmh == 0 && gear == GEAR_PARK
+        }
     }
 
     /**
@@ -1167,6 +1198,8 @@ class VehicleApiImpl @Inject @Suppress("LongParameterList") constructor( // Hilt
         private val HUD_ACTIONS = setOf("hud_on", "hud_off")
         private val SPOILER_ACTIONS = setOf("spoiler_up", "spoiler_down", "spoiler_auto_on")
         private val WIPER_SERVICE_ACTIONS = setOf("wiper_service_up", "wiper_service_park")
+        private val TRUNK_OPEN_ACTIONS = setOf("front_trunk_open", "trunk_open", "open_trunk")
+        private const val GEAR_PARK = 1
 
         // ── Hazard result (#412) ───────────────────────────────────────────────
         private val HAZARD_ACTIONS = setOf("hazard_on", "hazard_off")

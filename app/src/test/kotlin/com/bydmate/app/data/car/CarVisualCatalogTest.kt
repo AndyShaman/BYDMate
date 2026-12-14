@@ -1,6 +1,7 @@
 package com.bydmate.app.data.car
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -60,14 +61,21 @@ class CarVisualCatalogTest {
         val codes = loadModelsTsvAutoTypes()
         assertEquals(65, codes.size)
 
+        val unmodeledAutoTypes = setOf(213, 152)
         val mapped = CarVisualCatalog.allMappedAutoTypes()
         for (code in codes) {
-            assertTrue("AutoType $code missing from allMappedAutoTypes()", code in mapped)
-            val preset = CarVisualCatalog.presetForAutoType(code)
-            assertNotEquals("AutoType $code mapped to GENERIC_SUV", CarPresetId.GENERIC_SUV, preset)
-            val label = CarVisualCatalog.modelLabelForAutoType(code)
-            assertNotNull("AutoType $code has null modelLabelForAutoType", label)
-            assertTrue("AutoType $code has blank modelLabelForAutoType", requireNotNull(label).isNotBlank())
+            if (code in unmodeledAutoTypes) {
+                assertFalse("Unmodeled AutoType $code should not be in allMappedAutoTypes()", code in mapped)
+                assertEquals("Unmodeled AutoType $code", CarPresetId.GENERIC_SUV, CarVisualCatalog.presetForAutoType(code))
+                assertNull("Unmodeled AutoType $code label", CarVisualCatalog.modelLabelForAutoType(code))
+            } else {
+                assertTrue("AutoType $code missing from allMappedAutoTypes()", code in mapped)
+                val preset = CarVisualCatalog.presetForAutoType(code)
+                assertNotEquals("AutoType $code mapped to GENERIC_SUV", CarPresetId.GENERIC_SUV, preset)
+                val label = CarVisualCatalog.modelLabelForAutoType(code)
+                assertNotNull("AutoType $code has null modelLabelForAutoType", label)
+                assertTrue("AutoType $code has blank modelLabelForAutoType", requireNotNull(label).isNotBlank())
+            }
         }
     }
 
@@ -78,13 +86,16 @@ class CarVisualCatalogTest {
             CarPresetId.LEOPARD_5 to listOf(153, 376),
             CarPresetId.LEOPARD_8 to listOf(155, 447),
             CarPresetId.SONG_L to listOf(265),
-            CarPresetId.TANG to listOf(156, 223, 125),
+            CarPresetId.SONG_PLUS to listOf(162, 173, 243, 330),
+            CarPresetId.YUAN_PLUS to listOf(91),
+            CarPresetId.YUAN_UP to listOf(345, 418),
+            CarPresetId.TANG to listOf(52, 156, 223, 125),
             CarPresetId.HAN to listOf(121, 264),
             CarPresetId.DOLPHIN to listOf(127, 218),
             CarPresetId.SEAL to listOf(138, 216),
             CarPresetId.SEALION_07 to listOf(182, 286),
             CarPresetId.DENZA_D9 to listOf(56, 408, 180),
-            CarPresetId.DENZA_Z9GT to listOf(170, 152, 229),
+            CarPresetId.DENZA_Z9GT to listOf(170, 229),
         )
 
         for ((preset, codes) in expected) {

@@ -740,16 +740,21 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             putIf("mileage_ev_km", d.mileageEvKm)
         }
         // Every figure below is SOC x capacity, so a DM-i gets none of them.
-        if (!hybrid) runCatchingCancellable { rangeCalculator.estimateDetailed(d.soc, d.totalElecConsumption, d.avgBatTemp) }
+        if (!hybrid) runCatchingCancellable {
+            rangeCalculator.estimateDetailed(d.soc, d.totalElecConsumption, d.avgBatTemp, d.exteriorTemp)
+        }
             .getOrNull()?.let { est ->
+                val nominalCap = runCatchingCancellable { settingsRepository.getBatteryCapacity() }
+                    .getOrNull()?.takeIf { it > 0.0 } ?: est.capacityKwh
                 o.put("range_km", est.rangeKm.roundToInt())
-                o.put("battery_capacity_kwh", est.capacityKwh)
+                o.put("battery_capacity_kwh", nominalCap)
                 o.put("battery_remaining_kwh", (est.remainingKwh * 10).roundToInt() / 10.0)
                 o.put("avg_consumption_kwh_100km", (est.avgKwhPer100 * 10).roundToInt() / 10.0)
                 val s = soh
-                if (s != null && s in com.bydmate.app.data.charging.AutoserviceChargingDetector.SOH_SANITY_MIN..100.0) {
-                    o.put("battery_effective_capacity_kwh",
-                        ((est.capacityKwh * s / 100.0) * 10).roundToInt() / 10.0)
+                if ((s != null && s in com.bydmate.app.data.charging.AutoserviceChargingDetector.SOH_SANITY_MIN..100.0) ||
+                    est.capacityKwh < nominalCap - 0.05
+                ) {
+                    o.put("battery_effective_capacity_kwh", (est.capacityKwh * 10).roundToInt() / 10.0)
                 }
             }
         appendVehicleStateV5Extras(o, d, hybrid, settingsRepository)
@@ -933,7 +938,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             put("trips", s.tripCount)
             put("distance_km", round1(s.totalKm))
             put("energy_kwh", round1(s.totalKwh))
-            if (s.totalKm > 0.5) put("avg_kwh_per_100km", round1(s.totalKwh / s.totalKm * 100))
+            if (s.kwhKm > 0.5) put("avg_kwh_per_100km", round1(s.knownDistKwh / s.kwhKm * 100))
             put("cost", round1(s.totalCost))
             if (s.totalFuelLiters > 0.0) {
                 put("fuel_liters", round1(s.totalFuelLiters))
@@ -1601,7 +1606,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             return appendRangeVerdict(json, total, distanceKm, hybrid = true)
         }
         val range = runCatchingCancellable {
-            rangeCalculator.estimate(d.soc, d.totalElecConsumption, d.avgBatTemp)
+            rangeCalculator.estimate(d.soc, d.totalElecConsumption, d.avgBatTemp, d.exteriorTemp)
         }.getOrNull()?.roundToInt() ?: return null
         return appendRangeVerdict(JSONObject().put("distance_km", distanceKm), range, distanceKm, hybrid = false)
     }
@@ -1656,7 +1661,9 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         val d = gate.vehicleSnapshot()
         val rangeKm = d?.let {
             if (isHybrid()) hybridDashboardRange(it)?.totalKm?.toDouble()
-            else runCatchingCancellable { rangeCalculator.estimate(it.soc, it.totalElecConsumption, it.avgBatTemp) }.getOrNull()
+            else runCatchingCancellable {
+                rangeCalculator.estimate(it.soc, it.totalElecConsumption, it.avgBatTemp, it.exteriorTemp)
+            }.getOrNull()
         }
         val session = sessionProvider()
         val destination = routeDestination
@@ -1963,7 +1970,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             return json.toString()
         }
         val range = runCatchingCancellable {
-            rangeCalculator.estimate(d.soc, d.totalElecConsumption, d.avgBatTemp)
+            rangeCalculator.estimate(d.soc, d.totalElecConsumption, d.avgBatTemp, d.exteriorTemp)
         }.getOrNull()?.roundToInt()
             ?: return """{"error":"не хватает данных для оценки запаса хода (нужен пробег с учётом расхода)"}"""
         return JSONObject()
@@ -2062,7 +2069,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             return null
         }
         val est = runCatchingCancellable {
-            rangeCalculator.estimateDetailed(d.soc, d.totalElecConsumption, d.avgBatTemp)
+            rangeCalculator.estimateDetailed(d.soc, d.totalElecConsumption, d.avgBatTemp, d.exteriorTemp)
         }.getOrNull()
         est?.let { json.put("range_km", it.rangeKm.roundToInt()) }
         return est

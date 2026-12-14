@@ -139,4 +139,50 @@ class LiveTripBufferTest {
         assertEquals(5.0, b.sessionKm(), 0.001)
         assertEquals(20.0, b.avgOverLastKm(10.0)!!, 0.01)
     }
+
+    @Test fun `sessionKm reflects full 50 km city drive at 30 kmh instead of truncating at MAX_SAMPLES`() = runBlocking {
+        val b = LiveTripBuffer()
+        b.onSample(100.0, 500.0, 1L)
+        val kmPerTick = 50.0 / 6000.0
+        val kwhPerTick = kmPerTick * 0.20 // 20 kWh/100km
+        for (i in 1..6000) {
+            b.onSample(100.0 + i * kmPerTick, 500.0 + i * kwhPerTick, 1L)
+        }
+        assertEquals(50.0, b.sessionKm(), 0.05)
+        assertTrue(b.sampleCount() <= LiveTripBuffer.MAX_SAMPLES)
+        assertEquals(20.0, b.avgOverLastKm(10.0)!!, 0.5)
+    }
+
+    @Test fun `sliding 10 km window keeps full coverage during slow traffic and long red-light stop`() = runBlocking {
+        val b = LiveTripBuffer()
+        b.onSample(mileage = 100.0, totalElec = 500.0, sessionId = 1L)
+
+        // Slow traffic: 10 km in 2400 ticks (~15 km/h), consuming 2.0 kWh (20 kWh/100km).
+        val slowKmPerTick = 10.0 / 2400.0
+        val slowKwhPerTick = 2.0 / 2400.0
+        for (i in 1..2400) {
+            b.onSample(100.0 + i * slowKmPerTick, 500.0 + i * slowKwhPerTick, 1L)
+        }
+
+        // Long red-light stop: 1200 ticks stationary at 110.0 km, consuming 0.5 kWh.
+        val stopKwhPerTick = 0.5 / 1200.0
+        for (i in 1..1200) {
+            b.onSample(110.0, 502.0 + i * stopKwhPerTick, 1L)
+        }
+
+        // Right after the red light, the 10 km window still covers the 10 km drive + stop = 25 kWh/100km.
+        assertEquals(10.0, b.sessionKm(), 0.05)
+        assertEquals(25.0, b.avgOverLastKm(10.0)!!, 0.5)
+
+        // Final 5 km at 30 kWh/100km (1.5 kWh over 600 ticks).
+        val fastKmPerTick = 5.0 / 600.0
+        val fastKwhPerTick = 1.5 / 600.0
+        for (i in 1..600) {
+            b.onSample(110.0 + i * fastKmPerTick, 502.5 + i * fastKwhPerTick, 1L)
+        }
+
+        // Last 10 km (105..115): 5 km @ 20 (1.0 kWh) + 0.5 kWh stop + 5 km @ 30 (1.5 kWh) = 3.0 kWh -> 30.0 kWh/100km.
+        assertEquals(15.0, b.sessionKm(), 0.05)
+        assertEquals(30.0, b.avgOverLastKm(10.0)!!, 1.0)
+    }
 }

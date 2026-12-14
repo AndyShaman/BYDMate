@@ -231,6 +231,13 @@ private fun DashboardCarTextPickerCard(
                 )
             }
 
+            Text(
+                text = stringResource(R.string.settings_car_custom_photo_hint),
+                color = colors.textSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+            )
+
             if (bgState.customPhotoPath != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

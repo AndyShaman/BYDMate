@@ -314,19 +314,12 @@ class AdbRestoreManager @Inject constructor(
                 val granted = system.selfGrantWriteSecureSettings()
                 Log.i(TAG, "self-grant WRITE_SECURE_SETTINGS over classic port: $granted")
             }
-            // The grant suspended: a toggle flipped meanwhile must not be overwritten by NotNeeded.
+            // The grant suspended: a toggle flipped meanwhile must not start the helper or publish NotNeeded.
             if (abandoned(gen)) return
-            // Our own restore is what keeps the port alive: the later check must not hide it.
-            if (_state.value is AdbRestoreState.Restored) {
-                Log.i(TAG, "classic port alive, keeping ${_state.value}")
-            } else {
-                transition(AdbRestoreState.NotNeeded, "classic port alive")
-            }
             // The classic port may have come alive outside restoreOverTls (e.g. manual dialog
-            // approval or another app); bring the helper up now instead of waiting for the
-            // periodic watchdog (#491).
-            ensureHelperRunning("on classic port")
-            ensureAccessibilityForDialog(gen)
+            // approval or another app); bring the helper up BEFORE publishing NotNeeded so
+            // observers never evaluate the verdict while the daemon is still starting (#491).
+            markClassicAlive(gen)
             return
         }
         if (abandoned(gen)) return
@@ -460,10 +453,37 @@ class AdbRestoreManager @Inject constructor(
         return TcpipOutcome.FAILED
     }
 
-    /** Publishes the success state and brings the helper daemon up behind it. */
+    /** Brings the helper daemon up first, then publishes NotNeeded (keeping Restored if already set). */
+    private suspend fun markClassicAlive(gen: Int) {
+        try {
+            ensureHelperRunning("on classic port")
+        } finally {
+            // Port 5555 is alive: record NotNeeded (keeping Restored if already set) even if
+            // the caller's scope was cancelled mid-bootstrap, unless the toggle went off.
+            when {
+                abandoned(gen) -> Unit
+                // Our own restore is what keeps the port alive: the later check must not hide it.
+                _state.value is AdbRestoreState.Restored ->
+                    Log.i(TAG, "classic port alive, keeping ${_state.value}")
+                else -> transition(AdbRestoreState.NotNeeded, "classic port alive")
+            }
+        }
+        if (abandoned(gen)) return
+        ensureAccessibilityForDialog(gen)
+    }
+
+    /** Brings the helper daemon up first, then publishes the success state. */
     private suspend fun markRestored(gen: Int, reason: String) {
-        transition(AdbRestoreState.Restored(system.nowMs()), reason)
-        ensureHelperRunning("after restore")
+        try {
+            ensureHelperRunning("after restore")
+        } finally {
+            // Port 5555 is already back: record Restored even if the caller's scope was
+            // cancelled mid-bootstrap (e.g. TrackingService stop), unless the toggle went off.
+            if (!abandoned(gen)) {
+                transition(AdbRestoreState.Restored(system.nowMs()), reason)
+            }
+        }
+        if (abandoned(gen)) return
         ensureAccessibilityForDialog(gen)
     }
 

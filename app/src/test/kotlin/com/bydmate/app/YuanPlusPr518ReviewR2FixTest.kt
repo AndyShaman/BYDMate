@@ -4,12 +4,16 @@ import android.content.Context
 import android.os.Build
 import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.data.autoservice.AutoserviceClient
+import com.bydmate.app.data.nativestack.Decoder
+import com.bydmate.app.data.nativestack.FidAddress
 import com.bydmate.app.data.nativestack.FidAddresses
 import com.bydmate.app.data.nativestack.FidCatalog
 import com.bydmate.app.data.nativestack.FidCatalogCache
 import com.bydmate.app.data.nativestack.FidCatalogManager
+import com.bydmate.app.data.nativestack.FidEntry
 import com.bydmate.app.data.nativestack.FidMap
 import com.bydmate.app.data.nativestack.FidProbe
+import com.bydmate.app.data.nativestack.FidResolution
 import com.bydmate.app.data.nativestack.FidResolver
 import com.bydmate.app.data.vehicle.BatchReadItem
 import com.bydmate.app.data.vehicle.DumpFidsResult
@@ -97,10 +101,62 @@ class YuanPlusPr518ReviewR2FixTest {
         assertEquals(-1728052952, outcome.table.fid("tirePressFR"))
     }
 
-    // ─── R2-Y5: retry cold-boot silent Instrument despite Tyre fallback answer ─
+    @Test
+    fun `fallback-round post-probe collision rejects Instrument fallback when sibling reverts onto its address`() = runTest {
+        val instrumentLf = FidAddress(1007, 1246781456)
+        val entries = listOf(
+            FidMap.byField.getValue("tirePressFL"),
+            FidEntry(
+                field = "otherSensor",
+                device = instrumentLf.device,
+                fid = instrumentLf.fid,
+                transact = 5,
+                decoder = Decoder.INT_RAW,
+                symbol = "Other.PRIMARY_SYMBOL",
+                preferredSymbol = "Other.FALLBACK_SYMBOL",
+            ),
+        )
+        val catalog = FidCatalog(
+            symbols = mapOf(
+                "Instrument.INSTRUMENT_2IN1_LF_TYRE_PRESSURE" to instrumentLf.fid,
+                "Other.FALLBACK_SYMBOL" to 888888,
+            ),
+            devices = mapOf("TYRE" to 1016, "INSTRUMENT" to 1007, "OTHER" to 1007),
+        )
+        var probeCalls = 0
+        val probe = FidProbe { requests ->
+            probeCalls++
+            if (probeCalls == 1) {
+                List(requests.size) { null }
+            } else {
+                requests.map { req ->
+                    when {
+                        req.device == 1007 && req.fid == instrumentLf.fid -> 245
+                        else -> null
+                    }
+                }
+            }
+        }
+
+        val outcome = FidResolver.resolve(entries, catalog, probe, "test")
+
+        assertEquals(2, probeCalls)
+        assertNotEquals(
+            "tirePressFL fallback must not share instrumentLf address with reverted otherSensor",
+            outcome.table.address("tirePressFL"),
+            outcome.table.address("otherSensor"),
+        )
+        assertEquals(FidMap.byField.getValue("tirePressFL").fid, outcome.table.fid("tirePressFL"))
+        assertEquals(instrumentLf, outcome.table.address("otherSensor"))
+        val note = outcome.table.notes.first { it.field == "tirePressFL" }
+        assertEquals(FidResolution.REJECTED, note.outcome)
+        assertEquals("collision", note.reason)
+    }
+
+    // ─── R2-Y5: retry cold-boot silent primary Tyre despite Instrument fallback answer ─
 
     @Test
-    fun `R2-Y5 ensureResolved retries cold-boot silent Instrument even when moved Tyre fallback answers`() = runTest {
+    fun `R2-Y5 ensureResolved retries cold-boot silent primary Tyre even when Instrument fallback answers`() = runTest {
         val dump = """
             BYDAutoConstants.BYDAUTO_DEVICE_TYRE=1016
             BYDAutoConstants.BYDAUTO_DEVICE_INSTRUMENT=1007
@@ -125,8 +181,9 @@ class YuanPlusPr518ReviewR2FixTest {
 
         FidCatalogManager(ctx, helper, silentAutoservice()).ensureResolved()
 
-        assertEquals(1007, FidAddresses.device("tirePressFL"))
-        assertEquals(1246781456, FidAddresses.fid("tirePressFL"))
+        assertEquals(3, helper.batchCalls)
+        assertEquals(1016, FidAddresses.device("tirePressFL"))
+        assertEquals(111111, FidAddresses.fid("tirePressFL"))
     }
 
     // ─── R2-Y8: keep same-firmware older-schema cache until re-dump succeeds ───

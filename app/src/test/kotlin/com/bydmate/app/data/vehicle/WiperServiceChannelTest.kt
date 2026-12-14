@@ -13,6 +13,7 @@ import org.junit.Test
  */
 class WiperServiceChannelTest {
     private val writes = mutableListOf<Pair<String, Int>>()
+    private val readFids = mutableListOf<Int>()
     private var writeOutcome = WriteOutcome.REAL
     private var has: Int? = 2
     private var throwOnHas = false
@@ -38,10 +39,12 @@ class WiperServiceChannelTest {
     private fun channel(vararg state: Int?): WiperServiceChannel {
         states.clear()
         states.addAll(state.toList())
+        readFids.clear()
         return WiperServiceChannel(
             writer,
             WiperReader { dev, fid ->
                 assertEquals(WriteAllowlist.WIPER_DEV, dev)
+                readFids += fid
                 when (fid) {
                     WriteAllowlist.WIPER_SERVICE_HAS_FID -> if (throwOnHas) error("boom") else has
                     WriteAllowlist.WIPER_SERVICE_STATE_FID -> states.removeFirstOrNull()
@@ -57,7 +60,7 @@ class WiperServiceChannelTest {
         for (value in listOf(0, 1, 3, 65535)) {
             has = value
             assertEquals("has=$value", WiperServiceChannel.Result.NOT_EQUIPPED, channel(2).raise().result)
-            assertEquals("has=$value", WiperServiceChannel.Result.NOT_EQUIPPED, channel(1).park().result)
+            assertEquals("has=$value", WiperServiceChannel.Result.NOT_EQUIPPED, channel(0).park().result)
         }
         assertTrue(writes.isEmpty())
     }
@@ -167,6 +170,44 @@ class WiperServiceChannelTest {
         assertEquals(listOf("wiper_service_up" to 1), writes)
         assertEquals(WiperServiceChannel.Result.OK, out.result)
         assertTrue(out.written)
+    }
+
+    @Test fun `issue 527 - park succeeds when state is raised even if HAS_FID is not 2`() = runTest {
+        val fixtureLines = checkNotNull(
+            javaClass.classLoader?.getResourceAsStream("native-stack-fixtures/wiper-park-527-songplus.txt")
+        ) { "missing wiper-park-527-songplus.txt" }
+            .bufferedReader()
+            .readLines()
+            .filter { it.isNotBlank() && !it.startsWith("#") }
+        val upOkLine = fixtureLines.first { it.startsWith("wiper_service_up ") && it.contains("verdict=OK") }
+        val parkFailLine = fixtureLines.first { it.startsWith("wiper_service_park ") && it.contains("verdict=no wiper service") }
+        val raisedState = Regex("""rb=(\d+)""").find(upOkLine)!!.groupValues[1].toInt()
+        val parkTarget = Regex("""req=(\d+)""").find(parkFailLine)!!.groupValues[1].toInt()
+        val fixtureFid = Regex("""fid=(\d+)""").find(upOkLine)!!.groupValues[1].toInt()
+        assertEquals(WriteAllowlist.WIPER_SERVICE_SET_FID, fixtureFid)
+
+        for (value in listOf(0, 1, 3, 65535, null)) {
+            writes.clear()
+            has = value
+            val out = channel(raisedState, parkTarget).park()
+            assertEquals("has=$value writes", listOf("wiper_service_park" to parkTarget), writes)
+            assertEquals("has=$value result", WiperServiceChannel.Result.OK, out.result)
+            assertTrue("has=$value written", out.written)
+            assertEquals("has=$value state", parkTarget, out.state)
+            assertEquals(WriteAllowlist.WIPER_SERVICE_STATE_FID, readFids.first())
+            assertFalse(
+                "has=$value must bypass WIPER_SERVICE_HAS_FID when state is already raised",
+                WriteAllowlist.WIPER_SERVICE_HAS_FID in readFids,
+            )
+        }
+    }
+
+    @Test fun `issue 527 - park still returns NOT_EQUIPPED when HAS_FID != 2 and state is not raised`() = runTest {
+        has = 65535
+        for (state in listOf(0, 2, 65535, null)) {
+            assertEquals("state=$state", WiperServiceChannel.Result.NOT_EQUIPPED, channel(state).park().result)
+        }
+        assertTrue(writes.isEmpty())
     }
 
     private companion object {

@@ -298,6 +298,18 @@ rule spoiler_down: lower|close|retract
 <set> spoiler to auto [mode] => 尾翼自动模式
 solo spoiler auto [mode] => 尾翼自动模式
 
+# ---- Wiper service position ----------------------------------------------------------------
+# Raise into service position (parked on P at 0 km/h) and park back (#527).
+
+rule wipers: wipers|wiper|windshield wipers
+rule wiper_service_to: into service position|in service position|into service mode|in service mode|to service position|to service mode
+rule wiper_service_mode: wiper service [mode|position]|wipers service [mode|position]
+(raise|lift) <wipers> [<wiper_service_to>] => 雨刮维修模式
+put <wipers> <wiper_service_to> => 雨刮维修模式
+<on> <wiper_service_mode> => 雨刮维修模式
+(lower|park|return) <wipers> [back|to rest|from service position|from service mode] => 退出雨刮维修模式
+<off> <wiper_service_mode> => 退出雨刮维修模式
+
 # ---- Lights --------------------------------------------------------------------------------
 
 rule ambient: ambient lighting|ambient light|ambient lights

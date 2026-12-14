@@ -8,6 +8,25 @@ Full releases with APK builds: <https://github.com/AndyShaman/BYDMate/releases>.
 
 ## [Unreleased]
 
+## [5.0.1] - 2026-12-13
+
+### Added
+- Tyre pressure sensor ID writing unlocked for six more verified BYD models: Yuan Plus 2025, Song Plus EV 2025, Sea Lion 05 EV 2025, SeaLion 06 EV, Denza N7, and Yuan Up 2025 (#461, #481, #514, #517, #524, #538).
+- Smarter range estimate with no extra settings: the app auto-calibrates effective usable battery capacity from recent metered trips (accounting for battery SoH and winter LFP drop) and calculates baseline consumption over the last 150-200 km including idling and ambient temperature (#535).
+- Offline voice commands for wiper service position in Russian, English, and Spanish ("raise wipers into service position", "park wipers", and variants) (#527).
+- Added a short recommended aspect-ratio hint (1:1 or 4:5) next to the custom car photo picker in Settings.
+
+### Fixed
+- Tyre pressures: cars with PSI and bar clusters no longer show inflated readings because the primary tyre module is queried first; on DiLink 150, when a wheel reading becomes corrupted, the app surgically switches that wheel to the cluster reading (#539, #513).
+- Helper status after ADB recovery: the "Helper failed to start" banner no longer sticks after the daemon comes back up, and cancelling a check no longer leaves a stale debugging prompt state (#544).
+- Wiper service park: returning already raised wipers to rest now works on DiLink 3.0 firmwares where the support flag drops while the wipers are raised (#527).
+- Door locks on Tang DM (DiLink 3.0): lock and unlock now use the address confirmed by the car's own firmware catalog (#531).
+- Front trunk safety: opening now requires Park (P) at zero speed, with a final check right before sending the command to the car (the same last-instant check now protects rear trunk opening as well).
+- Consumption, trip, and charge accounting: rolling consumption no longer clips in slow city traffic; trips with missing distance or energy no longer skew averages; resetting TRIP 1 or TRIP 2 mid-session across ACC pauses preserves post-reset distance, energy, and time; editing a saved charge's tariff or meter no longer overwrites car-measured kWh with a percent estimate (#535).
+- Voice assistant: battery state and route range estimates no longer apply SoH twice and now account for outside temperature so voice answers match the screen.
+- Home screen silhouette auto-detection: added confirmed codes for Song Plus, Yuan Plus, Yuan Up, and Tang DM, and removed mismatched silhouettes for Sea Lion 05 EV and Denza N7.
+- Fixed an untranslated section label in the Belarusian localization.
+
 ## [5.0.0] - 2026-12-11
 
 ### Added
@@ -342,7 +361,8 @@ Full releases with APK builds: <https://github.com/AndyShaman/BYDMate/releases>.
 - Maneuver arrow on HUD and cluster: clears properly after passing a turn and no longer disappears while stopped when the navigator is quiet (#294, #301).
 - Floating widget on cars where the cluster and projection displays run as separate apps (Leopard 8, DiLink 5.1): their background windows are no longer treated as foreground app switches on the center screen (#303).
 
-[Unreleased]: https://github.com/AndyShaman/BYDMate/compare/v5.0.0...HEAD
+[Unreleased]: https://github.com/AndyShaman/BYDMate/compare/v5.0.1...HEAD
+[5.0.1]: https://github.com/AndyShaman/BYDMate/compare/v5.0.0...v5.0.1
 [5.0.0]: https://github.com/AndyShaman/BYDMate/compare/v4.7.1...v5.0.0
 [4.7.1]: https://github.com/AndyShaman/BYDMate/compare/v4.7.0...v4.7.1
 [4.7.0]: https://github.com/AndyShaman/BYDMate/compare/v4.6.0...v4.7.0

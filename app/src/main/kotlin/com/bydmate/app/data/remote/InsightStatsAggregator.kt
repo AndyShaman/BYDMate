@@ -26,6 +26,14 @@ object InsightStatsAggregator {
     fun consumptionTrips(trips: List<TripEntity>, hybrid: Boolean): List<TripEntity> =
         if (hybrid) trips.filter { it.fuelLiters == 0.0 } else trips
 
+    /** Average kWh/100km over trips with known energy and distance (confirmed zero-km idle included). */
+    fun avgConsumptionKwhPer100(trips: List<TripEntity>): Double {
+        val km = trips.filter { it.kwhConsumed != null }.sumOf { it.distanceKm ?: 0.0 }
+        if (km <= 0.0) return 0.0
+        val kwh = trips.filter { it.distanceKm != null }.sumOf { it.kwhConsumed ?: 0.0 }
+        return kwh / km * 100.0
+    }
+
     /** Idle sessions that started between 22:00 and 05:59 local time. */
     fun nightDrainKwh(drains: List<IdleDrainEntity>): Double {
         val cal = Calendar.getInstance()

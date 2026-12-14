@@ -212,6 +212,26 @@ class TpmsWireTest {
         assertFalse(TpmsWire.l3Shape(yuanPlus, slotsWinter))
     }
 
+    @Test fun `writableIdentity and l3Shape accept the 6 verified 67 02 fleet blocks and reject last-byte mutations`() {
+        val verified = listOf(
+            "#538 Yuan Plus 2025 (autotype=91)" to "62F194484900139FF00046E0",
+            "#524 Song Plus EV 2025 (autotype=330)" to "62F1944B31001482F00046EA",
+            "#517 Sea Lion 05 EV 2025 (autotype=213)" to "62F1944B31011393019A0423",
+            "#514 SeaLion 06 EV (autotype=201)" to "62F194484900124DF00045E0",
+            "#481 Denza N7 (autotype=152)" to "62F1944B31001196F0000105",
+            "#461 Yuan Up 2025 (autotype=345)" to "62F1944B310011E7F0001104",
+        )
+        for ((label, rawHex) in verified) {
+            val id = hex(rawHex)
+            assertTrue("$label writableIdentity", TpmsWire.writableIdentity(id))
+            assertTrue("$label l3Shape", TpmsWire.l3Shape(id, slotsWinter))
+
+            val mutated = id.copyOf().also { it[it.lastIndex] = (it[it.lastIndex].toInt() xor 0x01).toByte() }
+            assertFalse("$label mutated writableIdentity", TpmsWire.writableIdentity(mutated))
+            assertFalse("$label mutated l3Shape", TpmsWire.l3Shape(mutated, slotsWinter))
+        }
+    }
+
     @Test fun `probe guard passes session, seed and key requests but never a 2E`() {
         val g = TpmsGuard(TpmsJobKind.PROBE, emptyList(), false)
         assertTrue(g.allowed(TpmsWire.ADDR, TpmsWire.readRequest(DtcWire.DID_IDENTITY)))

@@ -337,6 +337,22 @@ rule spoiler_auto: авторежим|авто режим|автоматичес
 (поставь|переведи) спойлер в (авто|<spoiler_auto>) => 尾翼自动模式
 solo спойлер в (авто|<spoiler_auto>) => 尾翼自动模式
 
+# ---- Wiper service position ----------------------------------------------------------------
+# Raise into service position (parked on P at 0 km/h) and park back (#527).
+
+rule wipers: дворники|дворник|щетки|стеклоочистители
+rule wipers_gen: дворников|щеток|стеклоочистителей
+rule wiper_up: подними|поднять|поднимите
+rule wiper_down: опусти|опустить|опустите|убери|убрать|положи|положить
+rule wiper_service_in: в сервисное положение|в сервисный режим
+rule wiper_service_mode: сервисный режим|сервисное положение
+<wiper_up> <wipers> [<wiper_service_in>] => 雨刮维修模式
+(поставь|переведи) <wipers> <wiper_service_in> => 雨刮维修模式
+<on> <wiper_service_mode> <wipers_gen> => 雨刮维修模式
+<wiper_down> <wipers> [на место] => 退出雨刮维修模式
+(верни|вернуть) <wipers> [на место|обратно] => 退出雨刮维修模式
+<off> <wiper_service_mode> <wipers_gen> => 退出雨刮维修模式
+
 # ---- Lights --------------------------------------------------------------------------------
 
 rule ambient: подсветку|амбиент|амбиентную подсветку

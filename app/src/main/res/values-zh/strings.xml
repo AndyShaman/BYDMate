@@ -1338,6 +1338,7 @@
     <string name="gate_forbidden_command">禁止的命令</string>
     <string name="gate_frunk_speed_unknown">车速未知，无法打开前备箱</string>
     <string name="gate_frunk_moving">前备箱仅在停车时可打开（车速 %1$d 公里/小时）</string>
+    <string name="gate_frunk_not_parked">前备箱仅在 P 挡驻车时可打开</string>
     <string name="gate_trunk_speed_unknown">车速未知，无法打开后备箱</string>
     <string name="gate_trunk_moving">后备箱仅在停车时可打开（车速 %1$d 公里/小时）</string>
     <string name="gate_trunk_not_parked">后备箱仅在 P 挡驻车时可打开</string>
@@ -2755,6 +2756,7 @@
     <string name="settings_car_custom_photo_clear">移除图片</string>
     <string name="settings_car_custom_photo_saved">已使用自定义图片</string>
     <string name="settings_car_custom_photo_error">图片加载失败</string>
+    <string name="settings_car_custom_photo_hint">建议使用正方形或略微竖向的图片（1:1 或 4:5），车辆居中并四周留出边距</string>
     <string name="settings_screens_tile_widget">悬浮窗</string>
     <string name="settings_screens_tile_cluster">仪表盘</string>
     <string name="settings_screens_tile_hud">HUD 抬头显示</string>

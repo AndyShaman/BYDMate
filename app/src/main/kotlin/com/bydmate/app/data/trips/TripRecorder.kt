@@ -25,6 +25,8 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
     private val now: () -> Long = { System.currentTimeMillis() },
     /** Car type; every DM-i branch below is behind HYBRID, EV and UNKNOWN take the old path. */
     private val kind: () -> VehicleKind = { VehicleKind.UNKNOWN },
+    private val sohPercentProvider: suspend () -> Double? = { null },
+    private val onTripSaved: () -> Unit = {},
 ) {
     // In-memory mirror of last_state.open_trip_*; rebuilt at cold-start from DAO.
     internal data class Open(
@@ -40,6 +42,22 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
         val startMileageHev: Double? = null,
     )
     internal var open: Open? = null
+
+    /** Lightweight in-memory snapshot of the currently running DRIVE leg for all cars
+     *  (including passive energydata cars where [open] stays null). */
+    internal data class LiveLeg(
+        val startTs: Long,
+        val startTotalElec: Double?,
+        val observedEdge: Boolean = true,
+    )
+
+    @Volatile
+    private var liveLeg: LiveLeg? = null
+
+    private var sawIgnitionOff: Boolean = false
+
+    internal fun currentLeg(): LiveLeg? =
+        open?.let { LiveLeg(it.startTs, it.startTotalElec, observedEdge = true) } ?: liveLeg
 
     private val hybridEdge = HybridIgnitionEdge()
     /** DM-i: the trip's end edge, one ON tick with its time, counters and odometer. */
@@ -67,18 +85,29 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
         // Issue #63: feed the dead-leftover detector on every tick, even while passive —
         // it is the only component that can flip this device to native recording.
         deadDetector.onTick(ignitionOn, data.mileage)
+        val confirmedOff = isConfirmedOff(data, ignitionOn, kind() == VehicleKind.HYBRID, nullPowerStreak)
+        val openedNow = when {
+            ignitionOn && liveLeg == null -> now().also {
+                liveLeg = LiveLeg(it, data.totalElecConsumption, observedEdge = sawIgnitionOff)
+            }
+            confirmedOff -> {
+                sawIgnitionOff = true
+                liveLeg = null
+                null
+            }
+            else -> null
+        }
         val active = !energyDataReader.isAvailable() || deadDetector.isDead()
         if (!active) return  // passive on live energydata — never write trips or open-trip state
 
         val cur = open
         when {
-            cur == null && ignitionOn -> openTrip(data)
+            cur == null && ignitionOn -> openTrip(data, openedNow ?: now())
             cur != null && !ignitionOn -> close(cur, data)
         }
     }
 
-    private suspend fun openTrip(data: DiParsData) {
-        val startTs = now()
+    private suspend fun openTrip(data: DiParsData, startTs: Long) {
         val hybrid = kind() == VehicleKind.HYBRID
         val startFuel = if (hybrid) data.fuelTotalL else null
         val startHev = if (hybrid) data.mileageHevKm?.toDouble() else null
@@ -125,17 +154,28 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
      * A DM-i hybrid gets no SOC estimate: the engine charges
      * the pack on the way, so a SOC delta is not what the trip drew (null instead).
      */
-    private fun computeKwh(startElec: Double?, endElec: Double?, startSoc: Int?, endSoc: Int?, cap: Double): Double? {
+    @Suppress("LongParameterList") // start/end counter + SOC + pack capacity/SoH
+    private fun computeKwh(
+        startElec: Double?,
+        endElec: Double?,
+        startSoc: Int?,
+        endSoc: Int?,
+        cap: Double,
+        sohPercent: Double?,
+    ): Pair<Double?, String?> {
         if (startElec != null && endElec != null) {
             val elecDelta = endElec - startElec
             if (elecDelta > 0) {
-                if (TripEnergySanity.isPlausible(elecDelta, tripKm = null)) return elecDelta
+                if (TripEnergySanity.isPlausible(elecDelta, tripKm = null)) {
+                    return elecDelta to TripEnergySource.BMS_COUNTER
+                }
                 Log.w(TAG, "trip kwh implausible: elec=$startElec/$endElec delta=$elecDelta " +
                     "soc=$startSoc->$endSoc -> SOC estimate")
             }
         }
-        if (kind() == VehicleKind.HYBRID) return null
-        return TripEnergySanity.socEstimate(startSoc, endSoc, cap)
+        if (kind() == VehicleKind.HYBRID) return null to null
+        val est = TripEnergySanity.socEstimate(startSoc, endSoc, cap, sohPercent)
+        return est to (if (est != null) TripEnergySource.SOC_ESTIMATE else null)
     }
 
     /**
@@ -153,20 +193,6 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
         }
         return delta
     }
-
-    /**
-     * Odometer at both ends of a trip, rounded to 0.1 km. A reading under 1 km is the startup
-     * zero, not the odometer; a pair further apart than a plausible drive belongs to two
-     * different odometer scales, so neither end is trusted.
-     */
-    private fun odometerPair(start: Double?, end: Double?): Pair<Double?, Double?> {
-        val s = start?.takeIf { it >= MIN_VALID_ODOMETER_KM }
-        val e = end?.takeIf { it >= MIN_VALID_ODOMETER_KM }
-        if (s != null && e != null && abs(e - s) > MAX_PLAUSIBLE_TRIP_KM) return null to null
-        return s?.let(::round1) to e?.let(::round1)
-    }
-
-    private fun round1(v: Double): Double = (v * 10.0).roundToLong() / 10.0
 
     /**
      * DM-i fuel columns of one trip from the counters at its two edges: raw readings as read,
@@ -193,13 +219,14 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
 
     private suspend fun close(open: Open, end: DiParsData) {
         val cap = batteryCapacityKwh()
+        val soh = sohPercentProvider()
         // The end edge is one ON tick, whose time is also the trip's endTs: the confirming tick
         // comes OFF_AFTER_MS later, with the car off and its counters no longer the trip's.
         val edgeMs = endEdge.tickMs?.takeIf { it >= open.startTs }
         // DM-i: the confirming tick may carry no BMS counter any more; the edge's one is the trip's.
         val edgeElec = if (kind() == VehicleKind.HYBRID) edgeMs?.let { endEdge.totalElecConsumption } else null
         val endElec = end.totalElecConsumption ?: edgeElec
-        val kwh = computeKwh(open.startTotalElec, endElec, open.startSoc, end.soc, cap)
+        val (kwh, energySource) = computeKwh(open.startTotalElec, endElec, open.startSoc, end.soc, cap, soh)
         val distance = plausibleDistance(open.startMileage, end.mileage)
         val per100 = if (kwh != null && distance != null && distance > 0) kwh / distance * 100.0 else null
         val (odoStart, odoEnd) = odometerPair(open.startMileage, end.mileage)
@@ -233,8 +260,10 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
                 fuelTotalEnd = fuel.fuelTotalEnd,
                 mileageHevStart = fuel.mileageHevStart,
                 mileageHevEnd = fuel.mileageHevEnd,
+                energySource = energySource,
             )
         )
+        onTripSaved()
         if (kind() == VehicleKind.HYBRID) {
             Log.i(TAG, "trip close fuel: l=${fuel.fuelLiters} hev=${fuel.hevKm} " +
                 "total=${fuel.fuelTotalStart}/${fuel.fuelTotalEnd} hevOdo=${fuel.mileageHevStart}/${fuel.mileageHevEnd} " +
@@ -268,63 +297,84 @@ class TripRecorder @Inject @Suppress("LongParameterList") constructor( // inject
             }
             return
         }
-        if (active) {
-            val kwh = computeKwh(state.tripStartTotalElec, state.totalElec, state.tripStartSoc, state.soc, batteryCapacityKwh())
-            val distance = plausibleDistance(state.tripStartMileage, state.mileage)
-            val per100 = if (kwh != null && distance != null && distance > 0) kwh / distance * 100.0 else null
-            val (odoStart, odoEnd) = odometerPair(state.tripStartMileage, state.mileage)
-            // DM-i: the end edge is the last ON tick TripRecorder kept in last_state. One older than
-            // the trip's start belongs to another trip: no end edge then, so no litres, never a guess.
-            val lastOn = lastOnOfOpenTrip(state, kind() == VehicleKind.HYBRID)
-            val fuel = fuelColumns(
-                state.tripStartFuelTotal, lastOn?.onFuelTotal, state.tripStartMileageHev, lastOn?.onMileageHev, distance,
-            )
-            tripDao.insert(
-                TripEntity(
-                    startTs = state.tripStartTs,
-                    endTs = lastOn?.onTs ?: state.ts,
-                    distanceKm = distance,
-                    kwhConsumed = kwh,
-                    kwhPer100km = per100,
-                    socStart = state.tripStartSoc,
-                    socEnd = state.soc,
-                    exteriorTemp = state.tripStartExteriorTemp,
-                    odometerStartKm = odoStart,
-                    odometerEndKm = odoEnd,
-                    source = TripSource.NATIVE_POLLING,
-                    fuelLiters = fuel.fuelLiters,
-                    hevKm = fuel.hevKm,
-                    fuelTotalStart = fuel.fuelTotalStart,
-                    fuelTotalEnd = fuel.fuelTotalEnd,
-                    mileageHevStart = fuel.mileageHevStart,
-                    mileageHevEnd = fuel.mileageHevEnd,
-                )
-            )
-            if (kind() == VehicleKind.HYBRID) {
-                Log.i(TAG, "trip close fuel (cold start): onTs=${state.onTs} used=${lastOn != null} " +
-                    "l=${fuel.fuelLiters} hev=${fuel.hevKm} total=${fuel.fuelTotalStart}/${fuel.fuelTotalEnd}")
-            }
-            Log.i(TAG, "trip close (cold start): km=$distance " +
-                "ext_temp=${state.tripStartExteriorTemp} odo=$odoStart/$odoEnd")
-        }
+        if (active) closeStaleColdStart(state, state.tripStartTs)
         lastStateDao.clearOpenTrip()
+    }
+
+    private suspend fun closeStaleColdStart(state: LastStateEntity, tripStartTs: Long) {
+        val (kwh, energySource) = computeKwh(
+            state.tripStartTotalElec, state.totalElec, state.tripStartSoc, state.soc,
+            batteryCapacityKwh(), sohPercentProvider(),
+        )
+        val distance = plausibleDistance(state.tripStartMileage, state.mileage)
+        val per100 = if (kwh != null && distance != null && distance > 0) kwh / distance * 100.0 else null
+        val (odoStart, odoEnd) = odometerPair(state.tripStartMileage, state.mileage)
+        // DM-i: the end edge is the last ON tick TripRecorder kept in last_state. One older than
+        // the trip's start belongs to another trip: no end edge then, so no litres, never a guess.
+        val lastOn = lastOnOfOpenTrip(state, kind() == VehicleKind.HYBRID)
+        val fuel = fuelColumns(
+            state.tripStartFuelTotal, lastOn?.onFuelTotal, state.tripStartMileageHev, lastOn?.onMileageHev, distance,
+        )
+        tripDao.insert(
+            TripEntity(
+                startTs = tripStartTs,
+                endTs = lastOn?.onTs ?: state.ts,
+                distanceKm = distance,
+                kwhConsumed = kwh,
+                kwhPer100km = per100,
+                socStart = state.tripStartSoc,
+                socEnd = state.soc,
+                exteriorTemp = state.tripStartExteriorTemp,
+                odometerStartKm = odoStart,
+                odometerEndKm = odoEnd,
+                source = TripSource.NATIVE_POLLING,
+                fuelLiters = fuel.fuelLiters,
+                hevKm = fuel.hevKm,
+                fuelTotalStart = fuel.fuelTotalStart,
+                fuelTotalEnd = fuel.fuelTotalEnd,
+                mileageHevStart = fuel.mileageHevStart,
+                mileageHevEnd = fuel.mileageHevEnd,
+                energySource = energySource,
+            )
+        )
+        onTripSaved()
+        if (kind() == VehicleKind.HYBRID) {
+            Log.i(TAG, "trip close fuel (cold start): onTs=${state.onTs} used=${lastOn != null} " +
+                "l=${fuel.fuelLiters} hev=${fuel.hevKm} total=${fuel.fuelTotalStart}/${fuel.fuelTotalEnd}")
+        }
+        Log.i(TAG, "trip close (cold start): km=$distance " +
+            "ext_temp=${state.tripStartExteriorTemp} odo=$odoStart/$odoEnd")
     }
 
     private companion object {
         const val TAG = "TripRecorder"
-
-        /** Upper bound of a single trip's distance; above it the odometer delta is a
-         *  scale change or a bad baseline, not a drive. */
-        const val MAX_PLAUSIBLE_TRIP_KM = 1500.0
-
-        /** Startup guard: the odometer fid reads 0 before the car reports it. */
-        const val MIN_VALID_ODOMETER_KM = 1.0
     }
+}
+
+/** Upper bound of a single trip's distance; above it the odometer delta is a
+ *  scale change or a bad baseline, not a drive. */
+private const val MAX_PLAUSIBLE_TRIP_KM = 1500.0
+
+/** Startup guard: the odometer fid reads 0 before the car reports it. */
+private const val MIN_VALID_ODOMETER_KM = 1.0
+
+/**
+ * Odometer at both ends of a trip, rounded to 0.1 km. A reading under 1 km is the startup
+ * zero, not the odometer; a pair further apart than a plausible drive belongs to two
+ * different odometer scales, so neither end is trusted.
+ */
+private fun odometerPair(start: Double?, end: Double?): Pair<Double?, Double?> {
+    val s = start?.takeIf { it >= MIN_VALID_ODOMETER_KM }
+    val e = end?.takeIf { it >= MIN_VALID_ODOMETER_KM }
+    if (s != null && e != null && abs(e - s) > MAX_PLAUSIBLE_TRIP_KM) return null to null
+    return s?.let(::round1) to e?.let(::round1)
 }
 
 /** DM-i: [state] when its last ON tick belongs to the open trip; null on another car or for an older tick. */
 private fun lastOnOfOpenTrip(state: LastStateEntity, hybrid: Boolean): LastStateEntity? =
     state.takeIf { hybrid && it.onTs != null && it.tripStartTs != null && it.onTs >= it.tripStartTs }
+
+private fun round1(v: Double): Double = (v * 10.0).roundToLong() / 10.0
 
 
 /**
@@ -338,4 +388,20 @@ private fun resumeHybrid(edge: HybridIgnitionEdge, endEdge: ReadableOnTick, stat
     val saved = lastOnOfOpenTrip(state, hybrid = true) ?: return
     val onTs = saved.onTs ?: return
     endEdge.seed(onTs, saved.onFuelTotal, saved.onMileageHev, saved.onMileage)
+}
+
+/** Distinguishes an unread/cold `powerState == null` or moving tick from a confirmed ACC/OFF state. */
+private fun isConfirmedOff(
+    data: DiParsData,
+    ignitionOn: Boolean,
+    hybrid: Boolean,
+    nullPowerStreak: Int,
+): Boolean {
+    if (ignitionOn) return false
+    if ((data.speed ?: 0) > 0 || data.gear == 4) return false
+    return if (hybrid) {
+        data.powerState != null && (data.engineRpm == null || data.engineRpm <= 0)
+    } else {
+        data.powerState != null || nullPowerStreak >= 5
+    }
 }

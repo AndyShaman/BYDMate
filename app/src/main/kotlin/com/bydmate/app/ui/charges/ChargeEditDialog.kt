@@ -65,11 +65,11 @@ import java.util.TimeZone
 /**
  * Edit dialog for a charge row (long-press → bottom sheet → "Изменить").
  *
- * Inputs: type (AC/DC), socStart, socEnd, meter reading, tariff per kWh.
- * kWh is derived: when both SOC values are present and socEnd > socStart, it is
- * computed as (socEnd - socStart) / 100 × batteryCapacityKwh and rendered read-only.
- * If SOC is incomplete (e.g. DC station with only a kWh readout), kWh becomes
- * an editable manual input as a fallback.
+ * Inputs: type (AC/DC), socStart, socEnd, kWh, meter reading, tariff per kWh.
+ * Existing BMS-measured kWh is preserved when editing unrelated fields (date, type, meter,
+ * tariff). kWh switches to the SOC-derived estimate (socEnd - socStart) / 100 × batteryCapacityKwh
+ * (rendered read-only) only when SOC was edited or the row had no kWh yet; otherwise kWh stays
+ * editable as a manual override.
  * Cost = paid energy × tariff, where paid energy is the meter reading when one is typed
  * in, otherwise the pack intake grossed up by the period's losses. Touching the tariff or
  * the meter marks the row as priced by hand, and a recalculation then skips it.
@@ -90,6 +90,7 @@ fun ChargeEditDialog(
     var kwhText by remember(charge.id) {
         mutableStateOf(charge.kwhCharged?.let { "%.2f".format(it) } ?: "")
     }
+    var kwhEdited by remember(charge.id) { mutableStateOf(false) }
     var meterText by remember(charge.id) {
         mutableStateOf(charge.meterKwh?.let { "%.2f".format(it) } ?: "")
     }
@@ -201,15 +202,27 @@ fun ChargeEditDialog(
                                 }
                             }
 
-                            // Derived values — SOC drives kWh, kWh × tariff drives cost
+                            // Derived values — SOC drives kWh only when edited or missing;
+                            // existing BMS-measured kWh is preserved otherwise.
                             val socStart = socStartText.toIntOrNull()
                             val socEnd = socEndText.toIntOrNull()
-                            val computedKwh = if (socStart != null && socEnd != null && socEnd > socStart)
-                                (socEnd - socStart) / 100.0 * batteryCapacityKwh else null
-                            val kwhEditable = computedKwh == null
-                            val kwhDisplay = computedKwh?.let { "%.2f".format(it) } ?: kwhText
+                            val enteredKwh = kwhText.replace(',', '.').toDoubleOrNull()
+                            val resolution = ChargeEditResolution.resolve(
+                                original = charge,
+                                socStart = socStart,
+                                socEnd = socEnd,
+                                enteredKwh = enteredKwh,
+                                kwhEdited = kwhEdited,
+                                batteryCapacityKwh = batteryCapacityKwh,
+                            )
+                            val kwhEditable = !resolution.usingSocEstimate
+                            val kwhDisplay = if (resolution.usingSocEstimate) {
+                                resolution.kwhCharged?.let { "%.2f".format(it) } ?: ""
+                            } else {
+                                kwhText
+                            }
                             val tariff = tariffText.replace(',', '.').toDoubleOrNull()
-                            val finalKwh = computedKwh ?: kwhText.replace(',', '.').toDoubleOrNull()
+                            val finalKwh = resolution.kwhCharged
                             val meterKwh = meterText.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 }
                             // Paid energy: the meter beats the estimate, the estimate grosses the pack
                             // intake up by the period's losses.
@@ -228,7 +241,12 @@ fun ChargeEditDialog(
                                 ) {
                                     OutlinedTextField(
                                         value = socStartText,
-                                        onValueChange = { socStartText = it.filter { ch -> ch.isDigit() }.take(3) },
+                                        onValueChange = {
+                                            socStartText = it.filter { ch -> ch.isDigit() }.take(3)
+                                            val reset = ChargeEditResolution.onSocFieldChanged(charge, kwhText)
+                                            kwhText = reset.kwhText
+                                            kwhEdited = reset.kwhEdited
+                                        },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         modifier = Modifier.weight(1f).widthIn(min = 72.dp),
                                         colors = fieldColors,
@@ -242,7 +260,12 @@ fun ChargeEditDialog(
                                     )
                                     OutlinedTextField(
                                         value = socEndText,
-                                        onValueChange = { socEndText = it.filter { ch -> ch.isDigit() }.take(3) },
+                                        onValueChange = {
+                                            socEndText = it.filter { ch -> ch.isDigit() }.take(3)
+                                            val reset = ChargeEditResolution.onSocFieldChanged(charge, kwhText)
+                                            kwhText = reset.kwhText
+                                            kwhEdited = reset.kwhEdited
+                                        },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         modifier = Modifier.weight(1f).widthIn(min = 72.dp),
                                         colors = fieldColors,
@@ -251,8 +274,8 @@ fun ChargeEditDialog(
                                 }
                             }
 
-                            // kWh — computed from SOC × battery capacity when both SOC are filled,
-                            // otherwise editable (DC fallback when station shows kWh but SOC is unknown).
+                            // kWh — computed from SOC × battery capacity when SOC was edited or kWh
+                            // was absent; otherwise editable (preserves BMS reading until edited).
                             ChargeFieldRow(
                                 label = stringResource(R.string.charges_edit_kwh_label),
                                 stacked = largeFont,
@@ -267,6 +290,7 @@ fun ChargeEditDialog(
                                         onValueChange = {
                                             if (kwhEditable) {
                                                 kwhText = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }
+                                                kwhEdited = true
                                             }
                                         },
                                         enabled = kwhEditable,
@@ -275,7 +299,7 @@ fun ChargeEditDialog(
                                         colors = fieldColors,
                                         singleLine = true,
                                     )
-                                    if (!kwhEditable) {
+                                    if (resolution.usingSocEstimate) {
                                         Text(
                                             stringResource(R.string.charges_edit_kwh_from_soc, batteryCapacityKwh),
                                             color = colors.textMuted,
@@ -391,11 +415,12 @@ fun ChargeEditDialog(
                                                 type = type,
                                                 socStart = socStart,
                                                 socEnd = socEnd,
-                                                kwhCharged = finalKwh,
-                                                kwhChargedSoc = computedKwh,
+                                                kwhCharged = resolution.kwhCharged,
+                                                kwhChargedSoc = resolution.kwhChargedSoc,
                                                 cost = computedCost,
                                                 meterKwh = meterKwh,
                                                 costManual = costManual,
+                                                detectionSource = resolution.detectionSource,
                                             )
                                         )
                                     },

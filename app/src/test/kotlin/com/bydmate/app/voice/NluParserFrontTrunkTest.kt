@@ -18,7 +18,9 @@ class NluParserFrontTrunkTest {
         val s = (cmd as ParseResult.Command).command!!
         assertTrue(ActionDispatcher.isFrontTrunkOpenCommand(s))
         assertEquals(BlockReason.FrunkMoving(5), ActionDispatcher.safetyBlockReason(s, diParsData(speed = 5)))
-        assertNull(ActionDispatcher.safetyBlockReason(s, diParsData(speed = 0)))
+        assertEquals(BlockReason.FrunkNotParked, ActionDispatcher.safetyBlockReason(s, diParsData(speed = 0, gear = 4)))
+        assertEquals(BlockReason.FrunkNotParked, ActionDispatcher.safetyBlockReason(s, diParsData(speed = 0, gear = null)))
+        assertNull(ActionDispatcher.safetyBlockReason(s, diParsData(speed = 0, gear = 1)))
         assertEquals(BlockReason.FrunkSpeedUnknown, ActionDispatcher.safetyBlockReason(s, null))
     }
 

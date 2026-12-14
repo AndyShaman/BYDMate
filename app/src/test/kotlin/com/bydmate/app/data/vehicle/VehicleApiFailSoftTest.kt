@@ -145,6 +145,7 @@ class VehicleApiFailSoftTest {
         ))
         val customApi = VehicleApiImpl(autoservice, helper, customAllowlist, dao, seatStore, windowStore)
         coEvery { helper.write(any(), any(), any()) } returns true
+        coEvery { helper.writeStatus(any(), any(), any(), any()) } returns 0
         coEvery { helper.read(any(), any()) } returns -10011L
 
         val result = customApi.doWrite("trunk_open", 1)

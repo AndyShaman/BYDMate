@@ -1224,6 +1224,7 @@
     <string name="gate_forbidden_command">Comando proibido</string>
     <string name="gate_frunk_speed_unknown">Velocidade desconhecida, não é possível abrir o porta-malas dianteiro</string>
     <string name="gate_frunk_moving">O porta-malas dianteiro abre apenas parado (velocidade %1$d km/h)</string>
+    <string name="gate_frunk_not_parked">O porta-malas dianteiro abre apenas em P (estacionamento)</string>
     <string name="gate_trunk_speed_unknown">Velocidade desconhecida, não é possível abrir o porta-malas</string>
     <string name="gate_trunk_moving">O porta-malas abre apenas parado (velocidade %1$d km/h)</string>
     <string name="gate_trunk_not_parked">O porta-malas abre apenas em P (estacionamento)</string>
@@ -2656,6 +2657,7 @@
     <string name="settings_car_custom_photo_clear">Remover foto</string>
     <string name="settings_car_custom_photo_saved">Foto própria ativa</string>
     <string name="settings_car_custom_photo_error">Não foi possível carregar a foto</string>
+    <string name="settings_car_custom_photo_hint">Funciona melhor com foto quadrada ou levemente vertical (1:1 ou 4:5), com o carro centralizado e margem nas bordas</string>
     <string name="settings_screens_tile_widget">Widget flutuante</string>
     <string name="settings_screens_tile_cluster">Painel</string>
     <string name="settings_screens_tile_hud">Projeção HUD</string>
