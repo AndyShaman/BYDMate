@@ -2935,4 +2935,16 @@
     <string name="yir_unlock_footer_picked">✓ 已启用「%1$s」！可在 设置 → 语音助手 随时切换</string>
     <string name="yir_unlock_later">稍后</string>
     <string name="yir_unlock_done">完成</string>
+    <!-- 车辆模拟器（平板） -->
+    <string name="settings_emulator_section">模拟器</string>
+    <string name="settings_emulator_title">车辆模拟器（平板）</string>
+    <string name="settings_emulator_desc">以虚拟车辆代替真车：实时数据由应用自身生成，车辆保持停放状态。适用于普通 Android 平板电脑，由外部应用控制。重启应用后生效</string>
+    <string name="settings_emulator_restart_title">重启应用？</string>
+    <string name="settings_emulator_restart_text">车辆模拟器将在完全重启 BYDMate 后生效。立即重启吗？</string>
+    <string name="settings_emulator_restart_now">重启</string>
+    <string name="settings_emulator_restart_later">稍后</string>
+    <string name="settings_emulator_panel_title">模拟器面板</string>
+    <string name="settings_emulator_panel_desc">浏览器中的车辆遥控面板：在同一 Wi-Fi 网络内的任意设备上打开此地址</string>
+    <string name="settings_emulator_panel_button">显示地址</string>
+    <string name="settings_emulator_panel_no_wifi">设备未连接 Wi-Fi：面板地址不可用</string>
 </resources>

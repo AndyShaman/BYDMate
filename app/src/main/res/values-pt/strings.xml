@@ -2841,4 +2841,16 @@
     <string name="yir_unlock_footer_picked">✓ Perfil «%1$s» ativado! Pode alterar em Definições → Assistente</string>
     <string name="yir_unlock_later">Depois</string>
     <string name="yir_unlock_done">Concluir</string>
+    <!-- Emulador de carro (tablet) -->
+    <string name="settings_emulator_section">Emulador</string>
+    <string name="settings_emulator_title">Emulador de carro (tablet)</string>
+    <string name="settings_emulator_desc">Um carro virtual em vez de um real: o próprio aplicativo gera os dados em tempo real e o carro fica estacionado. Destinado a um tablet Android comum; será controlado por um aplicativo externo. Torna-se ativo após reiniciar o aplicativo</string>
+    <string name="settings_emulator_restart_title">Reiniciar o aplicativo?</string>
+    <string name="settings_emulator_restart_text">O emulador de carro funcionará após reiniciar completamente o BYDMate. Reiniciar agora?</string>
+    <string name="settings_emulator_restart_now">Reiniciar</string>
+    <string name="settings_emulator_restart_later">Mais tarde</string>
+    <string name="settings_emulator_panel_title">Painel do emulador</string>
+    <string name="settings_emulator_panel_desc">O controle do carro no navegador: abra este endereço em qualquer dispositivo na mesma rede Wi-Fi</string>
+    <string name="settings_emulator_panel_button">Mostrar endereço</string>
+    <string name="settings_emulator_panel_no_wifi">O dispositivo não está conectado ao Wi-Fi: o endereço do painel fica indisponível</string>
 </resources>
