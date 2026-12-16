@@ -292,6 +292,16 @@ object FidMap {
         // read on a hybrid: an absent value is the 2046 word and shows as a dash.
         FidEntry("evRangeKm",    1014, 1246765118, 5, Decoder.INT_RANGE_KM,
             symbol = "Statistic.STATISTIC_ELEC_DRIVING_RANGE"),
+        // DM 4.0 / DM 5.0 hybrid motor & inverter temperatures (#536): the EV GB FIDs report
+        // -40 or stale garbage on DM-i/DM-p/DMO while the _DM40_464 family carries live readings.
+        // Kept with symbol = null: the compiled FIDs are identical across DiLink 4/5.0/5.1 and
+        // Qin L DM-i, and leaving them unnamed prevents FidResolver from probing DM40 on
+        // EV/UNKNOWN cars or adopting DiLink 3 stub indices (676..701 / 919..945) or flat-only
+        // aliases on DM 3.0 head units.
+        FidEntry("motorTempFrontDm40",    1039, 1178624024, 5, Decoder.INT_RAW),
+        FidEntry("motorTempRearDm40",     1039, 1178624040, 5, Decoder.INT_RAW),
+        FidEntry("inverterTempFrontDm40", 1039, 1178624016, 5, Decoder.INT_RAW),
+        FidEntry("inverterTempRearDm40",  1039, 1178624032, 5, Decoder.INT_RAW),
     )
 
     /**

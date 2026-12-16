@@ -212,7 +212,9 @@ class NativeParsReader : ParsReader {
                 "chgConn=${raw("chargerConnectState")} chgInd=${raw("chargeConnectIndicator")} " +
                 "split=${splitText(decoded)}" +
                 if (hybrid) " fuel=${hybridRaw(pairs, "fuelPercent")} hev=${hybridRaw(pairs, "mileageHevKm")} " +
-                    "rpm=${hybridRaw(pairs, "engineRpm")}" else ""
+                    "rpm=${hybridRaw(pairs, "engineRpm")} " +
+                    "dm40=${hybridRaw(pairs, "motorTempFrontDm40")}/${hybridRaw(pairs, "motorTempRearDm40")}/" +
+                    "${hybridRaw(pairs, "inverterTempFrontDm40")}/${hybridRaw(pairs, "inverterTempRearDm40")}" else ""
         )
     }
 
@@ -329,6 +331,12 @@ class NativeParsReader : ParsReader {
         val hvVoltage = ranged("hvVoltage")
         val hvCurrent = field<Double>("hvCurrent")
         val batteryPowerW = FieldGuards.batteryPowerW(hvVoltage, hvCurrent)
+        // Re-read live vehicle kind in case VehicleKindMonitor confirmed EV while this fetch was in flight.
+        val motorTemps = HybridMotorTemps.select(
+            decoded = decoded,
+            rememberSticky = rememberSticky,
+            isHybridNow = { vehicleKind.kind.value == VehicleKind.HYBRID },
+        )
 
         // Indirect rain detection: with rain-sensing auto-wipers enabled the wiper
         // relay only fires when the sensor sees water. In manual wiper mode rain is
@@ -372,7 +380,8 @@ class NativeParsReader : ParsReader {
             chargingStatus      = chargingStatus,  // derived from chargeGunState + bmsState (see above)
             batteryCapacityKwh  = batteryCapacityKwh,
             totalElecConsumption = field<Double>("totalElecConsumption"),
-            batteryRemainKwh    = field<Double>("batteryRemainKwh"),
+            batteryRemainKwh    = field<Double>("batteryRemainKwh")
+                ?.let { FieldGuards.double("batteryRemainKwh", it) },
             voltage12v          = voltage12v,
             maxCellVoltage      = maxCellVoltage,
             minCellVoltage      = minCellVoltage,
@@ -438,11 +447,12 @@ class NativeParsReader : ParsReader {
             bmsState            = bmsState,
             insulationKohm      = ranged("insulationKohm"),
             // -40 is the scale floor the firmware reports for a motor/inverter the car does not
-            // have (#186: FWD Song Plus showed -40 for the rear pair); treat it as absent.
-            motorTempFront      = ranged("motorTempFront"),
-            motorTempRear       = ranged("motorTempRear"),
-            inverterTempFront   = ranged("inverterTempFront"),
-            inverterTempRear    = ranged("inverterTempRear"),
+            // have (#186: FWD Song Plus showed -40 for the rear pair); treat it as absent. On
+            // DM 4.0/5.0 hybrids, HybridMotorTemps switches all four fields to _DM40_464 (#536).
+            motorTempFront      = motorTemps.motorTempFront,
+            motorTempRear       = motorTemps.motorTempRear,
+            inverterTempFront   = motorTemps.inverterTempFront,
+            inverterTempRear    = motorTemps.inverterTempRear,
             hvVoltage           = hvVoltage,
             hvCurrent           = hvCurrent,
             batteryPowerW       = batteryPowerW,

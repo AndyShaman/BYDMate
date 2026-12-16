@@ -300,11 +300,11 @@ data class TechPanelUiState(
 }
 
 /**
- * Standing still, the front motor's fid answers -1 rather than 0 (seen on two consecutive
- * frames on the car). That is idle, not motion, so anything in -1..0 reads as a plain 0.
+ * Standing still (or with the rear axle decoupled on AWD hybrids), the motor speed fids answer
+ * -1 or 1 rather than 0 (#536). That is idle, not motion, so anything in -1..1 reads as a plain 0.
  * Reverse spins the motors properly negative (hundreds of rpm), which passes through.
  */
-internal fun rpmForDisplay(raw: Int?): Int? = raw?.let { if (it in -1..0) 0 else it }
+internal fun rpmForDisplay(raw: Int?): Int? = raw?.let { if (it in -1..1) 0 else it }
 
 /**
  * The car never reports the inverter below 30° (#403): on a cold start at 4° outside with the

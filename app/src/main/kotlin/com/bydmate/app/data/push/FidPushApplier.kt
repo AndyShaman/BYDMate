@@ -6,6 +6,7 @@ import com.bydmate.app.data.nativestack.FidEntry
 import com.bydmate.app.data.nativestack.FidMap
 import com.bydmate.app.data.nativestack.FieldGuards
 import com.bydmate.app.data.nativestack.HvCurrent
+import com.bydmate.app.data.nativestack.HybridMotorTemps
 import com.bydmate.app.data.nativestack.ParamDecoder
 import com.bydmate.app.data.remote.DiParsData
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +36,7 @@ object FidPushApplier {
      * the last word.
      */
     fun apply(data: DiParsData, field: String, intValue: Int, doubleValue: Double): DiParsData? {
+        if (HybridMotorTemps.dm40Active && field in HybridMotorTemps.EV_FIELDS) return null
         val entry = FidMap.byField[field] ?: return null
         INT_SETTERS[field]?.let { setter ->
             val value = decodeInt(entry, intValue) ?: return null

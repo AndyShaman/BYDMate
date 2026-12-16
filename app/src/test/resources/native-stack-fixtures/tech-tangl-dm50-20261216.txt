@@ -1,0 +1,11 @@
+# BYD Tang L 2025 DM-p AWD (DiLink 5.1, Android 13 SDK 33, OUTSWVER 34.1.31.2602266.1,
+# car_autotype=223, BYDMate v5.0.1; also reproduced on Leopard Titanium 7 Ultra DMO AWD, #536).
+# Sanitized live session excerpt (zero PII): EV motor/inverter FIDs (dev=1039) report stale
+# values (-40/-40/44/116), rear motor RPM idles at 1, and Power.POWER_BATTERY_REMAIN_ELECTRICITY
+# (dev=1005, fid=882901008) reports 128.0 (0x80 firmware stub) at SoC 53% on a 36.6 kWh pack.
+# Live-verified _DM40_464 readings (dev=1039):
+#   Gb.GB_FRONT_MOTOR_TEMP_DM40_464 (1178624024) = -4
+#   Gb.GB_FRONT_MOTOR_IPM_TEMP_DM40_464 (1178624016) = -5
+#   Gb.GB_TREAR_MOTOR_TEMP_DM40_464 (1178624040) = -4
+#   Gb.GB_REAR_MOTOR_IPM_TEMP_DM40_464 (1178624032) = 30
+tech: soc=53.0 remain=128.0 ins=16329 mF=-40 mR=44 iF=-40 iR=116 ext=-7 V=455 I=6.899994 chg=118 dis=76 tmax=36 tmin=35 rF=0 rR=1 comp=2784 ac=1 tyT=-7/-7/-7/-8 acc=0 brk=0 cF=0.0 cR=0.0 gun=1 bms=15 chgConn=0 chgInd=0 split=- fuel=42 hev=4617 rpm=0 mF464=-4 iF464=-5 mR464=-4 iR464=30
