@@ -80,6 +80,20 @@ class WidgetThemeTest {
     }
 
     @Test
+    fun `opacity fades the whole classic widget but only the calm card`() {
+        assertEquals(0.5f, widgetStyle(WidgetTheme.CLASSIC, DarkBydColors, 0.5f).contentAlpha, 0.001f)
+        assertEquals(1f, widgetStyle(WidgetTheme.CALM, DarkBydColors, 0.5f).contentAlpha, 0.001f)
+    }
+
+    @Test
+    fun `calm fill is as designed at the default, solid at 100 percent and thinner below`() {
+        val default = WidgetTheme.CALM.defaultAlpha
+        assertEquals(0.5f, calmFillAlpha(0.5f, default), 0.001f)
+        assertEquals(1f, calmFillAlpha(0.5f, 1f), 0.001f)
+        assertEquals(0.25f, calmFillAlpha(0.5f, default / 2), 0.001f)
+    }
+
+    @Test
     fun `calm follows the light theme`() {
         assertEquals(LightWidgetCalmColors.text, widgetStyle(WidgetTheme.CALM, LightBydColors).text)
         assertEquals(DarkWidgetCalmColors.text, widgetStyle(WidgetTheme.CALM, DarkBydColors).text)

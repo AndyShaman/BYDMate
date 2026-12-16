@@ -252,6 +252,22 @@ class WidgetPreferencesTest {
         assertEquals(WidgetTheme.CLASSIC, prefs.getTheme())
     }
 
+    @Test fun `each theme keeps its own opacity`() {
+        prefs.setAlpha(0.8f)
+        prefs.setTheme(WidgetTheme.CALM)
+        assertEquals(WidgetTheme.CALM.defaultAlpha, prefs.getAlpha(), 0.001f)
+        prefs.setAlpha(0.9f)
+        prefs.setTheme(WidgetTheme.CLASSIC)
+        assertEquals(0.8f, prefs.getAlpha(), 0.001f)
+        prefs.setTheme(WidgetTheme.CALM)
+        assertEquals(0.9f, prefs.getAlpha(), 0.001f)
+    }
+
+    @Test fun `classic keeps the opacity key it always had`() {
+        store[WidgetPreferences.KEY_ALPHA] = 0.5f
+        assertEquals(0.5f, prefs.getAlpha(), 0.001f)
+    }
+
     private fun fakeSharedPrefs(backing: MutableMap<String, Any?>): SharedPreferences {
         return object : SharedPreferences {
             override fun getAll(): MutableMap<String, *> = backing.toMutableMap()
