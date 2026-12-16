@@ -189,7 +189,8 @@ class AndroidSetupPresetRuntime(
     }
 
     override fun writeWidgetPrefs(mutations: Map<SetupField, SetupValue>, leftTapLabel: String?) {
-        for ((field, value) in mutations) {
+        // Theme first: the opacity is stored for the theme that is current when it is written.
+        for ((field, value) in mutations.entries.sortedByDescending { it.key == SetupField.WIDGET_THEME }) {
             writeWidgetField(field, value, leftTapLabel)
         }
     }

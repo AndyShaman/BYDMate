@@ -119,7 +119,7 @@ fun FloatingWidgetView(
     theme: WidgetTheme = WidgetTheme.CLASSIC,
 ) {
     val colors = BydTheme.colors
-    val style = remember(theme, colors) { widgetStyle(theme, colors) }
+    val style = remember(theme, colors, alpha) { widgetStyle(theme, colors, alpha.coerceIn(0.3f, 1.0f)) }
     val showFuel = widgetShowsFuel(kind)
     val status = widgetStatus(soc, voltage12v)
     val borderColor = when (status) {
@@ -204,7 +204,7 @@ fun FloatingWidgetView(
     CompositionLocalProvider(LocalDensity provides scaledDensity) {
         Box(
             modifier = Modifier
-                .alpha(alpha.coerceIn(0.3f, 1.0f))
+                .alpha(style.contentAlpha)
                 .size(width = WidgetButtonLayout.PANEL_WIDTH_DP.dp, height = WidgetButtonLayout.PANEL_HEIGHT_DP.dp)
                 .shadow(elevation = style.elevation, shape = shape)
                 .background(style.cardFill, shape)

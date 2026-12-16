@@ -315,6 +315,7 @@ object WidgetController {
         val initialScale = prefs.getScale()
         scaleState.value = initialScale
         themeState.value = prefs.getTheme()
+        alphaState.value = prefs.getAlpha()
         val widgetWpx = WidgetButtonLayout.scaledPx(WIDGET_WIDTH_DP, metrics.density, initialScale)
         val widgetHpx = WidgetButtonLayout.scaledPx(WIDGET_HEIGHT_DP, metrics.density, initialScale)
         currentWidgetWpx = widgetWpx
@@ -388,6 +389,7 @@ object WidgetController {
                         scaleFactor = scaleState.value,
                         onButtonClick = { n -> onWidgetButtonClick(viewCtx, n) },
                         theme = themeState.value,
+                        alpha = alphaState.value,
                     )
                 }
             }

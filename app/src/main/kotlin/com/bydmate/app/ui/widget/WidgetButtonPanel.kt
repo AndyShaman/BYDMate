@@ -137,9 +137,10 @@ fun WidgetButtonPanel(
     scaleFactor: Float,
     onButtonClick: (Int) -> Unit,
     theme: WidgetTheme = WidgetTheme.CLASSIC,
+    alpha: Float = theme.defaultAlpha,
 ) {
     val colors = BydTheme.colors
-    val style = remember(theme, colors) { widgetStyle(theme, colors) }
+    val style = remember(theme, colors, alpha) { widgetStyle(theme, colors, alpha) }
     val context = LocalContext.current
     val prefs = remember(context) { WidgetPreferences(context) }
     var iconIds by remember { mutableStateOf<List<String?>>(List(BUTTON_COUNT) { null }) }

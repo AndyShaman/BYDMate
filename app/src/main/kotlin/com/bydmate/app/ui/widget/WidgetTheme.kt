@@ -18,9 +18,9 @@ import com.bydmate.app.ui.theme.widgetCalmColors
  * A new theme needs an entry here, its [widgetStyle] and [widgetOutline] branches and a label in
  * Settings; the picker lists [entries] by itself.
  */
-enum class WidgetTheme(val key: String) {
-    CLASSIC("classic"),
-    CALM("calm"),
+enum class WidgetTheme(val key: String, val defaultAlpha: Float) {
+    CLASSIC("classic", defaultAlpha = 1.0f),
+    CALM("calm", defaultAlpha = 0.62f),
     ;
 
     companion object {
@@ -43,6 +43,8 @@ internal fun widgetOutline(theme: WidgetTheme, status: Status, listening: Boolea
 /** Everything the widget and its buttons paint with, resolved for one theme and one day/night mode. */
 @Immutable
 internal data class WidgetStyle(
+    /** Opacity of the whole widget, text included. */
+    val contentAlpha: Float,
     val cardFill: Brush,
     val cornerRadius: Dp,
     val horizontalPadding: Dp,
@@ -94,12 +96,25 @@ internal data class WidgetStyle(
     }
 }
 
-internal fun widgetStyle(theme: WidgetTheme, colors: BydColors): WidgetStyle = when (theme) {
-    WidgetTheme.CLASSIC -> classicStyle(colors)
-    WidgetTheme.CALM -> calmStyle(colors)
+/** [alpha] is the opacity slider: classic fades as a whole, calm fades its card and keeps the text readable. */
+internal fun widgetStyle(
+    theme: WidgetTheme,
+    colors: BydColors,
+    alpha: Float = theme.defaultAlpha,
+): WidgetStyle = when (theme) {
+    WidgetTheme.CLASSIC -> classicStyle(colors, alpha)
+    WidgetTheme.CALM -> calmStyle(colors, alpha)
 }
 
-private fun classicStyle(colors: BydColors) = WidgetStyle(
+/** Scales a fill's [designed] alpha: unchanged at the theme default, solid at 1, towards clear below. */
+internal fun calmFillAlpha(designed: Float, alpha: Float): Float {
+    val default = WidgetTheme.CALM.defaultAlpha
+    return if (alpha <= default) designed * alpha / default
+    else designed + (1f - designed) * (alpha - default) / (1f - default)
+}
+
+private fun classicStyle(colors: BydColors, alpha: Float) = WidgetStyle(
+    contentAlpha = alpha,
     cardFill = SolidColor(colors.cardSurface),
     cornerRadius = 14.dp,
     horizontalPadding = 14.dp,
@@ -129,15 +144,16 @@ private fun classicStyle(colors: BydColors) = WidgetStyle(
 )
 
 /** Translucent card without a border: closer to the head unit's own home screen cards. */
-private fun calmStyle(colors: BydColors): WidgetStyle {
+private fun calmStyle(colors: BydColors, alpha: Float): WidgetStyle {
     val calm = widgetCalmColors(colors.isLight)
     // Bottom left to top right; an infinite coordinate resolves to the size of the card.
     val fill = Brush.linearGradient(
-        colors = listOf(calm.fillStart, calm.fillEnd),
+        colors = listOf(calm.fillStart, calm.fillEnd).map { it.copy(alpha = calmFillAlpha(it.alpha, alpha)) },
         start = Offset(0f, Float.POSITIVE_INFINITY),
         end = Offset(Float.POSITIVE_INFINITY, 0f),
     )
     return WidgetStyle(
+        contentAlpha = 1f,
         cardFill = fill,
         cornerRadius = 16.dp,
         horizontalPadding = 16.dp,

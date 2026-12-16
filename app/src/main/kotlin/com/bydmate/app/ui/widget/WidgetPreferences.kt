@@ -62,16 +62,17 @@ class WidgetPreferences(private val prefs: SharedPreferences) {
         awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
-    fun getAlpha(): Float = prefs.getFloat(KEY_ALPHA, 1.0f)
+    /** Opacity of the current theme; every theme remembers its own. */
+    fun getAlpha(): Float = getTheme().let { prefs.getFloat(alphaKey(it), it.defaultAlpha) }
 
     fun setAlpha(alpha: Float) {
         val clamped = alpha.coerceIn(0.3f, 1.0f)
-        prefs.edit().putFloat(KEY_ALPHA, clamped).apply()
+        prefs.edit().putFloat(alphaKey(getTheme()), clamped).apply()
     }
 
     fun alphaFlow(): Flow<Float> = callbackFlow {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changedKey ->
-            if (changedKey == KEY_ALPHA) trySend(getAlpha())
+            if (changedKey == KEY_THEME || changedKey == alphaKey(getTheme())) trySend(getAlpha())
         }
         trySend(getAlpha())
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -404,6 +405,9 @@ class WidgetPreferences(private val prefs: SharedPreferences) {
         const val KEY_SHOW_IN_APPS = "widget_show_in_apps"
         const val KEY_WHITELIST_HOME = "widget_whitelist_home"
         private val VISIBILITY_MODE_KEYS = setOf(KEY_VISIBILITY_MODE, KEY_HOME_ONLY, KEY_HIDE_IN_APPS)
+        /** Classic keeps the key that predates themes. */
+        fun alphaKey(theme: WidgetTheme): String =
+            if (theme == WidgetTheme.CLASSIC) KEY_ALPHA else "${KEY_ALPHA}_${theme.key}"
         const val KEY_BUTTON_ICON_PREFIX = "widget_button_icon_"
         fun buttonIconKey(number: Int): String = "$KEY_BUTTON_ICON_PREFIX$number"
         const val DEFAULT_LEFT_TAP_APP_PKG = "ru.yandex.yandexnavi"
