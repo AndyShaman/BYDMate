@@ -28,7 +28,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -137,7 +136,10 @@ fun WidgetButtonPanel(
     expanded: Boolean,
     scaleFactor: Float,
     onButtonClick: (Int) -> Unit,
+    theme: WidgetTheme = WidgetTheme.CLASSIC,
 ) {
+    val colors = BydTheme.colors
+    val style = remember(theme, colors) { widgetStyle(theme, colors) }
     val context = LocalContext.current
     val prefs = remember(context) { WidgetPreferences(context) }
     var iconIds by remember { mutableStateOf<List<String?>>(List(BUTTON_COUNT) { null }) }
@@ -169,6 +171,7 @@ fun WidgetButtonPanel(
             ) {
                 repeat(BUTTON_COUNT) { index ->
                     ButtonCell(
+                        style = style,
                         number = index + 1,
                         iconId = iconIds.getOrNull(index),
                         expanded = expanded,
@@ -188,30 +191,30 @@ fun WidgetButtonPanel(
  */
 @Composable
 private fun ButtonCell(
+    style: WidgetStyle,
     number: Int,
     iconId: String?,
     expanded: Boolean,
     staggerIndex: Int,
     onClick: (Int) -> Unit,
 ) {
-    val colors = BydTheme.colors
     // progress: 0 = hidden behind panel edge, 1 = fully visible in position.
     val progress by animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
         animationSpec = tween(durationMillis = 240, delayMillis = staggerIndex * 40),
         label = "buttonSlide$number",
     )
-    val slidePx = WidgetButtonLayout.BUTTON_DP
     // Displaced up behind the panel when hidden, slides down into the pocket.
-    val dy = ((1f - progress) * slidePx).dp
+    val dy = style.buttonSlide * (1f - progress)
+    val shape = RoundedCornerShape(12.dp)
 
     Box(
         modifier = Modifier
             .size(WidgetButtonLayout.BUTTON_DP.dp)
             .offset(y = -dy)
             .alpha(progress)
-            .background(colors.cardSurfaceElevated, RoundedCornerShape(12.dp))
-            .border(1.5.dp, colors.cardBorder, RoundedCornerShape(12.dp))
+            .background(style.buttonFill, shape)
+            .then(style.buttonBorder?.let { Modifier.border(1.5.dp, it, shape) } ?: Modifier)
             .clickable(enabled = expanded) { onClick(number) },
         contentAlignment = Alignment.Center,
     ) {
@@ -220,16 +223,16 @@ private fun ButtonCell(
             Icon(
                 imageVector = icon.vector,
                 contentDescription = stringResource(icon.labelRes),
-                tint = colors.accentGreen,
+                tint = style.buttonContent,
                 modifier = Modifier.size(ICON_DP.dp),
             )
         } else {
             Text(
                 text = number.toString(),
-                color = colors.accentGreen,
+                color = style.buttonContent,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = style.fontFamily,
             )
         }
     }

@@ -269,6 +269,7 @@ object WidgetController {
     private var hybridState = mutableStateOf(WidgetHybrid())
     private var alphaState = mutableStateOf(1.0f)
     private var scaleState = mutableStateOf(1.0f)
+    private var themeState = mutableStateOf(WidgetTheme.CLASSIC)
     private var trashActive = mutableStateOf(false)
     // Continuous voice session (Wave B): drives the snake-border listening indication.
     private var listeningState = mutableStateOf(false)
@@ -313,6 +314,7 @@ object WidgetController {
 
         val initialScale = prefs.getScale()
         scaleState.value = initialScale
+        themeState.value = prefs.getTheme()
         val widgetWpx = WidgetButtonLayout.scaledPx(WIDGET_WIDTH_DP, metrics.density, initialScale)
         val widgetHpx = WidgetButtonLayout.scaledPx(WIDGET_HEIGHT_DP, metrics.density, initialScale)
         currentWidgetWpx = widgetWpx
@@ -364,6 +366,7 @@ object WidgetController {
                         kind = hybrid.kind,
                         fuelPercent = hybrid.fuelPercent,
                         fuelRangeKm = hybrid.fuelRangeKm,
+                        theme = themeState.value,
                     )
                 }
             }
@@ -384,6 +387,7 @@ object WidgetController {
                         expanded = expandedState.value,
                         scaleFactor = scaleState.value,
                         onButtonClick = { n -> onWidgetButtonClick(viewCtx, n) },
+                        theme = themeState.value,
                     )
                 }
             }
@@ -615,6 +619,7 @@ object WidgetController {
             }
         }
 
+        scope.launch { WidgetPreferences(appCtx).themeFlow().collect { themeState.value = it } }
         scope.launch { collectVehicleKind(appCtx) { hybridState.value = hybridState.value.copy(kind = it) } }
 
         // Voice-session listening indicator (Wave B): reuses the existing ClusterEntryPoint Hilt

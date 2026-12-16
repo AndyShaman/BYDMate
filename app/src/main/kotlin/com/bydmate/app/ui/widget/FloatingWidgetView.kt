@@ -2,6 +2,7 @@ package com.bydmate.app.ui.widget
 
 import android.content.Context
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -32,12 +33,14 @@ import androidx.compose.material.icons.outlined.TrendingDown
 import androidx.compose.material.icons.outlined.TrendingFlat
 import androidx.compose.material.icons.outlined.TrendingUp
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -47,6 +50,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
@@ -58,10 +63,10 @@ import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
@@ -69,9 +74,8 @@ import com.bydmate.app.R
 import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.domain.BatteryThresholds
 import com.bydmate.app.domain.calculator.Trend
-import com.bydmate.app.ui.components.socColor as componentsSocColor
-import com.bydmate.app.ui.theme.BydColors
 import com.bydmate.app.ui.theme.BydTheme
+import com.bydmate.app.ui.theme.tabularNumbers
 import kotlinx.coroutines.delay
 
 /**
@@ -88,6 +92,9 @@ import kotlinx.coroutines.delay
  *
  * Icons are muted gray, values are white in service rows. Km is always white
  * regardless of SOC status (only the border + SOC % + trend text colorize).
+ *
+ * The above describes [WidgetTheme.CLASSIC]; [theme] swaps colours, font and outline only, the
+ * layout is shared (see [WidgetStyle]).
  *
  * DM-i hybrid (#184, [kind] HYBRID): the top right slot shows the tank level, the middle right
  * slot the car's range on fuel; [rangeKm] then carries the car's range on battery.
@@ -109,8 +116,10 @@ fun FloatingWidgetView(
     kind: VehicleKind = VehicleKind.EV,
     fuelPercent: Int? = null,
     fuelRangeKm: Int? = null,
+    theme: WidgetTheme = WidgetTheme.CLASSIC,
 ) {
     val colors = BydTheme.colors
+    val style = remember(theme, colors) { widgetStyle(theme, colors) }
     val showFuel = widgetShowsFuel(kind)
     val status = widgetStatus(soc, voltage12v)
     val borderColor = when (status) {
@@ -126,14 +135,25 @@ fun FloatingWidgetView(
         fontScale = baseDensity.fontScale,
     )
 
-    // Snake border while a continuous voice session (Wave B) is listening; unchanged static
-    // border otherwise. Reading phase.value inside drawBehind keeps 60fps animation draw-only
-    // so WidgetFittedRows never recomposes or re-measures while listening.
-    val borderModifier = if (listening) {
-        val phase = rememberSnakePhase()
-        Modifier.drawBehind { drawSnakeBorder(color = borderColor, phase = phase.value) }
-    } else {
-        Modifier.border(1.5.dp, borderColor, RoundedCornerShape(14.dp))
+    val shape = RoundedCornerShape(style.cornerRadius)
+    val borderModifier = when (widgetOutline(theme, status, listening)) {
+        // Snake border while a continuous voice session (Wave B) is listening; unchanged static
+        // border otherwise. Reading phase.value inside drawBehind keeps 60fps animation draw-only
+        // so WidgetFittedRows never recomposes or re-measures while listening.
+        WidgetOutline.STATUS_SNAKE -> {
+            val phase = rememberSnakePhase()
+            Modifier.drawBehind { drawSnakeBorder(color = borderColor, phase = phase.value) }
+        }
+        WidgetOutline.STATUS_STATIC -> Modifier.border(OUTLINE_WIDTH, borderColor, shape)
+        WidgetOutline.CRITICAL ->
+            Modifier.border(OUTLINE_WIDTH, style.crit.copy(alpha = CRITICAL_OUTLINE_ALPHA), shape)
+        WidgetOutline.LISTENING_PULSE -> {
+            val pulse = rememberPulseAlpha()
+            Modifier.drawBehind { drawPulseOutline(style, pulse.value) }
+        }
+        WidgetOutline.NONE -> style.topHighlight?.let { color ->
+            Modifier.drawBehind { drawTopHighlight(color = color, inset = style.cornerRadius.toPx()) }
+        } ?: Modifier
     }
 
     val context = LocalContext.current
@@ -165,7 +185,7 @@ fun FloatingWidgetView(
         },
         showFuel = showFuel,
         socText = soc?.let { "$it%" } ?: "—",
-        socColor = socColor(soc, colors),
+        socColor = style.socColor(soc),
         rangeNumberText = rangeKm?.let { "~${"%.0f".format(it)}" } ?: "~—",
         unitKmText = stringResource(R.string.widget_unit_km),
         trend = effectiveTrend,
@@ -177,6 +197,8 @@ fun FloatingWidgetView(
         insideTempText = insideTemp?.let { "$it°" } ?: "—",
         batTempText = batTemp?.let { "$it°" } ?: "—",
         voltageText = voltage12v?.let { context.getString(R.string.widget_voltage_value, it) } ?: "—",
+        voltageIconColor = style.v12IconColor(voltage12v),
+        voltageColor = style.v12Color(voltage12v),
     )
 
     CompositionLocalProvider(LocalDensity provides scaledDensity) {
@@ -184,12 +206,13 @@ fun FloatingWidgetView(
             modifier = Modifier
                 .alpha(alpha.coerceIn(0.3f, 1.0f))
                 .size(width = WidgetButtonLayout.PANEL_WIDTH_DP.dp, height = WidgetButtonLayout.PANEL_HEIGHT_DP.dp)
-                .shadow(elevation = 8.dp, shape = RoundedCornerShape(14.dp))
-                .background(colors.cardSurface, RoundedCornerShape(14.dp))
+                .shadow(elevation = style.elevation, shape = shape)
+                .background(style.cardFill, shape)
                 .then(borderModifier)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = style.horizontalPadding, vertical = 8.dp),
         ) {
             WidgetFittedRows(
+                style = style,
                 data = rowData,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -198,6 +221,57 @@ fun FloatingWidgetView(
 }
 
 internal const val TRIP_DISTANCE_TREND_THRESHOLD_KM = 0.3
+
+private val OUTLINE_WIDTH = 1.5.dp
+
+// ---- Calm theme edge: top highlight, critical outline, listening pulse ----
+
+private const val CRITICAL_OUTLINE_ALPHA = 0.95f
+private const val PULSE_HALF_PERIOD_MS = 800
+private const val PULSE_MIN_ALPHA = 0.25f
+private const val PULSE_MAX_ALPHA = 0.9f
+private const val HIGHLIGHT_FADE_START = 0.12f
+private const val HIGHLIGHT_FADE_END = 0.88f
+
+/** Returned as State so only the draw phase reads it: the pulse must not recompose the widget. */
+@Composable
+private fun rememberPulseAlpha(): State<Float> =
+    rememberInfiniteTransition(label = "widgetPulse").animateFloat(
+        initialValue = PULSE_MIN_ALPHA,
+        targetValue = PULSE_MAX_ALPHA,
+        animationSpec = infiniteRepeatable(animation = tween(PULSE_HALF_PERIOD_MS), repeatMode = RepeatMode.Reverse),
+        label = "widgetPulseAlpha",
+    )
+
+private fun DrawScope.drawPulseOutline(style: WidgetStyle, alpha: Float) {
+    val width = OUTLINE_WIDTH.toPx()
+    // Inset by half the stroke, so it stays inside the card the way Modifier.border does.
+    drawRoundRect(
+        color = style.listening,
+        topLeft = Offset(width / 2, width / 2),
+        size = Size(size.width - width, size.height - width),
+        cornerRadius = CornerRadius(style.cornerRadius.toPx() - width / 2),
+        style = Stroke(width = width),
+        alpha = alpha,
+    )
+}
+
+/** A thin line of light on the top edge between the rounded corners, brightest in the middle. */
+private fun DrawScope.drawTopHighlight(color: Color, inset: Float) {
+    val clear = color.copy(alpha = 0f)
+    drawRect(
+        brush = Brush.horizontalGradient(
+            HIGHLIGHT_FADE_START to clear,
+            0.5f to color,
+            HIGHLIGHT_FADE_END to clear,
+            startX = inset,
+            endX = size.width - inset,
+        ),
+        topLeft = Offset(inset, 0f),
+        size = Size(size.width - 2 * inset, 1.dp.toPx()),
+    )
+}
+
 internal const val WIDGET_FIT_SCALE_MIN = 0.45f
 internal const val WIDGET_MIN_SLOT_GAP_DP = 6
 internal const val WIDGET_MIN_ROW_GAP_DP = 2
@@ -223,6 +297,8 @@ private data class WidgetRowData(
     val insideTempText: String,
     val batTempText: String,
     val voltageText: String,
+    val voltageIconColor: Color,
+    val voltageColor: Color,
 )
 
 /**
@@ -299,6 +375,7 @@ private fun scaledContentDensity(outerDensity: Density, fitScale: Float): Densit
 
 @Composable
 private fun WidgetFittedRows(
+    style: WidgetStyle,
     data: WidgetRowData,
     modifier: Modifier = Modifier,
 ) {
@@ -319,9 +396,9 @@ private fun WidgetFittedRows(
                 val measurables = subcompose("probe_${probeIndex++}") {
                     CompositionLocalProvider(LocalDensity provides candidateDensity) {
                         val probeArrangement = Arrangement.spacedBy(WIDGET_MIN_SLOT_GAP_DP.dp)
-                        RowTrip(data = data, horizontalArrangement = probeArrangement)
-                        RowEnergy(data = data, horizontalArrangement = probeArrangement)
-                        RowService(data = data, horizontalArrangement = probeArrangement)
+                        RowTrip(style = style, data = data, horizontalArrangement = probeArrangement)
+                        RowEnergy(style = style, data = data, horizontalArrangement = probeArrangement)
+                        RowService(style = style, data = data, horizontalArrangement = probeArrangement)
                     }
                 }
                 val placeables = measurables.map { it.measure(Constraints()) }
@@ -347,22 +424,25 @@ private fun WidgetFittedRows(
             ) {
                 CompositionLocalProvider(LocalDensity provides contentDensity) {
                     RowTrip(
+                        style = style,
                         data = data,
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                WidgetDivider()
+                WidgetDivider(style.divider)
                 CompositionLocalProvider(LocalDensity provides contentDensity) {
                     RowEnergy(
+                        style = style,
                         data = data,
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                WidgetDivider()
+                WidgetDivider(style.divider)
                 CompositionLocalProvider(LocalDensity provides contentDensity) {
                     RowService(
+                        style = style,
                         data = data,
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth(),
@@ -437,8 +517,34 @@ internal fun snakeSegment(phase: Float, length: Float, fraction: Float): Pair<Fl
     return start to end
 }
 
+/** Widget text in the theme's font; digits keep one width so live values never jitter. */
+@Composable
+private fun WidgetText(
+    style: WidgetStyle,
+    text: String,
+    fontSize: TextUnit,
+    fontWeight: FontWeight?,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    val base = LocalTextStyle.current
+    // Single-line: a row never wraps a unit onto a second line, WidgetFittedRows shrinks it instead.
+    Text(
+        text = text,
+        fontSize = fontSize,
+        fontWeight = fontWeight,
+        fontFamily = style.fontFamily,
+        color = color,
+        modifier = modifier,
+        maxLines = 1,
+        softWrap = false,
+        style = if (style.tabularDigits) base.tabularNumbers() else base,
+    )
+}
+
 @Composable
 private fun RowEnergy(
+    style: WidgetStyle,
     data: WidgetRowData,
     horizontalArrangement: Arrangement.Horizontal,
     modifier: Modifier = Modifier,
@@ -447,7 +553,7 @@ private fun RowEnergy(
     val trendColor = when (data.trend) {
         Trend.DOWN -> colors.accentGreen
         Trend.UP -> colors.socYellow
-        Trend.FLAT -> colors.textPrimary
+        Trend.FLAT -> style.text
         Trend.NONE -> colors.textMuted
     }
     Row(
@@ -455,34 +561,28 @@ private fun RowEnergy(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = horizontalArrangement,
     ) {
-        Text(
+        WidgetText(
+            style = style,
             text = data.socText,
             fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
+            fontWeight = style.socWeight,
             color = data.socColor,
-            maxLines = 1,
-            softWrap = false,
         )
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(
+            WidgetText(
+                style = style,
                 text = data.rangeNumberText,
                 fontSize = 28.sp,
-                fontWeight = FontWeight.ExtraBold,
-                fontFamily = FontFamily.Monospace,
-                color = colors.textPrimary,
-                maxLines = 1,
-                softWrap = false,
+                fontWeight = style.rangeWeight,
+                color = style.text,
             )
             Spacer(Modifier.width(3.dp))
-            Text(
+            WidgetText(
+                style = style,
                 text = data.unitKmText,
                 fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace,
-                color = colors.textPrimary,
-                maxLines = 1,
-                softWrap = false,
+                fontWeight = style.unitWeight,
+                color = style.unit,
                 modifier = Modifier.padding(bottom = 2.dp),
             )
         }
@@ -491,18 +591,16 @@ private fun RowEnergy(
                 Icon(
                     imageVector = Icons.Outlined.LocalGasStation,
                     contentDescription = null,
-                    tint = colors.accentOrange,
+                    tint = style.fuelIcon,
                     modifier = Modifier.size(14.dp),
                 )
                 Spacer(Modifier.width(3.dp))
-                Text(
+                WidgetText(
+                    style = style,
                     text = data.midRightText,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
-                    fontFamily = FontFamily.Monospace,
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                    softWrap = false,
+                    color = style.text,
                 )
             }
         } else {
@@ -520,14 +618,12 @@ private fun RowEnergy(
                     )
                     Spacer(Modifier.width(3.dp))
                 }
-                Text(
+                WidgetText(
+                    style = style,
                     text = data.midRightText,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
-                    fontFamily = FontFamily.Monospace,
-                    color = if (data.trend == Trend.NONE) colors.textMuted else trendColor,
-                    maxLines = 1,
-                    softWrap = false,
+                    color = if (style.trendColorsValue) trendColor else style.text,
                 )
             }
         }
@@ -536,6 +632,7 @@ private fun RowEnergy(
 
 @Composable
 private fun RowTrip(
+    style: WidgetStyle,
     data: WidgetRowData,
     horizontalArrangement: Arrangement.Horizontal,
     modifier: Modifier = Modifier,
@@ -545,9 +642,10 @@ private fun RowTrip(
         horizontalArrangement = horizontalArrangement,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconText(icon = Icons.Outlined.Schedule, text = data.durationText)
-        IconText(icon = Icons.Outlined.Route, text = data.tripKmText)
+        IconText(style = style, icon = Icons.Outlined.Schedule, text = data.durationText)
+        IconText(style = style, icon = Icons.Outlined.Route, text = data.tripKmText)
         IconText(
+            style = style,
             icon = if (data.showFuel) Icons.Outlined.LocalGasStation else Icons.Outlined.Speed,
             text = data.topRightText,
         )
@@ -556,6 +654,7 @@ private fun RowTrip(
 
 @Composable
 private fun RowService(
+    style: WidgetStyle,
     data: WidgetRowData,
     horizontalArrangement: Arrangement.Horizontal,
     modifier: Modifier = Modifier,
@@ -565,42 +664,52 @@ private fun RowService(
         horizontalArrangement = horizontalArrangement,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconText(icon = Icons.Outlined.DirectionsCar, text = data.insideTempText)
-        IconText(icon = Icons.Outlined.Battery6Bar, text = data.batTempText)
-        IconText(icon = Icons.Outlined.Bolt, text = data.voltageText)
+        IconText(style = style, icon = Icons.Outlined.DirectionsCar, text = data.insideTempText)
+        IconText(style = style, icon = Icons.Outlined.Battery6Bar, text = data.batTempText)
+        IconText(
+            style = style,
+            icon = Icons.Outlined.Bolt,
+            text = data.voltageText,
+            iconColor = data.voltageIconColor,
+            textColor = data.voltageColor,
+        )
     }
 }
 
-/** Icon muted gray, value white, 13sp. Single-line: never wraps units onto a second line. */
+/** Muted icon, primary value, 13sp. Single-line: never wraps units onto a second line. */
 @Composable
-private fun IconText(icon: ImageVector, text: String) {
-    val colors = BydTheme.colors
+private fun IconText(
+    style: WidgetStyle,
+    icon: ImageVector,
+    text: String,
+    iconColor: Color = style.icon,
+    textColor: Color = style.text,
+) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = colors.textMuted,
+            tint = iconColor,
             modifier = Modifier.size(13.dp),
         )
         Spacer(Modifier.width(5.dp))
-        Text(
+        WidgetText(
+            style = style,
             text = text,
             fontSize = 13.sp,
-            fontFamily = FontFamily.Monospace,
-            color = colors.textPrimary,
-            maxLines = 1,
-            softWrap = false,
+            fontWeight = style.serviceWeight,
+            color = textColor,
         )
     }
 }
 
 @Composable
-private fun WidgetDivider() {
+private fun WidgetDivider(color: Color) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(1.dp)
-            .background(BydTheme.colors.divider),
+            .background(color),
     )
 }
 
@@ -679,7 +788,3 @@ private fun severity(s: Status): Int = when (s) {
     Status.WARN -> 1
     Status.CRIT -> 2
 }
-
-// Same coloring as DashboardScreen's SOC ring and the widget border (BatteryThresholds).
-private fun socColor(soc: Int?, colors: BydColors): Color =
-    if (soc == null) colors.textMuted else componentsSocColor(soc, colors)
