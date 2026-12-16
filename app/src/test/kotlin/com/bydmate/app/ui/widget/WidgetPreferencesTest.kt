@@ -236,6 +236,22 @@ class WidgetPreferencesTest {
         assertEquals(LeftTapMode.APP, prefs.getLeftTapMode())
     }
 
+    @Test fun `theme is classic until the user picks one`() {
+        assertEquals(WidgetTheme.CLASSIC, prefs.getTheme())
+    }
+
+    @Test fun `setTheme round trips every theme`() {
+        for (theme in WidgetTheme.entries) {
+            prefs.setTheme(theme)
+            assertEquals(theme, prefs.getTheme())
+        }
+    }
+
+    @Test fun `an unknown stored theme falls back to classic`() {
+        store[WidgetPreferences.KEY_THEME] = "from_a_newer_version"
+        assertEquals(WidgetTheme.CLASSIC, prefs.getTheme())
+    }
+
     private fun fakeSharedPrefs(backing: MutableMap<String, Any?>): SharedPreferences {
         return object : SharedPreferences {
             override fun getAll(): MutableMap<String, *> = backing.toMutableMap()
