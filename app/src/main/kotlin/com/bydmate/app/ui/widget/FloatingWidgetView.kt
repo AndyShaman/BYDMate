@@ -656,22 +656,21 @@ internal enum class Status { OK, WARN, CRIT, NO_DATA }
 
 internal fun widgetStatus(soc: Int?, v12: Double?): Status {
     if (soc == null && v12 == null) return Status.NO_DATA
-    val socStatus = when {
-        soc == null -> Status.NO_DATA
-        soc < BatteryThresholds.SOC_CRIT -> Status.CRIT
-        soc < BatteryThresholds.SOC_WARN -> Status.WARN
-        else -> Status.OK
-    }
-    val vStatus = when {
-        v12 == null -> Status.OK
-        v12 < BatteryThresholds.V12_CRIT -> Status.CRIT
-        v12 < BatteryThresholds.V12_WARN -> Status.WARN
-        else -> Status.OK
-    }
-    return listOf(socStatus, vStatus)
-        .filter { it != Status.NO_DATA }
-        .maxByOrNull { severity(it) }
-        ?: Status.NO_DATA
+    return listOf(socStatus(soc), v12Status(v12)).maxBy { severity(it) }
+}
+
+internal fun socStatus(soc: Int?): Status = when {
+    soc == null -> Status.NO_DATA
+    soc < BatteryThresholds.SOC_CRIT -> Status.CRIT
+    soc < BatteryThresholds.SOC_WARN -> Status.WARN
+    else -> Status.OK
+}
+
+internal fun v12Status(v12: Double?): Status = when {
+    v12 == null -> Status.NO_DATA
+    v12 < BatteryThresholds.V12_CRIT -> Status.CRIT
+    v12 < BatteryThresholds.V12_WARN -> Status.WARN
+    else -> Status.OK
 }
 
 private fun severity(s: Status): Int = when (s) {

@@ -94,6 +94,23 @@ class WidgetPreferences(private val prefs: SharedPreferences) {
         awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
+    /** Look of the widget. A missing or unknown key (a backup from a newer version) reads as classic. */
+    fun getTheme(): WidgetTheme =
+        WidgetTheme.fromKey(prefs.getString(KEY_THEME, null)) ?: WidgetTheme.CLASSIC
+
+    fun setTheme(theme: WidgetTheme) {
+        prefs.edit().putString(KEY_THEME, theme.key).apply()
+    }
+
+    fun themeFlow(): Flow<WidgetTheme> = callbackFlow {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changedKey ->
+            if (changedKey == KEY_THEME) trySend(getTheme())
+        }
+        trySend(getTheme())
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
     /**
      * Transient flag: when true, widget stays hidden until user opens MainActivity.
      * Triggered by long-press on the widget. Cleared in onActivityResumed.
@@ -370,6 +387,7 @@ class WidgetPreferences(private val prefs: SharedPreferences) {
         const val KEY_Y = "widget_y"
         const val KEY_ALPHA = "widget_alpha"
         const val KEY_SCALE = "widget_scale"
+        const val KEY_THEME = "widget_theme"
         const val KEY_HIDDEN_UNTIL_LAUNCH = "widget_hidden_until_launch"
         const val LEGACY_KEY_LEFT_TAP_NAVIGATOR = "widget_left_tap_navigator"
         const val KEY_LEFT_TAP_ZONING = "widget_left_tap_zoning"
