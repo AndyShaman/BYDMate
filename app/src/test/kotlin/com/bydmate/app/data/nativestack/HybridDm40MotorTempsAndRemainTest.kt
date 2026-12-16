@@ -14,10 +14,13 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -443,6 +446,71 @@ class HybridDm40MotorTempsAndRemainTest {
         monitor.probe(10_000L)
         assertEquals(VehicleKind.EV, monitor.kind.value)
 
+        assertEquals(35, FidPushApplier.apply(diParsData(), "motorTempRear", 35, 0.0)?.motorTempRear)
+    }
+
+    @Test fun `in-flight HYBRID poll does not re-latch DM40 after VehicleKindMonitor confirms EV mid-batch`() = runTest {
+        val kindSettings = mockk<SettingsRepository>().also { s ->
+            coEvery { s.getString(any(), any()) } answers {
+                if (firstArg<String>() == SettingsRepository.KEY_VEHICLE_KIND) VehicleKind.HYBRID.name else secondArg()
+            }
+            coEvery { s.setStrings(any()) } just Runs
+        }
+        val kindHelper = mockk<HelperClient>().also {
+            coEvery { it.readBatch(VehicleKindMonitor.ITEMS) } returns listOf(0 to 1048575, 0 to 12345, 0 to 255)
+        }
+        val monitor = VehicleKindMonitor(kindSettings, kindHelper)
+        monitor.awaitCache()
+        assertEquals(VehicleKind.HYBRID, monitor.kind.value)
+
+        val answers = evAndDm40Answers(
+            mF = 16, mR = 23, iF = 30, iR = 30,
+            dm40F = -4, dm40R = -4, dm40IF = -5, dm40IR = 30,
+        )
+        val batchStarted = CompletableDeferred<Unit>()
+        val releaseBatch = CompletableDeferred<Unit>()
+        var suspendNextBatch = false
+        val helper = mockk<HelperClient>().also {
+            coEvery { it.readBatch(any()) } coAnswers {
+                if (suspendNextBatch) {
+                    suspendNextBatch = false
+                    batchStarted.complete(Unit)
+                    releaseBatch.await()
+                }
+                firstArg<List<BatchReadItem>>().map { item ->
+                    answers[Addr(item.tx, item.dev, item.fid)] ?: (0 to -10011)
+                }
+            }
+        }
+        val reader = NativeParsReader(
+            mockk<AutoserviceClient>(),
+            settings(),
+            helper,
+            gate(BatchMode.ACTIVE),
+            monitor,
+        )
+
+        // Latch DM40 before the racing poll starts, then suspend the next HYBRID batch mid-flight.
+        checkNotNull(reader.fetch())
+        assertTrue(HybridMotorTemps.dm40Active)
+
+        suspendNextBatch = true
+        val stalePoll = async { reader.fetch() }
+        batchStarted.await()
+
+        monitor.probe(0L)
+        monitor.probe(VehicleKindConfirmation.MIN_GAP_MS)
+        assertEquals(VehicleKind.EV, monitor.kind.value)
+        assertFalse(HybridMotorTemps.dm40Active)
+
+        releaseBatch.complete(Unit)
+        val data = checkNotNull(stalePoll.await())
+
+        assertEquals(16, data.motorTempFront)
+        assertEquals(23, data.motorTempRear)
+        assertEquals(30, data.inverterTempFront)
+        assertEquals(30, data.inverterTempRear)
+        assertFalse(HybridMotorTemps.dm40Active)
         assertEquals(35, FidPushApplier.apply(diParsData(), "motorTempRear", 35, 0.0)?.motorTempRear)
     }
 
