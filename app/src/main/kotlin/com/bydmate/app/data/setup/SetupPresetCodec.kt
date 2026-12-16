@@ -18,6 +18,7 @@ import com.bydmate.app.split.SplitPair
 import com.bydmate.app.split.SplitPreferencesImpl
 import com.bydmate.app.split.SplitSide
 import com.bydmate.app.ui.widget.WidgetPreferences
+import com.bydmate.app.ui.widget.WidgetTheme
 import com.bydmate.app.ui.widget.WidgetVisibilityMode
 import com.bydmate.app.util.APP_LANGUAGES
 import com.bydmate.app.voice.AgentPersona
@@ -643,6 +644,7 @@ private object SetupFieldValidators {
         },
         SetupField.WIDGET_SHOW_IN_APPS to ::parseHideInApps,
         SetupField.WIDGET_WHITELIST_HOME to boolParser,
+        SetupField.WIDGET_THEME to strIn(WidgetTheme.entries.map { it.key }.toSet()),
         SetupField.CLUSTER_MIRROR_ENABLED to boolParser,
         SetupField.CLUSTER_DIRECT_PROJECTION to boolParser,
         SetupField.CLUSTER_AUTO_CONTAINER to boolParser,
