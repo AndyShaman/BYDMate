@@ -62,19 +62,22 @@ class WidgetPreferences(private val prefs: SharedPreferences) {
         awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
-    /** Opacity of the current theme; every theme remembers its own. */
-    fun getAlpha(): Float = getTheme().let { prefs.getFloat(alphaKey(it), it.defaultAlpha) }
+    /** Every theme remembers its own opacity. */
+    fun getAlpha(theme: WidgetTheme = getTheme()): Float = prefs.getFloat(alphaKey(theme), theme.defaultAlpha)
 
-    fun setAlpha(alpha: Float) {
+    fun setAlpha(alpha: Float, theme: WidgetTheme = getTheme()) {
         val clamped = alpha.coerceIn(0.3f, 1.0f)
-        prefs.edit().putFloat(alphaKey(getTheme()), clamped).apply()
+        prefs.edit().putFloat(alphaKey(theme), clamped).apply()
     }
 
-    fun alphaFlow(): Flow<Float> = callbackFlow {
+    fun getLook(): WidgetLook = getTheme().let { WidgetLook(it, getAlpha(it)) }
+
+    /** Theme and its opacity together, so one is never drawn with the other's value. */
+    fun lookFlow(): Flow<WidgetLook> = callbackFlow {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changedKey ->
-            if (changedKey == KEY_THEME || changedKey == alphaKey(getTheme())) trySend(getAlpha())
+            if (changedKey == KEY_THEME || changedKey == alphaKey(getTheme())) trySend(getLook())
         }
-        trySend(getAlpha())
+        trySend(getLook())
         prefs.registerOnSharedPreferenceChangeListener(listener)
         awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
@@ -101,15 +104,6 @@ class WidgetPreferences(private val prefs: SharedPreferences) {
 
     fun setTheme(theme: WidgetTheme) {
         prefs.edit().putString(KEY_THEME, theme.key).apply()
-    }
-
-    fun themeFlow(): Flow<WidgetTheme> = callbackFlow {
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changedKey ->
-            if (changedKey == KEY_THEME) trySend(getTheme())
-        }
-        trySend(getTheme())
-        prefs.registerOnSharedPreferenceChangeListener(listener)
-        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
     /**

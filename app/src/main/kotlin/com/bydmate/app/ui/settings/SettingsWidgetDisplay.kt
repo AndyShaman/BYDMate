@@ -93,9 +93,8 @@ internal fun WidgetSection() {
         EntryPointAccessors.fromApplication(context.applicationContext, ClusterEntryPoint::class.java)
             .splitPreferences().isFeatureEnabled()
     }
-    val alpha by prefs.alphaFlow().collectAsStateWithLifecycle(initialValue = prefs.getAlpha())
+    val look by prefs.lookFlow().collectAsStateWithLifecycle(initialValue = prefs.getLook())
     val scale by prefs.scaleFlow().collectAsStateWithLifecycle(initialValue = prefs.getScale())
-    val theme by prefs.themeFlow().collectAsStateWithLifecycle(initialValue = prefs.getTheme())
     val leftTapApp by prefs.leftTapAppFlow().collectAsStateWithLifecycle(
         initialValue = WidgetPreferences.LeftTapAppState(
             enabled = prefs.isLeftTapZoningEnabled(),
@@ -216,7 +215,7 @@ internal fun WidgetSection() {
             SettingDropdownRow(
                 title = stringResource(R.string.settings_widget_theme_label),
                 options = WidgetTheme.entries,
-                selected = theme,
+                selected = look.theme,
                 optionLabel = { themeLabels.getValue(it) },
                 onSelect = { chosen ->
                     Trace.event(TraceArea.USER, "choice", "id" to "widget_theme", "theme" to chosen.key)
@@ -227,13 +226,13 @@ internal fun WidgetSection() {
             )
             SettingSliderRow(
                 title = stringResource(R.string.settings_widget_opacity_label),
-                value = alpha,
+                value = look.alpha,
                 onValueChange = {
                     if (enabled) WidgetController.setPreviewMode(context, true)
                     prefs.setAlpha(it)
                 },
                 valueRange = 0.3f..1.0f,
-                valueLabel = "${(alpha * 100).toInt()}%",
+                valueLabel = "${(look.alpha * 100).toInt()}%",
                 enabled = enabled,
             )
             SettingSliderRow(

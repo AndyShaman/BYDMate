@@ -362,7 +362,8 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                 appendLine(
                     "widget_home_only=${com.bydmate.app.ui.widget.WidgetPreferences(appContext).isHomeOnly()} " +
                         "home_packages=${com.bydmate.app.ui.widget.WidgetController.queryHomePackages(appContext)} " +
-                        "widget_theme=${com.bydmate.app.ui.widget.WidgetPreferences(appContext).getTheme().key}"
+                        "widget_theme=${com.bydmate.app.ui.widget.WidgetPreferences(appContext).getTheme().key} " +
+                        "widget_alpha=${com.bydmate.app.ui.widget.WidgetPreferences(appContext).getAlpha()}"
                 )
             } catch (e: Exception) {
                 appendLine("(failed to gather settings: ${e.message})")

@@ -1,6 +1,7 @@
 package com.bydmate.app.data.setup
 
 import com.bydmate.app.split.SplitPair
+import com.bydmate.app.ui.widget.WidgetTheme
 
 /** Logical grouping of settings inside a `bydmate_setup_*.json` preset file. */
 enum class SetupSection(val jsonKey: String) {
@@ -132,6 +133,13 @@ sealed class SetupPresetParseResult {
     object NewerVersion : SetupPresetParseResult()
 }
 
+/**
+ * Theme that [SetupField.WIDGET_ALPHA] among these values belongs to: the one stored next to it, or
+ * classic for a preset made before themes existed.
+ */
+internal fun Map<SetupField, SetupValue>.widgetAlphaTheme(): WidgetTheme =
+    WidgetTheme.fromKey((this[SetupField.WIDGET_THEME] as? SetupValue.Str)?.value) ?: WidgetTheme.CLASSIC
+
 /** One setting mutation that [SetupPresetApplier.apply] will perform. */
 data class SetupChange(
     val field: SetupField,
@@ -167,6 +175,8 @@ data class SetupEnvironment(
     val platformizedSplitFirmware: Boolean = false,
     val voiceLanguageTogglesAgent: (String) -> Boolean = { false },
     val voiceLanguageSwitchesVoice: (String) -> Boolean = { false },
+    /** Stored opacity of a widget theme, selected or not. */
+    val widgetAlphaOf: (WidgetTheme) -> Float = { it.defaultAlpha },
 )
 
 /** Precomputed, TOCTOU-safe plan shown to the owner before applying a preset. */

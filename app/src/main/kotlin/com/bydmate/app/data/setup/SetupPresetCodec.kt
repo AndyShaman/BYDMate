@@ -259,7 +259,13 @@ private class SetupPreviewPlanner(
     }
 
     private fun diff(field: SetupField, after: SetupValue): Boolean {
-        val before = current[field]
+        val alphaTheme = preset.values.widgetAlphaTheme()
+        // The snapshot holds the opacity of the selected theme only; the preset may be about another one.
+        val before = if (field == SetupField.WIDGET_ALPHA && alphaTheme != current.widgetAlphaTheme()) {
+            SetupValue.FloatVal(env.widgetAlphaOf(alphaTheme))
+        } else {
+            current[field]
+        }
         if (SetupPresetCodec.valuesEqual(before, after)) {
             unchangedCount++
             return false

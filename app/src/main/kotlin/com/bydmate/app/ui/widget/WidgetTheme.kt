@@ -28,6 +28,9 @@ enum class WidgetTheme(val key: String, val defaultAlpha: Float) {
     }
 }
 
+/** The selected theme with the opacity the user set for it. */
+data class WidgetLook(val theme: WidgetTheme, val alpha: Float)
+
 /** What is drawn along the edge of the widget card. */
 internal enum class WidgetOutline { STATUS_STATIC, STATUS_SNAKE, NONE, CRITICAL, LISTENING_PULSE }
 
@@ -37,6 +40,19 @@ internal fun widgetOutline(theme: WidgetTheme, status: Status, listening: Boolea
         listening -> WidgetOutline.LISTENING_PULSE
         status == Status.CRIT -> WidgetOutline.CRITICAL
         else -> WidgetOutline.NONE
+    }
+}
+
+/**
+ * Least opacity the card may have in [status]. Red and yellow have next to no contrast on a see-through
+ * card over a light map, so calm gets denser exactly when it has something to warn about.
+ */
+internal fun widgetAlphaFloor(theme: WidgetTheme, status: Status): Float = when (theme) {
+    WidgetTheme.CLASSIC -> 0f
+    WidgetTheme.CALM -> when (status) {
+        Status.WARN -> 0.9f
+        Status.CRIT -> 1f
+        Status.OK, Status.NO_DATA -> 0f
     }
 }
 

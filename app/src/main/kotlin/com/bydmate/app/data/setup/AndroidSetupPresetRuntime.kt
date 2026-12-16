@@ -142,6 +142,7 @@ class AndroidSetupPresetRuntime(
                     hasOpenRouterKey = hasOpenRouterKey,
                 )
             },
+            widgetAlphaOf = { widgetPreferences.getAlpha(it) },
         )
     }
 
@@ -189,15 +190,17 @@ class AndroidSetupPresetRuntime(
     }
 
     override fun writeWidgetPrefs(mutations: Map<SetupField, SetupValue>, leftTapLabel: String?) {
-        // Theme first: the opacity is stored for the theme that is current when it is written.
-        for ((field, value) in mutations.entries.sortedByDescending { it.key == SetupField.WIDGET_THEME }) {
+        for ((field, value) in mutations) {
             writeWidgetField(field, value, leftTapLabel)
         }
     }
 
+    override fun setWidgetAlpha(theme: WidgetTheme, alpha: Float) {
+        widgetPreferences.setAlpha(alpha, theme)
+    }
+
     private fun writeWidgetField(field: SetupField, value: SetupValue, leftTapLabel: String?) {
         when (field) {
-            SetupField.WIDGET_ALPHA -> widgetPreferences.setAlpha((value as SetupValue.FloatVal).value)
             SetupField.WIDGET_SCALE -> widgetPreferences.setScale((value as SetupValue.FloatVal).value)
             SetupField.WIDGET_THEME ->
                 WidgetTheme.fromKey((value as SetupValue.Str).value)?.let { widgetPreferences.setTheme(it) }

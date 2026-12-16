@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -119,9 +120,16 @@ fun FloatingWidgetView(
     theme: WidgetTheme = WidgetTheme.CLASSIC,
 ) {
     val colors = BydTheme.colors
-    val style = remember(theme, colors, alpha) { widgetStyle(theme, colors, alpha.coerceIn(0.3f, 1.0f)) }
     val showFuel = widgetShowsFuel(kind)
     val status = widgetStatus(soc, voltage12v)
+    // Animated, or a 12V hovering around its threshold would make the card flicker.
+    val alphaFloor by animateFloatAsState(
+        targetValue = widgetAlphaFloor(theme, status),
+        animationSpec = tween(ALPHA_FLOOR_MS),
+        label = "widgetAlphaFloor",
+    )
+    val cardAlpha = alpha.coerceIn(0.3f, 1.0f).coerceAtLeast(alphaFloor)
+    val style = remember(theme, colors, cardAlpha) { widgetStyle(theme, colors, cardAlpha) }
     val borderColor = when (status) {
         Status.OK -> colors.accentGreen
         Status.WARN -> colors.socYellow
@@ -223,6 +231,7 @@ fun FloatingWidgetView(
 internal const val TRIP_DISTANCE_TREND_THRESHOLD_KM = 0.3
 
 private val OUTLINE_WIDTH = 1.5.dp
+private const val ALPHA_FLOOR_MS = 600
 
 // ---- Calm theme edge: top highlight, critical outline, listening pulse ----
 
