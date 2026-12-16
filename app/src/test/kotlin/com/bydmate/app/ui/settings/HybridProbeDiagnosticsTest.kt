@@ -99,4 +99,17 @@ class HybridProbeDiagnosticsTest {
         assertTrue("unexpected Dm40 row in: $lines", lines.none { "Dm40" in it })
         assertTrue("readings must align with the 7 rows", lines.drop(1).all { " now=" in it })
     }
+
+    @Test fun `hybrid table diagnostics include all 11 entries when includeDm40 is true`() {
+        val items = HybridProbeDiagnostics.tableItems(FidAddresses.hybrid, includeDm40 = true)
+        assertEquals(11, items.size)
+        assertEquals(4, items.count { it.dev == 1039 })
+
+        val readings = List(items.size) { i -> 0 to i }
+        val lines = HybridProbeDiagnostics.formatTable(FidAddresses.hybrid, readings, includeDm40 = true)
+        assertEquals(12, lines.size)
+        assertTrue("expected 11 const in header, got: ${lines[0]}", "resolved: 11 const" in lines[0])
+        assertEquals(4, lines.count { "Dm40" in it })
+        assertTrue("readings must align with all 11 rows", lines.drop(1).all { " now=" in it })
+    }
 }

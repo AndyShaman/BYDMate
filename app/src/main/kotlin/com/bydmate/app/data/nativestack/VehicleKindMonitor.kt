@@ -92,6 +92,7 @@ class VehicleKindMonitor @Inject constructor(
                     )
                 )
                 _kind.value = confirmed
+                if (confirmed == VehicleKind.EV) HybridMotorTemps.reset()
                 synchronized(lock) {
                     roundDone = true
                     roundConfirmed = true

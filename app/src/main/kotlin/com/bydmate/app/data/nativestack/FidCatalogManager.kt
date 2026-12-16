@@ -408,7 +408,7 @@ internal object FidCatalogCache {
      * those symbols, so a cache written before the addition does not contain the new lines
      * and must be re-read from the daemon once.
      */
-    const val SCHEMA = 3
+    const val SCHEMA = 2
 
     private const val FINGERPRINT_KEY = "fingerprint="
     private const val APP_KEY = "app="

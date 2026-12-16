@@ -19,7 +19,8 @@ object HybridMotorTemps {
         "inverterTempRear",
     )
 
-    private val DM40_FIELDS: List<String> = listOf(
+    /** DM 4.0 / DM 5.0 hybrid-only fields appended to [FidMap.hybrid]. */
+    val DM40_FIELDS: Set<String> = setOf(
         "motorTempFrontDm40",
         "motorTempRearDm40",
         "inverterTempFrontDm40",
@@ -50,11 +51,12 @@ object HybridMotorTemps {
     /**
      * Picks either the whole `_DM40_464` family or the whole EV family for a poll snapshot.
      *
-     * Non-hybrid fetches always use the EV family. On a hybrid fetch, any in-range `_DM40_464`
-     * reading switches all four fields to `_DM40_464` and (when [rememberSticky] is true) latches
-     * [dm40Active] so a one-tick read error never flashes EV garbage and push cannot overwrite
-     * `_DM40_464` between ticks. Shadow snapshots (`rememberSticky = false` in VALIDATING) still
-     * evaluate `_DM40_464` for comparison without mutating the latch.
+     * Non-hybrid fetches always use the EV family and, when [rememberSticky] is true, clear
+     * [dm40Active] so a `HYBRID -> EV` transition resumes EV motor/inverter push updates. On a
+     * hybrid fetch, any in-range `_DM40_464` reading switches all four fields to `_DM40_464` and
+     * (when [rememberSticky] is true) latches [dm40Active] so a one-tick read error never flashes
+     * EV garbage and push cannot overwrite `_DM40_464` between ticks. Shadow snapshots
+     * (`rememberSticky = false` in VALIDATING) never mutate the latch.
      */
     internal fun select(
         decoded: Map<String, Any?>,
@@ -85,6 +87,8 @@ object HybridMotorTemps {
                     inverterTempRear = dm40InvRear,
                 )
             }
+        } else if (rememberSticky) {
+            reset()
         }
         return Selection(
             motorTempFront = guardTemp(decoded, "motorTempFront", "motorTempFront"),

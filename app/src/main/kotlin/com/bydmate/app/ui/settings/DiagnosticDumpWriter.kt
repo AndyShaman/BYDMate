@@ -444,8 +444,13 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
             // the catalog one where the compiled address answers an error.
             try {
                 val hybridTable = com.bydmate.app.data.nativestack.FidAddresses.hybrid
+                val includeDm40 =
+                    vehicleKindMonitor.kind.value == com.bydmate.app.data.nativestack.VehicleKind.HYBRID
+                val hybridReadings = helperClient.readBatch(
+                    HybridProbeDiagnostics.tableItems(hybridTable, includeDm40),
+                )
                 HybridProbeDiagnostics
-                    .formatTable(hybridTable, helperClient.readBatch(HybridProbeDiagnostics.tableItems(hybridTable)))
+                    .formatTable(hybridTable, hybridReadings, includeDm40)
                     .forEach { appendLine(it) }
             } catch (e: Exception) { appendLine("hybrid table: error ${e.message}") }
             try {
