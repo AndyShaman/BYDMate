@@ -1,0 +1,99 @@
+package com.bydmate.app.data.nativestack
+
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * #536: On DM 4.0 / DM 5.0 hybrids (Tang L DM-p, Leopard Titanium 7 DMO, Qin L DM-i), the EV
+ * motor/inverter GB FIDs (dev 1039) return -40 or stale garbage while the `_DM40_464` family
+ * carries live temperatures. Once a hybrid poll reads any in-range `_DM40_464` temperature, the
+ * whole 4-field family switches to `_DM40_464` for the rest of the process and EV push updates for
+ * those fields are suppressed.
+ */
+object HybridMotorTemps {
+
+    /** EV snapshot fields replaced as a whole family once [dm40Active] is latched. */
+    val EV_FIELDS: Set<String> = setOf(
+        "motorTempFront",
+        "motorTempRear",
+        "inverterTempFront",
+        "inverterTempRear",
+    )
+
+    private val DM40_FIELDS: List<String> = listOf(
+        "motorTempFrontDm40",
+        "motorTempRearDm40",
+        "inverterTempFrontDm40",
+        "inverterTempRearDm40",
+    )
+
+    private val active = AtomicBoolean(false)
+
+    /** Process-wide latch set once a confirmed hybrid poll reads a live `_DM40_464` temp. */
+    val dm40Active: Boolean
+        get() = active.get()
+
+    /** Selected temperatures for one snapshot after whole-family DM40/EV resolution. */
+    internal data class Selection(
+        val motorTempFront: Int?,
+        val motorTempRear: Int?,
+        val inverterTempFront: Int?,
+        val inverterTempRear: Int?,
+    )
+
+    /** Latches [dm40Active] and returns true only on the false -> true transition. */
+    internal fun activate(): Boolean = active.compareAndSet(false, true)
+
+    internal fun reset() {
+        active.set(false)
+    }
+
+    /**
+     * Picks either the whole `_DM40_464` family or the whole EV family for a poll snapshot.
+     *
+     * Non-hybrid fetches always use the EV family. On a hybrid fetch, any in-range `_DM40_464`
+     * reading switches all four fields to `_DM40_464` and (when [rememberSticky] is true) latches
+     * [dm40Active] so a one-tick read error never flashes EV garbage and push cannot overwrite
+     * `_DM40_464` between ticks. Shadow snapshots (`rememberSticky = false` in VALIDATING) still
+     * evaluate `_DM40_464` for comparison without mutating the latch.
+     */
+    internal fun select(
+        decoded: Map<String, Any?>,
+        rememberSticky: Boolean,
+    ): Selection {
+        val isHybrid = DM40_FIELDS.any { it in decoded }
+        if (isHybrid) {
+            val dm40MotorFront = guardTemp(decoded, "motorTempFrontDm40", "motorTempFront")
+            val dm40MotorRear = guardTemp(decoded, "motorTempRearDm40", "motorTempRear")
+            val dm40InvFront = guardTemp(decoded, "inverterTempFrontDm40", "inverterTempFront")
+            val dm40InvRear = guardTemp(decoded, "inverterTempRearDm40", "inverterTempRear")
+            val hasLiveDm40 = dm40MotorFront != null ||
+                dm40MotorRear != null ||
+                dm40InvFront != null ||
+                dm40InvRear != null
+            if (rememberSticky && hasLiveDm40 && activate()) {
+                android.util.Log.i(
+                    "NativeParsReader",
+                    "hybrid motor/inverter temps switched to _DM40_464 " +
+                        "(mF=$dm40MotorFront mR=$dm40MotorRear iF=$dm40InvFront iR=$dm40InvRear)",
+                )
+            }
+            if (hasLiveDm40 || dm40Active) {
+                return Selection(
+                    motorTempFront = dm40MotorFront,
+                    motorTempRear = dm40MotorRear,
+                    inverterTempFront = dm40InvFront,
+                    inverterTempRear = dm40InvRear,
+                )
+            }
+        }
+        return Selection(
+            motorTempFront = guardTemp(decoded, "motorTempFront", "motorTempFront"),
+            motorTempRear = guardTemp(decoded, "motorTempRear", "motorTempRear"),
+            inverterTempFront = guardTemp(decoded, "inverterTempFront", "inverterTempFront"),
+            inverterTempRear = guardTemp(decoded, "inverterTempRear", "inverterTempRear"),
+        )
+    }
+
+    private fun guardTemp(decoded: Map<String, Any?>, decodedKey: String, guardField: String): Int? =
+        (decoded[decodedKey] as? Int)?.let { FieldGuards.int(guardField, it) }
+}

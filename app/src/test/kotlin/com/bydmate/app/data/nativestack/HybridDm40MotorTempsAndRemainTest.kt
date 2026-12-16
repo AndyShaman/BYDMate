@@ -128,6 +128,7 @@ class HybridDm40MotorTempsAndRemainTest {
         }
     }
 
+    @Suppress("LongParameterList") // test helper pairing 4 EV and 4 DM40 motor/inverter temps
     private fun evAndDm40Answers(
         mF: Int,
         mR: Int,

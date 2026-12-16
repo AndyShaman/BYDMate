@@ -51,6 +51,9 @@ object FieldGuards {
         // Cell voltages come in mV scaled to V; anything this low means the BMS is not reporting.
         "maxCellVoltage", "minCellVoltage" -> value.takeIf { it > 0.5 }
         "voltage12v" -> value.takeIf { it > 0.0 }
+        // Hybrids report 128.0 (0x80 firmware stub) for remaining pack energy (#536); 0.0 stays
+        // valid at SoC 0 (UI handles 0.0 at positive SoC) and passenger BYD packs fit under 200 kWh.
+        "batteryRemainKwh" -> value.takeIf { it in 0.0..MAX_REMAIN_KWH && it != REMAIN_KWH_STUB }
         "bmsMaxChargeKw", "bmsMaxDischargeAllowKw" -> value.takeIf { it in 0.0..MAX_BMS_KW }
         "motorCurrentFront", "motorCurrentRear" -> value.takeIf { kotlin.math.abs(it) <= MAX_MOTOR_CURRENT_A }
         else -> value
@@ -60,6 +63,8 @@ object FieldGuards {
     fun batteryPowerW(hvVoltage: Int?, hvCurrent: Double?): Double? =
         if (hvVoltage != null && hvCurrent != null) hvVoltage * hvCurrent else null
 
+    private const val MAX_REMAIN_KWH = 200.0
+    private const val REMAIN_KWH_STUB = 128.0
     private const val MAX_BMS_KW = 1000.0
     private const val MAX_MOTOR_CURRENT_A = 2000.0
 }

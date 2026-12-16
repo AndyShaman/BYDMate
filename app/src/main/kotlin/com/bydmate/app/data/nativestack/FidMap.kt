@@ -292,6 +292,16 @@ object FidMap {
         // read on a hybrid: an absent value is the 2046 word and shows as a dash.
         FidEntry("evRangeKm",    1014, 1246765118, 5, Decoder.INT_RANGE_KM,
             symbol = "Statistic.STATISTIC_ELEC_DRIVING_RANGE"),
+        // DM 4.0 / DM 5.0 hybrid motor & inverter temperatures (#536): the EV GB FIDs report
+        // -40 or stale garbage on DM-i/DM-p/DMO while the _DM40_464 family carries live readings.
+        FidEntry("motorTempFrontDm40",    1039, 1178624024, 5, Decoder.INT_RAW,
+            symbol = "Gb.GB_FRONT_MOTOR_TEMP_DM40_464"),
+        FidEntry("motorTempRearDm40",     1039, 1178624040, 5, Decoder.INT_RAW,
+            symbol = "Gb.GB_TREAR_MOTOR_TEMP_DM40_464"),
+        FidEntry("inverterTempFrontDm40", 1039, 1178624016, 5, Decoder.INT_RAW,
+            symbol = "Gb.GB_FRONT_MOTOR_IPM_TEMP_DM40_464"),
+        FidEntry("inverterTempRearDm40",  1039, 1178624032, 5, Decoder.INT_RAW,
+            symbol = "Gb.GB_REAR_MOTOR_IPM_TEMP_DM40_464"),
     )
 
     /**
