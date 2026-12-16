@@ -39,7 +39,13 @@ object HybridMotorTemps {
         val motorTempRear: Int?,
         val inverterTempFront: Int?,
         val inverterTempRear: Int?,
-    )
+    ) {
+        val hasAny: Boolean
+            get() = motorTempFront != null ||
+                motorTempRear != null ||
+                inverterTempFront != null ||
+                inverterTempRear != null
+    }
 
     /** Latches [dm40Active] and returns true only on the false -> true transition. */
     internal fun activate(): Boolean = active.compareAndSet(false, true)
@@ -51,50 +57,65 @@ object HybridMotorTemps {
     /**
      * Picks either the whole `_DM40_464` family or the whole EV family for a poll snapshot.
      *
-     * Non-hybrid fetches always use the EV family and, when [rememberSticky] is true, clear
-     * [dm40Active] so a `HYBRID -> EV` transition resumes EV motor/inverter push updates. On a
-     * hybrid fetch, any in-range `_DM40_464` reading switches all four fields to `_DM40_464` and
-     * (when [rememberSticky] is true) latches [dm40Active] so a one-tick read error never flashes
-     * EV garbage and push cannot overwrite `_DM40_464` between ticks. Shadow snapshots
-     * (`rememberSticky = false` in VALIDATING) never mutate the latch.
+     * Non-hybrid fetches — including an in-flight `HYBRID` poll whose `VehicleKindMonitor`
+     * switched to `EV` before snapshot assembly — always use the EV family and, when
+     * [rememberSticky] is true, clear [dm40Active] so a `HYBRID -> EV` transition resumes EV
+     * motor/inverter push updates. On a confirmed hybrid fetch, any in-range `_DM40_464` reading
+     * switches all four fields to `_DM40_464` and (when [rememberSticky] is true) latches
+     * [dm40Active] with a Dekker-style post-latch [isHybridNow] check against `VehicleKindMonitor`
+     * (which writes `_kind.value = EV` before calling [reset]), eliminating even a multi-threaded
+     * preemption window between the two. Shadow snapshots (`rememberSticky = false` in VALIDATING)
+     * never mutate the latch.
      */
     internal fun select(
         decoded: Map<String, Any?>,
         rememberSticky: Boolean,
+        isHybridNow: () -> Boolean,
     ): Selection {
-        val isHybrid = DM40_FIELDS.any { it in decoded }
-        if (isHybrid) {
-            val dm40MotorFront = guardTemp(decoded, "motorTempFrontDm40", "motorTempFront")
-            val dm40MotorRear = guardTemp(decoded, "motorTempRearDm40", "motorTempRear")
-            val dm40InvFront = guardTemp(decoded, "inverterTempFrontDm40", "inverterTempFront")
-            val dm40InvRear = guardTemp(decoded, "inverterTempRearDm40", "inverterTempRear")
-            val hasLiveDm40 = dm40MotorFront != null ||
-                dm40MotorRear != null ||
-                dm40InvFront != null ||
-                dm40InvRear != null
-            if (rememberSticky && hasLiveDm40 && activate()) {
-                android.util.Log.i(
-                    "NativeParsReader",
-                    "hybrid motor/inverter temps switched to _DM40_464 " +
-                        "(mF=$dm40MotorFront mR=$dm40MotorRear iF=$dm40InvFront iR=$dm40InvRear)",
-                )
-            }
-            if (hasLiveDm40 || dm40Active) {
-                return Selection(
-                    motorTempFront = dm40MotorFront,
-                    motorTempRear = dm40MotorRear,
-                    inverterTempFront = dm40InvFront,
-                    inverterTempRear = dm40InvRear,
-                )
-            }
-        } else if (rememberSticky) {
-            reset()
+        val isHybrid = isHybridNow() && DM40_FIELDS.any { it in decoded }
+        if (!isHybrid) {
+            if (rememberSticky) reset()
+            return evSelection(decoded)
         }
-        return Selection(
-            motorTempFront = guardTemp(decoded, "motorTempFront", "motorTempFront"),
-            motorTempRear = guardTemp(decoded, "motorTempRear", "motorTempRear"),
-            inverterTempFront = guardTemp(decoded, "inverterTempFront", "inverterTempFront"),
-            inverterTempRear = guardTemp(decoded, "inverterTempRear", "inverterTempRear"),
+        val dm40 = dm40Selection(decoded)
+        val hasLiveDm40 = dm40.hasAny
+        if (rememberSticky && hasLiveDm40) {
+            val transitioned = activate()
+            // Dekker-style post-latch check: VehicleKindMonitor writes _kind.value = EV
+            // before calling reset(), so observing !isHybridNow() here undoes any late latch.
+            if (!isHybridNow()) {
+                reset()
+                return evSelection(decoded)
+            }
+            if (transitioned) logDm40Activated(dm40)
+        }
+        if (hasLiveDm40 || dm40Active) {
+            if (isHybridNow()) return dm40
+            if (rememberSticky) reset()
+        }
+        return evSelection(decoded)
+    }
+
+    private fun dm40Selection(decoded: Map<String, Any?>): Selection = Selection(
+        motorTempFront = guardTemp(decoded, "motorTempFrontDm40", "motorTempFront"),
+        motorTempRear = guardTemp(decoded, "motorTempRearDm40", "motorTempRear"),
+        inverterTempFront = guardTemp(decoded, "inverterTempFrontDm40", "inverterTempFront"),
+        inverterTempRear = guardTemp(decoded, "inverterTempRearDm40", "inverterTempRear"),
+    )
+
+    private fun evSelection(decoded: Map<String, Any?>): Selection = Selection(
+        motorTempFront = guardTemp(decoded, "motorTempFront", "motorTempFront"),
+        motorTempRear = guardTemp(decoded, "motorTempRear", "motorTempRear"),
+        inverterTempFront = guardTemp(decoded, "inverterTempFront", "inverterTempFront"),
+        inverterTempRear = guardTemp(decoded, "inverterTempRear", "inverterTempRear"),
+    )
+
+    private fun logDm40Activated(dm40: Selection) {
+        android.util.Log.i(
+            "NativeParsReader",
+            "hybrid motor/inverter temps switched to _DM40_464 " +
+                "(mF=${dm40.motorTempFront} mR=${dm40.motorTempRear} " +
+                "iF=${dm40.inverterTempFront} iR=${dm40.inverterTempRear})",
         )
     }
 

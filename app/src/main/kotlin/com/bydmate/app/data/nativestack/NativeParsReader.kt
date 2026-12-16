@@ -331,7 +331,12 @@ class NativeParsReader : ParsReader {
         val hvVoltage = ranged("hvVoltage")
         val hvCurrent = field<Double>("hvCurrent")
         val batteryPowerW = FieldGuards.batteryPowerW(hvVoltage, hvCurrent)
-        val motorTemps = HybridMotorTemps.select(decoded, rememberSticky)
+        // Re-read live vehicle kind in case VehicleKindMonitor confirmed EV while this fetch was in flight.
+        val motorTemps = HybridMotorTemps.select(
+            decoded = decoded,
+            rememberSticky = rememberSticky,
+            isHybridNow = { vehicleKind.kind.value == VehicleKind.HYBRID },
+        )
 
         // Indirect rain detection: with rain-sensing auto-wipers enabled the wiper
         // relay only fires when the sensor sees water. In manual wiper mode rain is
