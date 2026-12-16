@@ -451,6 +451,8 @@ class TechPanelViewModelTest {
     fun `idle rpm shows as zero and reverse keeps its sign`() {
         assertEquals("0", rpmForDisplay(-1)?.toString())
         assertEquals("0", rpmForDisplay(0)?.toString())
+        assertEquals("0", rpmForDisplay(1)?.toString())
+        assertEquals("2", rpmForDisplay(2)?.toString())
         assertEquals("-370", rpmForDisplay(-370)?.toString())
         assertEquals("1200", rpmForDisplay(1200)?.toString())
         assertNull(rpmForDisplay(null))

@@ -45,9 +45,23 @@ class HybridFidResolveTest {
         assertEquals("Statistic.STATISTIC_MILEAGE_EV", symbols["mileageEvKm"])
         assertEquals("Statistic.STATISTIC_ELEC_DRIVING_RANGE", symbols["evRangeKm"])
         assertNull(symbols["engineRpm"])
+        assertEquals("Gb.GB_FRONT_MOTOR_TEMP_DM40_464", symbols["motorTempFrontDm40"])
+        assertEquals("Gb.GB_TREAR_MOTOR_TEMP_DM40_464", symbols["motorTempRearDm40"])
+        assertEquals("Gb.GB_FRONT_MOTOR_IPM_TEMP_DM40_464", symbols["inverterTempFrontDm40"])
+        assertEquals("Gb.GB_REAR_MOTOR_IPM_TEMP_DM40_464", symbols["inverterTempRearDm40"])
 
         val allFields = FidMap.all.map { it.field }.toSet()
         FidMap.hybrid.forEach { assertFalse("${it.field} leaked into FidMap.all", it.field in allFields) }
+        val allSymbols = FidMap.all.mapNotNull { it.symbol }.toSet()
+        listOf(
+            "Gb.GB_FRONT_MOTOR_TEMP_DM40_464",
+            "Gb.GB_TREAR_MOTOR_TEMP_DM40_464",
+            "Gb.GB_FRONT_MOTOR_IPM_TEMP_DM40_464",
+            "Gb.GB_REAR_MOTOR_IPM_TEMP_DM40_464",
+        ).forEach { symbol ->
+            assertFalse("$symbol leaked into FidMap.all", symbol in allSymbols)
+            assertTrue("$symbol missing from wantedSymbols()", symbol in FidCatalogManager.wantedSymbols())
+        }
         assertEquals(123, FidMap.all.size)
         assertEquals(95, FidMap.entries.size)
     }
