@@ -263,6 +263,12 @@ class WidgetPreferencesTest {
         assertEquals(0.9f, prefs.getAlpha(), 0.001f)
     }
 
+    @Test fun `opacity can be set for a theme that is not selected`() {
+        prefs.setAlpha(0.9f, WidgetTheme.CALM)
+        assertEquals(1f, prefs.getAlpha(), 0.001f)
+        assertEquals(0.9f, prefs.getAlpha(WidgetTheme.CALM), 0.001f)
+    }
+
     @Test fun `classic keeps the opacity key it always had`() {
         store[WidgetPreferences.KEY_ALPHA] = 0.5f
         assertEquals(0.5f, prefs.getAlpha(), 0.001f)

@@ -4,6 +4,7 @@ import com.bydmate.app.cluster.ClusterProjectionManager
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.split.SplitPair
 import com.bydmate.app.split.SplitSide
+import com.bydmate.app.ui.widget.WidgetTheme
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -83,6 +84,10 @@ class SetupPresetApplierTest {
             widgetPrefsCalls.add(mutations to leftTapLabel)
         }
 
+        override fun setWidgetAlpha(theme: WidgetTheme, alpha: Float) {
+            events.add("setWidgetAlpha:${theme.key}:$alpha")
+        }
+
         override suspend fun setWidgetAttached(enabled: Boolean) {
             events.add("setWidgetAttached:$enabled")
         }
@@ -152,6 +157,57 @@ class SetupPresetApplierTest {
         override fun reloadTtsEngine() {
             events.add("reloadTtsEngine")
         }
+    }
+
+    /** Applies a preset of [theme] and [alpha] on a car that shows [currentTheme]; returns what was written. */
+    private suspend fun applyWidgetLook(
+        theme: WidgetTheme?,
+        alpha: Float,
+        currentTheme: WidgetTheme,
+        stored: Map<WidgetTheme, Float>,
+    ): List<String> {
+        val runtime = FakeSetupPresetRuntime(
+            snapshot = mapOf(
+                SetupField.WIDGET_THEME to SetupValue.Str(currentTheme.key),
+                SetupField.WIDGET_ALPHA to SetupValue.FloatVal(stored.getValue(currentTheme)),
+            ),
+            env = SetupEnvironment(widgetAlphaOf = { stored.getValue(it) }),
+        )
+        val values = buildMap {
+            theme?.let { put(SetupField.WIDGET_THEME, SetupValue.Str(it.key)) }
+            put(SetupField.WIDGET_ALPHA, SetupValue.FloatVal(alpha))
+        }
+        val applier = SetupPresetApplier(runtime)
+        applier.apply(applier.preview(SetupPreset("Look", values)))
+        return runtime.events
+    }
+
+    @Test fun `opacity equal to the current theme's is still applied to the theme the preset selects`() = runTest {
+        val events = applyWidgetLook(
+            theme = WidgetTheme.CALM, alpha = 1f, currentTheme = WidgetTheme.CLASSIC,
+            stored = mapOf(WidgetTheme.CLASSIC to 1f, WidgetTheme.CALM to 0.62f),
+        )
+        assertEquals(listOf("writeWidgetPrefs:theme", "setWidgetAlpha:calm:1.0"), events)
+    }
+
+    @Test fun `opacity goes to the preset theme when that theme is already selected`() = runTest {
+        val events = applyWidgetLook(
+            theme = WidgetTheme.CALM, alpha = 0.8f, currentTheme = WidgetTheme.CALM,
+            stored = mapOf(WidgetTheme.CLASSIC to 1f, WidgetTheme.CALM to 0.62f),
+        )
+        assertEquals(listOf("setWidgetAlpha:calm:0.8"), events)
+    }
+
+    @Test fun `a preset older than themes sets the classic opacity and leaves calm alone`() = runTest {
+        val stored = mapOf(WidgetTheme.CLASSIC to 0.7f, WidgetTheme.CALM to 0.62f)
+        assertEquals(
+            listOf("setWidgetAlpha:classic:1.0"),
+            applyWidgetLook(theme = null, alpha = 1f, currentTheme = WidgetTheme.CALM, stored = stored),
+        )
+        assertEquals(
+            emptyList<String>(),
+            applyWidgetLook(theme = null, alpha = 0.7f, currentTheme = WidgetTheme.CALM, stored = stored),
+        )
     }
 
     @Test fun `exportCurrent captures runtime snapshot under given name`() = runTest {

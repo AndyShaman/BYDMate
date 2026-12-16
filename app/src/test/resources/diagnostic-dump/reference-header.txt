@@ -19,7 +19,7 @@ cloud_over_wifi: fixed
 adb_verdict: (none)
 daemon_ever_alive: true
 post_restore: pending=false ts=-
-widget_home_only=false home_packages=[] widget_theme=classic
+widget_home_only=false home_packages=[] widget_theme=classic widget_alpha=1.0
 --- tariff periods ---
 periods=0 current=start=0 home=0.0 dc=0.0 loss=0.0/0.0 rule=
 fuel_price_per_liter=0.0

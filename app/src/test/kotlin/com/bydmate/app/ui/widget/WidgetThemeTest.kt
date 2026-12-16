@@ -94,6 +94,15 @@ class WidgetThemeTest {
     }
 
     @Test
+    fun `calm backs a warning with a denser card, a critical value with a solid one`() {
+        assertEquals(0f, widgetAlphaFloor(WidgetTheme.CALM, Status.OK), 0f)
+        assertEquals(0f, widgetAlphaFloor(WidgetTheme.CALM, Status.NO_DATA), 0f)
+        assertEquals(0.9f, widgetAlphaFloor(WidgetTheme.CALM, Status.WARN), 0f)
+        assertEquals(1f, widgetAlphaFloor(WidgetTheme.CALM, Status.CRIT), 0f)
+        for (status in Status.entries) assertEquals(0f, widgetAlphaFloor(WidgetTheme.CLASSIC, status), 0f)
+    }
+
+    @Test
     fun `calm follows the light theme`() {
         assertEquals(LightWidgetCalmColors.text, widgetStyle(WidgetTheme.CALM, LightBydColors).text)
         assertEquals(DarkWidgetCalmColors.text, widgetStyle(WidgetTheme.CALM, DarkBydColors).text)
