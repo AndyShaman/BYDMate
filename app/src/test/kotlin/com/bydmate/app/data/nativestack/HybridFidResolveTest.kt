@@ -45,10 +45,15 @@ class HybridFidResolveTest {
         assertEquals("Statistic.STATISTIC_MILEAGE_EV", symbols["mileageEvKm"])
         assertEquals("Statistic.STATISTIC_ELEC_DRIVING_RANGE", symbols["evRangeKm"])
         assertNull(symbols["engineRpm"])
-        assertEquals("Gb.GB_FRONT_MOTOR_TEMP_DM40_464", symbols["motorTempFrontDm40"])
-        assertEquals("Gb.GB_TREAR_MOTOR_TEMP_DM40_464", symbols["motorTempRearDm40"])
-        assertEquals("Gb.GB_FRONT_MOTOR_IPM_TEMP_DM40_464", symbols["inverterTempFrontDm40"])
-        assertEquals("Gb.GB_REAR_MOTOR_IPM_TEMP_DM40_464", symbols["inverterTempRearDm40"])
+        listOf(
+            "motorTempFrontDm40",
+            "motorTempRearDm40",
+            "inverterTempFrontDm40",
+            "inverterTempRearDm40",
+        ).forEach { field ->
+            assertTrue("$field missing from FidMap.hybrid", field in symbols)
+            assertNull("$field must keep symbol = null", symbols[field])
+        }
 
         val allFields = FidMap.all.map { it.field }.toSet()
         FidMap.hybrid.forEach { assertFalse("${it.field} leaked into FidMap.all", it.field in allFields) }
@@ -60,7 +65,7 @@ class HybridFidResolveTest {
             "Gb.GB_REAR_MOTOR_IPM_TEMP_DM40_464",
         ).forEach { symbol ->
             assertFalse("$symbol leaked into FidMap.all", symbol in allSymbols)
-            assertTrue("$symbol missing from wantedSymbols()", symbol in FidCatalogManager.wantedSymbols())
+            assertFalse("$symbol must stay out of wantedSymbols()", symbol in FidCatalogManager.wantedSymbols())
         }
         assertEquals(123, FidMap.all.size)
         assertEquals(95, FidMap.entries.size)
@@ -118,6 +123,44 @@ class HybridFidResolveTest {
             FidMap.hybrid.forEach { entry ->
                 assertEquals("$name ${entry.field}", entry.fid, outcome.table.fid(entry.field))
                 assertEquals("$name ${entry.field}", entry.device, outcome.table.device(entry.field))
+            }
+        }
+    }
+
+    @Test fun `DM40 entries are never probed on EV or old DiLink 3 stub catalogs`() = runTest {
+        val nestedStubDump = """
+            BYDAutoConstants.BYDAUTO_DEVICE_GB=1039
+            Gb.GB_FRONT_MOTOR_TEMP_DM40_464=676
+            Gb.GB_TREAR_MOTOR_TEMP_DM40_464=701
+            Gb.GB_FRONT_MOTOR_IPM_TEMP_DM40_464=679
+            Gb.GB_REAR_MOTOR_IPM_TEMP_DM40_464=693
+        """.trimIndent()
+        val flatOnlyDump = """
+            BYDAutoConstants.BYDAUTO_DEVICE_GB=1039
+            BYDAutoFeatureIds.GB_FRONT_MOTOR_TEMP_DM40_464=922
+        """.trimIndent()
+        val catalogs = listOf(
+            "dilink3-nested" to FidCatalog.parse(nestedStubDump),
+            "dilink3-flat" to FidCatalog.parse(flatOnlyDump, FidCatalogManager.wantedSymbols()),
+        )
+        val dm40Entries = FidMap.hybrid.filter { it.field.endsWith("Dm40") }
+        assertEquals(4, dm40Entries.size)
+
+        for ((label, catalog) in catalogs) {
+            val probed = mutableListOf<FidProbeRequest>()
+            val probe = FidProbe { requests ->
+                probed += requests
+                requests.map { 25 }
+            }
+            val outcome = FidResolver.resolve(
+                FidMap.hybrid, catalog, probe, "test", onlyWhereConstantFails = true,
+            )
+            assertTrue("$label must not probe any DM40 fid/stub, got $probed", probed.isEmpty())
+            for (entry in dm40Entries) {
+                val note = outcome.table.notes.first { it.field == entry.field }
+                assertEquals("$label ${entry.field} outcome", FidResolution.CONST, note.outcome)
+                assertEquals("$label ${entry.field} device", entry.device, outcome.table.device(entry.field))
+                assertEquals("$label ${entry.field} fid", entry.fid, outcome.table.fid(entry.field))
             }
         }
     }

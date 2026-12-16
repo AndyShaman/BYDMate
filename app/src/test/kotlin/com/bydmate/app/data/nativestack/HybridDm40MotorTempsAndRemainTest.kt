@@ -14,6 +14,7 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -373,6 +374,78 @@ class HybridDm40MotorTempsAndRemainTest {
         }
     }
 
+    @Test fun `switching from HYBRID to EV clears DM40 latch and restores EV motor push`() = runTest {
+        val line = tangTechLine()
+        val kindFlow = MutableStateFlow(VehicleKind.HYBRID)
+        val monitor = mockk<VehicleKindMonitor>(relaxed = true) { every { kind } returns kindFlow }
+        var currentAnswers = tangBatchAnswers(line)
+        val helper = mockk<HelperClient>().also {
+            coEvery { it.readBatch(any()) } answers {
+                firstArg<List<BatchReadItem>>().map { item ->
+                    currentAnswers[Addr(item.tx, item.dev, item.fid)] ?: (0 to -10011)
+                }
+            }
+        }
+        val reader = NativeParsReader(
+            mockk<AutoserviceClient>(),
+            settings(),
+            helper,
+            gate(BatchMode.ACTIVE),
+            monitor,
+        )
+
+        checkNotNull(reader.fetch())
+        assertNull(FidPushApplier.apply(diParsData(), "motorTempRear", 35, 0.0))
+
+        kindFlow.value = VehicleKind.EV
+        currentAnswers = evAndDm40Answers(
+            mF = 16, mR = 23, iF = 30, iR = 30,
+            dm40F = -4, dm40R = -4, dm40IF = -5, dm40IR = 30,
+        )
+        val evData = checkNotNull(reader.fetch())
+
+        assertEquals(16, evData.motorTempFront)
+        assertEquals(23, evData.motorTempRear)
+        assertEquals(30, evData.inverterTempFront)
+        assertEquals(30, evData.inverterTempRear)
+        assertEquals(35, FidPushApplier.apply(diParsData(), "motorTempRear", 35, 0.0)?.motorTempRear)
+    }
+
+    @Test fun `VehicleKindMonitor confirming EV clears DM40 latch before next fetch`() = runTest {
+        val line = tangTechLine()
+        val kindSettings = mockk<SettingsRepository>().also { s ->
+            coEvery { s.getString(any(), any()) } answers {
+                if (firstArg<String>() == SettingsRepository.KEY_VEHICLE_KIND) VehicleKind.HYBRID.name else secondArg()
+            }
+            coEvery { s.setStrings(any()) } just Runs
+        }
+        val evReply = listOf(0 to 1048575, 0 to 12345, 0 to 255)
+        val kindHelper = mockk<HelperClient>().also {
+            coEvery { it.readBatch(VehicleKindMonitor.ITEMS) } returns evReply
+        }
+        val monitor = VehicleKindMonitor(kindSettings, kindHelper)
+        monitor.awaitCache()
+        assertEquals(VehicleKind.HYBRID, monitor.kind.value)
+
+        val reader = NativeParsReader(
+            mockk<AutoserviceClient>(),
+            settings(),
+            batchHelper(tangBatchAnswers(line)),
+            gate(BatchMode.ACTIVE),
+            monitor,
+        )
+        checkNotNull(reader.fetch())
+        assertTrue(HybridMotorTemps.dm40Active)
+        assertNull(FidPushApplier.apply(diParsData(), "motorTempRear", 35, 0.0))
+
+        monitor.onServiceStart(0L)
+        assertTrue(monitor.claimProbe(10_000L))
+        monitor.probe(10_000L)
+        assertEquals(VehicleKind.EV, monitor.kind.value)
+
+        assertEquals(35, FidPushApplier.apply(diParsData(), "motorTempRear", 35, 0.0)?.motorTempRear)
+    }
+
     @Test fun `batteryRemainKwh guard rejects 128 stub and out-of-range values across FieldGuards, poll, and push`() = runTest {
         assertNull(FieldGuards.double("batteryRemainKwh", 128.0))
         assertNull(FieldGuards.double("batteryRemainKwh", 255.0))
@@ -398,7 +471,7 @@ class HybridDm40MotorTempsAndRemainTest {
 
         val liveBatch = NativeParsReader(
             mockk<AutoserviceClient>(),
-            settings(capacity = 120.0),
+            settings(capacity = 72.9),
             batchHelper(mapOf(socAddr to (0 to floatBits(90.0f)), remainAddr to (0 to floatBits(108.8f)))),
             gate(BatchMode.ACTIVE),
             kindMonitor(VehicleKind.EV),
@@ -416,7 +489,7 @@ class HybridDm40MotorTempsAndRemainTest {
 
         val liveAdb = NativeParsReader(
             adbAutoservice(soc = 90.0f, remain = 108.8f),
-            settings(capacity = 120.0),
+            settings(capacity = 72.9),
             mockk<HelperClient>(),
             gate(BatchMode.OFF),
             kindMonitor(VehicleKind.EV),

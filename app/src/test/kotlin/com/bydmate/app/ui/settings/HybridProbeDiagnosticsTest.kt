@@ -1,5 +1,6 @@
 package com.bydmate.app.ui.settings
 
+import com.bydmate.app.data.nativestack.FidAddresses
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -84,5 +85,18 @@ class HybridProbeDiagnosticsTest {
 
     @Test fun `a length mismatch is reported as unavailable rather than misaligned`() {
         assertEquals(listOf("(unavailable)"), HybridProbeDiagnostics.format(listOf(0 to 1, 0 to 2)))
+    }
+
+    @Test fun `default hybrid table diagnostics exclude DM40 entries for non-hybrid dumps`() {
+        val items = HybridProbeDiagnostics.tableItems(FidAddresses.hybrid)
+        assertEquals(7, items.size)
+        assertTrue(items.none { it.dev == 1039 || it.fid in 1178624016..1178624040 })
+
+        val readings = List(items.size) { i -> 0 to i }
+        val lines = HybridProbeDiagnostics.formatTable(FidAddresses.hybrid, readings)
+        assertEquals(8, lines.size)
+        assertTrue("expected 7 const in header, got: ${lines[0]}", "resolved: 7 const" in lines[0])
+        assertTrue("unexpected Dm40 row in: $lines", lines.none { "Dm40" in it })
+        assertTrue("readings must align with the 7 rows", lines.drop(1).all { " now=" in it })
     }
 }

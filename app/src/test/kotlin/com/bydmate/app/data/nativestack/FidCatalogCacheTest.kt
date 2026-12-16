@@ -36,7 +36,6 @@ class FidCatalogCacheTest {
         val previous = "fingerprint=$fingerprint app=453 symbols_total=14022"
         assertFalse(FidCatalogCache.isCurrent(previous, fingerprint, 453))
         assertFalse(FidCatalogCache.isCurrent("$previous schema=1", fingerprint, 453))
-        assertFalse(FidCatalogCache.isCurrent("$previous schema=2", fingerprint, 453))
     }
 
     @Test fun `a file that is not a catalog is stale`() {
