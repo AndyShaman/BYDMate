@@ -280,6 +280,9 @@
     <string name="settings_voice_disable_native_confirm_body">Штатный помощник BYD будет отключён в системе машины. Вместе с ним пропадёт приложение Shortcuts (быстрые команды). Перед удалением BYDMate выключите этот тумблер, иначе штатный помощник останется отключённым. Если приложение уже удалено: установите BYDMate снова, выключите тумблер и перезагрузите мультимедиа.</string>
     <string name="settings_voice_disable_native_confirm_button">Отключить</string>
     <string name="settings_voice_native_assistant_reboot_note">Изменение вступит в силу после перезагрузки головного устройства.</string>
+    <string name="settings_widget_theme_label">Тема виджета</string>
+    <string name="settings_widget_theme_classic">Классическая</string>
+    <string name="settings_widget_theme_calm">Спокойная</string>
     <string name="settings_widget_opacity_label">Прозрачность</string>
     <string name="settings_widget_scale_label">Размер</string>
     <string name="settings_widget_tap_section_header">Тап по виджету</string>

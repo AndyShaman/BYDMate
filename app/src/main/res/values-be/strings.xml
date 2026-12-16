@@ -279,6 +279,9 @@
     <string name="settings_voice_disable_native_confirm_body">Штатны памочнік BYD будзе адключаны ў сістэме машыны. Разам з ім знікне праграма Shortcuts (хуткія каманды). Перад выдаленнем BYDMate выключыце гэты тумблер, інакш штатны памочнік застанецца адключаным. Калі праграма ўжо выдалена: усталюйце BYDMate зноў, выключыце тумблер і перазагрузіце мультымедыя.</string>
     <string name="settings_voice_disable_native_confirm_button">Адключыць</string>
     <string name="settings_voice_native_assistant_reboot_note">Змена набудзе сілу пасля перазагрузкі галаўной прылады.</string>
+    <string name="settings_widget_theme_label">Тэма віджэта</string>
+    <string name="settings_widget_theme_classic">Класічная</string>
+    <string name="settings_widget_theme_calm">Спакойная</string>
     <string name="settings_widget_opacity_label">Празрыстасць</string>
     <string name="settings_widget_scale_label">Памер</string>
     <string name="settings_widget_tap_section_header">Тап па віджэце</string>

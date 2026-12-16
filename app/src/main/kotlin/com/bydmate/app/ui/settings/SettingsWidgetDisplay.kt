@@ -2,6 +2,7 @@ package com.bydmate.app.ui.settings
 
 import android.content.Context
 import android.provider.Settings as AndroidSettings
+import androidx.annotation.StringRes
 import com.bydmate.app.camera.BlindSpotOverlayAccess
 import com.bydmate.app.camera.BlindSpotPositionOverlay
 import com.bydmate.app.camera.BlindSpotPreferences
@@ -25,6 +26,7 @@ import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.ui.widget.LeftTapMode
 import com.bydmate.app.ui.widget.WidgetController
 import com.bydmate.app.ui.widget.WidgetPreferences
+import com.bydmate.app.ui.widget.WidgetTheme
 import com.bydmate.app.ui.widget.WidgetVisibilityMode
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.foundation.layout.Arrangement
@@ -71,6 +73,12 @@ import androidx.core.content.ContextCompat
 import com.bydmate.app.hud.HudController
 import com.bydmate.app.split.SplitFreeformVerdict
 
+@StringRes
+internal fun widgetThemeLabelRes(theme: WidgetTheme): Int = when (theme) {
+    WidgetTheme.CLASSIC -> R.string.settings_widget_theme_classic
+    WidgetTheme.CALM -> R.string.settings_widget_theme_calm
+}
+
 @Composable
 internal fun WidgetSection() {
     val colors = BydTheme.colors
@@ -87,6 +95,7 @@ internal fun WidgetSection() {
     }
     val alpha by prefs.alphaFlow().collectAsStateWithLifecycle(initialValue = prefs.getAlpha())
     val scale by prefs.scaleFlow().collectAsStateWithLifecycle(initialValue = prefs.getScale())
+    val theme by prefs.themeFlow().collectAsStateWithLifecycle(initialValue = prefs.getTheme())
     val leftTapApp by prefs.leftTapAppFlow().collectAsStateWithLifecycle(
         initialValue = WidgetPreferences.LeftTapAppState(
             enabled = prefs.isLeftTapZoningEnabled(),
@@ -203,6 +212,19 @@ internal fun WidgetSection() {
                 }
             }
             SettingDivider()
+            val themeLabels = WidgetTheme.entries.associateWith { stringResource(widgetThemeLabelRes(it)) }
+            SettingDropdownRow(
+                title = stringResource(R.string.settings_widget_theme_label),
+                options = WidgetTheme.entries,
+                selected = theme,
+                optionLabel = { themeLabels.getValue(it) },
+                onSelect = { chosen ->
+                    Trace.event(TraceArea.USER, "choice", "id" to "widget_theme", "theme" to chosen.key)
+                    if (enabled) WidgetController.setPreviewMode(context, true)
+                    prefs.setTheme(chosen)
+                },
+                enabled = enabled,
+            )
             SettingSliderRow(
                 title = stringResource(R.string.settings_widget_opacity_label),
                 value = alpha,

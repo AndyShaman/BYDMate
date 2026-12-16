@@ -266,6 +266,9 @@
     <string name="settings_voice_disable_native_confirm_body">Se desactivará el asistente integrado de BYD en el sistema del coche. La app Shortcuts (comandos rápidos) desaparece con él. Antes de desinstalar BYDMate, desactiva este interruptor o el asistente integrado seguirá apagado. Si ya desinstalaste la app: instala BYDMate de nuevo, desactiva el interruptor y reinicia la pantalla.</string>
     <string name="settings_voice_disable_native_confirm_button">Desactivar</string>
     <string name="settings_voice_native_assistant_reboot_note">Surte efecto tras reiniciar la unidad principal.</string>
+    <string name="settings_widget_theme_label">Tema del widget</string>
+    <string name="settings_widget_theme_classic">Clásico</string>
+    <string name="settings_widget_theme_calm">Sereno</string>
     <string name="settings_widget_opacity_label">Opacidad</string>
     <string name="settings_widget_scale_label">Tamaño</string>
     <string name="settings_widget_tap_section_header">Toque en widget</string>

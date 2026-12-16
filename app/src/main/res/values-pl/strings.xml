@@ -280,6 +280,9 @@
     <string name="settings_voice_disable_native_confirm_body">Fabryczny asystent BYD zostanie wyłączony w systemie samochodu. Razem z nim zniknie aplikacja Shortcuts (szybkie polecenia). Przed odinstalowaniem BYDMate wyłącz ten przełącznik, inaczej fabryczny asystent pozostanie wyłączony. Jeśli aplikacja jest już odinstalowana: zainstaluj BYDMate ponownie, wyłącz przełącznik i zrestartuj multimedia.</string>
     <string name="settings_voice_disable_native_confirm_button">Wyłącz</string>
     <string name="settings_voice_native_assistant_reboot_note">Zmiana zadziała po restarcie jednostki centralnej.</string>
+    <string name="settings_widget_theme_label">Motyw widżetu</string>
+    <string name="settings_widget_theme_classic">Klasyczny</string>
+    <string name="settings_widget_theme_calm">Spokojny</string>
     <string name="settings_widget_opacity_label">Przezroczystość</string>
     <string name="settings_widget_scale_label">Rozmiar</string>
     <string name="settings_widget_tap_section_header">Dotknięcie widżetu</string>

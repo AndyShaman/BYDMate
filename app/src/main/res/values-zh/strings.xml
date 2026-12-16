@@ -177,6 +177,9 @@
     <string name="settings_voice_disable_native_confirm_body">原车 BYD 语音助手将在车机系统中被关闭。快捷指令应用也会随之消失。卸载 BYDMate 前请先关闭此开关，否则原车语音助手会一直处于关闭状态。如果已经卸载：请重新安装 BYDMate，关闭此开关并重启车机。</string>
     <string name="settings_voice_disable_native_confirm_button">关闭</string>
     <string name="settings_voice_native_assistant_reboot_note">重启车机后生效。</string>
+    <string name="settings_widget_theme_label">悬浮窗主题</string>
+    <string name="settings_widget_theme_classic">经典</string>
+    <string name="settings_widget_theme_calm">柔和</string>
     <string name="settings_widget_opacity_label">不透明度</string>
     <string name="settings_widget_scale_label">大小</string>
     <string name="settings_widget_tap_section_header">点击小组件</string>
