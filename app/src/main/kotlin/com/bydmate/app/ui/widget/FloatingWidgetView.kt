@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -34,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
@@ -52,14 +54,17 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.bydmate.app.R
 import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.domain.BatteryThresholds
@@ -72,10 +77,14 @@ import kotlinx.coroutines.delay
 /**
  * v3.1 layout — 260 × 108 dp, 3 rows, SOC row vertically centered.
  *
- * Row 1 (top, service, three equal slots):
+ * Row 1 (top, service):
  *   left — trip duration (⏱), center — trip distance (🗺 route), right — range per 1% SOC (km/%). 13sp.
  * Row 2 (center, main): SOC% (18sp, status color) · range km (28sp bold white) · consumption + trend (18sp).
  * Row 3 (bottom, service): cabin temp (🚗), battery temperature (🔋), 12V (⚡) — 13sp.
+ *
+ * All three rows stay single-line; if any row overflows horizontally or the stack overflows
+ * vertically (e.g. 100+ km trip, small widget scale, long locale strings or system font scale),
+ * [WidgetFittedRows] shrinks all three rows symmetrically under a single uniform scale.
  *
  * Icons are muted gray, values are white in service rows. Km is always white
  * regardless of SOC status (only the border + SOC % + trend text colorize).
@@ -118,16 +127,60 @@ fun FloatingWidgetView(
     )
 
     // Snake border while a continuous voice session (Wave B) is listening; unchanged static
-    // border otherwise. The status color is preserved either way.
+    // border otherwise. Reading phase.value inside drawBehind keeps 60fps animation draw-only
+    // so WidgetFittedRows never recomposes or re-measures while listening.
     val borderModifier = if (listening) {
         val phase = rememberSnakePhase()
-        Modifier.drawBehind { drawSnakeBorder(color = borderColor, phase = phase) }
+        Modifier.drawBehind { drawSnakeBorder(color = borderColor, phase = phase.value) }
     } else {
         Modifier.border(1.5.dp, borderColor, RoundedCornerShape(14.dp))
     }
 
+    val context = LocalContext.current
+    val durationText by produceState(initialValue = formatDurationShort(context, sessionStartedAt), sessionStartedAt) {
+        while (true) {
+            value = formatDurationShort(context, sessionStartedAt)
+            delay(15_000L)
+        }
+    }
+    // First 300 m of an active session: the trend stat is still based on the
+    // PREVIOUS trip's buffer (current trip hasn't moved enough to enter the
+    // 2-km short window yet). A confident DOWN/UP arrow here would imply
+    // "your driving right now is going green/red", which misleads the user
+    // when they've just started or are idle. Suppress the trend until they've
+    // actually driven 300 m — by then the buffer has fresh rows for this trip.
+    // The numeric value still renders (Trend.NONE colors it muted gray) so
+    // the user can still eyeball range, just without a confident verdict.
+    val effectiveTrend = if (
+        sessionStartedAt != null &&
+        (tripDistanceKm ?: 0.0) < TRIP_DISTANCE_TREND_THRESHOLD_KM
+    ) Trend.NONE else trend
+    val rowData = WidgetRowData(
+        durationText = durationText,
+        tripKmText = formatTripKm(context, tripDistanceKm),
+        topRightText = if (showFuel) {
+            widgetFuelPercentText(fuelPercent)
+        } else {
+            formatKmPerPercent(context, widgetKmPerPercent(rangeKm, soc))
+        },
+        showFuel = showFuel,
+        socText = soc?.let { "$it%" } ?: "—",
+        socColor = socColor(soc, colors),
+        rangeNumberText = rangeKm?.let { "~${"%.0f".format(it)}" } ?: "~—",
+        unitKmText = stringResource(R.string.widget_unit_km),
+        trend = effectiveTrend,
+        midRightText = if (showFuel) {
+            widgetFuelRangeText(fuelRangeKm)
+        } else {
+            consumption?.let { "%.1f".format(it) } ?: "—"
+        },
+        insideTempText = insideTemp?.let { "$it°" } ?: "—",
+        batTempText = batTemp?.let { "$it°" } ?: "—",
+        voltageText = voltage12v?.let { context.getString(R.string.widget_voltage_value, it) } ?: "—",
+    )
+
     CompositionLocalProvider(LocalDensity provides scaledDensity) {
-        Column(
+        Box(
             modifier = Modifier
                 .alpha(alpha.coerceIn(0.3f, 1.0f))
                 .size(width = WidgetButtonLayout.PANEL_WIDTH_DP.dp, height = WidgetButtonLayout.PANEL_HEIGHT_DP.dp)
@@ -135,40 +188,196 @@ fun FloatingWidgetView(
                 .background(colors.cardSurface, RoundedCornerShape(14.dp))
                 .then(borderModifier)
                 .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            RowTrip(
-                sessionStartedAt = sessionStartedAt,
-                tripDistanceKm = tripDistanceKm,
-                soc = soc,
-                rangeKm = rangeKm,
-                fuelPercent = if (showFuel) fuelPercent else null,
-                showFuel = showFuel,
+            WidgetFittedRows(
+                data = rowData,
+                modifier = Modifier.fillMaxSize(),
             )
-            WidgetDivider()
-            // First 300 m of an active session: the trend stat is still based on the
-            // PREVIOUS trip's buffer (current trip hasn't moved enough to enter the
-            // 2-km short window yet). A confident DOWN/UP arrow here would imply
-            // "your driving right now is going green/red", which misleads the user
-            // when they've just started or are idle. Suppress the trend until they've
-            // actually driven 300 m — by then the buffer has fresh rows for this trip.
-            // The numeric value still renders (Trend.NONE colors it muted gray) so
-            // the user can still eyeball range, just without a confident verdict.
-            val effectiveTrend = if (
-                sessionStartedAt != null &&
-                (tripDistanceKm ?: 0.0) < TRIP_DISTANCE_TREND_THRESHOLD_KM
-            ) Trend.NONE else trend
-            RowEnergy(
-                soc = soc, rangeKm = rangeKm, consumption = consumption, trend = effectiveTrend,
-                fuelRangeKm = if (showFuel) fuelRangeKm else null, showFuel = showFuel,
-            )
-            WidgetDivider()
-            RowService(insideTemp = insideTemp, batTemp = batTemp, voltage12v = voltage12v)
         }
     }
 }
 
 internal const val TRIP_DISTANCE_TREND_THRESHOLD_KM = 0.3
+internal const val WIDGET_FIT_SCALE_MIN = 0.45f
+internal const val WIDGET_MIN_SLOT_GAP_DP = 6
+internal const val WIDGET_MIN_ROW_GAP_DP = 2
+private const val WIDGET_FIT_REFINEMENT_MARGIN = 0.97f
+private const val WIDGET_FIT_MAX_REFINEMENTS = 4
+
+internal data class WidgetContentMeasurement(
+    val rowWidthsPx: List<Int>,
+    val totalHeightPx: Int,
+)
+
+private data class WidgetRowData(
+    val durationText: String,
+    val tripKmText: String,
+    val topRightText: String,
+    val showFuel: Boolean,
+    val socText: String,
+    val socColor: Color,
+    val rangeNumberText: String,
+    val unitKmText: String,
+    val trend: Trend,
+    val midRightText: String,
+    val insideTempText: String,
+    val batTempText: String,
+    val voltageText: String,
+)
+
+/**
+ * Single-step uniform scale needed to fit [rowWidthsPx] and [totalContentHeightPx] inside
+ * [availableWidthPx] × [availableHeightPx], clamped to [[minScale], 1f].
+ */
+internal fun computeWidgetFitScale(
+    availableWidthPx: Int,
+    availableHeightPx: Int,
+    rowWidthsPx: List<Int>,
+    totalContentHeightPx: Int,
+    minScale: Float = WIDGET_FIT_SCALE_MIN,
+): Float {
+    if (availableWidthPx <= 0 || availableHeightPx <= 0) return 1f
+    val maxRowWidth = rowWidthsPx.maxOrNull() ?: 0
+    val widthRatio = if (maxRowWidth > availableWidthPx) {
+        availableWidthPx.toFloat() / maxRowWidth.toFloat()
+    } else {
+        1f
+    }
+    val heightRatio = if (totalContentHeightPx > availableHeightPx) {
+        availableHeightPx.toFloat() / totalContentHeightPx.toFloat()
+    } else {
+        1f
+    }
+    return minOf(1f, widthRatio, heightRatio).coerceIn(minScale, 1f)
+}
+
+/**
+ * Resolves a single symmetric content scale in [[minScale], 1f] for all three widget rows.
+ * Measures at 1f first; when shrinking is needed, verifies up to [maxRefinements] times so
+ * integer glyph-hinting overshoot on small widget sizes cannot leave a row clipping.
+ */
+internal fun resolveWidgetFitScale(
+    availableWidthPx: Int,
+    availableHeightPx: Int,
+    minScale: Float = WIDGET_FIT_SCALE_MIN,
+    maxRefinements: Int = WIDGET_FIT_MAX_REFINEMENTS,
+    measureAtScale: (scale: Float) -> WidgetContentMeasurement,
+): Float {
+    if (availableWidthPx <= 0 || availableHeightPx <= 0) return 1f
+    val base = measureAtScale(1f)
+    var scale = computeWidgetFitScale(
+        availableWidthPx = availableWidthPx,
+        availableHeightPx = availableHeightPx,
+        rowWidthsPx = base.rowWidthsPx,
+        totalContentHeightPx = base.totalHeightPx,
+        minScale = minScale,
+    )
+    var step = 0
+    while (scale < 1f && scale > minScale && step < maxRefinements) {
+        val verified = measureAtScale(scale)
+        val correction = computeWidgetFitScale(
+            availableWidthPx = availableWidthPx,
+            availableHeightPx = availableHeightPx,
+            rowWidthsPx = verified.rowWidthsPx,
+            totalContentHeightPx = verified.totalHeightPx,
+            minScale = minScale,
+        )
+        val next = if (correction >= 1f) {
+            scale
+        } else {
+            (scale * correction * WIDGET_FIT_REFINEMENT_MARGIN).coerceIn(minScale, scale)
+        }
+        if (next >= scale) break
+        scale = next
+        step++
+    }
+    return scale
+}
+
+private fun scaledContentDensity(outerDensity: Density, fitScale: Float): Density =
+    if (fitScale >= 1f) outerDensity else Density(outerDensity.density * fitScale, outerDensity.fontScale)
+
+@Composable
+private fun WidgetFittedRows(
+    data: WidgetRowData,
+    modifier: Modifier = Modifier,
+) {
+    val outerDensity = LocalDensity.current
+    SubcomposeLayout(modifier = modifier) { constraints ->
+        val availableW = constraints.maxWidth
+        val availableH = constraints.maxHeight
+        val dividerHeightPx = 1.dp.roundToPx().coerceAtLeast(1)
+
+        val fitScale = if (constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
+            var probeIndex = 0
+            resolveWidgetFitScale(
+                availableWidthPx = availableW,
+                availableHeightPx = availableH,
+            ) { candidateScale ->
+                val candidateDensity = scaledContentDensity(outerDensity, candidateScale)
+                val rowGapPx = (WIDGET_MIN_ROW_GAP_DP * candidateDensity.density).roundToInt()
+                val measurables = subcompose("probe_${probeIndex++}") {
+                    CompositionLocalProvider(LocalDensity provides candidateDensity) {
+                        val probeArrangement = Arrangement.spacedBy(WIDGET_MIN_SLOT_GAP_DP.dp)
+                        RowTrip(data = data, horizontalArrangement = probeArrangement)
+                        RowEnergy(data = data, horizontalArrangement = probeArrangement)
+                        RowService(data = data, horizontalArrangement = probeArrangement)
+                    }
+                }
+                val placeables = measurables.map { it.measure(Constraints()) }
+                WidgetContentMeasurement(
+                    rowWidthsPx = placeables.map { it.width },
+                    totalHeightPx = placeables.sumOf { it.height } + 2 * dividerHeightPx + 4 * rowGapPx,
+                )
+            }
+        } else {
+            1f
+        }
+
+        val contentDensity = scaledContentDensity(outerDensity, fitScale)
+        val contentConstraints = if (constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
+            Constraints.fixed(availableW, availableH)
+        } else {
+            constraints
+        }
+        val contentPlaceables = subcompose("content") {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                CompositionLocalProvider(LocalDensity provides contentDensity) {
+                    RowTrip(
+                        data = data,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                WidgetDivider()
+                CompositionLocalProvider(LocalDensity provides contentDensity) {
+                    RowEnergy(
+                        data = data,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                WidgetDivider()
+                CompositionLocalProvider(LocalDensity provides contentDensity) {
+                    RowService(
+                        data = data,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }.map { it.measure(contentConstraints) }
+
+        val layoutW = contentPlaceables.maxOfOrNull { it.width } ?: availableW.coerceAtLeast(0)
+        val layoutH = contentPlaceables.maxOfOrNull { it.height } ?: availableH.coerceAtLeast(0)
+        layout(layoutW, layoutH) {
+            contentPlaceables.forEach { it.placeRelative(0, 0) }
+        }
+    }
+}
 
 // ---- Snake border (Wave B listening indication) ----
 
@@ -179,15 +388,14 @@ private val SNAKE_CORNER_RADIUS = 14.dp
 
 /** Loops phase 0f..1f every [SNAKE_PERIOD_MS] -- the moving segment's position along the border. */
 @Composable
-private fun rememberSnakePhase(): Float {
+private fun rememberSnakePhase(): State<Float> {
     val transition = rememberInfiniteTransition(label = "widgetSnake")
-    val phase by transition.animateFloat(
+    return transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(animation = tween(SNAKE_PERIOD_MS, easing = LinearEasing)),
         label = "widgetSnakePhase",
     )
-    return phase
 }
 
 /** Draws a dim full outline plus a brighter moving segment on top, tracing the same rounded-rect
@@ -231,51 +439,54 @@ internal fun snakeSegment(phase: Float, length: Float, fraction: Float): Pair<Fl
 
 @Composable
 private fun RowEnergy(
-    soc: Int?,
-    rangeKm: Double?,
-    consumption: Double?,
-    trend: Trend,
-    fuelRangeKm: Int? = null,
-    showFuel: Boolean = false,
+    data: WidgetRowData,
+    horizontalArrangement: Arrangement.Horizontal,
+    modifier: Modifier = Modifier,
 ) {
     val colors = BydTheme.colors
-    val trendColor = when (trend) {
+    val trendColor = when (data.trend) {
         Trend.DOWN -> colors.accentGreen
         Trend.UP -> colors.socYellow
         Trend.FLAT -> colors.textPrimary
         Trend.NONE -> colors.textMuted
     }
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = horizontalArrangement,
     ) {
         Text(
-            text = soc?.let { "$it%" } ?: "—",
+            text = data.socText,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
-            color = socColor(soc, colors),
+            color = data.socColor,
+            maxLines = 1,
+            softWrap = false,
         )
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
-                text = rangeKm?.let { "~${"%.0f".format(it)}" } ?: "~—",
+                text = data.rangeNumberText,
                 fontSize = 28.sp,
                 fontWeight = FontWeight.ExtraBold,
                 fontFamily = FontFamily.Monospace,
                 color = colors.textPrimary,
+                maxLines = 1,
+                softWrap = false,
             )
             Spacer(Modifier.width(3.dp))
             Text(
-                text = stringResource(R.string.widget_unit_km),
+                text = data.unitKmText,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = FontFamily.Monospace,
                 color = colors.textPrimary,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.padding(bottom = 2.dp),
             )
         }
-        if (showFuel) {
+        if (data.showFuel) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = Icons.Outlined.LocalGasStation,
@@ -285,19 +496,20 @@ private fun RowEnergy(
                 )
                 Spacer(Modifier.width(3.dp))
                 Text(
-                    text = widgetFuelRangeText(fuelRangeKm),
+                    text = data.midRightText,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = FontFamily.Monospace,
                     color = colors.textPrimary,
                     maxLines = 1,
+                    softWrap = false,
                 )
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (trend != Trend.NONE) {
+                if (data.trend != Trend.NONE) {
                     Icon(
-                        imageVector = when (trend) {
+                        imageVector = when (data.trend) {
                             Trend.DOWN -> Icons.Outlined.TrendingDown
                             Trend.UP -> Icons.Outlined.TrendingUp
                             else -> Icons.Outlined.TrendingFlat
@@ -309,11 +521,13 @@ private fun RowEnergy(
                     Spacer(Modifier.width(3.dp))
                 }
                 Text(
-                    text = consumption?.let { "%.1f".format(it) } ?: "—",
+                    text = data.midRightText,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = FontFamily.Monospace,
-                    color = if (trend == Trend.NONE) colors.textMuted else trendColor,
+                    color = if (data.trend == Trend.NONE) colors.textMuted else trendColor,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -322,65 +536,42 @@ private fun RowEnergy(
 
 @Composable
 private fun RowTrip(
-    sessionStartedAt: Long?,
-    tripDistanceKm: Double?,
-    soc: Int?,
-    rangeKm: Double?,
-    fuelPercent: Int? = null,
-    showFuel: Boolean = false,
+    data: WidgetRowData,
+    horizontalArrangement: Arrangement.Horizontal,
+    modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val durationText by produceState(initialValue = formatDurationShort(context, sessionStartedAt), sessionStartedAt) {
-        while (true) {
-            value = formatDurationShort(context, sessionStartedAt)
-            delay(15_000L)
-        }
-    }
-    // Three equal slots so long labels ("1ч 25м", "287 км", "3.0 км/%") never collide.
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier,
+        horizontalArrangement = horizontalArrangement,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            IconText(icon = Icons.Outlined.Schedule, text = durationText)
-        }
-        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            IconText(icon = Icons.Outlined.Route, text = formatTripKm(context, tripDistanceKm))
-        }
-        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            if (showFuel) {
-                IconText(icon = Icons.Outlined.LocalGasStation, text = widgetFuelPercentText(fuelPercent))
-            } else {
-                IconText(
-                    icon = Icons.Outlined.Speed,
-                    text = formatKmPerPercent(context, widgetKmPerPercent(rangeKm, soc)),
-                )
-            }
-        }
+        IconText(icon = Icons.Outlined.Schedule, text = data.durationText)
+        IconText(icon = Icons.Outlined.Route, text = data.tripKmText)
+        IconText(
+            icon = if (data.showFuel) Icons.Outlined.LocalGasStation else Icons.Outlined.Speed,
+            text = data.topRightText,
+        )
     }
 }
 
 @Composable
 private fun RowService(
-    insideTemp: Int?,
-    batTemp: Int?,
-    voltage12v: Double?,
+    data: WidgetRowData,
+    horizontalArrangement: Arrangement.Horizontal,
+    modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = modifier,
+        horizontalArrangement = horizontalArrangement,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconText(icon = Icons.Outlined.DirectionsCar, text = insideTemp?.let { "$it°" } ?: "—")
-        IconText(icon = Icons.Outlined.Battery6Bar, text = batTemp?.let { "$it°" } ?: "—")
-        IconText(icon = Icons.Outlined.Bolt, text = voltage12v?.let {
-            context.getString(R.string.widget_voltage_value, it)
-        } ?: "—")
+        IconText(icon = Icons.Outlined.DirectionsCar, text = data.insideTempText)
+        IconText(icon = Icons.Outlined.Battery6Bar, text = data.batTempText)
+        IconText(icon = Icons.Outlined.Bolt, text = data.voltageText)
     }
 }
 
-/** Icon muted gray, value white, 13sp. */
+/** Icon muted gray, value white, 13sp. Single-line: never wraps units onto a second line. */
 @Composable
 private fun IconText(icon: ImageVector, text: String) {
     val colors = BydTheme.colors
@@ -397,6 +588,8 @@ private fun IconText(icon: ImageVector, text: String) {
             fontSize = 13.sp,
             fontFamily = FontFamily.Monospace,
             color = colors.textPrimary,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
