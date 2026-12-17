@@ -1436,6 +1436,7 @@ internal fun adbRestoreStatusText(state: AdbRestoreState): String? = when (state
     AdbRestoreState.NeedsActivation -> stringResource(R.string.settings_adb_restore_status_needs_activation)
     AdbRestoreState.WaitingWifi -> stringResource(R.string.settings_adb_restore_status_waiting_wifi)
     AdbRestoreState.NeedsDialog -> stringResource(R.string.settings_adb_restore_status_needs_dialog)
+    AdbRestoreState.AuthRejected -> stringResource(R.string.settings_adb_restore_status_auth_rejected)
     AdbRestoreState.Connecting -> stringResource(R.string.settings_adb_restore_status_connecting)
     is AdbRestoreState.Restored -> stringResource(
         R.string.settings_adb_restore_status_restored,

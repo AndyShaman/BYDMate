@@ -91,6 +91,7 @@
     <string name="settings_adb_restore_status_needs_activation">Necesita activación: conecta ADB una vez y reinicia la app</string>
     <string name="settings_adb_restore_status_waiting_wifi">Esperando Wi-Fi</string>
     <string name="settings_adb_restore_status_needs_dialog">Confirma el diálogo en pantalla: “Permitir siempre en esta red” y PERMITIR</string>
+    <string name="settings_adb_restore_status_auth_rejected">El sistema restableció la clave de depuración: vuelve a activar ADB una vez</string>
     <string name="settings_adb_restore_status_connecting">Restaurando…</string>
     <string name="settings_adb_restore_status_restored">Restaurado a las %1$s</string>
     <string name="settings_adb_restore_status_failed">Error: %1$s</string>

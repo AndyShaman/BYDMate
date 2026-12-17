@@ -20,7 +20,8 @@ internal fun evaluateAdbVerdict(
     adbConnected -> AdbVerdict.HELPER_DOWN
     restoreState is AdbRestoreState.Connecting -> null
     lastFailure == AdbConnectFailure.AUTH_REJECTED ||
-        restoreState is AdbRestoreState.NeedsDialog -> AdbVerdict.NO_ACCESS
+        restoreState is AdbRestoreState.NeedsDialog ||
+        restoreState is AdbRestoreState.AuthRejected -> AdbVerdict.NO_ACCESS
     adbWifiEnabled == 0 && !daemonEverAlive -> AdbVerdict.NOT_ENABLED
     else -> AdbVerdict.OFF_AFTER_REBOOT
 }

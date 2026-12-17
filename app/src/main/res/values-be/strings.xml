@@ -95,6 +95,7 @@
     <string name="settings_adb_restore_status_needs_activation">Патрэбна актывацыя: падключыце ADB адзін раз і перазапусціце праграму</string>
     <string name="settings_adb_restore_status_waiting_wifi">Чаканне Wi-Fi</string>
     <string name="settings_adb_restore_status_needs_dialog">Пацвердзіце дыялог на экране: «Always allow on this network» і ALLOW</string>
+    <string name="settings_adb_restore_status_auth_rejected">Ключ адладкі скінуты сістэмай: адкрыйце ADB адзін раз зноў</string>
     <string name="settings_adb_restore_status_connecting">Аднаўляем…</string>
     <string name="settings_adb_restore_status_restored">Адноўлена ў %1$s</string>
     <string name="settings_adb_restore_status_failed">Памылка: %1$s</string>

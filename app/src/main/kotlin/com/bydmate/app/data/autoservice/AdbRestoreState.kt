@@ -26,6 +26,12 @@ sealed class AdbRestoreState {
     /** The system reset our write: the "Allow wireless debugging on this network?" dialog is waiting. */
     data object NeedsDialog : AdbRestoreState()
 
+    /**
+     * adbd on the TLS port no longer trusts our key (`SSLV3_ALERT_CERTIFICATE_UNKNOWN`), e.g. after
+     * Android's 7-day key expiry: only the user re-enabling ADB by hand brings it back.
+     */
+    data object AuthRejected : AdbRestoreState()
+
     /** Discovery / TLS / tcpip in progress. */
     data object Connecting : AdbRestoreState()
 

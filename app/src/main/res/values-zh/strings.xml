@@ -827,6 +827,7 @@
     <string name="settings_adb_restore_status_needs_activation">需要激活：请先正常连接一次 ADB，然后重启应用</string>
     <string name="settings_adb_restore_status_waiting_wifi">等待 Wi-Fi</string>
     <string name="settings_adb_restore_status_needs_dialog">请在屏幕上确认对话框：勾选“Always allow on this network”并点击 ALLOW</string>
+    <string name="settings_adb_restore_status_auth_rejected">系统已重置调试密钥：请重新开启一次 ADB</string>
     <string name="settings_adb_restore_status_connecting">正在恢复…</string>
     <string name="settings_adb_restore_status_restored">已于 %1$s 恢复</string>
     <string name="settings_adb_restore_status_failed">错误：%1$s</string>
