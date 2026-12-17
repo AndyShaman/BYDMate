@@ -387,9 +387,9 @@ class AdbRestoreKeyExpiryTest {
             override fun getOutputStream(): OutputStream = output
             override fun isConnected(): Boolean = true
             override fun isClosed(): Boolean = false
-            override fun setSoTimeout(timeout: Int) {}
-            override fun setTcpNoDelay(on: Boolean) {}
-            override fun close() {}
+            override fun setSoTimeout(timeout: Int) = Unit
+            override fun setTcpNoDelay(on: Boolean) = Unit
+            override fun close() = Unit
         }
         val rejectedTlsSocket = object : Socket() {
             private val failingInput = object : InputStream() {
@@ -403,9 +403,9 @@ class AdbRestoreKeyExpiryTest {
             override fun getOutputStream(): OutputStream = output
             override fun isConnected(): Boolean = true
             override fun isClosed(): Boolean = false
-            override fun setSoTimeout(timeout: Int) {}
-            override fun setTcpNoDelay(on: Boolean) {}
-            override fun close() {}
+            override fun setSoTimeout(timeout: Int) = Unit
+            override fun setTcpNoDelay(on: Boolean) = Unit
+            override fun close() = Unit
         }
         val client = AdbProtocolClient(
             keyPair = keyPair,

@@ -346,10 +346,14 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                 val secureSettingsGranted = appContext.checkSelfPermission(
                     android.Manifest.permission.WRITE_SECURE_SETTINGS
                 ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                val keyTimeoutMs = runCatching {
+                    android.provider.Settings.Global.getLong(
+                        appContext.contentResolver, "adb_allowed_connection_time", -1L)
+                }.getOrDefault(-1L)
                 appendLine(
                     "adb_restore=${adbRestoreManager.isEnabled()}/${adbRestoreManager.state.value} " +
                         "trigger=${adbRestoreManager.lastTrigger} retries=${adbRestoreManager.retryCount} " +
-                        "write_secure_settings=$secureSettingsGranted"
+                        "write_secure_settings=$secureSettingsGranted key_timeout_ms=$keyTimeoutMs"
                 )
                 appendLine(cloudOverWifiManager.dumpLine())
                 appendLine("adb_verdict: ${adbVerdictMonitor.verdict.value ?: "(none)"}")

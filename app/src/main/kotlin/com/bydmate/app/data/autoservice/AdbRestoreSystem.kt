@@ -34,6 +34,18 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
 
+/** How a `tcpip:5555` request over TLS ended before the classic port is polled. */
+sealed class TcpipAttempt {
+    /** The TLS session came up and the request went out; [answer] is null when adbd closed first (EOF). */
+    data class Sent(val answer: String?) : TcpipAttempt()
+
+    /** Nothing answered the ADB handshake on that port. */
+    data object Unreachable : TcpipAttempt()
+
+    /** adbd answered but refused our key during the TLS handshake. */
+    data object AuthRejected : TcpipAttempt()
+}
+
 /**
  * Every platform call [AdbRestoreManager] makes, behind one interface so the manager's
  * decision logic is testable on the JVM (mDNS, TLS sockets and secure settings are not).
@@ -97,6 +109,15 @@ interface AdbRestoreSystem {
 
     /** Writes `adb_enabled`; false when the write itself was rejected. */
     fun writeAdbEnabled(value: Int): Boolean = false
+
+    /** Settings.Global `adb_allowed_connection_time` in ms (0 = keys never expire), -1 when unset or unreadable. */
+    fun readAdbAllowedConnectionTime(): Long = 0L
+
+    /** Writes `adb_allowed_connection_time`; false when the write itself was rejected. */
+    fun writeAdbAllowedConnectionTime(valueMs: Long): Boolean = false
+
+    /** [restartTcpip] that also says why nothing was sent: the port is silent or adbd refused our key. */
+    suspend fun restartTcpipDetailed(port: Int): TcpipAttempt = TcpipAttempt.Sent(restartTcpip(port))
 
     /** A system property, null when absent or unreadable. */
     fun readBydAdbProp(key: String): String? = null
@@ -272,7 +293,10 @@ class AndroidAdbRestoreSystem @Inject constructor(
         }.getOrDefault(false)
     }
 
-    override suspend fun restartTcpip(port: Int): String? = withContext(Dispatchers.IO) {
+    override suspend fun restartTcpip(port: Int): String? =
+        (restartTcpipDetailed(port) as? TcpipAttempt.Sent)?.answer
+
+    override suspend fun restartTcpipDetailed(port: Int): TcpipAttempt = withContext(Dispatchers.IO) {
         val client = AdbProtocolClient(
             keyPair = keyStore.loadOrGenerate(),
             port = port,
@@ -280,16 +304,23 @@ class AndroidAdbRestoreSystem @Inject constructor(
         )
         try {
             if (!client.connect()) {
-                Log.w(TAG, "TLS connect to port $port refused")
-                return@withContext null
+                val failure = client.lastConnectFailure
+                Log.w(TAG, "TLS connect to port $port refused: $failure")
+                return@withContext if (failure == AdbConnectFailure.AUTH_REJECTED) {
+                    TcpipAttempt.AuthRejected
+                } else {
+                    TcpipAttempt.Unreachable
+                }
             }
             Log.i(TAG, "TLS connected on port $port")
             val answer = client.openService("tcpip:$CLASSIC_PORT")
             Log.i(TAG, "tcpip answer=${answer?.take(120)} (port $port)")
-            answer
+            TcpipAttempt.Sent(answer)
         } catch (e: Exception) {
+            // Connected already: adbd restarting into TCP mode can cut the reply, so this is the
+            // same "sent, answer lost" case as an EOF and the classic port gets polled.
             Log.w(TAG, "tcpip over TLS failed: ${e.message}")
-            null
+            TcpipAttempt.Sent(null)
         } finally {
             runCatching { client.disconnect() }
         }
@@ -451,6 +482,15 @@ class AndroidAdbRestoreSystem @Inject constructor(
             .onFailure { Log.w(TAG, "write adb_enabled=$value failed: ${it.message}") }
             .getOrDefault(false)
 
+    override fun readAdbAllowedConnectionTime(): Long =
+        runCatching { Settings.Global.getLong(context.contentResolver, ADB_ALLOWED_CONNECTION_TIME, -1L) }
+            .getOrDefault(-1L)
+
+    override fun writeAdbAllowedConnectionTime(valueMs: Long): Boolean =
+        runCatching { Settings.Global.putLong(context.contentResolver, ADB_ALLOWED_CONNECTION_TIME, valueMs) }
+            .onFailure { Log.w(TAG, "write adb_allowed_connection_time=$valueMs failed: ${it.message}") }
+            .getOrDefault(false)
+
     // Same reflection as tlsPortFromProperty; SystemProperties.get returns "" for an absent key.
     override fun readBydAdbProp(key: String): String? = runCatching {
         val getter = Class.forName("android.os.SystemProperties").getMethod("get", String::class.java)
@@ -488,6 +528,8 @@ class AndroidAdbRestoreSystem @Inject constructor(
         const val CLASSIC_PORT = 5555
         private const val ADB_WIFI_ENABLED = "adb_wifi_enabled"
         private const val ADB_ENABLED = "adb_enabled"
+        // Android revokes an ADB key unused for this long (default 7 days); 0 means never.
+        private const val ADB_ALLOWED_CONNECTION_TIME = "adb_allowed_connection_time"
         private const val ENABLED_A11Y_SERVICES = "enabled_accessibility_services"
         private const val ACCESSIBILITY_ENABLED = "accessibility_enabled"
         // Same pause as the daemon's enable (OpenBYD uses 0.2 s).

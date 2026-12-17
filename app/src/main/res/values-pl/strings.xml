@@ -95,6 +95,7 @@
     <string name="settings_adb_restore_status_needs_activation">Potrzebna aktywacja: podłącz ADB raz i uruchom aplikację ponownie</string>
     <string name="settings_adb_restore_status_waiting_wifi">Oczekiwanie na Wi-Fi</string>
     <string name="settings_adb_restore_status_needs_dialog">Potwierdź okno na ekranie: „Always allow on this network” i ALLOW</string>
+    <string name="settings_adb_restore_status_auth_rejected">Klucz debugowania został zresetowany przez system: włącz ADB raz ponownie</string>
     <string name="settings_adb_restore_status_connecting">Przywracanie…</string>
     <string name="settings_adb_restore_status_restored">Przywrócono o %1$s</string>
     <string name="settings_adb_restore_status_failed">Błąd: %1$s</string>

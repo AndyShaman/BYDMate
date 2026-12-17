@@ -92,6 +92,7 @@
     <string name="settings_adb_restore_status_needs_activation">É necessário ativar: ligue o ADB uma vez e reinicie a aplicação</string>
     <string name="settings_adb_restore_status_waiting_wifi">À espera de Wi-Fi</string>
     <string name="settings_adb_restore_status_needs_dialog">Confirme a caixa no ecrã: “Always allow on this network” e ALLOW</string>
+    <string name="settings_adb_restore_status_auth_rejected">A chave de depuração foi reposta pelo sistema: volte a ativar o ADB uma vez</string>
     <string name="settings_adb_restore_status_connecting">A restaurar…</string>
     <string name="settings_adb_restore_status_restored">Restaurado às %1$s</string>
     <string name="settings_adb_restore_status_failed">Erro: %1$s</string>

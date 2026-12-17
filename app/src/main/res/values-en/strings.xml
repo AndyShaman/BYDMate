@@ -91,6 +91,7 @@
     <string name="settings_adb_restore_status_needs_activation">Activation needed: connect ADB once and restart the app</string>
     <string name="settings_adb_restore_status_waiting_wifi">Waiting for Wi-Fi</string>
     <string name="settings_adb_restore_status_needs_dialog">Confirm the dialog on the screen: “Always allow on this network” and ALLOW</string>
+    <string name="settings_adb_restore_status_auth_rejected">Debugging key was reset by the system: re-enable ADB once</string>
     <string name="settings_adb_restore_status_connecting">Restoring…</string>
     <string name="settings_adb_restore_status_restored">Restored at %1$s</string>
     <string name="settings_adb_restore_status_failed">Error: %1$s</string>

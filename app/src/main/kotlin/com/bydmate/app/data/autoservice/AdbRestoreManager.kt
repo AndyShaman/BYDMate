@@ -316,6 +316,7 @@ class AdbRestoreManager @Inject constructor(
             }
             // The grant suspended: a toggle flipped meanwhile must not start the helper or publish NotNeeded.
             if (abandoned(gen)) return
+            ensureKeyNeverExpires(gen)
             // The classic port may have come alive outside restoreOverTls (e.g. manual dialog
             // approval or another app); bring the helper up BEFORE publishing NotNeeded so
             // observers never evaluate the verdict while the daemon is still starting (#491).
@@ -327,6 +328,8 @@ class AdbRestoreManager @Inject constructor(
             transition(AdbRestoreState.NeedsActivation, "no WRITE_SECURE_SETTINGS")
             return
         }
+        // Before wireless debugging goes on: the TLS path below depends on adbd still trusting our key.
+        ensureKeyNeverExpires(gen)
         if (classicFirst(gen)) return
         val network = system.wifiNetwork()
         if (network == null) {
@@ -336,6 +339,20 @@ class AdbRestoreManager @Inject constructor(
 
         if (!enableWirelessDebugging(gen, network, force)) return
         restoreOverTls(gen)
+    }
+
+    /**
+     * Switches off Android's revocation of ADB keys unused for 7 days (#568): once our key is
+     * revoked, adbd rejects it on the TLS port and only the user re-enabling ADB by hand helps.
+     * Written only when it differs, and only with WRITE_SECURE_SETTINGS held.
+     */
+    private fun ensureKeyNeverExpires(gen: Int) {
+        if (!system.hasWriteSecureSettings()) return
+        val current = system.readAdbAllowedConnectionTime()
+        if (current == 0L) return
+        if (abandoned(gen)) return
+        val accepted = system.writeAdbAllowedConnectionTime(0L)
+        Log.i(TAG, "adb_allowed_connection_time before=$current set to 0: $accepted")
     }
 
     /**
@@ -389,6 +406,11 @@ class AdbRestoreManager @Inject constructor(
             Log.i(TAG, "tls port from prop=$propPort")
             when (runTcpip(gen, propPort, TCPIP_POLL_TIMEOUT_MS)) {
                 TcpipOutcome.RESTORED, TcpipOutcome.ABANDONED -> return
+                // adbd itself answered on its own port: mDNS would only find it again.
+                TcpipOutcome.AUTH_REJECTED -> {
+                    transition(AdbRestoreState.AuthRejected, "key rejected on prop port $propPort")
+                    return
+                }
                 TcpipOutcome.FAILED ->
                     Log.i(TAG, "prop port $propPort did not bring 5555 back, falling back to mDNS")
             }
@@ -411,24 +433,39 @@ class AdbRestoreManager @Inject constructor(
 
         when (runTcpip(gen, port, TCPIP_POLL_TIMEOUT_MS)) {
             TcpipOutcome.RESTORED, TcpipOutcome.ABANDONED -> return
+            TcpipOutcome.AUTH_REJECTED ->
+                transition(AdbRestoreState.AuthRejected, "key rejected on tls port $port")
             TcpipOutcome.FAILED ->
                 transition(AdbRestoreState.Failed("classic port silent after tcpip"), "tls port $port")
         }
     }
 
-    private enum class TcpipOutcome { RESTORED, ABANDONED, FAILED }
+    private enum class TcpipOutcome { RESTORED, ABANDONED, AUTH_REJECTED, FAILED }
 
     /**
      * Asks the daemon on [port] for `tcpip:5555` and waits up to [pollTimeoutMs] for the classic
      * port to answer. Publishes Restored (and starts the helper) on success; the caller decides
-     * what a failure means, since a failed first candidate is not yet a failed attempt.
+     * what a failure means, since a failed first candidate is not yet a failed attempt. When the
+     * request never went out (port silent, key rejected) there is nothing to wait for, so the
+     * poll is skipped.
      */
     private suspend fun runTcpip(gen: Int, port: Int, pollTimeoutMs: Long): TcpipOutcome {
-        val answer = system.restartTcpip(port)
+        val attempt = system.restartTcpipDetailed(port)
         // A tcpip:5555 adbd has already executed cannot be taken back, and we deliberately do not
         // compensate by closing the port: an open classic port is the normal state on every older
         // firmware, it is harmless, and closing it would kill the user's own ADB session.
         if (abandonedAfterEnable(gen)) return TcpipOutcome.ABANDONED
+        val answer = when (attempt) {
+            is TcpipAttempt.Sent -> attempt.answer
+            TcpipAttempt.AuthRejected -> {
+                Log.i(TAG, "tcpip not sent: key rejected on $port")
+                return TcpipOutcome.AUTH_REJECTED
+            }
+            TcpipAttempt.Unreachable -> {
+                Log.i(TAG, "tcpip not sent: $port unreachable")
+                return TcpipOutcome.FAILED
+            }
+        }
         if (answer == null) {
             // On 2606+ firmwares adbd restarts into TCP mode before flushing the tcpip reply, so
             // the TLS socket sees EOF even though the restore is about to succeed. A null answer
