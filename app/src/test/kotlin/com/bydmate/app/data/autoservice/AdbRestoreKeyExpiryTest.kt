@@ -1,8 +1,10 @@
 package com.bydmate.app.data.autoservice
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -15,6 +17,7 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.security.KeyPairGenerator
 import javax.net.ssl.SSLException
 
@@ -56,7 +59,7 @@ class AdbRestoreKeyExpiryTest {
         var propPort: Int? = null
         var tlsPort: Int? = 39943
         var discoverCalls = 0
-        var tcpipResult: (Int) -> TcpipAttempt = { TcpipAttempt.Sent("restarting in TCP mode port: 5555") }
+        var tcpipResult: suspend (Int) -> TcpipAttempt = { TcpipAttempt.Sent("restarting in TCP mode port: 5555") }
         var tcpipCalls = 0
         val tcpipPorts = mutableListOf<Int>()
         var classicResults = mutableListOf(false, true)
@@ -372,7 +375,57 @@ class AdbRestoreKeyExpiryTest {
     }
 
     @Test
-    fun `STLS handshake throwing SSLV3_ALERT_CERTIFICATE_UNKNOWN reports AUTH_REJECTED`() {
+    fun `AuthRejected on same generation suppresses coalesced rerun without mDNS fallback`() = runTest {
+        val gate = CompletableDeferred<TcpipAttempt>()
+        val system = FakeSystem().apply {
+            classicResults = mutableListOf(false)
+            propPort = 41111
+            tlsPort = 39943
+            tcpipResult = { gate.await() }
+        }
+        val m = manager(FakePrefs(), system)
+
+        val first = launch { m.attemptIfNeeded("service_start") }
+        runCurrent()
+        assertEquals(1, system.tcpipCalls)
+
+        m.attemptIfNeeded("wifi_validated")
+        gate.complete(TcpipAttempt.AuthRejected)
+        first.join()
+
+        assertEquals(AdbRestoreState.AuthRejected, m.state.value)
+        assertEquals(1, system.tcpipCalls)
+        assertEquals(0, system.discoverCalls)
+    }
+
+    @Test
+    fun `toggling setEnabled false then true mid-attempt allows new generation rerun`() = runTest {
+        val gate = CompletableDeferred<TcpipAttempt>()
+        val system = FakeSystem().apply {
+            classicResults = mutableListOf(false, false, true)
+            propPort = 41111
+            tcpipResult = {
+                if (tcpipCalls == 1) gate.await() else TcpipAttempt.Sent("restarting in TCP mode port: 5555")
+            }
+        }
+        val m = manager(FakePrefs(), system)
+
+        val first = launch { m.attemptIfNeeded("settings") }
+        runCurrent()
+        assertEquals(1, system.tcpipCalls)
+
+        m.setEnabled(false)
+        m.setEnabled(true)
+        m.attemptIfNeeded("settings")
+
+        gate.complete(TcpipAttempt.AuthRejected)
+        first.join()
+
+        assertTrue("expected Restored, got ${m.state.value}", m.state.value is AdbRestoreState.Restored)
+        assertEquals(2, system.tcpipCalls)
+    }
+
+    private fun connectStlsFailingOnTlsRead(fail: () -> Nothing): Pair<Boolean, AdbConnectFailure?> {
         val keyPair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
         val stlsOffer = AdbProtocolClient.buildHeader(
             AdbProtocolClient.A_STLS,
@@ -391,10 +444,8 @@ class AdbRestoreKeyExpiryTest {
             override fun setTcpNoDelay(on: Boolean) = Unit
             override fun close() = Unit
         }
-        val rejectedTlsSocket = object : Socket() {
+        val failingTlsSocket = object : Socket() {
             private val failingInput = object : InputStream() {
-                private fun fail(): Nothing =
-                    throw SSLException("Read error: ... SSLV3_ALERT_CERTIFICATE_UNKNOWN")
                 override fun read(): Int = fail()
                 override fun read(b: ByteArray, off: Int, len: Int): Int = fail()
             }
@@ -411,12 +462,28 @@ class AdbRestoreKeyExpiryTest {
             keyPair = keyPair,
             port = 39943,
             socketFactory = { _, _ -> plainSocket },
-            tlsUpgrade = { rejectedTlsSocket },
+            tlsUpgrade = { failingTlsSocket },
         )
+        return client.connect() to client.lastConnectFailure
+    }
 
-        val connected = client.connect()
+    @Test
+    fun `STLS handshake throwing SSLV3_ALERT_CERTIFICATE_UNKNOWN reports AUTH_REJECTED`() {
+        val (connected, failure) = connectStlsFailingOnTlsRead {
+            throw SSLException("Read error: ... SSLV3_ALERT_CERTIFICATE_UNKNOWN")
+        }
 
         assertFalse(connected)
-        assertEquals(AdbConnectFailure.AUTH_REJECTED, client.lastConnectFailure)
+        assertEquals(AdbConnectFailure.AUTH_REJECTED, failure)
+    }
+
+    @Test
+    fun `STLS handshake throwing SocketTimeoutException reports UNREACHABLE`() {
+        val (connected, failure) = connectStlsFailingOnTlsRead {
+            throw SocketTimeoutException("Read timed out")
+        }
+
+        assertFalse(connected)
+        assertEquals(AdbConnectFailure.UNREACHABLE, failure)
     }
 }
