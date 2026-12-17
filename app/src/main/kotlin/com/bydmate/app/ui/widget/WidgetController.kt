@@ -197,9 +197,6 @@ private fun localizedContext(appCtx: Context): Context {
     return appCtx.createConfigurationContext(config)
 }
 
-private fun dp(context: Context, dp: Int): Int =
-    (dp * context.resources.displayMetrics.density).toInt()
-
 private fun dpFromMetrics(metrics: DisplayMetrics, dp: Int): Int =
     (dp * metrics.density).toInt()
 
@@ -318,8 +315,8 @@ object WidgetController {
 
         val initialScale = prefs.getScale()
         scaleState.value = initialScale
-        val widgetWpx = (dp(viewCtx, WIDGET_WIDTH_DP) * initialScale).toInt()
-        val widgetHpx = (dp(viewCtx, WIDGET_HEIGHT_DP) * initialScale).toInt()
+        val widgetWpx = WidgetButtonLayout.scaledPx(WIDGET_WIDTH_DP, metrics.density, initialScale)
+        val widgetHpx = WidgetButtonLayout.scaledPx(WIDGET_HEIGHT_DP, metrics.density, initialScale)
         currentWidgetWpx = widgetWpx
         currentWidgetHpx = widgetHpx
         val (startX, startY) = resolveStartPosition(prefs, metrics, widgetWpx, widgetHpx)
@@ -647,8 +644,8 @@ object WidgetController {
         val windowManager = wm ?: return
         val ctx = view.context ?: return
         val metrics = ctx.resources.displayMetrics
-        val widgetWpx = (dp(ctx, WIDGET_WIDTH_DP) * scale).toInt()
-        val widgetHpx = (dp(ctx, WIDGET_HEIGHT_DP) * scale).toInt()
+        val widgetWpx = WidgetButtonLayout.scaledPx(WIDGET_WIDTH_DP, metrics.density, scale)
+        val widgetHpx = WidgetButtonLayout.scaledPx(WIDGET_HEIGHT_DP, metrics.density, scale)
         currentWidgetWpx = widgetWpx
         currentWidgetHpx = widgetHpx
         // Force-fit the explicit pixel size so WindowManager respects the new
@@ -698,8 +695,8 @@ object WidgetController {
             collapsedY = params.y,
             panelWpx = currentWidgetWpx,
             panelHpx = currentWidgetHpx,
-            buttonPx = dp(ctx, (BUTTON_DP * scaleState.value).toInt()),
-            gapPx = dp(ctx, (GAP_DP * scaleState.value).toInt()),
+            buttonPx = WidgetButtonLayout.scaledPx(BUTTON_DP, metrics.density, scaleState.value),
+            gapPx = WidgetButtonLayout.scaledPx(GAP_DP, metrics.density, scaleState.value),
             screenW = metrics.widthPixels,
             screenH = metrics.heightPixels,
         )

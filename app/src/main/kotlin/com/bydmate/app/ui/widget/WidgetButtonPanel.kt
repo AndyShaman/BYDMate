@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bydmate.app.ui.theme.BydTheme
+import kotlin.math.roundToInt
 
 /** Buttons in the single bottom row. */
 private const val BUTTON_COUNT = 4
@@ -53,6 +54,10 @@ object WidgetButtonLayout {
     const val GAP_DP = 12
 
     data class WindowBox(val x: Int, val y: Int, val width: Int, val height: Int)
+
+    /** Matches Compose's `dp.roundToPx()` under `Density(density * scale, ...)`. */
+    fun scaledPx(dp: Int, density: Float, scale: Float): Int =
+        (dp * density * scale).roundToInt().coerceAtLeast(1)
 
     /** One pocket = one button plus the gap between button and panel edge. */
     fun pocketPx(buttonPx: Int, gapPx: Int): Int = buttonPx + gapPx
