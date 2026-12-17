@@ -14,6 +14,7 @@ import java.security.Signature
 import java.security.cert.X509Certificate
 import java.security.interfaces.RSAPublicKey
 import java.util.Arrays
+import javax.net.ssl.SSLException
 
 /**
  * Minimal seam for [AdbOnDeviceClientImpl] tests — lets the test layer swap a
@@ -81,9 +82,12 @@ internal class AdbProtocolClient(
             return true
         }
         disconnectInternal()
-        // Set once adbd has asked for auth: from then on a failure (denied key, or the 60 s
+        // Set once adbd has asked for classic auth: from then on a failure (denied key, or the 60 s
         // user-prompt timeout surfacing as a socket exception) means "adbd is up, we are not trusted".
-        var authStarted = false
+        var classicAuthStarted = false
+        // Set once adbd has offered the TLS upgrade. Only a TLS-level failure after that means the
+        // key is not paired/trusted; a plain transport error is still just an unreachable port.
+        var stlsStarted = false
         try {
             val s = socketFactory(host, port).apply {
                 soTimeout = SOCKET_TIMEOUT_MS
@@ -101,14 +105,8 @@ internal class AdbProtocolClient(
                 // Wireless debugging: acknowledge the offer, then everything below the
                 // packet layer moves into TLS. adbd re-sends its banner afterwards.
                 Log.d(TAG, "Daemon requested TLS, upgrading")
-                // adbd answered: a TLS failure from here on means our key is not paired/trusted.
-                authStarted = true
-                writePacket(A_STLS, A_STLS_VERSION, 0, EMPTY)
-                val tls = tlsUpgrade(s)
-                tlsSocket = tls
-                input = tls.getInputStream()
-                output = tls.getOutputStream()
-                first = readPacket()
+                stlsStarted = true
+                first = upgradeToTls(s)
             }
             val ok = when (first.command) {
                 A_CNXN -> {
@@ -117,7 +115,7 @@ internal class AdbProtocolClient(
                 }
                 A_AUTH -> {
                     if (first.arg0 == AUTH_TOKEN) {
-                        authStarted = true
+                        classicAuthStarted = true
                         authenticate(first.payload)
                     } else {
                         Log.e(TAG, "Unexpected AUTH arg0=${first.arg0}")
@@ -131,14 +129,30 @@ internal class AdbProtocolClient(
                     false
                 }
             }
-            lastConnectFailure = if (ok) null else failureAfter(authStarted)
+            lastConnectFailure = if (ok) null else failureAfter(classicAuthStarted || stlsStarted)
             return ok
+        } catch (e: SSLException) {
+            return connectFailed(e, classicAuthStarted || stlsStarted)
         } catch (e: Exception) {
-            Log.w(TAG, "Connect failed: ${e.message}")
-            disconnectInternal()
-            lastConnectFailure = failureAfter(authStarted)
-            return false
+            return connectFailed(e, classicAuthStarted)
         }
+    }
+
+    /** Answers the daemon's STLS offer, moves the streams into TLS and reads the re-sent banner. */
+    private fun upgradeToTls(plain: Socket): Packet {
+        writePacket(A_STLS, A_STLS_VERSION, 0, EMPTY)
+        val tls = tlsUpgrade(plain)
+        tlsSocket = tls
+        input = tls.getInputStream()
+        output = tls.getOutputStream()
+        return readPacket()
+    }
+
+    private fun connectFailed(e: Exception, authRejected: Boolean): Boolean {
+        Log.w(TAG, "Connect failed: ${e.message}")
+        disconnectInternal()
+        lastConnectFailure = failureAfter(authRejected)
+        return false
     }
 
     private fun failureAfter(authStarted: Boolean): AdbConnectFailure =

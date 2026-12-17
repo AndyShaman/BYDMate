@@ -202,7 +202,17 @@ class AdbRestoreManager @Inject constructor(
                 }
                 // Only triggers that arrived DURING the attempt above rerun it, and the flag is
                 // cleared as it is read, so a quiet system ends the loop after one pass.
-                again = rerunRequested.compareAndSet(true, false)
+                again = if (_state.value === AdbRestoreState.AuthRejected &&
+                    generation.get() == gen && prefs.isEnabled()
+                ) {
+                    // adbd itself refused our key: a rerun would only run mDNS again and overwrite
+                    // the one verdict the user has to act on. A toggle flipped off and on meanwhile
+                    // is a new generation and still gets its rerun below.
+                    rerunRequested.set(false)
+                    false
+                } else {
+                    rerunRequested.compareAndSet(true, false)
+                }
                 if (again) Log.d(TAG, "rerunning for a trigger that arrived mid-attempt")
             }
             // Judge the verdict while the mutex from THIS attempt is still held: releasing it
