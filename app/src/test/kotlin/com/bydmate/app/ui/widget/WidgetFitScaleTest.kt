@@ -61,27 +61,28 @@ class WidgetFitScaleTest {
     fun `hinting overshoot on small widget scale is refined until measured width fits`() {
         // Simulate FreeType integer glyph advance snapping: each of 24 monospace glyphs rounds up
         // to the next integer pixel, so a linear ratio from 1f can still overshoot by several px.
-        val availableW = 243
         val availableH = 96
         fun hintedWidth(scale: Float): Int {
             val glyphPx = ceil(9.8f * scale).toInt()
             val fixedIconsAndGapsPx = ceil(48f * scale).toInt()
             return 24 * glyphPx + fixedIconsAndGapsPx
         }
-        val scale = resolveWidgetFitScale(
-            availableWidthPx = availableW,
-            availableHeightPx = availableH,
-        ) { s ->
-            WidgetContentMeasurement(
-                rowWidthsPx = listOf(hintedWidth(s), (200 * s).toInt(), (170 * s).toInt()),
-                totalHeightPx = (78 * s).toInt(),
+        for (availableW in listOf(243, 223)) {
+            val scale = resolveWidgetFitScale(
+                availableWidthPx = availableW,
+                availableHeightPx = availableH,
+            ) { s ->
+                WidgetContentMeasurement(
+                    rowWidthsPx = listOf(hintedWidth(s), (200 * s).toInt(), (170 * s).toInt()),
+                    totalHeightPx = (78 * s).toInt(),
+                )
+            }
+            assertTrue("scale should shrink below 1f for $availableW, got $scale", scale < 1f)
+            assertTrue(
+                "refined scale $scale must fit hinted row width (${hintedWidth(scale)}px <= ${availableW}px)",
+                hintedWidth(scale) <= availableW,
             )
         }
-        assertTrue("scale should shrink below 1f, got $scale", scale < 1f)
-        assertTrue(
-            "refined scale $scale must fit hinted row width (${hintedWidth(scale)}px <= ${availableW}px)",
-            hintedWidth(scale) <= availableW,
-        )
     }
 
     @Test

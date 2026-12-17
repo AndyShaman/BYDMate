@@ -201,8 +201,8 @@ internal const val TRIP_DISTANCE_TREND_THRESHOLD_KM = 0.3
 internal const val WIDGET_FIT_SCALE_MIN = 0.45f
 internal const val WIDGET_MIN_SLOT_GAP_DP = 6
 internal const val WIDGET_MIN_ROW_GAP_DP = 2
-private const val WIDGET_FIT_REFINEMENT_MARGIN = 0.99f
-private const val WIDGET_FIT_MAX_REFINEMENTS = 2
+private const val WIDGET_FIT_REFINEMENT_MARGIN = 0.97f
+private const val WIDGET_FIT_MAX_REFINEMENTS = 4
 
 internal data class WidgetContentMeasurement(
     val rowWidthsPx: List<Int>,

@@ -57,7 +57,11 @@ object WidgetButtonLayout {
 
     /** Matches Compose's `dp.roundToPx()` under `Density(density * scale, ...)`. */
     fun scaledPx(dp: Int, density: Float, scale: Float): Int =
-        (dp * density * scale).roundToInt().coerceAtLeast(1)
+        (dp * (density * scale)).roundToInt().coerceAtLeast(1)
+
+    /** Exact expanded window height matching Compose's `(PANEL_HEIGHT_DP + BUTTON_DP + GAP_DP).dp.roundToPx()`. */
+    fun expandedHeightPx(density: Float, scale: Float): Int =
+        scaledPx(PANEL_HEIGHT_DP + BUTTON_DP + GAP_DP, density, scale)
 
     /** One pocket = one button plus the gap between button and panel edge. */
     fun pocketPx(buttonPx: Int, gapPx: Int): Int = buttonPx + gapPx
@@ -87,13 +91,24 @@ object WidgetButtonLayout {
         gapPx: Int,
         screenW: Int,
         screenH: Int,
+    ): WindowBox = expandedWindow(
+        collapsed = WindowBox(collapsedX, collapsedY, panelWpx, panelHpx),
+        expandedHeightPx = panelHpx + pocketPx(buttonPx, gapPx),
+        screenW = screenW,
+        screenH = screenH,
+    )
+
+    fun expandedWindow(
+        collapsed: WindowBox,
+        expandedHeightPx: Int,
+        screenW: Int,
+        screenH: Int,
     ): WindowBox {
-        val pocket = pocketPx(buttonPx, gapPx)
-        val width = panelWpx
-        val height = panelHpx + pocket
+        val width = collapsed.width
+        val height = expandedHeightPx.coerceAtLeast(collapsed.height)
         val (cx, cy) = DragGestureLogic.clampToScreen(
-            x = collapsedX,
-            y = collapsedY,
+            x = collapsed.x,
+            y = collapsed.y,
             widgetWidth = width,
             widgetHeight = height,
             screenWidth = screenW,

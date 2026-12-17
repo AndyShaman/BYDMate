@@ -221,8 +221,6 @@ object WidgetController {
     // width, so it stays proportional across the 70-200% widget size range.
     private const val LEFT_TAP_FRACTION = 1f / 3f
     private const val DOUBLE_TAP_MS = 250L
-    private const val BUTTON_DP = WidgetButtonLayout.BUTTON_DP
-    private const val GAP_DP = WidgetButtonLayout.GAP_DP
     private const val SUPPRESSED_PREFIX = "suppressed:"
 
     @Volatile private var appForegrounded: Boolean = false
@@ -691,12 +689,8 @@ object WidgetController {
         collapsedX = params.x
         collapsedY = params.y
         val box = WidgetButtonLayout.expandedWindow(
-            collapsedX = params.x,
-            collapsedY = params.y,
-            panelWpx = currentWidgetWpx,
-            panelHpx = currentWidgetHpx,
-            buttonPx = WidgetButtonLayout.scaledPx(BUTTON_DP, metrics.density, scaleState.value),
-            gapPx = WidgetButtonLayout.scaledPx(GAP_DP, metrics.density, scaleState.value),
+            collapsed = WidgetButtonLayout.WindowBox(params.x, params.y, currentWidgetWpx, currentWidgetHpx),
+            expandedHeightPx = WidgetButtonLayout.expandedHeightPx(metrics.density, scaleState.value),
             screenW = metrics.widthPixels,
             screenH = metrics.heightPixels,
         )
