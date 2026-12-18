@@ -401,6 +401,41 @@ class CellSnapshotCoordinatorAndRecorderTest {
     }
 
     @Test
+    fun `R3-1 auto capture rejects 252 cells when FID_CELL_COUNT is 255 and FID_TEMP_COUNT is null`() = runTest {
+        val helperClient = mockk<HelperClient>(relaxed = true)
+        var poll = 0
+        coEvery { helperClient.cellStreamListen(any()) } returns CellListenResult(CellListenResult.STATUS_OK)
+        coEvery { helperClient.read(CellStreamProtocol.GB_DEVICE, CellStreamProtocol.FID_CELL_COUNT, 5) } returns 255L
+        coEvery { helperClient.read(CellStreamProtocol.GB_DEVICE, CellStreamProtocol.FID_TEMP_COUNT, 5) } returns null
+        coEvery { helperClient.cellStreamSnapshot(any(), any()) } answers {
+            poll++
+            CellStreamSnapshot(
+                framesReceived = poll * 10,
+                updatedAtElapsedMs = poll * 100L,
+                cellsMv = IntArray(252) { 3300 },
+                tempsC = IntArray(0),
+                voltageFrames = poll * 8,
+                voltageUpdatedAtElapsedMs = poll * 100L,
+            )
+        }
+
+        val hanParked = parkedData(hvVoltage = 842)
+        val dao = FakeCellSnapshotDao()
+        val coordinator = newCoordinator(
+            helperClient = helperClient,
+            dao = dao,
+            freshConditionReader = { hanParked },
+        )
+
+        coordinator.onLiveSample(hanParked)
+        advanceUntilIdle()
+        coordinator.onLiveSample(hanParked)
+        advanceUntilIdle()
+
+        assertEquals(0, dao.inserted.size)
+    }
+
+    @Test
     fun `I4 honestSinceMs resets while window is open so WARM does not trigger immediately on park`() = runTest {
         var elapsedMs = 1_000L
         var poll = 0
@@ -581,5 +616,81 @@ class CellSnapshotCoordinatorAndRecorderTest {
         } finally {
             Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun `R3-M1 ChargesViewModel omits sohOdometerRange when edge SoH point lacks odometer`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val day1 = noonMs(2026, Calendar.DECEMBER, 16)
+            val day2 = noonMs(2026, Calendar.DECEMBER, 17)
+            val day3 = noonMs(2026, Calendar.DECEMBER, 18)
+
+            val batteryDao = FakeReactiveBatterySnapshotDao(
+                listOf(
+                    sohRow(id = 3, timestamp = day3, soh = 95.0, odometerKm = 15_000.0),
+                    sohRow(id = 2, timestamp = day2, soh = 95.5, odometerKm = 12_000.0),
+                    sohRow(id = 1, timestamp = day1, soh = 96.0, odometerKm = null),
+                ),
+            )
+            val vm = newChargesViewModel(batteryDao)
+            advanceUntilIdle()
+
+            assertEquals(listOf(96.0f, 95.5f, 95.0f), vm.uiState.value.sohSeries)
+            assertNull(vm.uiState.value.sohOdometerRange)
+
+            batteryDao.snapshotsFlow.value = listOf(
+                sohRow(id = 3, timestamp = day3, soh = 95.0, odometerKm = 15_000.0),
+                sohRow(id = 2, timestamp = day2, soh = 95.5, odometerKm = null),
+                sohRow(id = 1, timestamp = day1, soh = 96.0, odometerKm = 10_000.0),
+            )
+            advanceUntilIdle()
+
+            assertEquals(listOf(96.0f, 95.5f, 95.0f), vm.uiState.value.sohSeries)
+            assertEquals(10_000.0 to 15_000.0, vm.uiState.value.sohOdometerRange)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    private fun noonMs(year: Int, month: Int, day: Int): Long = Calendar.getInstance().apply {
+        set(year, month, day, 12, 0, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    private fun sohRow(id: Long, timestamp: Long, soh: Double, odometerKm: Double?): BatterySnapshotEntity =
+        BatterySnapshotEntity(
+            id = id,
+            timestamp = timestamp,
+            socStart = 50,
+            socEnd = 50,
+            kwhCharged = 0.0,
+            sohPercent = soh,
+            odometerKm = odometerKm,
+        )
+
+    private fun newChargesViewModel(batteryDao: BatterySnapshotDao): ChargesViewModel {
+        val chargeRepo = mockk<ChargeRepository>(relaxed = true) {
+            coEvery { getChargesByDateRange(any(), any()) } returns flowOf(emptyList())
+            coEvery { hasLegacyCharges() } returns false
+        }
+        val settingsRepo = mockk<SettingsRepository>(relaxed = true) {
+            coEvery { getCurrencySymbol() } returns "BYN"
+            coEvery { getBatteryCapacity() } returns 72.9
+        }
+        val batteryStateRepo = mockk<BatteryStateRepository>(relaxed = true) {
+            coEvery { refresh() } returns BatteryState(null, null, null, null, autoserviceAvailable = false)
+        }
+        val costCalc = mockk<CostCalculator>(relaxed = true) {
+            coEvery { schedule() } returns TariffSchedule(emptyList())
+        }
+        return ChargesViewModel(
+            appContext = ApplicationProvider.getApplicationContext<Context>(),
+            chargeRepository = chargeRepo,
+            batterySnapshotDao = batteryDao,
+            settingsRepository = settingsRepo,
+            batteryStateRepository = batteryStateRepo,
+            costCalculator = costCalc,
+        )
     }
 }

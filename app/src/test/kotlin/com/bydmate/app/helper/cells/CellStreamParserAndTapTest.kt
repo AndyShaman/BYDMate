@@ -96,6 +96,23 @@ class CellStreamParserAndTapTest {
     }
 
     @Test
+    fun `assembler does not advance voltageFrames on voltage frames containing only 0 or 0xFFFF sentinels`() {
+        var ts = 1_000L
+        val assembler = CellStreamAssembler { ts }
+
+        assertTrue(assembler.onFrame(voltageFrame(idx = 0, c0 = 3310, c1 = 3312, c2 = 3314)))
+        ts = 2_000L
+        assembler.onFrame(voltageFrame(idx = 0, c0 = 0, c1 = 0xFFFF, c2 = 0xFFFF))
+        ts = 3_000L
+        assembler.onFrame(voltageFrame(idx = 1, c0 = 0xFFFF, c1 = 0, c2 = 0))
+
+        val snap = assembler.snapshot(declaredCellCount = 3, declaredTempCount = 0)
+        assertEquals(1, snap.voltageFrames)
+        assertEquals(1_000L, snap.voltageUpdatedAtElapsedMs)
+        assertArrayEquals(intArrayOf(3310, 3312, 3314), snap.cellsMv)
+    }
+
+    @Test
     fun `assembler rejects malformed and header-mismatched frames`() {
         val assembler = CellStreamAssembler()
         assertFalse(assembler.onFrame(ByteArray(17)))
@@ -284,6 +301,49 @@ class CellStreamParserAndTapTest {
         assertEquals(1, device.successfulUnregisterCalls)
     }
 
+    @Test
+    fun `tap refuses new registration while unregister is still pending and ignores stale listener frames`() {
+        val device = FakeGbDevice(setOf(CellStreamProtocol.GB_STREAM_FID))
+        CellStreamTap.deviceFactory = { device }
+
+        assertEquals(CellListenResult.STATUS_OK, CellStreamTap.listen(true).status)
+        assertEquals(1, device.registerCalls)
+        val oldListener = device.registeredListeners.single()
+
+        device.failNextUnregisterCount = 2
+
+        CellStreamTap.listen(false)
+        assertEquals(1, device.unregisterCalls)
+        assertEquals(0, device.successfulUnregisterCalls)
+
+        val refused = CellStreamTap.listen(true)
+        assertEquals(2, device.unregisterCalls)
+        assertEquals(0, device.successfulUnregisterCalls)
+        assertEquals(CellListenResult.STATUS_FAILED, refused.status)
+        assertEquals(1, device.registerCalls)
+
+        now = 2_000L
+        device.fireStreamFrameOn(oldListener, voltageFrame(idx = 0, c0 = 3305, c1 = 3308, c2 = 3311))
+        assertEquals(0, CellStreamTap.snapshot(declaredCellCount = 3, declaredTempCount = 0).framesReceived)
+
+        device.failNextUnregisterCount = 0
+        val recovered = CellStreamTap.listen(true)
+        assertEquals(CellListenResult.STATUS_OK, recovered.status)
+        assertEquals(1, device.successfulUnregisterCalls)
+        assertEquals(2, device.registerCalls)
+        val newListener = device.registeredListeners.last()
+
+        now = 3_000L
+        device.fireStreamFrameOn(oldListener, voltageFrame(idx = 0, c0 = 3305, c1 = 3308, c2 = 3311))
+        assertEquals(0, CellStreamTap.snapshot(declaredCellCount = 3, declaredTempCount = 0).framesReceived)
+
+        now = 4_000L
+        device.fireStreamFrameOn(newListener, voltageFrame(idx = 0, c0 = 3320, c1 = 3321, c2 = 3322))
+        val snap = CellStreamTap.snapshot(declaredCellCount = 3, declaredTempCount = 0)
+        assertEquals(1, snap.framesReceived)
+        assertArrayEquals(intArrayOf(3320, 3321, 3322), snap.cellsMv)
+    }
+
     private fun voltageFrame(idx: Int, c0: Int, c1: Int, c2: Int): ByteArray = ByteArray(18).apply {
         this[0] = 0x00
         this[1] = 0x00
@@ -330,7 +390,9 @@ class CellStreamParserAndTapTest {
     ) {
         private val mIBYDAutoListenerMap = FakeListenerMap()
         var listener: IBYDAutoListener? = null
+        val registeredListeners = mutableListOf<IBYDAutoListener>()
         val lockFreeOnVendorCall = mutableListOf<Boolean>()
+        var registerCalls = 0
         var unregisterCalls = 0
         var successfulUnregisterCalls = 0
         var failNextUnregisterCount = 0
@@ -338,6 +400,8 @@ class CellStreamParserAndTapTest {
         fun registerListener(listener: IBYDAutoListener, featureIds: IntArray) {
             lockFreeOnVendorCall += lockIsFree()
             throwOnRegister?.let { throw it }
+            registerCalls++
+            registeredListeners += listener
             this.listener = listener
             featureIds.filterTo(mIBYDAutoListenerMap.ids) { it in knownFids }
         }
@@ -354,8 +418,12 @@ class CellStreamParserAndTapTest {
         }
 
         fun fireStreamFrame(frame: ByteArray) {
+            listener?.let { fireStreamFrameOn(it, frame) }
+        }
+
+        fun fireStreamFrameOn(target: IBYDAutoListener, frame: ByteArray) {
             val event = BYDAutoEventValue().apply { bufferDataValue = frame }
-            listener?.onDataEventChanged(CellStreamProtocol.GB_STREAM_FID, event)
+            target.onDataEventChanged(CellStreamProtocol.GB_STREAM_FID, event)
         }
     }
 
