@@ -24,6 +24,7 @@ enum class CarPresetId(
     QIN_PLUS("qin_plus", R.drawable.car_preset_qin_plus, "Qin Plus"),
     DOLPHIN("dolphin", R.drawable.car_preset_dolphin, "Dolphin"),
     SEAL("seal", R.drawable.car_preset_seal, "Seal"),
+    SEAL_06_GT("seal_06_gt", R.drawable.car_preset_seal_06_gt, "Seal 06 GT"),
     SEALION_07("sealion07", R.drawable.car_preset_sealion07, "Sealion 07"),
     SEAGULL("seagull", R.drawable.car_preset_seagull, "Seagull"),
     DENZA_D9("denza_d9", R.drawable.car_preset_denza_d9, "Denza D9"),

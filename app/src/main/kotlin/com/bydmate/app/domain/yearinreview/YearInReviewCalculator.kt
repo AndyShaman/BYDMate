@@ -37,6 +37,7 @@ object YearInReviewCalculator {
 
     private val SEDAN_HATCH_PRESETS = setOf(
         CarPresetId.SEAL,
+        CarPresetId.SEAL_06_GT,
         CarPresetId.HAN,
         CarPresetId.DOLPHIN,
         CarPresetId.SEAGULL,

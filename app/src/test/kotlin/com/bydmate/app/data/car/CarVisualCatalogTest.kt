@@ -29,11 +29,11 @@ class CarVisualCatalogTest {
     }
 
     @Test
-    fun `CarPresetId defines 18 valid entries with unique keys and drawables`() {
+    fun `CarPresetId defines 19 valid entries with unique keys and drawables`() {
         val entries = CarPresetId.entries
-        assertEquals(18, entries.size)
-        assertEquals(18, entries.map { it.key }.toSet().size)
-        assertEquals(18, entries.map { it.drawableRes }.toSet().size)
+        assertEquals(19, entries.size)
+        assertEquals(19, entries.map { it.key }.toSet().size)
+        assertEquals(19, entries.map { it.drawableRes }.toSet().size)
 
         for (preset in entries) {
             assertTrue("blank key for $preset", preset.key.isNotBlank())
@@ -42,6 +42,8 @@ class CarVisualCatalogTest {
             assertEquals(preset, CarPresetId.fromKey(preset.key))
         }
 
+        assertEquals(CarPresetId.SEAL_06_GT, CarPresetId.fromKey("seal_06_gt"))
+        assertEquals("Seal 06 GT", CarPresetId.SEAL_06_GT.displayName)
         assertNull(CarPresetId.fromKey(null))
         assertNull(CarPresetId.fromKey("unknown"))
     }
