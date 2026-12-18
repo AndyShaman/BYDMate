@@ -4,9 +4,18 @@ import com.bydmate.app.data.autoservice.Pm25
 import com.bydmate.app.data.autoservice.Pm25Reader
 import com.bydmate.app.data.carstatus.CarServiceStatus
 import com.bydmate.app.data.carstatus.CarStatusReader
+import com.bydmate.app.data.dtc.DtcBlock
+import com.bydmate.app.data.dtc.DtcBlockName
+import com.bydmate.app.data.dtc.DtcFound
+import com.bydmate.app.data.dtc.DtcKind
+import com.bydmate.app.data.dtc.DtcRow
 import com.bydmate.app.data.dtc.DtcScanPhase
 import com.bydmate.app.data.dtc.DtcScanRepository
 import com.bydmate.app.data.dtc.DtcScanState
+import com.bydmate.app.data.dtc.DtcScanSummary
+import com.bydmate.app.data.tpms.TpmsUiState
+import com.bydmate.app.helper.dtc.DtcWire
+import com.bydmate.app.helper.dtc.TpmsStatus
 import com.bydmate.app.data.nativestack.HybridTechFixture
 import com.bydmate.app.data.nativestack.MotorPresence
 import com.bydmate.app.data.nativestack.MotorSplit
@@ -911,5 +920,85 @@ class TechPanelViewModelTest {
         assertTrue(TechPanelUiState(tirePressFL = 0, tirePressFR = 230, tirePressRL = 230, tirePressRR = 230).showTyres)
         assertTrue(TechPanelUiState(tirePressFL = 230, tirePressFR = 230, tirePressRL = 230, tirePressRR = 230).showTyres)
         assertFalse(TechPanelUiState().showTyres)
+    }
+
+    private fun dtcFound(
+        addr: Int,
+        code: String,
+        kind: DtcKind = DtcKind.NOW,
+        block: DtcBlock = DtcBlock.UNKNOWN,
+    ) = DtcFound(
+        addr = addr,
+        row = DtcRow(code, status = if (kind == DtcKind.NOW) 0x09 else 0x08, kind = kind),
+        block = DtcBlockName(block, addr),
+    )
+
+    private fun dtcSummary(vararg found: DtcFound) = DtcScanSummary(
+        answered = 14,
+        total = 18,
+        now = found.count { it.row.kind == DtcKind.NOW },
+        old = found.count { it.row.kind == DtcKind.OLD },
+        pending = found.count { it.row.kind == DtcKind.PENDING },
+        found = found.toList(),
+    )
+
+    @Test
+    fun `561 - tyre card stays shown with tpmsDtcFaults when pressures are null and 0x754 faults exist`() {
+        val state = TechPanelUiState(
+            dtcSummary = dtcSummary(
+                dtcFound(0x754, "C1000-03"),
+                dtcFound(0x754, "C1001-03"),
+                dtcFound(0x754, "C1002-03"),
+                dtcFound(0x754, "C1003-03"),
+            ),
+            dtcCheckedAt = 1000L,
+        )
+        assertTrue(state.showTyres)
+        assertTrue(state.isVisible(TechCard.CAR_STATE))
+        assertEquals(4, state.tpmsDtcFaults.size)
+    }
+
+    @Test
+    fun `561 - tpmsDtcFaults includes body ECU C1000-C1003 sensor faults, ignores unrelated ECUs, and clears after erase`() {
+        val mixedState = TechPanelUiState(
+            dtcSummary = dtcSummary(
+                dtcFound(0x720, "C1003-03", block = DtcBlock.BODY),
+                dtcFound(0x7E0, "P0100-00", block = DtcBlock.URE),
+            ),
+            dtcCheckedAt = 1000L,
+        )
+        assertEquals(listOf("C1003-03"), mixedState.tpmsDtcFaults.map { it.row.code })
+        assertTrue(mixedState.showTyres)
+
+        val unrelatedOnlyState = TechPanelUiState(
+            dtcSummary = dtcSummary(dtcFound(0x7E0, "P0100-00", block = DtcBlock.URE)),
+            dtcCheckedAt = 1000L,
+        )
+        assertTrue(unrelatedOnlyState.tpmsDtcFaults.isEmpty())
+        assertFalse(unrelatedOnlyState.showTyres)
+
+        val erasedState = TechPanelUiState(
+            dtcSummary = dtcSummary(dtcFound(0x754, "C1000-03")),
+            dtcCheckedAt = 1000L,
+            dtcErasedAt = 2000L,
+        )
+        assertTrue(erasedState.tpmsDtcFaults.isEmpty())
+        assertFalse(erasedState.showTyres)
+    }
+
+    @Test
+    fun `561 - tyre card stays shown when tpms lastRead exists even if live pressures are null`() {
+        val lastRead = TpmsStatus(
+            state = DtcWire.STATE_DONE,
+            mode = DtcWire.MODE_TPMS_READ,
+            reason = "",
+            idUds = null,
+            dtcBefore = null,
+            dtcAfter = null,
+            slots = emptyList(),
+            stoppedAt = "",
+        )
+        val state = TechPanelUiState(tpms = TpmsUiState(lastRead = lastRead))
+        assertTrue(state.showTyres)
     }
 }
