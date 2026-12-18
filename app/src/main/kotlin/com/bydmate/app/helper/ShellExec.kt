@@ -30,10 +30,14 @@ internal fun shExec(script: String, vararg args: String): CmdResult {
  * Do NOT use for component resolution ([resolveLaunchComponent]): stderr must not reach the parser.
  */
 internal fun shExecMerged(script: String, vararg args: String): String =
-    shExecMergedResult(script, *args).stdout.ifEmpty { "OK" }
+    shExecMergedResult(script, args.asList()).stdout.ifEmpty { "OK" }
 
 /** [shExecMerged] with the exit code kept: the `wm density` op logs rc and output together. */
-internal fun shExecMergedResult(script: String, vararg args: String): CmdResult {
+internal fun shExecMergedResult(script: String, vararg args: String): CmdResult =
+    shExecMergedResult(script, args.asList())
+
+/** List-backed overload of [shExecMergedResult] to avoid vararg array copies from list callers. */
+internal fun shExecMergedResult(script: String, args: List<String>): CmdResult {
     val cmd = arrayListOf("sh", "-c", script, "sh")
     cmd.addAll(args)
     val process = ProcessBuilder(cmd)

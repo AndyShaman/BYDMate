@@ -178,7 +178,7 @@ class OpusReviewPolishTest {
 
     @Test
     fun `OP-04 HelperDaemon top uses -d delay with timeout at least 2000ms and HelperClient timeout at least 3000ms`() {
-        val daemonSrc = readAppSource("helper/HelperDaemon.kt")
+        val daemonSrc = readAppSource("helper/DiagnosticsDaemon.kt")
         val topSection = daemonSrc.substringAfter("HU_TOP_PROCS_TIMEOUT_MS").substringBefore("private fun handleReadHuMetricsTransact") +
             daemonSrc.substringAfter("private fun handleReadTopProcsTransact(")
         assertTrue(
@@ -206,7 +206,7 @@ class OpusReviewPolishTest {
             clientA11yTimeout >= 12_000L,
         )
 
-        val daemonSrc = readAppSource("helper/HelperDaemon.kt")
+        val daemonSrc = readAppSource("helper/DiagnosticsDaemon.kt")
         val diagFn = daemonSrc.substringAfter("private fun handleDumpDiagExtrasTransact(")
             .substringBefore("private const val HU_PROC_STAT_MAX_BYTES")
         val a11yCall = diagFn.substringAfter("\"dumpsys accessibility\"").substringBefore(")")

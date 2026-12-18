@@ -239,8 +239,6 @@
     <ID>LongMethod:DiagnosticDumpWriter.kt$DiagnosticDumpWriter$suspend fun write(file: File, viewModelScope: CoroutineScope)</ID>
     <ID>LongMethod:EnergyDataReader.kt$EnergyDataReader$suspend fun diagnose(): String</ID>
     <ID>LongMethod:HelperBootstrap.kt$HelperBootstrap$private suspend fun ensureRunningLocked(): Boolean</ID>
-    <ID>LongMethod:HelperDaemon.kt$&lt;no name provided&gt;$override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean</ID>
-    <ID>LongMethod:HelperDaemon.kt$fun main(args: Array&lt;String&gt;)</ID>
     <ID>LongMethod:HistoryImporter.kt$HistoryImporter$private suspend fun doSync(): ImportResult</ID>
     <ID>LongMethod:InsightsManager.kt$InsightsManager$private suspend fun buildDynamics(lang: String, periodDays: Int = 7): List&lt;DynamicMetric&gt;</ID>
     <ID>LongMethod:InsightsManager.kt$InsightsManager$suspend fun collectStats(periodDays: Int = 7): InsightStats?</ID>
@@ -301,7 +299,6 @@
     <ID>LongParameterList:HelperClient.kt$HelperClient$( name: String, width: Int, height: Int, density: Int, flags: Int, surface: Surface, )</ID>
     <ID>LongParameterList:HelperClient.kt$HelperClient$( packageName: String, displayId: Int, left: Int, top: Int, right: Int, bottom: Int, activityType: Int, )</ID>
     <ID>LongParameterList:HelperClientBinderTest.kt$HelperClientBinderTest$(status: Int, taskId: Int, windowingMode: Int, left: Int, top: Int, right: Int, bottom: Int)</ID>
-    <ID>LongParameterList:HelperDaemon.kt$( ctx: Context, store: ConcurrentHashMap&lt;Int, VirtualDisplay&gt;, name: String, width: Int, height: Int, density: Int, surface: Surface, flags: Int, )</ID>
     <ID>LongParameterList:HistoryImporter.kt$HistoryImporter$( @ApplicationContext private val context: Context, private val energyDataReader: EnergyDataReader, private val tripRepository: TripRepository, private val tripDao: TripDao, private val tripPointDao: TripPointDao, private val idleDrainDao: IdleDrainDao, private val settingsRepository: SettingsRepository, private val lastSessionRepository: LastSessionRepository, private val tripTombstoneDao: TripTombstoneDao, private val costCalculator: CostCalculator, )</ID>
     <ID>LongParameterList:HistoryImporter.kt$HistoryImporter$( bydId: Long?, raw: Double, km: Double?, socStart: Int?, socEnd: Int?, capacity: Double, )</ID>
     <ID>LongParameterList:HudManeuverJournal.kt$HudManeuverJournal$( maneuverGaode: Int, distanceMeters: Int, f28: Int, amapIcon: Int?, roundaboutNum: Int?, suppressArrow: Boolean, )</ID>
@@ -412,7 +409,6 @@
     <ID>NestedBlockDepth:TtsModelManager.kt$TtsModelManager$internal fun untarFlatten(archive: File, target: File)</ID>
     <ID>NestedBlockDepth:VoiceAutomationActions.kt$VoiceAutomationActions$private suspend fun speakGuarded(text: String): DispatchResult</ID>
     <ID>NestedBlockDepth:WidgetController.kt$WidgetController.WidgetTouchListener$override fun onTouch(v: android.view.View, event: MotionEvent): Boolean</ID>
-    <ID>SpreadOperator:HelperDaemon.kt$(script, *args.toTypedArray())</ID>
     <ID>SwallowedException:ActionDefBuilders.kt$e: Exception</ID>
     <ID>SwallowedException:ActionDispatcher.kt$ActionDispatcher$e: Exception</ID>
     <ID>SwallowedException:ActionDispatcherCancellationTest.kt$ActionDispatcherCancellationTest$e: CancellationException</ID>
@@ -481,7 +477,6 @@
     <ID>TooGenericExceptionCaught:GigaAmModelManager.kt$GigaAmModelManager$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:HelperClient.kt$HelperClientImpl$e: Exception</ID>
     <ID>TooGenericExceptionCaught:HelperClient.kt$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:HelperDaemon.kt$be: Exception</ID>
     <ID>TooGenericExceptionCaught:HelperDaemon.kt$e: Exception</ID>
     <ID>TooGenericExceptionCaught:HelperDaemon.kt$e: Throwable</ID>
     <ID>TooGenericExceptionCaught:HistoryImporter.kt$HistoryImporter$e: Exception</ID>
@@ -585,7 +580,6 @@
     <ID>TooManyFunctions:HelperBootstrap.kt$HelperBootstrap</ID>
     <ID>TooManyFunctions:HelperClient.kt$HelperClient</ID>
     <ID>TooManyFunctions:HelperClient.kt$HelperClientImpl : HelperClient</ID>
-    <ID>TooManyFunctions:HelperDaemon.kt$com.bydmate.app.helper.HelperDaemon.kt</ID>
     <ID>TooManyFunctions:HistoryImporter.kt$HistoryImporter</ID>
     <ID>TooManyFunctions:HudController.kt$HudController</ID>
     <ID>TooManyFunctions:HudProtobufBuilder.kt$HudProtobufBuilder</ID>
@@ -668,7 +662,6 @@
     <ID>UseCheckOrError:BackupManager.kt$BackupManager.Companion$throw IllegalStateException("Файл бэкапа повреждён: запись превышает допустимый размер")</ID>
     <ID>UseCheckOrError:BackupManager.kt$BackupManager.Companion$throw IllegalStateException("Файл бэкапа повреждён: слишком много записей в архиве")</ID>
     <ID>UseCheckOrError:BackupManager.kt$BackupManager.Companion$throw IllegalStateException("Файл бэкапа слишком большой")</ID>
-    <ID>UseCheckOrError:HelperDaemon.kt$throw IllegalStateException("ActivityManager.getService() returned null")</ID>
     <ID>UseCheckOrError:LaunchFreeform.kt$throw IllegalStateException( "freeform not supported: probe start coerced task=$taskId to mode=${after.windowingMode}" )</ID>
     <ID>UseCheckOrError:LaunchFreeform.kt$throw IllegalStateException("am stack remove failed: ${removed.take(200)}")</ID>
     <ID>UseCheckOrError:LaunchFreeform.kt$throw IllegalStateException("am start freeform failed: ${out.take(200)}")</ID>

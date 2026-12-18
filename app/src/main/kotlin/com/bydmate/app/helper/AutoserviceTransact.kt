@@ -1,7 +1,130 @@
 package com.bydmate.app.helper
 
+import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
+import com.bydmate.app.helper.cells.CellListenResult
+import com.bydmate.app.helper.cells.CellStreamTap
+import com.bydmate.app.helper.cells.writeCellListenReply
+import com.bydmate.app.helper.cells.writeCellStreamSnapshot
+import com.bydmate.app.helper.push.FidPushRegistry
+import com.bydmate.app.helper.push.readSubscribeRequest
+import com.bydmate.app.helper.push.writeResultTable
+import com.bydmate.app.helper.push.writeStatusTable
+
+/**
+ * Vehicle autoservice read/write/batch, fid push subscription, and read-only cell-stream
+ * Binder verbs for [HelperDaemon].
+ */
+internal fun handleVehicleTransact(
+    code: Int,
+    data: Parcel,
+    reply: Parcel?,
+    svc: IBinder,
+    autoIface: String,
+): Boolean = when (code) {
+    HelperBinderProtocol.TX_READ -> VehicleHandlers.read(data, reply, svc, autoIface)
+    HelperBinderProtocol.TX_READ_BATCH -> VehicleHandlers.readBatch(data, reply, svc, autoIface)
+    HelperBinderProtocol.TX_WRITE -> VehicleHandlers.write(data, reply, svc, autoIface)
+    HelperBinderProtocol.TX_PUSH_SUBSCRIBE -> VehicleHandlers.pushSubscribe(data, reply)
+    HelperBinderProtocol.TX_PUSH_UNSUBSCRIBE -> VehicleHandlers.pushUnsubscribe(reply)
+    HelperBinderProtocol.TX_PUSH_STATUS -> VehicleHandlers.pushStatus(reply)
+    HelperBinderProtocol.TX_CELL_STREAM_LISTEN,
+    HelperBinderProtocol.TX_CELL_STREAM_SNAPSHOT -> VehicleHandlers.cellStream(code, data, reply)
+    else -> false
+}
+
+private object VehicleHandlers {
+    fun read(data: Parcel, reply: Parcel?, svc: IBinder, autoIface: String): Boolean = runCatching {
+        val tx = data.readInt()
+        val dev = data.readInt()
+        val fid = data.readInt()
+        val (status, retInt) = autoserviceTransact(svc, autoIface, tx, dev, fid, 0, writeValue = false)
+        reply?.writeInt(status)
+        reply?.writeInt(retInt)
+        true
+    }.getOrElse {
+        reply?.writeInt(-1)
+        reply?.writeInt(0)
+        true
+    }
+
+    fun readBatch(data: Parcel, reply: Parcel?, svc: IBinder, autoIface: String): Boolean = runCatching {
+        readBatchIntoReply(data, reply) { tx, dev, fid ->
+            autoserviceTransact(svc, autoIface, tx, dev, fid, 0, writeValue = false)
+        }
+        true
+    }.getOrElse {
+        reply?.writeInt(0)
+        true
+    }
+
+    fun write(data: Parcel, reply: Parcel?, svc: IBinder, autoIface: String): Boolean = runCatching {
+        val dev = data.readInt()
+        val fid = data.readInt()
+        val value = data.readInt()
+        val (status, retInt) = autoserviceTransact(svc, autoIface, 6, dev, fid, value, writeValue = true)
+        reply?.writeInt(status)
+        reply?.writeInt(retInt)
+        true
+    }.getOrElse {
+        reply?.writeInt(-1)
+        reply?.writeInt(0)
+        true
+    }
+
+    fun pushSubscribe(data: Parcel, reply: Parcel?): Boolean = runCatching {
+        val callback = data.readStrongBinder()
+        val subs = readSubscribeRequest(data)
+        val results = FidPushRegistry.subscribe(subs, callback, Binder.getCallingUid())
+        reply?.writeInt(0)
+        reply?.let { writeResultTable(it, results) }
+        true
+    }.getOrElse { e ->
+        android.util.Log.w("FidPush", "TX_PUSH_SUBSCRIBE failed", e)
+        reply?.writeInt(-1)
+        reply?.writeInt(0)
+        true
+    }
+
+    fun pushUnsubscribe(reply: Parcel?): Boolean = runCatching {
+        reply?.writeInt(0)
+        reply?.writeInt(FidPushRegistry.unsubscribe())
+        true
+    }.getOrElse { reply?.writeInt(-1); reply?.writeInt(0); true }
+
+    fun pushStatus(reply: Parcel?): Boolean = runCatching {
+        reply?.writeInt(0)
+        reply?.let { writeStatusTable(it, FidPushRegistry.status()) }
+        true
+    }.getOrElse { reply?.writeInt(-1); reply?.writeInt(0); true }
+
+    /**
+     * Handles [HelperBinderProtocol.TX_CELL_STREAM_LISTEN] and [HelperBinderProtocol.TX_CELL_STREAM_SNAPSHOT]:
+     * the read-only per-cell stream (registerListener / unregisterListener only).
+     */
+    fun cellStream(code: Int, data: Parcel, reply: Parcel?): Boolean = runCatching {
+        if (code == HelperBinderProtocol.TX_CELL_STREAM_LISTEN) {
+            val result = CellStreamTap.listen(data.readInt() == 1)
+            reply?.let { writeCellListenReply(it, result) }
+        } else {
+            val snapshot = CellStreamTap.snapshot(data.readInt(), data.readInt())
+            reply?.writeInt(0)
+            reply?.let { writeCellStreamSnapshot(it, snapshot) }
+        }
+        true
+    }.getOrElse { e ->
+        android.util.Log.w("CellStream", "transact $code failed", e)
+        if (code == HelperBinderProtocol.TX_CELL_STREAM_LISTEN) {
+            reply?.let {
+                writeCellListenReply(it, CellListenResult(CellListenResult.STATUS_FAILED, describeRootCause(e)))
+            }
+        } else {
+            reply?.writeInt(-1)
+        }
+        true
+    }
+}
 
 /**
  * Performs a single autoservice Binder transact and returns (status, retInt).

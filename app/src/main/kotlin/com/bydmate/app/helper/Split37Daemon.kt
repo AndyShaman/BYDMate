@@ -4,6 +4,192 @@ import android.content.ComponentName
 import android.graphics.Rect
 import android.os.Parcel
 
+/**
+ * Native 3:7 split Binder verbs for [HelperDaemon].
+ */
+internal fun handleSplit37Transact(code: Int, data: Parcel, reply: Parcel?): Boolean = when (code) {
+    HelperBinderProtocol.TX_SPLIT37_ENTER -> Split37Handlers.enter(reply)
+    HelperBinderProtocol.TX_SPLIT37_AREA_INFO -> Split37Handlers.areaInfo(reply)
+    HelperBinderProtocol.TX_SPLIT37_MOVE_TASK -> Split37Handlers.moveTask(data, reply)
+    HelperBinderProtocol.TX_SPLIT37_TASK_AREA -> Split37Handlers.taskArea(data, reply)
+    HelperBinderProtocol.TX_SPLIT37_SWAP -> Split37Handlers.swap(reply)
+    HelperBinderProtocol.TX_SPLIT37_CHANGE_MODE -> Split37Handlers.changeMode(data, reply)
+    HelperBinderProtocol.TX_SPLIT37_ROOT_STATE -> Split37Handlers.rootState(data, reply)
+    else -> false
+}
+
+/**
+ * Trailing toTop int of TX_SPLIT37_MOVE_TASK: absent when the caller predates the bounce (A-2) ->
+ * onTop, the behavior every move had before it.
+ */
+internal fun readTrailingToTop(data: Parcel): Boolean =
+    if (data.dataAvail() > 0) data.readInt() != 0 else true
+
+private object Split37Handlers {
+    fun enter(reply: Parcel?): Boolean = runCatching {
+        val iAtm = activityTaskManager()
+        val enter = splitMethod(iAtm, "enterSplitMode", 0)
+        if (enter == null) {
+            android.util.Log.w("bydmate_helper", "TX_SPLIT37_ENTER: enterSplitMode absent")
+            reply?.writeInt(HelperBinderProtocol.SPLIT37_UNSUPPORTED)
+            reply?.writeInt(-1)
+        } else {
+            enter.invoke(iAtm)
+            // Read the area mode BEFORE the first write: a throw here must land in
+            // getOrElse with an untouched reply, not append a second status to it.
+            val areaMode = screenAreaMode(iAtm)
+            reply?.writeInt(HelperBinderProtocol.SPLIT37_OK)
+            reply?.writeInt(areaMode)
+        }
+        true
+    }.getOrElse { e ->
+        android.util.Log.w("bydmate_helper", "TX_SPLIT37_ENTER failed", e)
+        reply?.writeInt(HelperBinderProtocol.SPLIT37_FAILED)
+        reply?.writeInt(-1)
+        true
+    }
+
+    fun areaInfo(reply: Parcel?): Boolean = runCatching {
+        val iAtm = activityTaskManager()
+        val byAreaId = splitMethod(iAtm, "getRootTaskIdByAreaId", 1)
+        if (byAreaId == null) {
+            android.util.Log.w("bydmate_helper", "TX_SPLIT37_AREA_INFO: getRootTaskIdByAreaId absent")
+            writeAreaInfoFailure(reply, HelperBinderProtocol.SPLIT37_UNSUPPORTED)
+        } else {
+            val areaMode = screenAreaMode(iAtm)
+            // One getAllRootTaskInfos() call per request: the watchdog polls this verb
+            // once a second, and all three areas are matched against the same snapshot.
+            val infos = rootTaskInfosSnapshot(iAtm)
+            val areas = SPLIT37_AREA_IDS.map { areaId ->
+                val rootTaskId = byAreaId.invoke(iAtm, areaId) as? Int ?: -1
+                // A root without readable bounds is reported as absent (id -1): the engine
+                // must not resize a pane to a rect it never read.
+                val bounds = if (rootTaskId > 0 && infos != null) rootTaskBounds(infos, rootTaskId) else null
+                if (bounds == null) intArrayOf(-1, 0, 0, 0, 0)
+                else intArrayOf(rootTaskId, bounds.left, bounds.top, bounds.right, bounds.bottom)
+            }
+            // Everything is read BEFORE the first write: a throw mid-reflection must land
+            // in getOrElse with an untouched reply, not leave a half-written one that the
+            // client would parse as real geometry.
+            reply?.writeInt(HelperBinderProtocol.SPLIT37_OK)
+            reply?.writeInt(areaMode)
+            areas.forEach { area -> area.forEach { reply?.writeInt(it) } }
+        }
+        true
+    }.getOrElse { e ->
+        android.util.Log.w("bydmate_helper", "TX_SPLIT37_AREA_INFO failed", e)
+        writeAreaInfoFailure(reply, HelperBinderProtocol.SPLIT37_FAILED)
+        true
+    }
+
+    fun moveTask(data: Parcel, reply: Parcel?): Boolean = runCatching {
+        val taskId = data.readInt()
+        val rootTaskId = data.readInt()
+        val l = data.readInt()
+        val t = data.readInt()
+        val r = data.readInt()
+        val b = data.readInt()
+        val toTop = readTrailingToTop(data)
+        val status = split37MoveTaskCore(
+            taskId, rootTaskId, l, t, r, b, toTop, amShell, ::setTaskBoundsReflect,
+        )
+        reply?.writeInt(status)
+        reply?.writeInt(0)
+        true
+    }.getOrElse { e ->
+        android.util.Log.w("bydmate_helper", "TX_SPLIT37_MOVE_TASK failed", e)
+        reply?.writeInt(HelperBinderProtocol.SPLIT37_FAILED)
+        reply?.writeInt(0)
+        true
+    }
+
+    fun taskArea(data: Parcel, reply: Parcel?): Boolean = runCatching {
+        val taskId = data.readInt()
+        val iAtm = activityTaskManager()
+        val forTask = splitMethod(iAtm, "getTaskAreaIdForMulti", 1)
+        if (forTask == null) {
+            android.util.Log.w("bydmate_helper", "TX_SPLIT37_TASK_AREA: getTaskAreaIdForMulti absent")
+            reply?.writeInt(HelperBinderProtocol.SPLIT37_UNSUPPORTED)
+            reply?.writeInt(-1)
+        } else {
+            // Invoke before the first write — see TX_SPLIT37_ENTER.
+            val areaId = forTask.invoke(iAtm, taskId) as? Int ?: -1
+            reply?.writeInt(HelperBinderProtocol.SPLIT37_OK)
+            reply?.writeInt(areaId)
+        }
+        true
+    }.getOrElse { e ->
+        android.util.Log.w("bydmate_helper", "TX_SPLIT37_TASK_AREA failed", e)
+        reply?.writeInt(HelperBinderProtocol.SPLIT37_FAILED)
+        reply?.writeInt(-1)
+        true
+    }
+
+    fun swap(reply: Parcel?): Boolean = runCatching {
+        val iAtm = activityTaskManager()
+        // Exact vendor spelling, capital S — not a typo.
+        val swap = splitMethod(iAtm, "SwapSplitPosition", 0)
+        if (swap == null) {
+            android.util.Log.w("bydmate_helper", "TX_SPLIT37_SWAP: SwapSplitPosition absent")
+            reply?.writeInt(HelperBinderProtocol.SPLIT37_UNSUPPORTED)
+        } else {
+            swap.invoke(iAtm)
+            reply?.writeInt(HelperBinderProtocol.SPLIT37_OK)
+        }
+        reply?.writeInt(0)
+        true
+    }.getOrElse { e ->
+        android.util.Log.w("bydmate_helper", "TX_SPLIT37_SWAP failed", e)
+        reply?.writeInt(HelperBinderProtocol.SPLIT37_FAILED)
+        reply?.writeInt(0)
+        true
+    }
+
+    fun changeMode(data: Parcel, reply: Parcel?): Boolean = runCatching {
+        val mode = data.readInt()
+        val iAtm = activityTaskManager()
+        val change = splitMethod(iAtm, "changeSplitScreenMode", 1)
+        if (change == null) {
+            android.util.Log.w("bydmate_helper", "TX_SPLIT37_CHANGE_MODE: changeSplitScreenMode absent")
+            reply?.writeInt(HelperBinderProtocol.SPLIT37_UNSUPPORTED)
+            reply?.writeInt(-1)
+        } else {
+            change.invoke(iAtm, mode)
+            // Read the area mode BEFORE the first write — see TX_SPLIT37_ENTER.
+            val areaMode = screenAreaMode(iAtm)
+            reply?.writeInt(HelperBinderProtocol.SPLIT37_OK)
+            reply?.writeInt(areaMode)
+        }
+        true
+    }.getOrElse { e ->
+        android.util.Log.w("bydmate_helper", "TX_SPLIT37_CHANGE_MODE failed", e)
+        reply?.writeInt(HelperBinderProtocol.SPLIT37_FAILED)
+        reply?.writeInt(-1)
+        true
+    }
+
+    fun rootState(data: Parcel, reply: Parcel?): Boolean = runCatching {
+        val rootTaskId = data.readInt()
+        val taskId = data.readInt()
+        val iAtm = activityTaskManager()
+        val infos = rootTaskInfosSnapshot(iAtm)
+        if (infos == null) {
+            android.util.Log.w("bydmate_helper", "TX_SPLIT37_ROOT_STATE: getAllRootTaskInfos absent")
+            reply?.writeInt(HelperBinderProtocol.SPLIT37_UNSUPPORTED)
+        } else {
+            // Read before the first write — see TX_SPLIT37_ENTER.
+            val reading = split37RootStateReading(infos, rootTaskId, atmGetTasks(iAtm, 100), taskId)
+            reply?.writeInt(HelperBinderProtocol.SPLIT37_OK)
+            reply?.let { writeSplit37RootState(it, reading) }
+        }
+        true
+    }.getOrElse { e ->
+        android.util.Log.w("bydmate_helper", "TX_SPLIT37_ROOT_STATE failed", e)
+        reply?.writeInt(HelperBinderProtocol.SPLIT37_FAILED)
+        true
+    }
+}
+
 // --- Native 3:7 split surface (BYD extension of IActivityTaskManager, platformized firmware) ---
 
 /** Area ids reported by TX_SPLIT37_AREA_INFO, in reply order: narrow pane, wide pane, fullscreen. */
