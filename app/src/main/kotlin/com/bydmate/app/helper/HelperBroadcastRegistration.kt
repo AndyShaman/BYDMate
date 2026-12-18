@@ -28,6 +28,7 @@ internal fun registerDaemonBinder(
         smCls.getMethod("addService", String::class.java, IBinder::class.java)
             .invoke(null, HelperBinderProtocol.SERVICE_NAME, helperBinder)
     }.exceptionOrNull() ?: return "servicemanager"
+    if (addError !is Exception) throw addError
 
     System.err.println("ERR: addService ${describeBootstrapFailure(addError)}")
     return when (decideRegistrationFallback(systemContext != null, spawnToken != null)) {
@@ -50,6 +51,7 @@ internal fun registerDaemonBinder(
                     daemonUserId,
                 )
             }.onFailure { be ->
+                if (be !is Exception) throw be
                 System.err.println("ERR: broadcast ${describeBootstrapFailure(be)}")
                 exitProcess(5)
             }
