@@ -63,30 +63,39 @@ data class CellListenResult(val status: Int, val detail: String = "") {
  * The cells as assembled so far. A cell no frame has reported yet is 0, such a sensor
  * [CellStreamProtocol.TEMP_MISSING]; the arrays are
  * sized by the declared count, or by the highest position seen when the count is saturated or absent.
+ * [voltageFrames] and [voltageUpdatedAtElapsedMs] count voltage frames only: temperature frames
+ * alone must not make frozen voltages look fresh.
  */
 class CellStreamSnapshot(
     val framesReceived: Int,
     val updatedAtElapsedMs: Long,
     val cellsMv: IntArray,
     val tempsC: IntArray,
+    val voltageFrames: Int = 0,
+    val voltageUpdatedAtElapsedMs: Long = 0L,
 ) {
     override fun equals(other: Any?): Boolean =
         other is CellStreamSnapshot &&
             framesReceived == other.framesReceived &&
             updatedAtElapsedMs == other.updatedAtElapsedMs &&
             cellsMv.contentEquals(other.cellsMv) &&
-            tempsC.contentEquals(other.tempsC)
+            tempsC.contentEquals(other.tempsC) &&
+            voltageFrames == other.voltageFrames &&
+            voltageUpdatedAtElapsedMs == other.voltageUpdatedAtElapsedMs
 
     override fun hashCode(): Int {
         var h = framesReceived
         h = 31 * h + updatedAtElapsedMs.hashCode()
         h = 31 * h + cellsMv.contentHashCode()
         h = 31 * h + tempsC.contentHashCode()
+        h = 31 * h + voltageFrames
+        h = 31 * h + voltageUpdatedAtElapsedMs.hashCode()
         return h
     }
 
     override fun toString(): String =
-        "CellStreamSnapshot(frames=$framesReceived, at=$updatedAtElapsedMs, cells=${cellsMv.size}, temps=${tempsC.size})"
+        "CellStreamSnapshot(frames=$framesReceived, at=$updatedAtElapsedMs, cells=${cellsMv.size}, temps=${tempsC.size}, " +
+            "voltageFrames=$voltageFrames, voltageAt=$voltageUpdatedAtElapsedMs)"
 }
 
 /**
@@ -101,19 +110,26 @@ class CellStreamAssembler(private val clock: () -> Long = { SystemClock.elapsedR
     private var highestTemp = -1
     private var frames = 0
     private var updatedAt = 0L
+    private var voltageFrames = 0
+    private var voltageUpdatedAt = 0L
 
     /** True when the frame was a cell or temperature frame and was taken in. */
     fun onFrame(frame: ByteArray): Boolean {
         if (!hasValidHeader(frame)) return false
         val index = frame[CellStreamProtocol.OFFSET_INDEX].toInt() and 0xFF
         if (index == CellStreamProtocol.INDEX_SUMMARY_SKIP) return false
+        val now = clock()
         when (frame[CellStreamProtocol.OFFSET_TYPE].toInt() and 0xFF) {
-            CellStreamProtocol.TYPE_VOLTAGES -> takeVoltages(frame, index)
+            CellStreamProtocol.TYPE_VOLTAGES -> {
+                takeVoltages(frame, index)
+                voltageFrames++
+                voltageUpdatedAt = now
+            }
             CellStreamProtocol.TYPE_TEMPS -> takeTemps(frame, index)
             else -> return false
         }
         frames++
-        updatedAt = clock()
+        updatedAt = now
         return true
     }
 
@@ -125,6 +141,8 @@ class CellStreamAssembler(private val clock: () -> Long = { SystemClock.elapsedR
             updatedAtElapsedMs = updatedAt,
             cellsMv = cells.copyOf(cellCount),
             tempsC = temps.copyOf(tempCount),
+            voltageFrames = voltageFrames,
+            voltageUpdatedAtElapsedMs = voltageUpdatedAt,
         )
     }
 
@@ -135,6 +153,8 @@ class CellStreamAssembler(private val clock: () -> Long = { SystemClock.elapsedR
         highestTemp = -1
         frames = 0
         updatedAt = 0L
+        voltageFrames = 0
+        voltageUpdatedAt = 0L
     }
 
     private fun takeVoltages(frame: ByteArray, index: Int) {
@@ -176,6 +196,8 @@ class CellStreamAssembler(private val clock: () -> Long = { SystemClock.elapsedR
  * declared count below 255 must match exactly, and the pack voltage, when known, must agree with
  * the sum within 10 %. A saturated (or absent) count has no size to match, so the sum has to
  * agree with the pack voltage within 3 % instead, and without a pack voltage nothing is proven.
+ * A saturated count also means at least 255 cells: fewer is a partial pack even when its sum
+ * happens to land within 3 % (252 cells at 3.3 V against 842 V).
  */
 object CellPackValidator {
     private const val DECLARED_TOLERANCE = 0.10
@@ -189,6 +211,9 @@ object CellPackValidator {
         if (declared) {
             if (cellsMv.size != declaredCellCount) return false
             return hv == null || abs(sumV - hv) / hv <= DECLARED_TOLERANCE
+        }
+        if (declaredCellCount >= CellStreamProtocol.COUNT_SATURATED && cellsMv.size < CellStreamProtocol.COUNT_SATURATED) {
+            return false
         }
         return hv != null && abs(sumV - hv) / hv <= INFERRED_TOLERANCE
     }
@@ -210,6 +235,8 @@ fun writeCellStreamSnapshot(p: Parcel, snapshot: CellStreamSnapshot) {
     p.writeLong(snapshot.updatedAtElapsedMs)
     p.writeIntArray(snapshot.cellsMv)
     p.writeIntArray(snapshot.tempsC)
+    p.writeInt(snapshot.voltageFrames)
+    p.writeLong(snapshot.voltageUpdatedAtElapsedMs)
 }
 
 /** Null on a short or oversized reply: the arrays are capped at what one index byte can address. */
@@ -220,5 +247,9 @@ fun readCellStreamSnapshot(p: Parcel): CellStreamSnapshot? {
     val cells = p.createIntArray() ?: return null
     val temps = p.createIntArray() ?: return null
     if (cells.size > CellStreamProtocol.MAX_CELLS || temps.size > CellStreamProtocol.MAX_TEMPS) return null
-    return CellStreamSnapshot(frames, updatedAt, cells, temps)
+    // A daemon from before the voltage counters sends none: its total frames stand in for them.
+    val hasVoltageCounters = p.dataAvail() >= 12
+    val voltageFrames = if (hasVoltageCounters) p.readInt() else frames
+    val voltageUpdatedAt = if (hasVoltageCounters) p.readLong() else updatedAt
+    return CellStreamSnapshot(frames, updatedAt, cells, temps, voltageFrames, voltageUpdatedAt)
 }

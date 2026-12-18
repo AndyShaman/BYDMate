@@ -194,21 +194,24 @@ class CellSnapshotCoordinator @Suppress("LongParameterList") internal constructo
     /** Polls until cancelled or until the stream stops moving for [noFramesGiveUpMs]. */
     private suspend fun pollLive() {
         val (cells, temps) = declared()
-        var lastFrames = 0
-        var lastUpdatedAt = 0L
+        var lastVoltageFrames = 0
+        var lastVoltageUpdatedAt = 0L
         var lastProgressAt = clock()
         var provenSize = -1
         while (currentCoroutineContext().isActive && _live.value != CellLiveState.Unavailable) {
             val snap = helperClient.cellStreamSnapshot(cells, temps)
-            if (snap != null && (snap.framesReceived > lastFrames || snap.updatedAtElapsedMs > lastUpdatedAt)) {
-                lastFrames = snap.framesReceived
-                lastUpdatedAt = snap.updatedAtElapsedMs
+            // Only voltage frames count as progress: temperatures alone would keep frozen cells live.
+            if (snap != null &&
+                (snap.voltageFrames > lastVoltageFrames || snap.voltageUpdatedAtElapsedMs > lastVoltageUpdatedAt)
+            ) {
+                lastVoltageFrames = snap.voltageFrames
+                lastVoltageUpdatedAt = snap.voltageUpdatedAtElapsedMs
                 lastProgressAt = clock()
             }
             val stalled = clock() - lastProgressAt > noFramesGiveUpMs
             _live.value = when {
                 snap == null || stalled -> {
-                    Log.i(TAG, "window: stream gone or stalled, frames=${snap?.framesReceived}")
+                    Log.i(TAG, "window: stream gone or stalled, frames=${snap?.framesReceived} voltageFrames=${snap?.voltageFrames}")
                     CellLiveState.Unavailable
                 }
                 // Once a pack size has proven itself, later polls of it stay live.
@@ -242,8 +245,8 @@ class CellSnapshotCoordinator @Suppress("LongParameterList") internal constructo
         val (cells, temps) = declared()
         val rounds = mutableListOf<IntArray>()
         var tempsC = IntArray(0)
-        var prevFrames = 0
-        var prevUpdatedAt = 0L
+        var prevVoltageFrames = 0
+        var prevVoltageUpdatedAt = 0L
         repeat(CAPTURE_ROUNDS) {
             delay(roundDelayMs)
             if (conditionsChanged(lastSample, day)) {
@@ -251,10 +254,11 @@ class CellSnapshotCoordinator @Suppress("LongParameterList") internal constructo
                 return null
             }
             val snap = helperClient.cellStreamSnapshot(cells, temps) ?: return@repeat
-            // A round counts only when new frames came in: a frozen stream is one reading, not three.
-            val fresh = snap.framesReceived > prevFrames && snap.updatedAtElapsedMs > prevUpdatedAt
-            prevFrames = maxOf(prevFrames, snap.framesReceived)
-            prevUpdatedAt = maxOf(prevUpdatedAt, snap.updatedAtElapsedMs)
+            // A round counts only when new voltage frames came in: a frozen stream is one reading,
+            // not three, however many temperature frames arrive meanwhile.
+            val fresh = snap.voltageFrames > prevVoltageFrames && snap.voltageUpdatedAtElapsedMs > prevVoltageUpdatedAt
+            prevVoltageFrames = maxOf(prevVoltageFrames, snap.voltageFrames)
+            prevVoltageUpdatedAt = maxOf(prevVoltageUpdatedAt, snap.voltageUpdatedAtElapsedMs)
             if (fresh && isComplete(snap.cellsMv)) {
                 rounds += snap.cellsMv
                 tempsC = snap.tempsC
@@ -298,10 +302,16 @@ class CellSnapshotCoordinator @Suppress("LongParameterList") internal constructo
     }
 
     private suspend fun saveManual(snap: CellStreamSnapshot) {
-        val data = lastSample ?: return
+        // The last poll tick can predate a drive-off or a plug-in: the conditions are read now.
+        val data = freshConditionReader() ?: return
         val now = wallClock()
         val day = dayKeyOf(now)
         val elapsed = clock()
+        val aborted = synchronized(scheduler) { scheduler.shouldAbortCapture(sampleOf(data, elapsed, day)) }
+        if (aborted) {
+            Log.i(TAG, "manual snapshot dropped: fresh conditions not parked")
+            return
+        }
         if (!CellPackValidator.isPackSumValid(snap.cellsMv, data.hvVoltage?.toDouble(), declaredCounts?.first ?: 0)) return
         val entity = cellSnapshotEntity(AutoSnapshotSlot.MANUAL, day, snap.cellsMv, snap.tempsC, data, now) ?: return
         if (!entity.honest) return
@@ -388,13 +398,13 @@ private fun isComplete(cellsMv: IntArray): Boolean = cellsMv.isNotEmpty() && cel
 
 /**
  * Whether complete cells are the whole pack. A declared count below 255 sized the array already.
- * A saturated or absent count does not: the sum has to match the pack voltage, and with no pack
- * voltage a saturated count needs at least 255 cells.
+ * A saturated or absent count does not: a saturated count needs at least 255 cells, and the sum
+ * has to match the pack voltage when it is known.
  */
 private fun isWholePack(cellsMv: IntArray, hvVoltageV: Int?, declaredCells: Int): Boolean = when {
     declaredCells in 1 until CellStreamProtocol.COUNT_SATURATED -> true
+    declaredCells >= CellStreamProtocol.COUNT_SATURATED && cellsMv.size < CellStreamProtocol.COUNT_SATURATED -> false
     hvVoltageV != null && hvVoltageV > 0 -> CellPackValidator.isPackSumValid(cellsMv, hvVoltageV.toDouble(), declaredCells)
-    declaredCells >= CellStreamProtocol.COUNT_SATURATED -> cellsMv.size >= CellStreamProtocol.COUNT_SATURATED
     else -> true
 }
 

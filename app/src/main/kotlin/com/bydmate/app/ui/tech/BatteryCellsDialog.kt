@@ -32,7 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,7 +56,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.bydmate.app.R
 import com.bydmate.app.domain.battery.CellAnalyzer
 import com.bydmate.app.domain.battery.CellTileLevel
@@ -67,6 +70,7 @@ import com.bydmate.app.ui.components.BydModalHeader
 import com.bydmate.app.ui.theme.BydColors
 import com.bydmate.app.ui.theme.BydTheme
 import com.bydmate.app.ui.theme.ScaledDialogContent
+import kotlinx.coroutines.awaitCancellation
 import kotlin.math.abs
 
 private const val CELL_COLUMNS = 14
@@ -88,9 +92,17 @@ private const val TEMP_PILLS_FIT = 16
 @Composable
 internal fun BatteryCellsDialog(onDismiss: () -> Unit, viewModel: BatteryCellsViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    DisposableEffect(viewModel) {
-        viewModel.open()
-        onDispose { viewModel.close() }
+    // The stream runs only while the app is on screen: going to the background stops it.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, viewModel) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.open()
+            try {
+                awaitCancellation()
+            } finally {
+                viewModel.close()
+            }
+        }
     }
 
     Dialog(

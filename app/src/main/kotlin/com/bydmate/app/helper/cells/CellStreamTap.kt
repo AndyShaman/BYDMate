@@ -25,6 +25,7 @@ import java.lang.reflect.Method
  * held — the firmware dispatches frames under its own listener-map monitor into [onFrame], which
  * takes [lock], so holding [lock] across a vendor call would invert the lock order.
  */
+@Suppress("TooManyFunctions") // listen, watchdog and unregister retry each split into lock-free vendor steps
 internal object CellStreamTap {
 
     const val WATCHDOG_TIMEOUT_MS = 30_000L
@@ -45,14 +46,19 @@ internal object CellStreamTap {
     // All guarded by [lock].
     private val assembler = CellStreamAssembler { clock() }
     private var registration: Registration? = null
+    /** Listeners whose unregisterListener threw: retried by the next call or watchdog tick. */
+    private val pendingUnregister = mutableListOf<Registration>()
     private var lastContactMs = 0L
     private var watchdog: Thread? = null
 
     fun listen(enable: Boolean): CellListenResult {
         if (!enable) {
-            unregister(synchronized(lock) { detachLocked() })
+            val active = synchronized(lock) { detachLocked() }
+            drainPendingUnregister()
+            unregister(active)
             return CellListenResult(CellListenResult.STATUS_OK)
         }
+        drainPendingUnregister()
         synchronized(lock) {
             if (registration != null) {
                 lastContactMs = clock()
@@ -87,15 +93,19 @@ internal object CellStreamTap {
     fun checkWatchdog(): Boolean {
         val expired = synchronized(lock) {
             if (registration != null && clock() - lastContactMs >= WATCHDOG_TIMEOUT_MS) detachLocked() else null
-        } ?: return false
-        Log.w(TAG, "watchdog: no client call for ${WATCHDOG_TIMEOUT_MS} ms, stream unregistered")
-        unregister(expired)
-        return true
+        }
+        drainPendingUnregister()
+        if (expired != null) {
+            Log.w(TAG, "watchdog: no client call for ${WATCHDOG_TIMEOUT_MS} ms, stream unregistered")
+            unregister(expired)
+        }
+        return expired != null
     }
 
     fun resetForTest() {
         synchronized(lock) {
             registration = null
+            pendingUnregister.clear()
             assembler.reset()
             lastContactMs = 0L
             watchdog = null
@@ -158,20 +168,39 @@ internal object CellStreamTap {
         return taken
     }
 
-    /** Vendor call — never invoke with [lock] held. */
+    /**
+     * Vendor call — never invoke with [lock] held. A failed call is queued for a retry, so a busy
+     * binder cannot leave the BMS stream listener behind; the watchdog keeps retrying it.
+     */
     private fun unregister(reg: Registration?) {
         if (reg == null) return
         runCatching { reg.unregister.invoke(reg.device, reg.listener) }
             .onSuccess { Log.i(TAG, "unlisten done") }
-            .onFailure { Log.w(TAG, "unregister failed: ${describeRootCause(it)}") }
+            .onFailure {
+                Log.w(TAG, "unregister failed, will retry: ${describeRootCause(it)}")
+                synchronized(lock) { pendingUnregister += reg }
+                if (autoWatchdog) startWatchdog()
+            }
     }
 
-    /** One checker thread per listening period; it exits on its own once the listener is gone. */
+    /** Retries the queued unregisters — must run with [lock] free; a failure queues it again. */
+    private fun drainPendingUnregister() {
+        val batch = synchronized(lock) {
+            if (pendingUnregister.isEmpty()) return
+            pendingUnregister.toList().also { pendingUnregister.clear() }
+        }
+        batch.forEach { unregister(it) }
+    }
+
+    /**
+     * One checker thread per listening period; it exits on its own once the listener is gone and
+     * no failed unregister waits for a retry.
+     */
     private fun startWatchdog() {
         val thread = synchronized(lock) {
             if (watchdog?.isAlive == true) return
             Thread({
-                while (synchronized(lock) { registration != null }) {
+                while (synchronized(lock) { registration != null || pendingUnregister.isNotEmpty() }) {
                     Thread.sleep(WATCHDOG_TICK_MS)
                     runCatching { checkWatchdog() }.onFailure { Log.w(TAG, "watchdog failed: $it") }
                 }
