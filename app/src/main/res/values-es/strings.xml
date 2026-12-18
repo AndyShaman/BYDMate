@@ -1592,6 +1592,7 @@
     <string name="tech_card_cells">Celdas</string>
     <string name="tech_card_motors">Motores e inversores</string>
     <string name="tech_card_tyres">Neumáticos · presión / temp.</string>
+    <string name="tech_tyres_no_signal">Sin señal de sensores</string>
     <string name="tech_card_history">Batería · historial</string>
     <string name="tech_label_remain_kwh">Restante</string>
     <string name="tech_label_hv_voltage">Voltaje HV</string>

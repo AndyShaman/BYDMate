@@ -1604,6 +1604,7 @@
     <string name="tech_card_cells">Cells</string>
     <string name="tech_card_motors">Motors and inverters</string>
     <string name="tech_card_tyres">Tyres · pressure / temperature</string>
+    <string name="tech_tyres_no_signal">No sensor signal</string>
     <string name="tech_card_history">Battery · history</string>
     <string name="tech_label_remain_kwh">Remaining</string>
     <string name="tech_label_hv_voltage">HV voltage</string>

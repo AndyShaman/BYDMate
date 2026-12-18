@@ -323,7 +323,7 @@ private fun TechCardContent(
         TechCard.LIMITS -> LimitsAndCellsCard(state, onHint, onOpenCells, modifier)
         TechCard.HISTORY -> HistoryCard(state, onHint, modifier)
         TechCard.MOTORS -> MotorsCard(state, onHint, modifier)
-        TechCard.CAR_STATE -> CarStateCard(state, onHint, onOpenTyres, modifier)
+        TechCard.CAR_STATE -> CarStateCard(state, onHint, onOpenTyres, onOpenDtc, modifier)
         TechCard.FUEL -> FuelCard(state, modifier)
         TechCard.DIAGNOSTICS -> DiagnosticsCard(state, onHint, onScan, onOpenDtc, onOpenFirmware, modifier)
     }

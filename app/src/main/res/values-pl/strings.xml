@@ -1746,6 +1746,7 @@
     <string name="tech_card_cells">Ogniwa</string>
     <string name="tech_card_motors">Silniki i falowniki</string>
     <string name="tech_card_tyres">Opony · ciśnienie / temperatura</string>
+    <string name="tech_tyres_no_signal">Brak sygnału z czujników</string>
     <string name="tech_card_history">Akumulator · historia</string>
     <string name="tech_label_remain_kwh">Pozostało</string>
     <string name="tech_label_hv_voltage">napięcie HV</string>
