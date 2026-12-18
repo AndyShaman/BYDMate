@@ -261,13 +261,16 @@ data class TechPanelUiState(
             tyreTempFL, tyreTempFR, tyreTempRL, tyreTempRR,
         )
 
-    /** Saved TPMS-related faults: dedicated TPMS ECU 0x754, or wheel-sensor codes C1000..C1003 in any ECU. */
+    /**
+     * Saved TPMS-related faults: dedicated TPMS ECU 0x754, or exact wheel-sensor codes
+     * C1000-03..C1003-03 on other ECUs (never matching unrelated codes like BRAKES C1000-FC).
+     */
     val tpmsDtcFaults: List<DtcFound>
         get() = if (dtcErasedSinceScan) {
             emptyList()
         } else {
             dtcSummary?.found.orEmpty().filter { f ->
-                f.addr == TPMS_ECU_ADDR || TPMS_SENSOR_DTC_PREFIXES.any { f.row.code.startsWith(it) }
+                f.addr == TPMS_ECU_ADDR || f.row.code in TPMS_SENSOR_DTC_CODES
             }
         }
 
@@ -310,7 +313,7 @@ data class TechPanelUiState(
         val PM25_LEVELS = 1..6
         const val GEAR_PARK = 1
         const val TPMS_ECU_ADDR = 0x754
-        val TPMS_SENSOR_DTC_PREFIXES = listOf("C1000", "C1001", "C1002", "C1003")
+        val TPMS_SENSOR_DTC_CODES = setOf("C1000-03", "C1001-03", "C1002-03", "C1003-03")
     }
 }
 
