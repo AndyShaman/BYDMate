@@ -1,6 +1,9 @@
 package com.bydmate.app.ui.tech
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -8,8 +11,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,10 +36,16 @@ import kotlin.math.roundToInt
 // ============================================================================
 
 @Composable
-internal fun BatteryNowCard(state: TechPanelUiState, onHint: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun BatteryNowCard(
+    state: TechPanelUiState,
+    onHint: (String) -> Unit,
+    onOpenCells: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = BydTheme.colors
     val insulationMohm = state.insulationKohm?.let { it / 1000.0 }
-    TechCard(stringResource(R.string.tech_card_battery_now), modifier = modifier) {
+    // A tap on the card opens the cells window; the «?» rows keep their own tap for the hint.
+    TechCard(stringResource(R.string.tech_card_battery_now), modifier = modifier, onClick = onOpenCells) {
         TechRow("SoC", state.soc?.let { "$it%" } ?: DASH)
         TechRow(
             stringResource(R.string.tech_label_remain_kwh),
@@ -120,7 +131,12 @@ private fun FullCyclesRow(state: TechPanelUiState) {
 }
 
 @Composable
-internal fun LimitsAndCellsCard(state: TechPanelUiState, onHint: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun LimitsAndCellsCard(
+    state: TechPanelUiState,
+    onHint: (String) -> Unit,
+    onOpenCells: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = BydTheme.colors
     TechCard(
         stringResource(R.string.tech_card_limits),
@@ -142,33 +158,42 @@ internal fun LimitsAndCellsCard(state: TechPanelUiState, onHint: (String) -> Uni
         )
         Hint(state.openHint, "bmsLimits", R.string.tech_hint_bms_limits)
 
-        TechSectionHeaderRow(
-            text = stringResource(R.string.tech_card_cells),
-            hintKey = "cells",
-            onHint = onHint,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        TechRow(
-            "min",
-            state.cellMin?.let { stringResource(R.string.battery_health_cell_voltage_value, it) } ?: DASH,
-            valueColor = cellMinVoltageColor(state.cellMin, colors),
-        )
-        TechRow(
-            "max",
-            state.cellMax?.let { stringResource(R.string.battery_health_cell_voltage_value, it) } ?: DASH,
-        )
-        TechRow(
-            stringResource(R.string.battery_health_cell_delta_label),
-            state.cellDelta
-                ?.let { stringResource(R.string.tech_value_mv, Math.round(it * 1000.0).toInt()) } ?: DASH,
-            valueColor = cellDeltaColor(state.cellDelta, state.soc, colors),
-        )
-        if (state.cellMin != null && state.cellMax != null) {
-            CellRangeStrip(
-                state.cellMin,
-                state.cellMax,
-                cellDeltaColor(state.cellDelta, state.soc, colors),
+        // The cells section opens the cells window on a tap; its «?» keeps toggling the hint.
+        Column(
+            modifier = Modifier
+                .padding(top = 8.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(role = Role.Button, onClick = onOpenCells),
+        ) {
+            TechSectionHeaderRow(
+                text = stringResource(R.string.tech_card_cells),
+                hintKey = "cells",
+                onHint = onHint,
+                showChevron = true,
             )
+            TechRow(
+                "min",
+                state.cellMin?.let { stringResource(R.string.battery_health_cell_voltage_value, it) } ?: DASH,
+                valueColor = cellMinVoltageColor(state.cellMin, colors),
+            )
+            TechRow(
+                "max",
+                state.cellMax?.let { stringResource(R.string.battery_health_cell_voltage_value, it) } ?: DASH,
+            )
+            TechRow(
+                stringResource(R.string.battery_health_cell_delta_label),
+                state.cellDelta
+                    ?.let { stringResource(R.string.tech_value_mv, Math.round(it * 1000.0).toInt()) } ?: DASH,
+                valueColor = cellDeltaColor(state.cellDelta, state.soc, colors),
+            )
+            if (state.cellMin != null && state.cellMax != null) {
+                CellRangeStrip(
+                    state.cellMin,
+                    state.cellMax,
+                    cellDeltaColor(state.cellDelta, state.soc, colors),
+                )
+            }
         }
         Hint(state.openHint, "cells", R.string.tech_hint_cells)
     }

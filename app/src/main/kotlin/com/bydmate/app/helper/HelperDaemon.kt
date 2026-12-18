@@ -4,6 +4,10 @@ package com.bydmate.app.helper
 import com.bydmate.app.BuildConfig
 import com.bydmate.app.data.vehicle.NativeAssistant
 import com.bydmate.app.diagnostics.DumpDiagnostics
+import com.bydmate.app.helper.cells.CellListenResult
+import com.bydmate.app.helper.cells.CellStreamTap
+import com.bydmate.app.helper.cells.writeCellListenReply
+import com.bydmate.app.helper.cells.writeCellStreamSnapshot
 import com.bydmate.app.helper.push.FidPushRegistry
 import com.bydmate.app.helper.push.FidRecorder
 import com.bydmate.app.helper.offreport.OffReport
@@ -949,6 +953,9 @@ fun main(args: Array<String>) {
 
                 HelperBinderProtocol.TX_READ_TOP_PROCS -> handleReadTopProcsTransact(reply)
 
+                HelperBinderProtocol.TX_CELL_STREAM_LISTEN,
+                HelperBinderProtocol.TX_CELL_STREAM_SNAPSHOT -> handleCellStreamTransact(code, data, reply)
+
                 HelperBinderProtocol.TX_HUD_NAVI_STATUS,
                 HelperBinderProtocol.TX_HUD_SDK,
                 HelperBinderProtocol.TX_WRITE_BUFFER -> handleHudTransact(code, data, reply, svc, autoIface)
@@ -1627,5 +1634,29 @@ private fun handleReadTopProcsTransact(reply: Parcel?): Boolean = runCatching {
 }.getOrElse {
     reply?.writeInt(-1)
     reply?.writeString("")
+    true
+}
+
+/**
+ * Handles [HelperBinderProtocol.TX_CELL_STREAM_LISTEN] and [HelperBinderProtocol.TX_CELL_STREAM_SNAPSHOT]:
+ * the read-only per-cell stream (registerListener / unregisterListener only).
+ */
+private fun handleCellStreamTransact(code: Int, data: Parcel, reply: Parcel?): Boolean = runCatching {
+    if (code == HelperBinderProtocol.TX_CELL_STREAM_LISTEN) {
+        val result = CellStreamTap.listen(data.readInt() == 1)
+        reply?.let { writeCellListenReply(it, result) }
+    } else {
+        val snapshot = CellStreamTap.snapshot(data.readInt(), data.readInt())
+        reply?.writeInt(0)
+        reply?.let { writeCellStreamSnapshot(it, snapshot) }
+    }
+    true
+}.getOrElse { e ->
+    android.util.Log.w("CellStream", "transact $code failed", e)
+    if (code == HelperBinderProtocol.TX_CELL_STREAM_LISTEN) {
+        reply?.let { writeCellListenReply(it, CellListenResult(CellListenResult.STATUS_FAILED, describeRootCause(e))) }
+    } else {
+        reply?.writeInt(-1)
+    }
     true
 }

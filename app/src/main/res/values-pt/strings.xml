@@ -2842,4 +2842,24 @@
     <string name="yir_unlock_footer_picked">✓ Perfil «%1$s» ativado! Pode alterar em Definições → Assistente</string>
     <string name="yir_unlock_later">Depois</string>
     <string name="yir_unlock_done">Concluir</string>
+    <string name="local_insight_12v_trend_warn">12V enfraquecendo: abaixo de 12,5 V em %1$d dos últimos %2$d dias, último mínimo %3$.1f V</string>
+    <string name="charges_chart_12v_title">12 V · mín. diário (V)</string>
+    <string name="charges_chart_axis_km">%1$,d km</string>
+    <string name="cells_title">Células da bateria</string>
+    <string name="cells_verdict_ok">Células equilibradas</string>
+    <string name="cells_verdict_warn_spread">Diferença acima do normal: %1$d mV</string>
+    <string name="cells_verdict_crit_spread">Diferença grande: %1$d mV</string>
+    <string name="cells_verdict_laggard">Célula #%1$d sempre abaixo das outras · %2$d de %3$d medições</string>
+    <string name="cells_verdict_charging">Carregando · avaliação precisa com o carro estacionado</string>
+    <string name="cells_verdict_driving">Em movimento · avaliação precisa com o carro estacionado</string>
+    <string name="cells_verdict_high_current">Corrente alta da bateria · avaliação precisa em repouso</string>
+    <string name="cells_verdict_soc_band">SOC %1$d%% · avaliação precisa em 20..80%%</string>
+    <string name="cells_verdict_collecting">Coletando dados das células…</string>
+    <string name="cells_unavailable">A tensão de cada célula não está disponível agora: o carro não a informa ou o serviço BYDMate não está em execução. O mínimo, o máximo e a diferença gerais continuam na tela Carro.</string>
+    <string name="cells_temp_range">%1$d..%2$d °C</string>
+    <string name="cells_cell_detail">#%1$d · %2$.3f V (%3$+d mV)</string>
+    <string name="cells_trend_none">O histórico aparece após medições com o carro estacionado</string>
+    <string name="cells_trend_steady">Equilibrada em todas as %1$d medições</string>
+    <string name="cells_trend_low">Abaixo das outras em %1$d de %2$d medições</string>
+    <string name="cells_trend_varied">Desviou em %1$d de %2$d medições</string>
 </resources>

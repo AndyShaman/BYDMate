@@ -14,7 +14,7 @@ data_source: ENERGYDATA
 battery_capacity: raw="72,9" parsed=72.9
 abrp_enabled: true token_len=8 car_model="byd:leopard3" send_location=false
 route_navigator=dgis
-adb_restore=false/Unsupported trigger=none retries=0 write_secure_settings=false
+adb_restore=false/Unsupported trigger=none retries=0 write_secure_settings=false key_timeout_ms=-1
 cloud_over_wifi: fixed
 adb_verdict: (none)
 daemon_ever_alive: true

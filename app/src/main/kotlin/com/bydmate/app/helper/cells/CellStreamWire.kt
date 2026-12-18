@@ -1,0 +1,223 @@
+package com.bydmate.app.helper.cells
+
+import android.os.Parcel
+import android.os.SystemClock
+import kotlin.math.abs
+
+/**
+ * Wire types of the per-cell battery stream, shared by the daemon (which listens to the vendor
+ * GB device) and the app (which shows and stores the cells). Kept out of both so the frame
+ * parsing and the marshalling can be tested without either side.
+ *
+ * The stream is read-only: one listener on dev 1039 for [CellStreamProtocol.GB_STREAM_FID]. The
+ * BMS pushes 18-byte frames, ~135 a second (Leopard 3, 2026-10-28): voltage frames carry three
+ * cells each, temperature frames six sensors each.
+ */
+object CellStreamProtocol {
+    const val GB_DEVICE = 1039
+    const val GB_STREAM_FID = 0x9900001F.toInt()
+
+    /** getInt (transact 5) on [GB_DEVICE]: declared cell and temperature sensor counts. */
+    const val FID_CELL_COUNT = 1134559240
+    const val FID_TEMP_COUNT = 1134559248
+
+    const val FRAME_LEN = 18
+    const val TYPE_VOLTAGES = 0x3D
+    const val TYPE_TEMPS = 0x3C
+
+    /** Index of the summary frame inside the voltage stream: not cells, skipped. */
+    const val INDEX_SUMMARY_SKIP = 0xFD
+
+    /** A one-byte count saturates here: the real pack size has to be inferred from the frames. */
+    const val COUNT_SATURATED = 255
+
+    internal const val OFFSET_TYPE = 3
+    internal const val OFFSET_INDEX = 10
+    internal const val OFFSET_PAYLOAD = 11
+    internal const val CELLS_PER_FRAME = 3
+    internal const val TEMPS_PER_FRAME = 6
+    internal const val TEMP_OFFSET_C = 40
+    internal const val MV_SENTINEL = 0xFFFF
+    internal const val TEMP_SENTINEL = 0xFF
+
+    /** Upper bound of one index byte times the values per frame; also caps the parcel arrays. */
+    internal const val MAX_CELLS = 256 * CELLS_PER_FRAME
+    internal const val MAX_TEMPS = 256 * TEMPS_PER_FRAME
+}
+
+/** What one listen/unlisten call did on the daemon side. */
+data class CellListenResult(val status: Int, val detail: String = "") {
+    companion object {
+        const val STATUS_OK = 0
+        /** The firmware has no GB device, no listener API, or refuses the stream fid. */
+        const val STATUS_UNSUPPORTED = 1
+        /** The vendor call threw (permission, binder): may work another time. */
+        const val STATUS_FAILED = -1
+    }
+}
+
+/**
+ * The cells as assembled so far. A cell or sensor no frame has reported yet is 0; the arrays are
+ * sized by the declared count, or by the highest position seen when the count is saturated or absent.
+ */
+class CellStreamSnapshot(
+    val framesReceived: Int,
+    val updatedAtElapsedMs: Long,
+    val cellsMv: IntArray,
+    val tempsC: IntArray,
+) {
+    override fun equals(other: Any?): Boolean =
+        other is CellStreamSnapshot &&
+            framesReceived == other.framesReceived &&
+            updatedAtElapsedMs == other.updatedAtElapsedMs &&
+            cellsMv.contentEquals(other.cellsMv) &&
+            tempsC.contentEquals(other.tempsC)
+
+    override fun hashCode(): Int {
+        var h = framesReceived
+        h = 31 * h + updatedAtElapsedMs.hashCode()
+        h = 31 * h + cellsMv.contentHashCode()
+        h = 31 * h + tempsC.contentHashCode()
+        return h
+    }
+
+    override fun toString(): String =
+        "CellStreamSnapshot(frames=$framesReceived, at=$updatedAtElapsedMs, cells=${cellsMv.size}, temps=${tempsC.size})"
+}
+
+/**
+ * Folds stream frames into the latest value per cell and per sensor. Not thread-safe: the daemon
+ * calls it under its own lock.
+ */
+class CellStreamAssembler(private val clock: () -> Long = { SystemClock.elapsedRealtime() }) {
+
+    private val cells = IntArray(CellStreamProtocol.MAX_CELLS)
+    private val temps = IntArray(CellStreamProtocol.MAX_TEMPS)
+    private val tempSeen = BooleanArray(CellStreamProtocol.MAX_TEMPS)
+    private var highestCell = -1
+    private var highestTemp = -1
+    private var frames = 0
+    private var updatedAt = 0L
+
+    /** True when the frame was a cell or temperature frame and was taken in. */
+    fun onFrame(frame: ByteArray): Boolean {
+        if (!hasValidHeader(frame)) return false
+        val index = frame[CellStreamProtocol.OFFSET_INDEX].toInt() and 0xFF
+        if (index == CellStreamProtocol.INDEX_SUMMARY_SKIP) return false
+        when (frame[CellStreamProtocol.OFFSET_TYPE].toInt() and 0xFF) {
+            CellStreamProtocol.TYPE_VOLTAGES -> takeVoltages(frame, index)
+            CellStreamProtocol.TYPE_TEMPS -> takeTemps(frame, index)
+            else -> return false
+        }
+        frames++
+        updatedAt = clock()
+        return true
+    }
+
+    fun snapshot(declaredCellCount: Int = 0, declaredTempCount: Int = 0): CellStreamSnapshot {
+        val cellCount = sizeFor(declaredCellCount, highestCell, CellStreamProtocol.MAX_CELLS)
+        val tempCount = sizeFor(declaredTempCount, highestTemp, CellStreamProtocol.MAX_TEMPS)
+        return CellStreamSnapshot(
+            framesReceived = frames,
+            updatedAtElapsedMs = updatedAt,
+            cellsMv = cells.copyOf(cellCount),
+            tempsC = IntArray(tempCount) { if (tempSeen[it]) temps[it] else 0 },
+        )
+    }
+
+    fun reset() {
+        cells.fill(0)
+        temps.fill(0)
+        tempSeen.fill(false)
+        highestCell = -1
+        highestTemp = -1
+        frames = 0
+        updatedAt = 0L
+    }
+
+    private fun takeVoltages(frame: ByteArray, index: Int) {
+        for (k in 0 until CellStreamProtocol.CELLS_PER_FRAME) {
+            val at = CellStreamProtocol.OFFSET_PAYLOAD + k * 2
+            val mv = (frame[at].toInt() and 0xFF) or ((frame[at + 1].toInt() and 0xFF) shl 8)
+            if (mv == 0 || mv == CellStreamProtocol.MV_SENTINEL) continue
+            val position = index * CellStreamProtocol.CELLS_PER_FRAME + k
+            cells[position] = mv
+            if (position > highestCell) highestCell = position
+        }
+    }
+
+    private fun takeTemps(frame: ByteArray, index: Int) {
+        for (k in 0 until CellStreamProtocol.TEMPS_PER_FRAME) {
+            val raw = frame[CellStreamProtocol.OFFSET_PAYLOAD + k].toInt() and 0xFF
+            if (raw == CellStreamProtocol.TEMP_SENTINEL) continue
+            val position = index * CellStreamProtocol.TEMPS_PER_FRAME + k
+            temps[position] = raw - CellStreamProtocol.TEMP_OFFSET_C
+            tempSeen[position] = true
+            if (position > highestTemp) highestTemp = position
+        }
+    }
+
+    private fun hasValidHeader(frame: ByteArray): Boolean =
+        frame.size == CellStreamProtocol.FRAME_LEN &&
+            frame[0].toInt() == 0x00 &&
+            frame[1].toInt() == 0x00 &&
+            frame[2].toInt() == 0x04 &&
+            frame[4].toInt() == 0x00 &&
+            frame[5].toInt() == 0x02
+
+    /** A declared count below the saturated byte is the pack size; otherwise the frames decide. */
+    private fun sizeFor(declared: Int, highest: Int, cap: Int): Int =
+        if (declared in 1 until CellStreamProtocol.COUNT_SATURATED) declared.coerceAtMost(cap) else highest + 1
+}
+
+/**
+ * Whether a set of cell voltages describes the whole pack. Every cell must be reported; a
+ * declared count below 255 must match exactly, and the pack voltage, when known, must agree with
+ * the sum within 10 %. A saturated (or absent) count has no size to match, so the sum has to
+ * agree with the pack voltage within 3 % instead, and without a pack voltage nothing is proven.
+ */
+object CellPackValidator {
+    private const val DECLARED_TOLERANCE = 0.10
+    private const val INFERRED_TOLERANCE = 0.03
+
+    fun isPackSumValid(cellsMv: IntArray, hvVoltageV: Double?, declaredCellCount: Int): Boolean {
+        if (cellsMv.isEmpty() || cellsMv.any { it <= 0 }) return false
+        val sumV = cellsMv.sumOf { it.toLong() } / 1000.0
+        val hv = hvVoltageV?.takeIf { it > 0.0 }
+        val declared = declaredCellCount in 1 until CellStreamProtocol.COUNT_SATURATED
+        if (declared) {
+            if (cellsMv.size != declaredCellCount) return false
+            return hv == null || abs(sumV - hv) / hv <= DECLARED_TOLERANCE
+        }
+        return hv != null && abs(sumV - hv) / hv <= INFERRED_TOLERANCE
+    }
+}
+
+fun writeCellListenReply(p: Parcel, result: CellListenResult) {
+    p.writeInt(result.status)
+    p.writeString(result.detail)
+}
+
+fun readCellListenReply(p: Parcel): CellListenResult? {
+    if (p.dataAvail() < 4) return null
+    val status = p.readInt()
+    return CellListenResult(status, p.readString().orEmpty())
+}
+
+fun writeCellStreamSnapshot(p: Parcel, snapshot: CellStreamSnapshot) {
+    p.writeInt(snapshot.framesReceived)
+    p.writeLong(snapshot.updatedAtElapsedMs)
+    p.writeIntArray(snapshot.cellsMv)
+    p.writeIntArray(snapshot.tempsC)
+}
+
+/** Null on a short or oversized reply: the arrays are capped at what one index byte can address. */
+fun readCellStreamSnapshot(p: Parcel): CellStreamSnapshot? {
+    if (p.dataAvail() < 12) return null
+    val frames = p.readInt()
+    val updatedAt = p.readLong()
+    val cells = p.createIntArray() ?: return null
+    val temps = p.createIntArray() ?: return null
+    if (cells.size > CellStreamProtocol.MAX_CELLS || temps.size > CellStreamProtocol.MAX_TEMPS) return null
+    return CellStreamSnapshot(frames, updatedAt, cells, temps)
+}

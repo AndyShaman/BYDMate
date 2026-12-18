@@ -8,6 +8,7 @@ import com.bydmate.app.R
 import com.bydmate.app.data.charging.AutoserviceChargingDetector
 import com.bydmate.app.data.local.dao.BatterySnapshotDao
 import com.bydmate.app.data.local.dao.ChargeSummary
+import com.bydmate.app.data.local.entity.BatterySnapshotEntity
 import com.bydmate.app.data.local.entity.ChargeEntity
 import com.bydmate.app.data.repository.ChargeRepository
 import com.bydmate.app.data.repository.SettingsRepository
@@ -77,6 +78,11 @@ data class ChargesUiState(
     // alone decides whether it is usable (#224)
     val sohPercent: Float? = null,
     val sohSeries: List<Float> = emptyList(),
+    /** Odometer at the first and the last SoH point, for the chart's km axis. */
+    val sohOdometerRange: Pair<Double, Double>? = null,
+    /** Lowest confirmed 12 V per day, oldest first, the last [V12_DAYS] days that have one. */
+    val v12DailySeries: List<Float> = emptyList(),
+    val v12DateRange: Pair<Long, Long>? = null,
     val capacitySeries: List<Float> = emptyList(),
     // BMS lifetime from autoservice — distinct from sum across our charge rows
     val bmsLifetimeKm: Double? = null,
@@ -114,6 +120,13 @@ data class ChargesUiState(
                 } ?: 0.0
         }
 }
+
+/** Days of daily 12 V minimums the «Зарядки» chart shows. */
+private const val V12_DAYS = 60
+
+/** The SoH range a BMS reading is trusted in (DailyBatteryRules.validBmsSoh). */
+private const val SOH_CHART_MIN = 50.0
+private const val SOH_CHART_MAX = 100.0
 
 @HiltViewModel
 class ChargesViewModel @Inject constructor(
@@ -353,13 +366,25 @@ class ChargesViewModel @Inject constructor(
     private fun loadHealthSeries() {
         viewModelScope.launch {
             val snapshots = batterySnapshotDao.getAll().first().reversed()
-            val soh = snapshots.mapNotNull { it.sohPercent?.toFloat() }
+            val sohPoints = sohPoints(snapshots)
+            val soh = sohPoints.mapNotNull { it.sohPercent?.toFloat() }
+            val sohKm = sohPoints.mapNotNull { it.odometerKm }
+            val v12Days = snapshots
+                .filter { it.voltage12v != null }
+                .groupBy { dayKey(it.timestamp) }
+                .toSortedMap()
+                .values
+                .map { day -> day.minBy { it.voltage12v ?: Double.MAX_VALUE } }
+                .takeLast(V12_DAYS)
             val cap = snapshots.mapNotNull { it.calculatedCapacityKwh?.toFloat() }
             val cellDelta = snapshots.mapNotNull { it.cellDeltaV?.toFloat() }
             val batTemp = snapshots.mapNotNull { it.batTempAvg?.toFloat() }
             _uiState.update {
                 it.copy(
                     sohSeries = soh,
+                    sohOdometerRange = if (sohKm.isNotEmpty()) sohKm.first() to sohKm.last() else null,
+                    v12DailySeries = v12Days.mapNotNull { it.voltage12v?.toFloat() },
+                    v12DateRange = if (v12Days.isNotEmpty()) v12Days.first().timestamp to v12Days.last().timestamp else null,
                     capacitySeries = cap,
                     cellDeltaSeries = cellDelta,
                     batTempSeries = batTemp,
@@ -367,6 +392,21 @@ class ChargesViewModel @Inject constructor(
             }
         }
     }
+
+    /**
+     * BMS SoH points, oldest first: one per day, plus every change within a day, so the daily
+     * rows of a steady SoH do not flood the chart while a real step stays visible.
+     */
+    private fun sohPoints(oldestFirst: List<BatterySnapshotEntity>): List<BatterySnapshotEntity> {
+        val out = mutableListOf<BatterySnapshotEntity>()
+        for (row in oldestFirst.filter { it.sohPercent?.let { soh -> soh in SOH_CHART_MIN..SOH_CHART_MAX } == true }) {
+            val prev = out.lastOrNull()
+            if (prev == null || prev.sohPercent != row.sohPercent || dayKey(prev.timestamp) != dayKey(row.timestamp)) out += row
+        }
+        return out
+    }
+
+    private fun dayKey(ts: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ts))
 
     private fun dateRangeFor(period: ChargesPeriod): Pair<Long, Long> {
         val now = System.currentTimeMillis()

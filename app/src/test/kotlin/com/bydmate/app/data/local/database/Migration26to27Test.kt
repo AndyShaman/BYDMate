@@ -96,27 +96,7 @@ class Migration26to27Test {
             put("temps_c_blob", CellBlobCodec.encodeTempsC(temps))
         }
 
-        val columns = mutableSetOf<String>()
-        migrated.query("PRAGMA table_info(cell_snapshots)").use { c ->
-            val nameIdx = c.getColumnIndexOrThrow("name")
-            val typeIdx = c.getColumnIndexOrThrow("type")
-            val notNullIdx = c.getColumnIndexOrThrow("notnull")
-            val dfltIdx = c.getColumnIndexOrThrow("dflt_value")
-            val pkIdx = c.getColumnIndexOrThrow("pk")
-            while (c.moveToNext()) {
-                val col = c.getString(nameIdx)
-                columns += col
-                val required = c.getInt(notNullIdx) == 1 && c.getInt(pkIdx) == 0 && c.isNull(dfltIdx)
-                if (required && col != "cells_mv_blob" && col != "temps_c_blob") {
-                    when (c.getString(typeIdx).uppercase()) {
-                        "INTEGER" -> values.put(col, 1L)
-                        "REAL" -> values.put(col, 0.0)
-                        "BLOB" -> values.put(col, ByteArray(0))
-                        else -> values.put(col, "REST")
-                    }
-                }
-            }
-        }
+        val columns = populateRequiredCellSnapshotColumns(migrated, values)
         assertTrue("cells_mv_blob column missing", "cells_mv_blob" in columns)
         assertTrue("temps_c_blob column missing", "temps_c_blob" in columns)
 
@@ -130,5 +110,37 @@ class Migration26to27Test {
             assertArrayEquals(temps, CellBlobCodec.decodeTempsC(c.getBlob(1)))
         }
         migrated.close()
+    }
+
+    private fun populateRequiredCellSnapshotColumns(
+        db: androidx.sqlite.db.SupportSQLiteDatabase,
+        values: ContentValues,
+    ): Set<String> {
+        val columns = mutableSetOf<String>()
+        db.query("PRAGMA table_info(cell_snapshots)").use { c ->
+            val nameIdx = c.getColumnIndexOrThrow("name")
+            val typeIdx = c.getColumnIndexOrThrow("type")
+            val notNullIdx = c.getColumnIndexOrThrow("notnull")
+            val dfltIdx = c.getColumnIndexOrThrow("dflt_value")
+            val pkIdx = c.getColumnIndexOrThrow("pk")
+            while (c.moveToNext()) {
+                val col = c.getString(nameIdx)
+                columns += col
+                val required = c.getInt(notNullIdx) == 1 && c.getInt(pkIdx) == 0 && c.isNull(dfltIdx)
+                if (required && col != "cells_mv_blob" && col != "temps_c_blob") {
+                    putDefaultForType(values, col, c.getString(typeIdx))
+                }
+            }
+        }
+        return columns
+    }
+
+    private fun putDefaultForType(values: ContentValues, col: String, rawType: String) {
+        when (rawType.uppercase()) {
+            "INTEGER" -> values.put(col, 1L)
+            "REAL" -> values.put(col, 0.0)
+            "BLOB" -> values.put(col, ByteArray(0))
+            else -> values.put(col, "REST")
+        }
     }
 }

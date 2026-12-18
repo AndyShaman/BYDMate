@@ -188,6 +188,7 @@ fun BydModalHeader(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     closeContentDescription: String = stringResource(R.string.trip_detail_close),
+    subtitleColor: Color = BydTheme.colors.textSecondary,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val colors = BydTheme.colors
@@ -217,7 +218,7 @@ fun BydModalHeader(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary,
+                    color = subtitleColor,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
