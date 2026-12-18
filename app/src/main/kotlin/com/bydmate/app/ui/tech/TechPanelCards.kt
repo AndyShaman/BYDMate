@@ -5,20 +5,31 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bydmate.app.R
+import com.bydmate.app.data.dtc.DtcFound
+import com.bydmate.app.data.dtc.DtcKind
 import com.bydmate.app.data.nativestack.MotorSplit
 import com.bydmate.app.data.nativestack.motorSplitPercent
 import com.bydmate.app.domain.battery.BatteryCalibration
@@ -332,11 +343,12 @@ internal fun CarStateCard(
     state: TechPanelUiState,
     onHint: (String) -> Unit,
     onOpenTyres: () -> Unit,
+    onOpenDtc: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     TechCard(stringResource(R.string.tech_card_car_state), modifier = modifier) {
         if (state.showClimate) ClimateRows(state, onHint)
-        if (state.showTyres) TyresSection(state, onHint, onOpenTyres)
+        if (state.showTyres) TyresSection(state, onHint, onOpenTyres, onOpenDtc)
     }
 }
 
@@ -382,7 +394,12 @@ private fun Pm25Row(labelRes: Int, value: Int, level: Int?) {
 }
 
 @Composable
-private fun TyresSection(state: TechPanelUiState, onHint: (String) -> Unit, onOpenTyres: () -> Unit) {
+private fun TyresSection(
+    state: TechPanelUiState,
+    onHint: (String) -> Unit,
+    onOpenTyres: () -> Unit,
+    onOpenDtc: () -> Unit,
+) {
     TechSectionHeaderRow(
         text = stringResource(R.string.tech_card_tyres),
         hintKey = "tyres",
@@ -390,8 +407,76 @@ private fun TyresSection(state: TechPanelUiState, onHint: (String) -> Unit, onOp
         modifier = Modifier.padding(top = 8.dp),
     )
     TyreTopView(state, onOpenTyres)
+    if (state.tpmsDtcFaults.isNotEmpty()) {
+        TyresDtcFaultRow(
+            faults = state.tpmsDtcFaults,
+            hasLiveReading = state.hasLiveTyreReading,
+            onClick = onOpenDtc,
+        )
+    }
     Hint(state.openHint, "tyres", R.string.tech_hint_tyres)
 }
+
+/** Clickable summary of TPMS-related DTC faults under the tyre diagram; tapping opens the DTC dialog. */
+@Composable
+private fun TyresDtcFaultRow(
+    faults: List<DtcFound>,
+    hasLiveReading: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = BydTheme.colors
+    val addrs = faults.map { it.addr }.distinct().joinToString(", ") { "0x%X".format(it) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(top = 6.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            if (!hasLiveReading) {
+                Text(
+                    text = stringResource(R.string.tech_tyres_no_signal),
+                    color = colors.socYellow,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                text = buildAnnotatedString {
+                    append("$addrs: ")
+                    faults.take(TPMS_FAULT_CODES_SHOWN).forEachIndexed { i, f ->
+                        if (i > 0) append(", ")
+                        val codeColor = if (f.row.kind == DtcKind.NOW) colors.socYellow else colors.textMuted
+                        withStyle(SpanStyle(color = codeColor)) {
+                            append(f.row.code)
+                        }
+                    }
+                    if (faults.size > TPMS_FAULT_CODES_SHOWN) {
+                        append(" +${faults.size - TPMS_FAULT_CODES_SHOWN}")
+                    }
+                },
+                color = colors.textMuted,
+                fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            text = "›",
+            color = colors.textMuted,
+            fontSize = 16.sp,
+            modifier = Modifier.padding(start = 8.dp),
+        )
+    }
+}
+
+private const val TPMS_FAULT_CODES_SHOWN = 2
 
 @Composable
 internal fun HistoryCard(state: TechPanelUiState, onHint: (String) -> Unit, modifier: Modifier = Modifier) {

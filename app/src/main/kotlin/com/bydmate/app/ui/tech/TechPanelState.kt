@@ -255,11 +255,24 @@ data class TechPanelUiState(
         get() = isHybrid && anyOf(
             fuelPercent, fuelRangeKm, evRangeKm, engineRpm, mileageHevKm, mileageEvKm, fuelTotalL,
         )
-    val showTyres: Boolean
+    val hasLiveTyreReading: Boolean
         get() = anyOf(
             tirePressFL, tirePressFR, tirePressRL, tirePressRR,
             tyreTempFL, tyreTempFR, tyreTempRL, tyreTempRR,
         )
+
+    /** Saved TPMS-related faults: dedicated TPMS ECU 0x754, or wheel-sensor codes C1000..C1003 in any ECU. */
+    val tpmsDtcFaults: List<DtcFound>
+        get() = if (dtcErasedSinceScan) {
+            emptyList()
+        } else {
+            dtcSummary?.found.orEmpty().filter { f ->
+                f.addr == TPMS_ECU_ADDR || TPMS_SENSOR_DTC_PREFIXES.any { f.row.code.startsWith(it) }
+            }
+        }
+
+    val showTyres: Boolean
+        get() = hasLiveTyreReading || tpmsDtcFaults.isNotEmpty() || tpms.lastRead != null
     /** Provider rows, or a car that reports its gear (the scan needs it), or a saved scan. */
     val showDiagnostics: Boolean
         get() = faultCount != null || hasServiceRow || gear != null || dtcSummary != null
@@ -296,6 +309,8 @@ data class TechPanelUiState(
         /** The sensor's own grades; 0 is its "invalid", so a car without the sensor shows nothing. */
         val PM25_LEVELS = 1..6
         const val GEAR_PARK = 1
+        const val TPMS_ECU_ADDR = 0x754
+        val TPMS_SENSOR_DTC_PREFIXES = listOf("C1000", "C1001", "C1002", "C1003")
     }
 }
 

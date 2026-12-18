@@ -1745,6 +1745,7 @@
     <string name="tech_card_cells">Ячэйкі</string>
     <string name="tech_card_motors">Маторы і інвертары</string>
     <string name="tech_card_tyres">Шыны · ціск / тэмпература</string>
+    <string name="tech_tyres_no_signal">Няма сігналу ад датчыкаў</string>
     <string name="tech_card_history">Батарэя · гісторыя</string>
     <string name="tech_label_remain_kwh">Астатак</string>
     <string name="tech_label_hv_voltage">напруга HV</string>

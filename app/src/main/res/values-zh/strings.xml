@@ -1711,6 +1711,7 @@
     <string name="tech_card_cells">电芯</string>
     <string name="tech_card_motors">电机与逆变器</string>
     <string name="tech_card_tyres">轮胎 · 胎压 / 温度</string>
+    <string name="tech_tyres_no_signal">无胎压传感器信号</string>
     <string name="tech_card_history">电池 · 历史</string>
     <string name="tech_label_remain_kwh">剩余电量</string>
     <string name="tech_label_hv_voltage">高压电压</string>
