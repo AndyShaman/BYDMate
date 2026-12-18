@@ -3,6 +3,8 @@ package com.bydmate.app.helper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -76,5 +78,16 @@ class AutoContainerFallbackTest {
         val ok = shExecBoundedResult("echo ok", timeoutMs = 2_000L)
         assertEquals(0, ok.code)
         assertEquals("ok", ok.stdout)
+    }
+
+    @Test
+    fun `parseDisplayListResult rejects non-zero exit code and truncated or empty dumpsys output`() {
+        assertNull(parseDisplayListResult(CmdResult(code = -1, stdout = DisplayDumpFixtures.DILINK4)))
+        assertNull(parseDisplayListResult(CmdResult(code = 1, stdout = DisplayDumpFixtures.DILINK4)))
+        assertNull(parseDisplayListResult(CmdResult(code = 0, stdout = "garbled truncated output")))
+
+        val parsed = parseDisplayListResult(CmdResult(code = 0, stdout = DisplayDumpFixtures.DILINK4))
+        assertNotNull(parsed)
+        assertTrue(parsed?.any { it.id == 0 } == true)
     }
 }

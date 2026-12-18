@@ -76,6 +76,7 @@ class ClusterProjectionActivationTest {
     @Test
     fun `unsupported firmware keeps the no-display abort and never touches the compositor`() {
         val helper = mockk<HelperClient>(relaxed = true)
+        coEvery { helper.listDisplays() } returns primaryDisplayOnly()
         coEvery { helper.activateClusterDisplay() } returns HelperBinderProtocol.CLUSTER_ACTIVATION_UNSUPPORTED
 
         ClusterProjectionManager.setMode(context, ClusterMode.FULLSCREEN, helper, bootstrap())
@@ -106,6 +107,7 @@ class ClusterProjectionActivationTest {
     @Test
     fun `activated display becomes the projection target without a second power-up`() {
         val helper = mockk<HelperClient>(relaxed = true)
+        coEvery { helper.listDisplays() } returns primaryDisplayOnly()
         coEvery { helper.activateClusterDisplay() } answers {
             // The container service creates the VirtualDisplay in reaction to sendInfo(35).
             addedDisplayId = ShadowDisplayManager.addDisplay("w1920dp-h720dp", "fission_bg_xdjaVirtualSurface")
@@ -134,7 +136,7 @@ class ClusterProjectionActivationTest {
     fun `sent activation without a display restores the native cluster`() {
         val helper = mockk<HelperClient>(relaxed = true)
         coEvery { helper.activateClusterDisplay() } returns HelperBinderProtocol.CLUSTER_ACTIVATION_SENT
-        coEvery { helper.listDisplays() } returns emptyList()
+        coEvery { helper.listDisplays() } returns primaryDisplayOnly()
         coEvery { helper.setClusterContainerMode(false) } returns true
 
         ClusterProjectionManager.setMode(context, ClusterMode.FULLSCREEN, helper, bootstrap())
@@ -164,6 +166,21 @@ class ClusterProjectionActivationTest {
         coVerify(exactly = 0) { helper.setClusterContainerMode(any()) }
         assertFalse(prefs().contains(ClusterProjectionManager.KEY_COMPOSITOR_POWERED))
         assertFalse(prefs().getBoolean(ClusterProjectionManager.KEY_COMPOSITOR_POWERED, false))
+    }
+
+    @Test
+    fun `empty display list without primary display 0 does not trigger cluster activation`() {
+        val helper = mockk<HelperClient>(relaxed = true)
+        coEvery { helper.listDisplays() } returns emptyList()
+        coEvery { helper.activateClusterDisplay() } returns HelperBinderProtocol.CLUSTER_ACTIVATION_SENT
+
+        ClusterProjectionManager.setMode(context, ClusterMode.FULLSCREEN, helper, bootstrap())
+        drain(advanceClock = true) { ClusterProjectionManager.lastFailure != null }
+
+        assertEquals("projection", ClusterProjectionManager.lastFailure)
+        coVerify(exactly = 0) { helper.activateClusterDisplay() }
+        coVerify(exactly = 0) { helper.setClusterContainerMode(any()) }
+        assertFalse(prefs().contains(ClusterProjectionManager.KEY_COMPOSITOR_POWERED))
     }
 
     @Test
@@ -200,6 +217,19 @@ class ClusterProjectionActivationTest {
         coVerify(exactly = 0) { helper.activateClusterDisplay() }
         assertTrue(prefs().getBoolean(ClusterProjectionManager.KEY_DIRECT_FORCED, false))
     }
+
+    private fun primaryDisplayOnly(): List<DisplayDevice> = listOf(
+        DisplayDevice(
+            id = 0,
+            name = "Built-in Screen",
+            width = 1920,
+            height = 1080,
+            densityDpi = 240,
+            ownerPkg = null,
+            ownerUid = 0,
+            flags = listOf("FLAG_DEFAULT_DISPLAY"),
+        ),
+    )
 
     private fun bootstrap(): HelperBootstrap =
         mockk<HelperBootstrap>(relaxed = true).also { coEvery { it.ensureRunning() } returns true }
