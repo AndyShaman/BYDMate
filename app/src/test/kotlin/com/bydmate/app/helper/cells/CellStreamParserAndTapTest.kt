@@ -51,6 +51,7 @@ class CellStreamParserAndTapTest {
         assertEquals(0x3D, CellStreamProtocol.TYPE_VOLTAGES)
         assertEquals(0x3C, CellStreamProtocol.TYPE_TEMPS)
         assertEquals(0xFD, CellStreamProtocol.INDEX_SUMMARY_SKIP)
+        assertEquals(Int.MIN_VALUE, CellStreamProtocol.TEMP_MISSING)
     }
 
     @Test
@@ -65,7 +66,7 @@ class CellStreamParserAndTapTest {
         assertTrue(assembler.onFrame(voltageFrame(idx = 1, c0 = 0, c1 = 3299, c2 = 3301)))
         // Summary frame idx=0xFD must be skipped
         assertFalse(assembler.onFrame(voltageFrame(idx = CellStreamProtocol.INDEX_SUMMARY_SKIP, c0 = 3300, c1 = 3300, c2 = 3300)))
-        // Temperature frame idx=0: -5 C (35), 22 C (62), 0xFF (ignored), 0 C (40), 0xFF, 0xFF
+        // Temperature frame idx=0: -5 C (35), 22 C (62), 0xFF (missing), 0 C (40), 0xFF, 0xFF
         ts = 5_200L
         assertTrue(assembler.onFrame(tempFrame(idx = 0, raw = intArrayOf(35, 62, 0xFF, 40, 0xFF, 0xFF))))
 
@@ -73,7 +74,7 @@ class CellStreamParserAndTapTest {
         assertEquals(3, snap.framesReceived)
         assertEquals(5_200L, snap.updatedAtElapsedMs)
         assertArrayEquals(intArrayOf(3312, 3315, 0, 0, 3299, 3301), snap.cellsMv)
-        assertArrayEquals(intArrayOf(-5, 22, 0, 0), snap.tempsC)
+        assertArrayEquals(intArrayOf(-5, 22, CellStreamProtocol.TEMP_MISSING, 0), snap.tempsC)
     }
 
     @Test

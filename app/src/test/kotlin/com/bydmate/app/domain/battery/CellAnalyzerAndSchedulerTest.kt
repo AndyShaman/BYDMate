@@ -1,8 +1,10 @@
 package com.bydmate.app.domain.battery
 
+import com.bydmate.app.helper.cells.CellStreamProtocol
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -24,6 +26,16 @@ class CellAnalyzerAndSchedulerTest {
         val encodedTemps = CellBlobCodec.encodeTempsC(temps)
         assertEquals(temps.size, encodedTemps.size)
         assertArrayEquals(temps, CellBlobCodec.decodeTempsC(encodedTemps))
+    }
+
+    @Test
+    fun `blob codec round-trips TEMP_MISSING without conflating with zero Celsius`() {
+        val temps = intArrayOf(-5, 0, CellStreamProtocol.TEMP_MISSING, 22)
+        val decoded = CellBlobCodec.decodeTempsC(CellBlobCodec.encodeTempsC(temps))
+        assertArrayEquals(temps, decoded)
+        assertEquals(0, decoded[1])
+        assertEquals(CellStreamProtocol.TEMP_MISSING, decoded[2])
+        assertNotEquals(0, decoded[2])
     }
 
     @Test
@@ -267,4 +279,45 @@ class CellAnalyzerAndSchedulerTest {
             )
         )
     }
+
+    @Test
+    fun `findPersistentLaggards detects 3 of 6 newest and caps window to 6 newest snapshots`() {
+        // 3 low out of 6 newest -> must detect laggard (#3)
+        val threeOfSix = (6 downTo 1).map { idx ->
+            honestRecord(idx * 100L, lowCell3 = idx <= 3)
+        }
+        val detectedSix = CellAnalyzer.findPersistentLaggards(threeOfSix)
+        assertEquals(1, detectedSix.size)
+        assertEquals(3, detectedSix[0].cellIndex1Based)
+        assertEquals(3, detectedSix[0].timesLow)
+        assertEquals(6, detectedSix[0].snapshots)
+
+        // 4 low in newest 6 + 8 normal older (14 total) -> must detect laggard within 6-snapshot cap
+        val recentFourPlusOlderNormal = (14 downTo 1).map { idx ->
+            honestRecord(idx * 100L, lowCell3 = idx in 11..14)
+        }
+        val detectedCapped = CellAnalyzer.findPersistentLaggards(recentFourPlusOlderNormal)
+        assertEquals(1, detectedCapped.size)
+        assertEquals(3, detectedCapped[0].cellIndex1Based)
+        assertEquals(4, detectedCapped[0].timesLow)
+        assertEquals(6, detectedCapped[0].snapshots)
+
+        // 0 low in newest 6 + 8 low older (14 total) -> old resolved issue must return empty
+        val cleanRecentOlderLow = (14 downTo 1).map { idx ->
+            honestRecord(idx * 100L, lowCell3 = idx <= 8)
+        }
+        assertTrue(CellAnalyzer.findPersistentLaggards(cleanRecentOlderLow).isEmpty())
+    }
+
+    @Test
+    fun `tileWarnMv returns 15 mV warm and 23 mV cold`() {
+        assertEquals(15, CellAnalyzer.tileWarnMv(20))
+        assertEquals(23, CellAnalyzer.tileWarnMv(0))
+    }
+
+    private fun honestRecord(ts: Long, lowCell3: Boolean) = CellAnalyzer.HonestCellRecord(
+        timestamp = ts,
+        cellsMv = if (lowCell3) intArrayOf(3310, 3310, 3290, 3310) else intArrayOf(3310, 3310, 3310, 3310),
+        batTempMinC = 20,
+    )
 }

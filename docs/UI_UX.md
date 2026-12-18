@@ -20,7 +20,7 @@
   - главная кнопка действия (`BydPrimaryButton`): минимум `52 dp`;
   - строки перехода в подменю (`SectionMoreRow`): минимум `56 dp`.
 - **Оболочка модального окна:** `Card` с `RoundedCornerShape(18.dp)`, фон `cardSurface`, рамка `1 dp cardBorder`, содержимое внутри `ScaledDialogContent`.
-- **Готовые примитивы из `BydComponents.kt`:** всегда переиспользовать `BydModalHeader`, `BydCloseButton`, `BydBackButton`, `BydPrimaryButton`, `BydSecondaryButton`, `BydSegmentedChip`, `BydDropdownField`, `SectionBackRow`, `SummaryTile`, `SectionMoreRow`, `OptionCardGrid`, `bydSwitchColors` (тёмный thumb `navyMid`).
+- **Готовые примитивы из `BydComponents.kt`:** всегда переиспользовать `BydModalHeader`, `BydCloseButton`, `BydBackButton`, `BydPrimaryButton`, `BydSecondaryButton`, `BydSegmentedChip`, `BydDropdownField`, `SectionBackRow`, `SummaryTile`, `SectionMoreRow`, `OptionCardGrid`, а также `bydSwitchColors` из `Components.kt` (ползунок `onAccent` / `cardSurface`).
 - **Навигация приложения:** состав, порядок и иконки вкладок не менять без явного запроса.
 
 ## 3. Цвета, темы и типографика

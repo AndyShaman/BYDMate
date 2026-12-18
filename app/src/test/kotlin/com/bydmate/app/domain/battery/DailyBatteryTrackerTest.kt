@@ -162,6 +162,54 @@ class DailyBatteryTrackerTest {
         }
     }
 
+    @Test
+    fun `local insight engine keeps 12v trend warning even when 6+ higher priority bullets fire`() {
+        val noisyStats = InsightStats(
+            recentTripCount = 10,
+            recentKm = 120.0,
+            recentKwh = 36.0,
+            recentAvgCons = 30.0,
+            recentAvgSpeed = 80.0,
+            shortTripCount = 6,
+            prevTripCount = 4,
+            prevKm = 60.0,
+            prevAvgCons = 22.0,
+            consumptionChangePct = 36.0,
+            bestTripCons = 18.0,
+            bestTripKm = 20.0,
+            worstTripCons = 35.0,
+            recentCost = 25.0,
+            currencyCode = "RUB",
+            drainKwh = 6.0,
+            drainHours = 3.0,
+            voltage12v = 13.9,
+            v12TrendDelta = null,
+            v12Min = null,
+            cellDeltaMv = 65.0,
+            avgExteriorTemp = -2,
+            acKwhWeek = 5.0,
+            dcKwhWeek = 40.0,
+            acSessionCount = 1,
+            dcSessionCount = 4,
+            acCostPerKwh = 5.0,
+            dcCostPerKwh = 15.0,
+            chargeCostWeek = 625.0,
+            nightDrainKwh = 5.0,
+            nightDrainSharePct = 50.0,
+            v12LowDaysCount = 3,
+            v12TrendWindowDays = 5,
+            v12LatestDailyMin = 12.2,
+        )
+        val resources = res("ru")
+        val expectedWarning = resources.getString(R.string.local_insight_12v_trend_warn, 3, 5, 12.2)
+
+        val insights = LocalInsightEngine.generate(noisyStats, resources, 7).insights
+        assertTrue(
+            "expected 12V trend warning '$expectedWarning' not to be evicted from $insights",
+            expectedWarning in insights,
+        )
+    }
+
     private fun baseStats(voltage12v: Double? = 13.9) = InsightStats(
         recentTripCount = 10,
         recentKm = 100.0,
