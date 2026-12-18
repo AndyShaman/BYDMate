@@ -1001,4 +1001,16 @@ class TechPanelViewModelTest {
         val state = TechPanelUiState(tpms = TpmsUiState(lastRead = lastRead))
         assertTrue(state.showTyres)
     }
+
+    @Test
+    fun `561 - brake ECU C1000-FC is not treated as a TPMS fault`() {
+        val state = TechPanelUiState(
+            dtcSummary = dtcSummary(
+                dtcFound(0x782, "C1000-FC", kind = DtcKind.NOW, block = DtcBlock.BRAKES),
+            ),
+            dtcCheckedAt = 1000L,
+        )
+        assertTrue(state.tpmsDtcFaults.isEmpty())
+        assertFalse(state.showTyres)
+    }
 }
