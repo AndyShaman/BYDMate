@@ -295,6 +295,11 @@ class EmulatorCarModel(saved: Map<String, Double> = emptyMap()) {
             "motorTempRear" to 26.0,
             "inverterTempFront" to 31.0,
             "inverterTempRear" to 33.0,
+            // DM 4.0 / DM 5.0 twin family (#536): same device and decoder, mirrors the GB values
+            "motorTempFrontDm40" to 24.0,
+            "motorTempRearDm40" to 26.0,
+            "inverterTempFrontDm40" to 31.0,
+            "inverterTempRearDm40" to 33.0,
             "hvVoltage" to HV_VOLTAGE,
             "hvCurrent" to 0.0,
             "motorRpmFront" to 0.0,
