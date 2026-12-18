@@ -176,6 +176,8 @@ class CellSnapshotCoordinatorAndRecorderTest {
                 updatedAtElapsedMs = poll * 100L,
                 cellsMv = IntArray(10) { 3300 },
                 tempsC = IntArray(4) { 15 },
+                voltageFrames = poll * 8,
+                voltageUpdatedAtElapsedMs = poll * 100L,
             )
         }
 
@@ -225,6 +227,8 @@ class CellSnapshotCoordinatorAndRecorderTest {
             updatedAtElapsedMs = 1_000L,
             cellsMv = IntArray(10) { 3300 },
             tempsC = IntArray(4) { 20 },
+            voltageFrames = 40,
+            voltageUpdatedAtElapsedMs = 1_000L,
         )
         coEvery { helperClient.cellStreamListen(any()) } returns CellListenResult(CellListenResult.STATUS_OK)
         coEvery { helperClient.read(CellStreamProtocol.GB_DEVICE, CellStreamProtocol.FID_CELL_COUNT, 5) } returns 10L
@@ -251,6 +255,8 @@ class CellSnapshotCoordinatorAndRecorderTest {
             updatedAtElapsedMs = 1_000L,
             cellsMv = IntArray(10) { 3300 },
             tempsC = IntArray(4) { 20 },
+            voltageFrames = 40,
+            voltageUpdatedAtElapsedMs = 1_000L,
         )
         coEvery { helperClient.cellStreamListen(any()) } returns CellListenResult(CellListenResult.STATUS_OK)
         coEvery { helperClient.read(CellStreamProtocol.GB_DEVICE, CellStreamProtocol.FID_CELL_COUNT, 5) } returns 10L
@@ -266,6 +272,48 @@ class CellSnapshotCoordinatorAndRecorderTest {
         runCurrent()
         assertEquals(CellLiveState.Unavailable, coordinator.live.value)
         coVerify(atLeast = 1) { helperClient.cellStreamListen(false) }
+    }
+
+    @Test
+    fun `I2 temperature-only frames do not mask stalled voltages in openWindow or capture`() = runTest {
+        val helperClient = mockk<HelperClient>(relaxed = true)
+        var poll = 0
+        coEvery { helperClient.cellStreamListen(any()) } returns CellListenResult(CellListenResult.STATUS_OK)
+        coEvery { helperClient.read(CellStreamProtocol.GB_DEVICE, CellStreamProtocol.FID_CELL_COUNT, 5) } returns 10L
+        coEvery { helperClient.read(CellStreamProtocol.GB_DEVICE, CellStreamProtocol.FID_TEMP_COUNT, 5) } returns 4L
+        coEvery { helperClient.cellStreamSnapshot(any(), any()) } answers {
+            poll++
+            CellStreamSnapshot(
+                framesReceived = poll * 10,
+                updatedAtElapsedMs = poll * 100L,
+                cellsMv = IntArray(10) { 3300 },
+                tempsC = IntArray(4) { 20 },
+                voltageFrames = 8,
+                voltageUpdatedAtElapsedMs = 100L,
+            )
+        }
+
+        val liveCoordinator = newCoordinator(helperClient)
+        liveCoordinator.openWindow()
+        runCurrent()
+        assertTrue(liveCoordinator.live.value is CellLiveState.Live)
+
+        advanceTimeBy(100L)
+        runCurrent()
+        assertEquals(CellLiveState.Unavailable, liveCoordinator.live.value)
+        liveCoordinator.closeWindow()
+        runCurrent()
+
+        poll = 0
+        val dao = FakeCellSnapshotDao()
+        val captureCoordinator = newCoordinator(helperClient, dao)
+        captureCoordinator.onLiveSample(parkedData())
+        advanceUntilIdle()
+        captureCoordinator.onLiveSample(parkedData())
+        advanceUntilIdle()
+
+        assertEquals(0, dao.inserted.size)
+        coVerify(atLeast = 2) { helperClient.cellStreamListen(false) }
     }
 
     @Test
@@ -285,6 +333,8 @@ class CellSnapshotCoordinatorAndRecorderTest {
                 updatedAtElapsedMs = poll * 10L,
                 cellsMv = if (fullReady) fullPack else partialPack,
                 tempsC = IntArray(14) { 20 },
+                voltageFrames = poll * 8,
+                voltageUpdatedAtElapsedMs = poll * 10L,
             )
         }
 
@@ -314,6 +364,43 @@ class CellSnapshotCoordinatorAndRecorderTest {
     }
 
     @Test
+    fun `I3 saturated 255 count stays Collecting when 252 cells are within 3 percent of 842V`() = runTest {
+        val helperClient = mockk<HelperClient>(relaxed = true)
+        var poll = 0
+        coEvery { helperClient.cellStreamListen(any()) } returns CellListenResult(CellListenResult.STATUS_OK)
+        coEvery { helperClient.read(CellStreamProtocol.GB_DEVICE, CellStreamProtocol.FID_CELL_COUNT, 5) } returns 255L
+        coEvery { helperClient.read(CellStreamProtocol.GB_DEVICE, CellStreamProtocol.FID_TEMP_COUNT, 5) } returns 14L
+        coEvery { helperClient.cellStreamSnapshot(any(), any()) } answers {
+            poll++
+            CellStreamSnapshot(
+                framesReceived = poll * 10,
+                updatedAtElapsedMs = poll * 10L,
+                cellsMv = IntArray(252) { 3300 },
+                tempsC = IntArray(14) { 20 },
+                voltageFrames = poll * 8,
+                voltageUpdatedAtElapsedMs = poll * 10L,
+            )
+        }
+
+        val hanParked = parkedData(hvVoltage = 842)
+        val coordinator = newCoordinator(helperClient, freshConditionReader = { hanParked })
+        coordinator.onLiveSample(hanParked)
+        advanceUntilIdle()
+
+        coordinator.openWindow()
+        advanceTimeBy(25L)
+        runCurrent()
+
+        assertTrue(
+            "expected Collecting while only 252 cells (< 255 saturated) at 842V, got ${coordinator.live.value}",
+            coordinator.live.value is CellLiveState.Collecting,
+        )
+
+        coordinator.closeWindow()
+        runCurrent()
+    }
+
+    @Test
     fun `I4 honestSinceMs resets while window is open so WARM does not trigger immediately on park`() = runTest {
         var elapsedMs = 1_000L
         var poll = 0
@@ -329,6 +416,8 @@ class CellSnapshotCoordinatorAndRecorderTest {
                 updatedAtElapsedMs = elapsedMs + poll,
                 cellsMv = IntArray(10) { 3300 },
                 tempsC = IntArray(4) { 10 },
+                voltageFrames = poll * 8,
+                voltageUpdatedAtElapsedMs = elapsedMs + poll,
             )
         }
 
@@ -368,6 +457,47 @@ class CellSnapshotCoordinatorAndRecorderTest {
         runCurrent()
 
         assertEquals(0, dao.inserted.count { it.slot == AutoSnapshotSlot.WARM.name })
+    }
+
+    @Test
+    fun `manual snapshot aborts when freshConditionReader reports driving before closeWindow`() = runTest {
+        val helperClient = mockk<HelperClient>(relaxed = true)
+        var poll = 0
+        coEvery { helperClient.cellStreamListen(any()) } returns CellListenResult(CellListenResult.STATUS_OK)
+        coEvery { helperClient.read(CellStreamProtocol.GB_DEVICE, CellStreamProtocol.FID_CELL_COUNT, 5) } returns 10L
+        coEvery { helperClient.read(CellStreamProtocol.GB_DEVICE, CellStreamProtocol.FID_TEMP_COUNT, 5) } returns 4L
+        coEvery { helperClient.cellStreamSnapshot(any(), any()) } answers {
+            poll++
+            CellStreamSnapshot(
+                framesReceived = poll * 10,
+                updatedAtElapsedMs = poll * 100L,
+                cellsMv = IntArray(10) { 3300 },
+                tempsC = IntArray(4) { 15 },
+                voltageFrames = poll * 8,
+                voltageUpdatedAtElapsedMs = poll * 100L,
+            )
+        }
+
+        val dao = FakeCellSnapshotDao()
+        var freshCondition = parkedData()
+        val coordinator = newCoordinator(
+            helperClient = helperClient,
+            dao = dao,
+            freshConditionReader = { freshCondition },
+        )
+
+        coordinator.onLiveSample(parkedData())
+        advanceUntilIdle()
+
+        coordinator.openWindow()
+        runCurrent()
+        assertTrue(coordinator.live.value is CellLiveState.Live)
+
+        freshCondition = parkedData(speed = 20, gear = 4)
+        coordinator.closeWindow()
+        advanceUntilIdle()
+
+        assertEquals(0, dao.inserted.size)
     }
 
     @Test

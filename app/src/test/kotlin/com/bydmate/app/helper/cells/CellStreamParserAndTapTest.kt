@@ -78,6 +78,24 @@ class CellStreamParserAndTapTest {
     }
 
     @Test
+    fun `assembler tracks voltageFrames and voltageUpdatedAtElapsedMs separately from temperature frames`() {
+        var ts = 1_000L
+        val assembler = CellStreamAssembler { ts }
+
+        assertTrue(assembler.onFrame(voltageFrame(idx = 0, c0 = 3310, c1 = 3312, c2 = 3314)))
+        ts = 2_000L
+        assertTrue(assembler.onFrame(tempFrame(idx = 0, raw = intArrayOf(58, 59, 0xFF, 0xFF, 0xFF, 0xFF))))
+        ts = 3_000L
+        assertTrue(assembler.onFrame(tempFrame(idx = 1, raw = intArrayOf(60, 61, 0xFF, 0xFF, 0xFF, 0xFF))))
+
+        val snap = assembler.snapshot(declaredCellCount = 3, declaredTempCount = 8)
+        assertEquals(3, snap.framesReceived)
+        assertEquals(3_000L, snap.updatedAtElapsedMs)
+        assertEquals(1, snap.voltageFrames)
+        assertEquals(1_000L, snap.voltageUpdatedAtElapsedMs)
+    }
+
+    @Test
     fun `assembler rejects malformed and header-mismatched frames`() {
         val assembler = CellStreamAssembler()
         assertFalse(assembler.onFrame(ByteArray(17)))
@@ -137,6 +155,12 @@ class CellStreamParserAndTapTest {
         assertTrue(CellPackValidator.isPackSumValid(smallPack, hvVoltageV = null, declaredCellCount = 100))
         assertTrue(CellPackValidator.isPackSumValid(smallPack, hvVoltageV = 345.0, declaredCellCount = 100))
         assertFalse(CellPackValidator.isPackSumValid(smallPack, hvVoltageV = 450.0, declaredCellCount = 100))
+    }
+
+    @Test
+    fun `pack validator rejects saturated 255 pack with fewer than 255 cells even within 3 percent hv sum`() {
+        assertFalse(CellPackValidator.isPackSumValid(IntArray(252) { 3300 }, hvVoltageV = 842.0, declaredCellCount = 255))
+        assertTrue(CellPackValidator.isPackSumValid(IntArray(255) { 3300 }, hvVoltageV = 842.0, declaredCellCount = 255))
     }
 
     @Test
@@ -235,6 +259,31 @@ class CellStreamParserAndTapTest {
         assertFalse(CellStreamTap.checkWatchdog())
     }
 
+    @Test
+    fun `tap retries failed unregisterListener outside lock until it succeeds`() {
+        val device = FakeGbDevice(setOf(CellStreamProtocol.GB_STREAM_FID))
+        CellStreamTap.deviceFactory = { device }
+
+        assertEquals(CellListenResult.STATUS_OK, CellStreamTap.listen(true).status)
+        device.failNextUnregisterCount = 1
+
+        assertEquals(CellListenResult.STATUS_OK, CellStreamTap.listen(false).status)
+        assertEquals(1, device.unregisterCalls)
+        assertEquals(0, device.successfulUnregisterCalls)
+
+        CellStreamTap.checkWatchdog()
+        assertEquals(2, device.unregisterCalls)
+        assertEquals(1, device.successfulUnregisterCalls)
+        assertTrue(
+            "retried unregisterListener must run with CellStreamTap.lock free",
+            device.lockFreeOnVendorCall.all { it },
+        )
+
+        CellStreamTap.checkWatchdog()
+        assertEquals(2, device.unregisterCalls)
+        assertEquals(1, device.successfulUnregisterCalls)
+    }
+
     private fun voltageFrame(idx: Int, c0: Int, c1: Int, c2: Int): ByteArray = ByteArray(18).apply {
         this[0] = 0x00
         this[1] = 0x00
@@ -283,6 +332,8 @@ class CellStreamParserAndTapTest {
         var listener: IBYDAutoListener? = null
         val lockFreeOnVendorCall = mutableListOf<Boolean>()
         var unregisterCalls = 0
+        var successfulUnregisterCalls = 0
+        var failNextUnregisterCount = 0
 
         fun registerListener(listener: IBYDAutoListener, featureIds: IntArray) {
             lockFreeOnVendorCall += lockIsFree()
@@ -293,8 +344,13 @@ class CellStreamParserAndTapTest {
 
         fun unregisterListener(listener: IBYDAutoListener) {
             lockFreeOnVendorCall += lockIsFree()
-            if (this.listener === listener) this.listener = null
             unregisterCalls++
+            if (failNextUnregisterCount > 0) {
+                failNextUnregisterCount--
+                error("binder busy")
+            }
+            if (this.listener === listener) this.listener = null
+            successfulUnregisterCalls++
         }
 
         fun fireStreamFrame(frame: ByteArray) {
