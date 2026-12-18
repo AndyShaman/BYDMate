@@ -374,8 +374,6 @@ let ws = null, state = Object.assign({}, SEED), catalog = [], refuseOn = false, 
 /** Прежние значения записей, чей ack ещё не пришёл: по refused моста откатываем оптимистичную запись. */
 const undoWrite = {};
 
-const BINARY = { gear: 1 }; // fields whose "on" is 1 (powerState 1/2 both count as on below)
-
 function $(id) { return document.getElementById(id); }
 
 function connect() {
@@ -433,11 +431,6 @@ function setLight(name, value) {
   set(name, value);
 }
 
-function setNum(name, inputId) {
-  const v = parseFloat($(inputId).value);
-  if (!isNaN(v)) set(name, v);
-}
-
 function toggleBool(name, on, off, el) {
   const isOn = state[name] === on;
   set(name, isOn ? off : on);
@@ -454,7 +447,6 @@ function toggleLight(name, on, off, el) {
 function toggleRefuse(el) {
   refuseOn = !refuseOn;
   el.classList.toggle('on', refuseOn);
-  $('refuseState').textContent = refuseOn ? 'ВКЛ' : 'выкл';
   $('refuseBadge').style.display = refuseOn ? '' : 'none';
   if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'policy', refuse: refuseOn }));
 }
@@ -607,9 +599,6 @@ let driveMode = 'rear';
 function setDrive(d) {
   driveMode = d;
   saveAppliedModel();
-  for (const b of document.querySelectorAll('[data-drive]')) {
-    b.classList.toggle('on', b.dataset.drive === d);
-  }
   applyDrivePhysics();
 }
 
@@ -622,12 +611,6 @@ function setDrive(d) {
 function toggleCruise(el) {
   const on = state.cruiseMode === 3;
   setBundle({ cruiseMode: on ? 2 : 3 });
-}
-
-/** Замок: коды AutomationCatalog LockFL — 1=разблокирован, 2=заблокирован. */
-function toggleLock(el) {
-  const locked = state.lockFL === 2;
-  setBundle({ lockFL: locked ? 1 : 2 });
 }
 
 /**
@@ -692,18 +675,14 @@ function refreshAll() {
   }
   const gear = state.gear;
   for (const code of [1, 2, 3, 4]) $('g' + code).classList.toggle('on', gear === code);
-  for (const b of document.querySelectorAll('[data-drive]')) {
-    b.classList.toggle('on', b.dataset.drive === driveMode);
-  }
   const ps = $('w-powerState');
-  if (ps) ps.classList.toggle('disabled', (state.speed || 0) > POWER_OFF_MAX_SPEED);
+  ps.classList.toggle('disabled', (state.speed || 0) > POWER_OFF_MAX_SPEED);
   refreshStateButtons();
 }
 
 const SWITCHES = [
   ['cruiseMode', 'w-cruise', [3]],
   ['powerState', 'w-powerState', [1, 2]],
-  ['lockFL', 'w-lockFL', [2]],
   ['lightLow', 'w-lightLow', [1]],
   ['lightSide', 'w-lightSide', [1]],
   ['lightHigh', 'w-lightHigh', [1]],
