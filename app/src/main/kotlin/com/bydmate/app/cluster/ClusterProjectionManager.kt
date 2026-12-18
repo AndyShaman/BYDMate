@@ -2157,7 +2157,11 @@ object ClusterProjectionManager {
         val picked = pickClusterFromDaemon(devices, preferFull) ?: run {
             log("no cluster display in the daemon inventory: " +
                 devices.joinToString { "${it.id}:\"${it.name}\"" })
-            return TargetLookup(null, daemonConfirmedAbsent = true)
+            // An inventory without the built-in display is not a real reading of the display
+            // stack, so it cannot confirm the cluster is absent.
+            val hasPrimary = devices.any { it.id == Display.DEFAULT_DISPLAY }
+            if (!hasPrimary) log("daemon inventory lacks the primary display (id=0): activation skipped")
+            return TargetLookup(null, daemonConfirmedAbsent = hasPrimary)
         }
         // From here on every writer of enable_freeform_support must keep the flag at 1: the
         // overlay transport cannot work on this car, and the flag is read once per boot.

@@ -482,8 +482,11 @@ fun main(args: Array<String>) {
                     // 256 KiB, not the snapshot default: the "Logical Displays" section this
                     // parses comes AFTER the device list, so a dump cut at 64 KiB on a rich
                     // firmware would report no display at all.
-                    val devices = ClusterDisplayDiag.parseDisplayDevices(
-                        shExecBounded("dumpsys display", maxBytes = 256 * 1024))
+                    val res = shExecBoundedResult("dumpsys display", maxBytes = 256 * 1024)
+                    val devices = parseDisplayListResult(res) ?: run {
+                        android.util.Log.w("bydmate_helper", "TX_LIST_DISPLAYS: failed or incomplete dumpsys (code=${res.code})")
+                        reply?.writeInt(-1); reply?.writeInt(0); return@runCatching true
+                    }
                     android.util.Log.i("bydmate_helper", "TX_LIST_DISPLAYS: ${devices.size} displays " +
                         devices.joinToString { "${it.id}:\"${it.name}\" ${it.width}x${it.height}" }.take(300))
                     reply?.writeInt(0)
@@ -1334,6 +1337,17 @@ private fun logClusterDisplayDiag(): List<String> {
 
     emit("done cmds=$cmds errors=$errors timeouts=$timeouts")
     return emitted
+}
+
+/**
+ * Parses `dumpsys display` output from [shExecBoundedResult]. Returns null when the command failed
+ * or timed out, or when the parsed inventory does not even contain the built-in display (id 0),
+ * indicating a truncated or unparseable dump that must not be treated as "no cluster display".
+ */
+internal fun parseDisplayListResult(result: CmdResult): List<DisplayDevice>? {
+    if (result.code != 0) return null
+    val devices = ClusterDisplayDiag.parseDisplayDevices(result.stdout)
+    return devices.takeIf { list -> list.any { it.id == 0 } }
 }
 
 /** Single named gateway: pins all am/monkey prod callers to the merged-stream runner.
