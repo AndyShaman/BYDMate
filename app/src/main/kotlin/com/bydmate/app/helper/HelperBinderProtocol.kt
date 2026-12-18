@@ -780,6 +780,29 @@ object HelperBinderProtocol {
      */
     val TX_READ_TOP_PROCS: Int = IBinder.FIRST_CALL_TRANSACTION + 77  // 78
 
+    /**
+     * Starts or stops the read-only per-cell battery stream in the daemon (helper/cells): one
+     * listener on the GB device (dev 1039) for fid 0x9900001F, never a write. The daemon drops
+     * the listener by itself after 30 s without a listen or snapshot call from the app.
+     *
+     * Request: [int enable (1/0)]
+     * Reply:   [int status (0 = ok, 1 = unsupported on this firmware, -1 = failed), String detail]
+     * An old daemon without this handler makes transact return false → the client returns null.
+     */
+    val TX_CELL_STREAM_LISTEN: Int = IBinder.FIRST_CALL_TRANSACTION + 78  // 79
+
+    /**
+     * The cells assembled so far by [TX_CELL_STREAM_LISTEN]'s listener; also counts as the app's
+     * heartbeat for the daemon's watchdog. Declared counts of 0 or 255 make the daemon infer the
+     * sizes from the frames.
+     *
+     * Request: [int declaredCellCount, int declaredTempCount]
+     * Reply:   [int status (0 = ok, -1 = failed), int framesReceived, long updatedAtElapsedMs,
+     *           int[] cellsMv, int[] tempsC]
+     * An old daemon without this handler makes transact return false → the client returns null.
+     */
+    val TX_CELL_STREAM_SNAPSHOT: Int = IBinder.FIRST_CALL_TRANSACTION + 79  // 80
+
     const val COVER_OP_CLEAR = 0
     const val COVER_OP_SET = 1
     const val COVER_OP_REASSERT = 2

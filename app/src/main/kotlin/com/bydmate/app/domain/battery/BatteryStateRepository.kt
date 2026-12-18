@@ -58,7 +58,8 @@ class BatteryStateRepository @Inject constructor(
         val freshKwh = r.lifetimeKwh?.takeIf { it >= BatteryState.MIN_COUNTER_KWH }
         if (freshKwh != null) settings.setBmsLifetimeKwhLast(freshKwh)
 
-        val sohFromSnapshot = batteryHealth.getLast()?.sohPercent?.toFloat()
+        // The newest valid SoH, not the newest row: a daily 12 V row without SoH must not hide it.
+        val sohFromSnapshot = batteryHealth.getLastSoh()?.toFloat()
         return BatteryState(
             socNow = r.socPercent,
             sohPercent = r.sohPercent ?: sohFromSnapshot,

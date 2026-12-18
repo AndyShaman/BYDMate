@@ -40,4 +40,8 @@ data class InsightStats(
     // Night idle: sessions started 22:00–05:59
     val nightDrainKwh: Double = 0.0,
     val nightDrainSharePct: Double? = null,
+    // Early 12V warning off the stored daily minimums (DailyBatteryRules.detectV12LowTrend)
+    val v12LowDaysCount: Int = 0,
+    val v12TrendWindowDays: Int = 0,
+    val v12LatestDailyMin: Double? = null,
 )

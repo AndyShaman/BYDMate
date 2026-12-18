@@ -2839,4 +2839,24 @@
     <string name="yir_unlock_footer_picked">✓ %1$s enabled! Switch anytime in Settings → Assistant</string>
     <string name="yir_unlock_later">Later</string>
     <string name="yir_unlock_done">Done</string>
+    <string name="local_insight_12v_trend_warn">12V weakening: below 12.5 V on %1$d of the last %2$d days, latest low %3$.1f V</string>
+    <string name="charges_chart_12v_title">12 V · daily min (V)</string>
+    <string name="charges_chart_axis_km">%1$,d km</string>
+    <string name="cells_title">Battery cells</string>
+    <string name="cells_verdict_ok">Cells are even</string>
+    <string name="cells_verdict_warn_spread">Spread above usual: %1$d mV</string>
+    <string name="cells_verdict_crit_spread">Large spread: %1$d mV</string>
+    <string name="cells_verdict_laggard">Cell #%1$d keeps sitting below the rest · %2$d of %3$d readings</string>
+    <string name="cells_verdict_charging">Charging · accurate check when parked</string>
+    <string name="cells_verdict_driving">Driving · accurate check when parked</string>
+    <string name="cells_verdict_high_current">High battery current · accurate check at rest</string>
+    <string name="cells_verdict_soc_band">SOC %1$d%% · accurate check at 20..80%%</string>
+    <string name="cells_verdict_collecting">Collecting cell data…</string>
+    <string name="cells_unavailable">Individual cell voltages are not available right now: the car does not report them or the BYDMate service is not running. Overall min, max and spread stay on the Car screen.</string>
+    <string name="cells_temp_range">%1$d..%2$d °C</string>
+    <string name="cells_cell_detail">#%1$d · %2$.3f V (%3$+d mV)</string>
+    <string name="cells_trend_none">History appears after readings taken while parked</string>
+    <string name="cells_trend_steady">Even in all %1$d readings</string>
+    <string name="cells_trend_low">Below the rest in %1$d of %2$d readings</string>
+    <string name="cells_trend_varied">Off the median in %1$d of %2$d readings</string>
 </resources>

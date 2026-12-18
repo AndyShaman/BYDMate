@@ -2824,4 +2824,24 @@
     <string name="yir_unlock_footer_picked">✓ Rol «%1$s» activado. Cámbialo cuando quieras en Ajustes → Asistente</string>
     <string name="yir_unlock_later">Más tarde</string>
     <string name="yir_unlock_done">Listo</string>
+    <string name="local_insight_12v_trend_warn">12V debilitándose: por debajo de 12.5 V en %1$d de los últimos %2$d días, último mínimo %3$.1f V</string>
+    <string name="charges_chart_12v_title">12 V · mín. diario (V)</string>
+    <string name="charges_chart_axis_km">%1$,d km</string>
+    <string name="cells_title">Celdas de la batería</string>
+    <string name="cells_verdict_ok">Las celdas están parejas</string>
+    <string name="cells_verdict_warn_spread">Diferencia mayor de lo normal: %1$d mV</string>
+    <string name="cells_verdict_crit_spread">Diferencia grande: %1$d mV</string>
+    <string name="cells_verdict_laggard">La celda #%1$d queda siempre por debajo · %2$d de %3$d mediciones</string>
+    <string name="cells_verdict_charging">Cargando · evaluación precisa con el coche aparcado</string>
+    <string name="cells_verdict_driving">En marcha · evaluación precisa con el coche aparcado</string>
+    <string name="cells_verdict_high_current">Corriente alta de batería · evaluación precisa en reposo</string>
+    <string name="cells_verdict_soc_band">SOC %1$d%% · evaluación precisa entre 20..80%%</string>
+    <string name="cells_verdict_collecting">Recogiendo datos de las celdas…</string>
+    <string name="cells_unavailable">El voltaje de cada celda no está disponible ahora: el coche no lo informa o el servicio de BYDMate no está en marcha. El mínimo, el máximo y la diferencia generales siguen en la pantalla Coche.</string>
+    <string name="cells_temp_range">%1$d..%2$d °C</string>
+    <string name="cells_cell_detail">#%1$d · %2$.3f V (%3$+d mV)</string>
+    <string name="cells_trend_none">El historial aparecerá tras mediciones con el coche aparcado</string>
+    <string name="cells_trend_steady">Pareja en las %1$d mediciones</string>
+    <string name="cells_trend_low">Por debajo del resto en %1$d de %2$d mediciones</string>
+    <string name="cells_trend_varied">Desviada en %1$d de %2$d mediciones</string>
 </resources>

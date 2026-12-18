@@ -239,6 +239,22 @@ object LocalInsightEngine {
             )
         }
 
+        // Early 12V warning off the stored daily minimums: while the car is on the DC-DC holds
+        // 13.9 V, so the live reading alone never shows a battery that sags every night.
+        // Above every other bullet: the top-5 cap must never drop it.
+        val v12Trend = stats.v12LowDaysCount >= 3 && stats.v12LatestDailyMin != null
+        if (v12Trend) {
+            bullets += InsightBullet(
+                priority = 95,
+                text = res.getString(
+                    R.string.local_insight_12v_trend_warn,
+                    stats.v12LowDaysCount,
+                    stats.v12TrendWindowDays,
+                    stats.v12LatestDailyMin,
+                ),
+            )
+        }
+
         // Warning band 50-89 mV matches the yellow zone of the SOC-gated thresholds
         // (#113); below 50 mV the delta is healthy and must not raise any warning
         // (the positive cell_ok bullet at very low deltas stays).
@@ -457,7 +473,7 @@ object LocalInsightEngine {
             )
         }
 
-        if (stats.voltage12v != null && stats.voltage12v >= BatteryThresholds.V12_WARN) {
+        if (!v12Trend && stats.voltage12v != null && stats.voltage12v >= BatteryThresholds.V12_WARN) {
             bullets += InsightBullet(
                 priority = 32,
                 text = res.getString(R.string.local_insight_12v_ok, stats.voltage12v),
