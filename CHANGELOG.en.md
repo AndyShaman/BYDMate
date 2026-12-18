@@ -8,6 +8,22 @@ Full releases with APK builds: <https://github.com/AndyShaman/BYDMate/releases>.
 
 ## [Unreleased]
 
+## [5.1.0] - 2026-12-18
+
+### Added
+- Battery Cells screen: opens by tapping the battery card or cells block on the Car screen. Shows live voltage for every cell (including packs over 255 cells such as BYD Han) and battery temperature sensors; strictly read-only and automatically stops polling when the app goes to the background. Tapping any cell shows its trend across recent snapshots.
+- Daily cell dynamics: automatically captures up to two short snapshots per day while parked and not charging (cold and warmed up) plus a snapshot on closing the cells window, highlighting persistently lagging cells.
+- 12V battery trend on the Charges tab next to SoH: plots daily minimum 12V voltage with spike filtering and adds an early analytics alert when drops below 12.5 V repeat across several days.
+- Cluster projection on DiLink 3.0 (Android 10, e.g. BYD Han EV 2023): automatically requests cluster display creation on firmwares where it does not exist at boot; behavior on all other cars is unchanged (PR #543, #215, thanks @BlaCatRUz).
+- Added the BYD Seal 06 GT silhouette to the Home screen appearance presets (#565).
+- Floating widget: text and numbers scale down symmetrically when resizing the widget smaller so long TRIP figures no longer wrap across lines.
+
+### Fixed
+- ADB recovery on Leopard 8 and firmwares with 7-day wireless debugging key expiry: disabled automatic key expiry and surfaced a clear message when the head unit rejects the key (#568).
+- Tyres card on the Car screen no longer disappears when the car rejects tyre pressure sensors: wheel tiles stay visible with dashes and show a clickable link to the sensor faults in Diagnostics (#561).
+- Charges list: manually added DC sessions now display the DC badge instead of AC (PR #564, #562, thanks @stevenwsg).
+- Hybrids (DM-i / DM-o): fixed rear motor and inverter temperature readings on newer firmwares, cleared false 1 rpm idle readings, and filtered the 128 kWh remaining-energy placeholder (#536).
+
 ## [5.0.1] - 2026-12-13
 
 ### Added
@@ -361,7 +377,8 @@ Full releases with APK builds: <https://github.com/AndyShaman/BYDMate/releases>.
 - Maneuver arrow on HUD and cluster: clears properly after passing a turn and no longer disappears while stopped when the navigator is quiet (#294, #301).
 - Floating widget on cars where the cluster and projection displays run as separate apps (Leopard 8, DiLink 5.1): their background windows are no longer treated as foreground app switches on the center screen (#303).
 
-[Unreleased]: https://github.com/AndyShaman/BYDMate/compare/v5.0.1...HEAD
+[Unreleased]: https://github.com/AndyShaman/BYDMate/compare/v5.1.0...HEAD
+[5.1.0]: https://github.com/AndyShaman/BYDMate/compare/v5.0.1...v5.1.0
 [5.0.1]: https://github.com/AndyShaman/BYDMate/compare/v5.0.0...v5.0.1
 [5.0.0]: https://github.com/AndyShaman/BYDMate/compare/v4.7.1...v5.0.0
 [4.7.1]: https://github.com/AndyShaman/BYDMate/compare/v4.7.0...v4.7.1
