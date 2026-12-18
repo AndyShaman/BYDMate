@@ -39,6 +39,8 @@ data class BatteryCellsUiState(
     val cellsMv: List<Int> = emptyList(),
     val tempsC: List<Int> = emptyList(),
     val soc: Int? = null,
+    /** The pack's coldest sensor as the car reports it: widens the watch threshold in the cold. */
+    val batTempMinC: Int? = null,
     /** Null while collecting: a partial pack gets no verdict. */
     val evaluation: PackEvaluation? = null,
     val detail: CellDetail? = null,
@@ -107,11 +109,12 @@ class BatteryCellsViewModel @Inject constructor(
         val cells = snapshot?.cellsMv ?: IntArray(0)
         val temps = snapshot?.tempsC?.toList().orEmpty()
         if (live !is CellLiveState.Live) {
-            return BatteryCellsUiState(CellsPhase.COLLECTING, cells.toList(), temps, data?.soc)
+            return BatteryCellsUiState(CellsPhase.COLLECTING, cells.toList(), temps, data?.soc, data?.minBatTemp)
         }
         // History of another pack size (a different car, a firmware that counts differently)
         // says nothing about these cells.
         val samePack = records.filter { it.cellsMv.size == cells.size }
+        // The laggard verdict reads the newest few; the tapped cell's course keeps all of them.
         val laggards = CellAnalyzer.findPersistentLaggards(samePack)
         val evaluation = CellAnalyzer.evaluate(
             cellsMv = cells,
@@ -132,7 +135,7 @@ class BatteryCellsViewModel @Inject constructor(
                 laggard = laggards.firstOrNull { it.cellIndex1Based == idx },
             )
         }
-        return BatteryCellsUiState(CellsPhase.LIVE, cells.toList(), temps, data?.soc, evaluation, detail)
+        return BatteryCellsUiState(CellsPhase.LIVE, cells.toList(), temps, data?.soc, data?.minBatTemp, evaluation, detail)
     }
 
     private companion object {

@@ -25,7 +25,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -365,31 +364,34 @@ class ChargesViewModel @Inject constructor(
 
     private fun loadHealthSeries() {
         viewModelScope.launch {
-            val snapshots = batterySnapshotDao.getAll().first().reversed()
-            val sohPoints = sohPoints(snapshots)
-            val soh = sohPoints.mapNotNull { it.sohPercent?.toFloat() }
-            val sohKm = sohPoints.mapNotNull { it.odometerKm }
-            val v12Days = snapshots
-                .filter { it.voltage12v != null }
-                .groupBy { dayKey(it.timestamp) }
-                .toSortedMap()
-                .values
-                .map { day -> day.minBy { it.voltage12v ?: Double.MAX_VALUE } }
-                .takeLast(V12_DAYS)
-            val cap = snapshots.mapNotNull { it.calculatedCapacityKwh?.toFloat() }
-            val cellDelta = snapshots.mapNotNull { it.cellDeltaV?.toFloat() }
-            val batTemp = snapshots.mapNotNull { it.batTempAvg?.toFloat() }
-            _uiState.update {
-                it.copy(
-                    sohSeries = soh,
-                    sohOdometerRange = if (sohKm.isNotEmpty()) sohKm.first() to sohKm.last() else null,
-                    v12DailySeries = v12Days.mapNotNull { it.voltage12v?.toFloat() },
-                    v12DateRange = if (v12Days.isNotEmpty()) v12Days.first().timestamp to v12Days.last().timestamp else null,
-                    capacitySeries = cap,
-                    cellDeltaSeries = cellDelta,
-                    batTempSeries = batTemp,
-                )
-            }
+            batterySnapshotDao.getAll().collect { raw -> publishHealthSeries(raw.reversed()) }
+        }
+    }
+
+    private fun publishHealthSeries(snapshots: List<BatterySnapshotEntity>) {
+        val sohPoints = sohPoints(snapshots)
+        val soh = sohPoints.mapNotNull { it.sohPercent?.toFloat() }
+        val sohKm = sohPoints.mapNotNull { it.odometerKm }
+        val v12Days = snapshots
+            .filter { it.voltage12v != null }
+            .groupBy { dayKey(it.timestamp) }
+            .toSortedMap()
+            .values
+            .map { day -> day.minBy { it.voltage12v ?: Double.MAX_VALUE } }
+            .takeLast(V12_DAYS)
+        val cap = snapshots.mapNotNull { it.calculatedCapacityKwh?.toFloat() }
+        val cellDelta = snapshots.mapNotNull { it.cellDeltaV?.toFloat() }
+        val batTemp = snapshots.mapNotNull { it.batTempAvg?.toFloat() }
+        _uiState.update {
+            it.copy(
+                sohSeries = soh,
+                sohOdometerRange = if (sohKm.isNotEmpty()) sohKm.first() to sohKm.last() else null,
+                v12DailySeries = v12Days.mapNotNull { it.voltage12v?.toFloat() },
+                v12DateRange = if (v12Days.isNotEmpty()) v12Days.first().timestamp to v12Days.last().timestamp else null,
+                capacitySeries = cap,
+                cellDeltaSeries = cellDelta,
+                batTempSeries = batTemp,
+            )
         }
     }
 

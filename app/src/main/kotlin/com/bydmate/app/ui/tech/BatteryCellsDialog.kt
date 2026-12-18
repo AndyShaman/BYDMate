@@ -62,6 +62,7 @@ import com.bydmate.app.domain.battery.CellAnalyzer
 import com.bydmate.app.domain.battery.CellTileLevel
 import com.bydmate.app.domain.battery.PackEvaluation
 import com.bydmate.app.domain.battery.PackVerdictKind
+import com.bydmate.app.helper.cells.CellStreamProtocol
 import com.bydmate.app.ui.components.BydModalHeader
 import com.bydmate.app.ui.theme.BydColors
 import com.bydmate.app.ui.theme.BydTheme
@@ -161,8 +162,8 @@ private fun Body(state: BatteryCellsUiState, onCell: (Int) -> Unit) {
     }
     Column(modifier = Modifier.padding(top = 4.dp)) {
         CellGrid(state, onCell, Modifier.weight(1f, fill = false))
-        state.detail?.let { CellDetailStrip(it, state.evaluation) }
-        if (state.tempsC.isNotEmpty()) TemperatureStrip(state.tempsC)
+        state.detail?.let { CellDetailStrip(it, state.evaluation, state.batTempMinC) }
+        if (state.tempsC.any { it != CellStreamProtocol.TEMP_MISSING }) TemperatureStrip(state.tempsC)
     }
 }
 
@@ -252,7 +253,7 @@ private fun RowScope.HeaderSummary(eval: PackEvaluation, tempsC: List<Int>) {
         SummaryItem("min", stringResource(R.string.battery_health_cell_voltage_value, eval.minMv / 1000.0), minColor, "#${eval.minCellIndex1Based}")
         SummaryItem("max", stringResource(R.string.battery_health_cell_voltage_value, eval.maxMv / 1000.0), colors.textPrimary, "#${eval.maxCellIndex1Based}")
         SummaryItem("Δ", stringResource(R.string.tech_value_mv, eval.deltaMv), deltaColor, null)
-        val sensors = tempsC.filter { it != 0 }.ifEmpty { tempsC }
+        val sensors = tempsC.filter { it != CellStreamProtocol.TEMP_MISSING }
         if (sensors.isNotEmpty()) {
             MonoText(stringResource(R.string.cells_temp_range, sensors.min(), sensors.max()), colors.textPrimary, 13.sp, bold = true)
         }
@@ -270,9 +271,9 @@ private fun SummaryItem(label: String, value: String, valueColor: Color, cell: S
 }
 
 @Composable
-private fun CellDetailStrip(detail: CellDetail, eval: PackEvaluation?) {
+private fun CellDetailStrip(detail: CellDetail, eval: PackEvaluation?, batTempMinC: Int?) {
     val colors = BydTheme.colors
-    val warnMv = CellAnalyzer.TILE_WARN_MV
+    val warnMv = CellAnalyzer.tileWarnMv(batTempMinC)
     val lineColor = when {
         eval?.honestConditions != true -> colors.accentBlue
         abs(detail.deviationMv) > CellAnalyzer.TILE_CRIT_MV -> colors.socRed
@@ -347,8 +348,9 @@ private const val SPARK_MIN_SPAN_MV = 10
 @Composable
 private fun TemperatureStrip(tempsC: List<Int>) {
     val colors = BydTheme.colors
-    val min = tempsC.min()
-    val max = tempsC.max()
+    val present = tempsC.filter { it != CellStreamProtocol.TEMP_MISSING }
+    val min = present.min()
+    val max = present.max()
     val tinted = max - min >= TEMP_TINT_MIN_SPREAD_C
     // A usual pack (12..16 sensors) spreads its pills over the width; a larger one scrolls.
     val fits = tempsC.size <= TEMP_PILLS_FIT
@@ -365,7 +367,9 @@ private fun TemperatureStrip(tempsC: List<Int>) {
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 tempsC.forEachIndexed { i, t ->
+                    val missing = t == CellStreamProtocol.TEMP_MISSING
                     val (bg, border, valueColor) = when {
+                        missing -> Triple(colors.navyMid, colors.cardBorder, colors.textMuted)
                         tinted && t == min -> Triple(colors.accentBlueBg, colors.accentBlue, colors.accentBlue)
                         tinted && t == max -> Triple(colors.socYellowBg, colors.socYellowBorder, colors.accentOrange)
                         else -> Triple(colors.navyMid, colors.cardBorder, colors.textPrimary)
@@ -380,7 +384,7 @@ private fun TemperatureStrip(tempsC: List<Int>) {
                         verticalAlignment = Alignment.Bottom,
                     ) {
                         MonoText("#${i + 1}", colors.textMuted, 9.sp)
-                        MonoText("$t°", valueColor, 12.sp, bold = true)
+                        MonoText(if (missing) DASH else "$t°", valueColor, 12.sp, bold = true)
                     }
                 }
             }

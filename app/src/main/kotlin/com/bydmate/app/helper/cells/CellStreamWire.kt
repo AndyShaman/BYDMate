@@ -31,14 +31,17 @@ object CellStreamProtocol {
     /** A one-byte count saturates here: the real pack size has to be inferred from the frames. */
     const val COUNT_SATURATED = 255
 
+    /** A sensor no frame has reported: kept apart from a real 0 °C. */
+    const val TEMP_MISSING = Int.MIN_VALUE
+
     internal const val OFFSET_TYPE = 3
     internal const val OFFSET_INDEX = 10
     internal const val OFFSET_PAYLOAD = 11
     internal const val CELLS_PER_FRAME = 3
     internal const val TEMPS_PER_FRAME = 6
-    internal const val TEMP_OFFSET_C = 40
+    const val TEMP_OFFSET_C = 40
     internal const val MV_SENTINEL = 0xFFFF
-    internal const val TEMP_SENTINEL = 0xFF
+    const val TEMP_SENTINEL = 0xFF
 
     /** Upper bound of one index byte times the values per frame; also caps the parcel arrays. */
     internal const val MAX_CELLS = 256 * CELLS_PER_FRAME
@@ -57,7 +60,8 @@ data class CellListenResult(val status: Int, val detail: String = "") {
 }
 
 /**
- * The cells as assembled so far. A cell or sensor no frame has reported yet is 0; the arrays are
+ * The cells as assembled so far. A cell no frame has reported yet is 0, such a sensor
+ * [CellStreamProtocol.TEMP_MISSING]; the arrays are
  * sized by the declared count, or by the highest position seen when the count is saturated or absent.
  */
 class CellStreamSnapshot(
@@ -92,8 +96,7 @@ class CellStreamSnapshot(
 class CellStreamAssembler(private val clock: () -> Long = { SystemClock.elapsedRealtime() }) {
 
     private val cells = IntArray(CellStreamProtocol.MAX_CELLS)
-    private val temps = IntArray(CellStreamProtocol.MAX_TEMPS)
-    private val tempSeen = BooleanArray(CellStreamProtocol.MAX_TEMPS)
+    private val temps = IntArray(CellStreamProtocol.MAX_TEMPS) { CellStreamProtocol.TEMP_MISSING }
     private var highestCell = -1
     private var highestTemp = -1
     private var frames = 0
@@ -121,14 +124,13 @@ class CellStreamAssembler(private val clock: () -> Long = { SystemClock.elapsedR
             framesReceived = frames,
             updatedAtElapsedMs = updatedAt,
             cellsMv = cells.copyOf(cellCount),
-            tempsC = IntArray(tempCount) { if (tempSeen[it]) temps[it] else 0 },
+            tempsC = temps.copyOf(tempCount),
         )
     }
 
     fun reset() {
         cells.fill(0)
-        temps.fill(0)
-        tempSeen.fill(false)
+        temps.fill(CellStreamProtocol.TEMP_MISSING)
         highestCell = -1
         highestTemp = -1
         frames = 0
@@ -152,7 +154,6 @@ class CellStreamAssembler(private val clock: () -> Long = { SystemClock.elapsedR
             if (raw == CellStreamProtocol.TEMP_SENTINEL) continue
             val position = index * CellStreamProtocol.TEMPS_PER_FRAME + k
             temps[position] = raw - CellStreamProtocol.TEMP_OFFSET_C
-            tempSeen[position] = true
             if (position > highestTemp) highestTemp = position
         }
     }

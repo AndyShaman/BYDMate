@@ -19,6 +19,7 @@ import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.ContinuationInterceptor
 
 /**
  * Keeps one battery_snapshots row per day without a charge behind it: the day's lowest confirmed
@@ -30,14 +31,24 @@ import javax.inject.Singleton
  * is one BMS read a day (retried every [SOH_RETRY_MS] while it has none), never derived.
  */
 @Singleton
-class DailyBatteryRecorder @Inject constructor(
+class DailyBatteryRecorder internal constructor(
     private val batterySnapshotDao: BatterySnapshotDao,
     private val dailyDao: DailyBatterySnapshotDao,
     private val vehicleApi: VehicleApi,
+    private val batteryHealthRepository: BatteryHealthRepository,
+    ioScope: CoroutineScope,
 ) {
+    @Inject constructor(
+        batterySnapshotDao: BatterySnapshotDao,
+        dailyDao: DailyBatterySnapshotDao,
+        vehicleApi: VehicleApi,
+        batteryHealthRepository: BatteryHealthRepository,
+    ) : this(batterySnapshotDao, dailyDao, vehicleApi, batteryHealthRepository, CoroutineScope(SupervisorJob() + Dispatchers.IO))
+
     private data class DayRow(val dayKey: String, val id: Long, val min12v: Double?, val soh: Double?, val odometerKm: Double?)
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // Only the dispatcher is taken: the recorder owns its jobs for the life of the process.
+    private val scope = CoroutineScope(SupervisorJob() + (ioScope.coroutineContext[ContinuationInterceptor] ?: Dispatchers.IO))
     private val filter = V12NoiseFilter()
     private val lock = Any()
 
@@ -87,20 +98,7 @@ class DailyBatteryRecorder @Inject constructor(
         val merged = DailyBatteryRules.mergeDailyMin12v(stored?.min12v, min)
         val odometer = stored?.odometerKm ?: data.mileage
         val next = if (stored == null) {
-            val id = batterySnapshotDao.insert(
-                BatterySnapshotEntity(
-                    timestamp = nowMs,
-                    odometerKm = odometer,
-                    socStart = data.soc ?: 0,
-                    socEnd = data.soc ?: 0,
-                    kwhCharged = 0.0,
-                    sohPercent = soh,
-                    voltage12v = merged,
-                    extTemp = data.exteriorTemp,
-                )
-            )
-            Log.i(TAG, "daily row $key created: 12v=$merged soh=$soh odo=$odometer")
-            DayRow(key, id, merged, soh, odometer)
+            insertRow(DayRow(key, 0L, merged, soh, odometer), data, nowMs)
         } else {
             val changed = merged != stored.min12v || soh != stored.soh || odometer != stored.odometerKm
             if (changed) {
@@ -109,7 +107,26 @@ class DailyBatteryRecorder @Inject constructor(
             }
             DayRow(key, stored.id, merged, soh, odometer)
         }
+        // A SoH just read from the BMS is the newest one: the range estimate reads it from the cache.
+        if (soh != null && soh != stored?.soh) batteryHealthRepository.updateCachedSoh(soh)
         synchronized(lock) { if (dayKey == key) written = next }
+    }
+
+    private suspend fun insertRow(row: DayRow, data: DiParsData, nowMs: Long): DayRow {
+        val id = batterySnapshotDao.insert(
+            BatterySnapshotEntity(
+                timestamp = nowMs,
+                odometerKm = row.odometerKm,
+                socStart = data.soc ?: 0,
+                socEnd = data.soc ?: 0,
+                kwhCharged = 0.0,
+                sohPercent = row.soh,
+                voltage12v = row.min12v,
+                extTemp = data.exteriorTemp,
+            )
+        )
+        Log.i(TAG, "daily row ${row.dayKey} created: 12v=${row.min12v} soh=${row.soh} odo=${row.odometerKm}")
+        return row.copy(id = id)
     }
 
     private suspend fun readBmsSoh(): Double? =

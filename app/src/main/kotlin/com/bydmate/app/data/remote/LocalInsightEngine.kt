@@ -241,10 +241,11 @@ object LocalInsightEngine {
 
         // Early 12V warning off the stored daily minimums: while the car is on the DC-DC holds
         // 13.9 V, so the live reading alone never shows a battery that sags every night.
+        // Above every other bullet: the top-5 cap must never drop it.
         val v12Trend = stats.v12LowDaysCount >= 3 && stats.v12LatestDailyMin != null
         if (v12Trend) {
             bullets += InsightBullet(
-                priority = 52,
+                priority = 95,
                 text = res.getString(
                     R.string.local_insight_12v_trend_warn,
                     stats.v12LowDaysCount,

@@ -48,14 +48,22 @@ class CellAutoSnapshotScheduler {
     private var lastManualElapsedMs: Long? = null
     private var honestSinceMs: Long? = null
 
+    /**
+     * Keeps the WARM rest hold continuous: any tick that is not an honest rest restarts it. Fed
+     * on every tick, also those that cannot start a capture (window open, capture running).
+     * True when the tick is an honest rest.
+     */
+    fun observeRestContinuity(sample: AutoSnapshotSample): Boolean {
+        val honest = isTriggerHonest(sample)
+        honestSinceMs = if (honest) honestSinceMs ?: sample.elapsedMs else null
+        return honest
+    }
+
     /** The slot to capture now, or null. */
     fun checkAutoTrigger(sample: AutoSnapshotSample): AutoSnapshotSlot? {
         rollDay(sample.dayKey)
-        if (!isTriggerHonest(sample)) {
-            honestSinceMs = null
-            return null
-        }
-        val since = honestSinceMs ?: sample.elapsedMs.also { honestSinceMs = it }
+        if (!observeRestContinuity(sample)) return null
+        val since = honestSinceMs ?: return null
         if (!hasRest) return AutoSnapshotSlot.REST
         if (hasWarm) return null
         val restTemp = restBatTempC ?: return null

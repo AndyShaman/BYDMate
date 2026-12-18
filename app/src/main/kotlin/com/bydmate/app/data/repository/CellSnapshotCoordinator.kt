@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.bydmate.app.data.local.dao.CellSnapshotDao
 import com.bydmate.app.data.local.entity.CellSnapshotEntity
+import com.bydmate.app.data.nativestack.ParsReader
 import com.bydmate.app.data.remote.DiParsData
 import com.bydmate.app.data.vehicle.HelperClient
 import com.bydmate.app.domain.battery.AutoSnapshotSample
@@ -36,6 +37,7 @@ import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.ContinuationInterceptor
 
 /** What the cells window shows: waiting for the first frames, live cells, or nothing to show. */
 sealed interface CellLiveState {
@@ -53,15 +55,41 @@ sealed interface CellLiveState {
  *
  * Automatic captures ([CellAutoSnapshotScheduler]): at most two a day, each one a bounded ~4 s
  * listen with three polls, aborted as soon as the car moves, plugs in or draws real current, and
- * the listener is always switched off again. A daemon that is down or a firmware without the
- * stream ends the attempts for the session.
+ * the listener is always switched off again. Before a capture is stored the conditions are read
+ * once more, fresh: the poll tick may be older than the capture. A daemon that is down or a
+ * firmware without the stream ends the attempts for the session.
  */
 @Singleton
-class CellSnapshotCoordinator @Inject constructor(
+@Suppress("TooManyFunctions") // the stream's one owner: the window, the captures and their shared listen
+class CellSnapshotCoordinator @Suppress("LongParameterList") internal constructor( // clocks and timings for tests
     private val helperClient: HelperClient,
     private val cellSnapshotDao: CellSnapshotDao,
+    private val freshConditionReader: suspend () -> DiParsData?,
+    private val clock: () -> Long,
+    private val wallClock: () -> Long,
+    ioScope: CoroutineScope,
+    private val roundDelayMs: Long,
+    private val livePollMs: Long,
+    private val noFramesGiveUpMs: Long,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Inject constructor(
+        helperClient: HelperClient,
+        cellSnapshotDao: CellSnapshotDao,
+        parsReader: ParsReader,
+    ) : this(
+        helperClient = helperClient,
+        cellSnapshotDao = cellSnapshotDao,
+        freshConditionReader = parsReader::fetch,
+        clock = SystemClock::elapsedRealtime,
+        wallClock = System::currentTimeMillis,
+        ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        roundDelayMs = CAPTURE_ROUND_MS,
+        livePollMs = LIVE_POLL_MS,
+        noFramesGiveUpMs = NO_FRAMES_GIVE_UP_MS,
+    )
+
+    // Only the dispatcher is taken: the coordinator owns its jobs for the life of the process.
+    private val scope = CoroutineScope(SupervisorJob() + (ioScope.coroutineContext[ContinuationInterceptor] ?: Dispatchers.IO))
     private val streamMutex = Mutex()
     private val scheduler = CellAutoSnapshotScheduler()
 
@@ -108,12 +136,16 @@ class CellSnapshotCoordinator @Inject constructor(
         }
     }
 
-    /** Poll tick while the window is closed: maybe start an automatic capture. */
+    /** Poll tick: keeps the rest timer honest, and with the window closed maybe starts a capture. */
     fun onLiveSample(data: DiParsData) {
         lastSample = data
+        val elapsed = clock()
+        val day = dayKeyOf(wallClock())
+        val sample = sampleOf(data, elapsed, day)
+        // Every tick, the window open or a capture running included: a drive in between must
+        // restart the WARM rest hold.
+        synchronized(scheduler) { scheduler.observeRestContinuity(sample) }
         if (unsupported || windowOpen) return
-        val elapsed = SystemClock.elapsedRealtime()
-        val day = dayKeyOf(System.currentTimeMillis())
         synchronized(scheduler) {
             if (captureJob?.isActive == true || seedJob?.isActive == true) return
             if (seededDay != day) {
@@ -121,7 +153,7 @@ class CellSnapshotCoordinator @Inject constructor(
                 return
             }
             if (elapsed < retryAfterElapsedMs) return
-            val slot = scheduler.checkAutoTrigger(sampleOf(data, elapsed, day)) ?: return
+            val slot = scheduler.checkAutoTrigger(sample) ?: return
             captureJob = scope.launch {
                 runCatching { capture(slot, day) }.onFailure { Log.w(TAG, "capture $slot failed: ${it.message}") }
             }
@@ -130,96 +162,148 @@ class CellSnapshotCoordinator @Inject constructor(
 
     private suspend fun runLive() {
         streamMutex.withLock {
+            if (!listening { pollLive() }) _live.value = CellLiveState.Unavailable
+        }
+    }
+
+    /**
+     * Switches the daemon's listener on, runs [block], and switches it off on every way out, a
+     * listen cancelled mid-call included; only a daemon that refused to register has nothing to
+     * switch off. False when the listener did not start.
+     */
+    private suspend fun listening(block: suspend () -> Unit): Boolean {
+        var needUnlisten = true
+        try {
             val started = helperClient.cellStreamListen(true)
             if (started?.status != CellListenResult.STATUS_OK) {
-                if (started?.status == CellListenResult.STATUS_UNSUPPORTED) unsupported = true
-                _live.value = CellLiveState.Unavailable
-                return
-            }
-            try {
-                val (cells, temps) = declared()
-                val startedAt = SystemClock.elapsedRealtime()
-                while (currentCoroutineContext().isActive && _live.value != CellLiveState.Unavailable) {
-                    val snap = helperClient.cellStreamSnapshot(cells, temps)
-                    val silent = snap?.framesReceived == 0 &&
-                        SystemClock.elapsedRealtime() - startedAt > NO_FRAMES_GIVE_UP_MS
-                    _live.value = when {
-                        snap == null || silent -> {
-                            Log.i(TAG, "window: stream gone or silent, frames=${snap?.framesReceived}")
-                            CellLiveState.Unavailable
-                        }
-                        isComplete(snap.cellsMv) -> CellLiveState.Live(snap)
-                        else -> CellLiveState.Collecting(snap)
-                    }
-                    delay(LIVE_POLL_MS)
+                // Unsupported is a verdict for the session; a daemon that is down may be back later.
+                if (started?.status == CellListenResult.STATUS_UNSUPPORTED) {
+                    unsupported = true
+                    needUnlisten = false
                 }
-            } finally {
-                withContext(NonCancellable) { helperClient.cellStreamListen(false) }
+                Log.i(TAG, "listen refused: ${started?.status}")
+                return false
             }
+            block()
+            return true
+        } finally {
+            if (needUnlisten) withContext(NonCancellable) { helperClient.cellStreamListen(false) }
+        }
+    }
+
+    /** Polls until cancelled or until the stream stops moving for [noFramesGiveUpMs]. */
+    private suspend fun pollLive() {
+        val (cells, temps) = declared()
+        var lastFrames = 0
+        var lastUpdatedAt = 0L
+        var lastProgressAt = clock()
+        var provenSize = -1
+        while (currentCoroutineContext().isActive && _live.value != CellLiveState.Unavailable) {
+            val snap = helperClient.cellStreamSnapshot(cells, temps)
+            if (snap != null && (snap.framesReceived > lastFrames || snap.updatedAtElapsedMs > lastUpdatedAt)) {
+                lastFrames = snap.framesReceived
+                lastUpdatedAt = snap.updatedAtElapsedMs
+                lastProgressAt = clock()
+            }
+            val stalled = clock() - lastProgressAt > noFramesGiveUpMs
+            _live.value = when {
+                snap == null || stalled -> {
+                    Log.i(TAG, "window: stream gone or stalled, frames=${snap?.framesReceived}")
+                    CellLiveState.Unavailable
+                }
+                // Once a pack size has proven itself, later polls of it stay live.
+                isComplete(snap.cellsMv) &&
+                    (snap.cellsMv.size == provenSize || isWholePack(snap.cellsMv, lastSample?.hvVoltage, cells)) -> {
+                    provenSize = snap.cellsMv.size
+                    CellLiveState.Live(snap)
+                }
+                else -> CellLiveState.Collecting(snap)
+            }
+            delay(livePollMs)
         }
     }
 
     private suspend fun capture(slot: AutoSnapshotSlot, day: String) {
         if (!streamMutex.tryLock()) return
         try {
-            val started = helperClient.cellStreamListen(true)
-            if (started?.status != CellListenResult.STATUS_OK) {
-                // Unsupported is a verdict for the session; a daemon that is down may be back later.
-                if (started?.status == CellListenResult.STATUS_UNSUPPORTED) unsupported = true
-                backOff("listen ${started?.status}")
+            var taken: Pair<List<IntArray>, IntArray>? = null
+            if (!listening { taken = collectRounds(slot, day) }) {
+                backOff("capture $slot: no stream")
                 return
             }
-            val rounds = mutableListOf<IntArray>()
-            var tempsC = IntArray(0)
-            try {
-                val (cells, temps) = declared()
-                repeat(CAPTURE_ROUNDS) {
-                    delay(CAPTURE_ROUND_MS)
-                    val data = lastSample
-                    val abort = windowOpen || data == null || synchronized(scheduler) {
-                        scheduler.shouldAbortCapture(sampleOf(data, SystemClock.elapsedRealtime(), day))
-                    }
-                    if (abort) {
-                        Log.i(TAG, "capture $slot aborted: conditions changed")
-                        return
-                    }
-                    val snap = helperClient.cellStreamSnapshot(cells, temps) ?: return@repeat
-                    if (isComplete(snap.cellsMv)) {
-                        rounds += snap.cellsMv
-                        tempsC = snap.tempsC
-                    }
-                }
-            } finally {
-                withContext(NonCancellable) { helperClient.cellStreamListen(false) }
-            }
-            store(slot, day, rounds, tempsC)
+            taken?.let { (rounds, tempsC) -> store(slot, day, rounds, tempsC) }
         } finally {
             streamMutex.unlock()
         }
     }
 
+    /** The capture's polls with their last temperatures; null when the conditions changed midway. */
+    private suspend fun collectRounds(slot: AutoSnapshotSlot, day: String): Pair<List<IntArray>, IntArray>? {
+        val (cells, temps) = declared()
+        val rounds = mutableListOf<IntArray>()
+        var tempsC = IntArray(0)
+        var prevFrames = 0
+        var prevUpdatedAt = 0L
+        repeat(CAPTURE_ROUNDS) {
+            delay(roundDelayMs)
+            if (conditionsChanged(lastSample, day)) {
+                Log.i(TAG, "capture $slot aborted: conditions changed")
+                return null
+            }
+            val snap = helperClient.cellStreamSnapshot(cells, temps) ?: return@repeat
+            // A round counts only when new frames came in: a frozen stream is one reading, not three.
+            val fresh = snap.framesReceived > prevFrames && snap.updatedAtElapsedMs > prevUpdatedAt
+            prevFrames = maxOf(prevFrames, snap.framesReceived)
+            prevUpdatedAt = maxOf(prevUpdatedAt, snap.updatedAtElapsedMs)
+            if (fresh && isComplete(snap.cellsMv)) {
+                rounds += snap.cellsMv
+                tempsC = snap.tempsC
+            }
+        }
+        return rounds to tempsC
+    }
+
+    private fun conditionsChanged(data: DiParsData?, day: String): Boolean =
+        windowOpen || data == null || synchronized(scheduler) {
+            scheduler.shouldAbortCapture(sampleOf(data, clock(), day))
+        }
+
     private suspend fun store(slot: AutoSnapshotSlot, day: String, rounds: List<IntArray>, tempsC: IntArray) {
-        val data = lastSample
-        val cells = CellAnalyzer.aggregateCellRounds(rounds)
-        val hv = data?.hvVoltage?.toDouble()
-        if (rounds.size < MIN_ROUNDS || !CellPackValidator.isPackSumValid(cells, hv, declaredCounts?.first ?: 0)) {
-            backOff("capture $slot invalid: rounds=${rounds.size} cells=${cells.size} hv=$hv")
+        if (rounds.size < MIN_ROUNDS) {
+            backOff("capture $slot invalid: rounds=${rounds.size}")
             return
         }
-        val entity = cellSnapshotEntity(slot, day, cells, tempsC, data) ?: return
+        // The poll tick can be seconds old: the stored conditions are read now.
+        val data = freshConditionReader()
+        if (data == null) {
+            backOff("capture $slot: no fresh conditions")
+            return
+        }
+        if (conditionsChanged(data, day)) {
+            Log.i(TAG, "capture $slot dropped: fresh conditions not parked")
+            return
+        }
+        val cells = CellAnalyzer.aggregateCellRounds(rounds)
+        val hv = data.hvVoltage?.toDouble()
+        if (!CellPackValidator.isPackSumValid(cells, hv, declaredCounts?.first ?: 0)) {
+            backOff("capture $slot invalid: cells=${cells.size} hv=$hv")
+            return
+        }
+        val entity = cellSnapshotEntity(slot, day, cells, tempsC, data, wallClock()) ?: return
         cellSnapshotDao.insert(entity)
         synchronized(scheduler) {
-            scheduler.markCaptured(slot, day, data?.avgBatTemp, SystemClock.elapsedRealtime())
+            scheduler.markCaptured(slot, day, data.avgBatTemp, clock())
         }
         Log.i(TAG, "capture $slot stored: cells=${cells.size} delta=${entity.deltaMv} mV honest=${entity.honest}")
     }
 
     private suspend fun saveManual(snap: CellStreamSnapshot) {
         val data = lastSample ?: return
-        val day = dayKeyOf(System.currentTimeMillis())
-        val elapsed = SystemClock.elapsedRealtime()
+        val now = wallClock()
+        val day = dayKeyOf(now)
+        val elapsed = clock()
         if (!CellPackValidator.isPackSumValid(snap.cellsMv, data.hvVoltage?.toDouble(), declaredCounts?.first ?: 0)) return
-        val entity = cellSnapshotEntity(AutoSnapshotSlot.MANUAL, day, snap.cellsMv, snap.tempsC, data) ?: return
+        val entity = cellSnapshotEntity(AutoSnapshotSlot.MANUAL, day, snap.cellsMv, snap.tempsC, data, now) ?: return
         if (!entity.honest) return
         val allowed = synchronized(scheduler) { scheduler.canSaveManualSnapshot(elapsed, day) }
         if (!allowed) return
@@ -241,7 +325,7 @@ class CellSnapshotCoordinator @Inject constructor(
         val manual = rows.lastOrNull { it.slot == AutoSnapshotSlot.MANUAL.name }
         // Stored times are wall clock; the scheduler counts in elapsed time.
         val manualElapsed = manual?.let {
-            SystemClock.elapsedRealtime() - (System.currentTimeMillis() - it.timestamp).coerceAtLeast(0L)
+            clock() - (wallClock() - it.timestamp).coerceAtLeast(0L)
         }
         synchronized(scheduler) {
             scheduler.seedDayState(
@@ -270,7 +354,7 @@ class CellSnapshotCoordinator @Inject constructor(
 
     private fun backOff(reason: String) {
         Log.i(TAG, "$reason; next try in ${RETRY_MS / 60_000} min")
-        synchronized(scheduler) { retryAfterElapsedMs = SystemClock.elapsedRealtime() + RETRY_MS }
+        synchronized(scheduler) { retryAfterElapsedMs = clock() + RETRY_MS }
     }
 
     companion object {
@@ -302,32 +386,46 @@ class CellSnapshotCoordinator @Inject constructor(
 
 private fun isComplete(cellsMv: IntArray): Boolean = cellsMv.isNotEmpty() && cellsMv.all { it > 0 }
 
+/**
+ * Whether complete cells are the whole pack. A declared count below 255 sized the array already.
+ * A saturated or absent count does not: the sum has to match the pack voltage, and with no pack
+ * voltage a saturated count needs at least 255 cells.
+ */
+private fun isWholePack(cellsMv: IntArray, hvVoltageV: Int?, declaredCells: Int): Boolean = when {
+    declaredCells in 1 until CellStreamProtocol.COUNT_SATURATED -> true
+    hvVoltageV != null && hvVoltageV > 0 -> CellPackValidator.isPackSumValid(cellsMv, hvVoltageV.toDouble(), declaredCells)
+    declaredCells >= CellStreamProtocol.COUNT_SATURATED -> cellsMv.size >= CellStreamProtocol.COUNT_SATURATED
+    else -> true
+}
+
+@Suppress("LongParameterList") // what one stored row is made of, each one written
 private fun cellSnapshotEntity(
     slot: AutoSnapshotSlot,
     day: String,
     cells: IntArray,
     tempsC: IntArray,
-    data: DiParsData?,
+    data: DiParsData,
+    timestamp: Long,
 ): CellSnapshotEntity? {
     if (cells.isEmpty()) return null
     val eval = CellAnalyzer.evaluate(
         cellsMv = cells,
-        soc = data?.soc,
-        speedKmh = data?.speed?.toDouble(),
-        currentA = data?.hvCurrent,
-        isCharging = data?.let { CellSnapshotCoordinator.isCharging(it) } ?: false,
-        batTempMinC = data?.minBatTemp,
+        soc = data.soc,
+        speedKmh = data.speed?.toDouble(),
+        currentA = data.hvCurrent,
+        isCharging = CellSnapshotCoordinator.isCharging(data),
+        batTempMinC = data.minBatTemp,
     )
     return CellSnapshotEntity(
-        timestamp = System.currentTimeMillis(),
+        timestamp = timestamp,
         dayKey = day,
         slot = slot.name,
-        soc = data?.soc,
-        batTempAvg = data?.avgBatTemp,
-        batTempMin = data?.minBatTemp,
-        batTempMax = data?.maxBatTemp,
-        currentA = data?.hvCurrent,
-        hvVoltageV = data?.hvVoltage?.toDouble(),
+        soc = data.soc,
+        batTempAvg = data.avgBatTemp,
+        batTempMin = data.minBatTemp,
+        batTempMax = data.maxBatTemp,
+        currentA = data.hvCurrent,
+        hvVoltageV = data.hvVoltage?.toDouble(),
         cellCount = cells.size,
         cellsMvBlob = CellBlobCodec.encodeCellsMv(cells),
         tempsCBlob = CellBlobCodec.encodeTempsC(tempsC),
@@ -337,6 +435,6 @@ private fun cellSnapshotEntity(
         deltaMv = eval.deltaMv,
         minCellIdx = eval.minCellIndex1Based,
         maxCellIdx = eval.maxCellIndex1Based,
-        honest = eval.honestConditions && data != null,
+        honest = eval.honestConditions,
     )
 }

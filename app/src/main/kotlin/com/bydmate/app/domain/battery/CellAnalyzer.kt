@@ -20,7 +20,7 @@ enum class PackVerdictKind {
     OUTSIDE_SOC_BAND,
 }
 
-/** A cell that sat below the pack in most of the recent honest snapshots. */
+/** A cell that sat below the pack in several of the newest honest snapshots. */
 data class PersistentLaggard(
     val cellIndex1Based: Int,
     val timesLow: Int,
@@ -67,8 +67,12 @@ object CellAnalyzer {
     const val SPREAD_WARN_MV = 50
     const val SPREAD_CRIT_MV = 90
 
-    /** Honest snapshots a cell has to trail in before it is called a laggard. */
+    /** Newest honest snapshots the laggard search looks at: an old, resolved dip drops out. */
+    const val LAGGARD_WINDOW = 6
+
+    /** Honest snapshots the window needs, and a cell has to trail in, before it is called a laggard. */
     const val LAGGARD_MIN_SNAPSHOTS = 3
+    const val LAGGARD_MIN_TIMES = 3
 
     /** One cell's state in one honest snapshot, as the history and the laggard search read it. */
     class HonestCellRecord(val timestamp: Long, val cellsMv: IntArray, val batTempMinC: Int?)
@@ -136,16 +140,18 @@ object CellAnalyzer {
     }
 
     /**
-     * Cells that trailed the median by the watch threshold in at least [minSnapshots] and in most
-     * of the given honest snapshots. Only snapshots of the newest one's pack size are compared.
-     * Worst first.
+     * Cells that trailed the median by the watch threshold in at least [minTimes] of the newest
+     * [windowSize] honest snapshots, once the window holds [minSnapshots]. Only snapshots of the
+     * newest one's pack size are compared. Worst first.
      */
     fun findPersistentLaggards(
-        historyNewestFirst: List<HonestCellRecord>,
+        recentHonestNewestFirst: List<HonestCellRecord>,
+        windowSize: Int = LAGGARD_WINDOW,
         minSnapshots: Int = LAGGARD_MIN_SNAPSHOTS,
+        minTimes: Int = LAGGARD_MIN_TIMES,
     ): List<PersistentLaggard> {
-        val size = historyNewestFirst.firstOrNull()?.cellsMv?.size ?: return emptyList()
-        val records = historyNewestFirst.filter { it.cellsMv.size == size }
+        val size = recentHonestNewestFirst.firstOrNull()?.cellsMv?.size ?: return emptyList()
+        val records = recentHonestNewestFirst.filter { it.cellsMv.size == size }.take(windowSize)
         if (records.size < minSnapshots) return emptyList()
         val lowCounts = IntArray(size)
         val deviationSums = LongArray(size)
@@ -160,7 +166,7 @@ object CellAnalyzer {
             }
         }
         return (0 until size)
-            .filter { lowCounts[it] >= minSnapshots && lowCounts[it] * 2 > records.size }
+            .filter { lowCounts[it] >= minTimes }
             .map {
                 PersistentLaggard(
                     cellIndex1Based = it + 1,
