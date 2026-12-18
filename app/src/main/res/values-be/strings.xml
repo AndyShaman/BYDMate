@@ -131,7 +131,7 @@
     <string name="adb_dialog_no_access_title">Няма доступу да ADB</string>
     <string name="adb_dialog_no_access_body">Пацвердзіце запыт на экране або падключыце ADB нанава, потым націсніце «Праверыць».</string>
     <string name="adb_dialog_helper_down_title">Памочнік BYDMate не запусціўся</string>
-    <string name="adb_dialog_helper_down_body">ADB працуе, але памочнік не адказвае. Уключыце запіс логаў (Налады, «Сэрвіс і даныя», «Запіс логаў»), пачакайце хвіліну, спыніце і адпраўце файл распрацоўшчыку.</string>
+    <string name="adb_dialog_helper_down_body">ADB працуе, але памочнік не адказвае. Уключыце запіс логаў (Налады, «Даныя і сэрвісы», «Запіс логаў»), пачакайце хвіліну, спыніце і адпраўце файл распрацоўшчыку.</string>
     <string name="adb_dialog_close">Закрыць</string>
     <string name="adb_dialog_check">Праверыць</string>
     <string name="adb_dialog_enable_restore">Уключыць аднаўленне</string>
@@ -1538,7 +1538,6 @@
     <string name="settings_search_source_native">убудаваны пошук падключэння</string>
     <string name="settings_search_source_none">недаступны</string>
     <string name="settings_search_status_hint">Без ключа Exa агент выкарыстоўвае ўбудаваны пошук бягучага падключэння. Калі і ён недаступны, агент сумленна скажа, што пошук не працуе.</string>
-    <string name="settings_section_service_title">Сэрвіс і даныя</string>
     <string name="settings_battery_capacity_desc">Выкарыстоўваецца для ацэнкі запасу ходу і кошту</string>
     <string name="settings_tariff_trip_desc">Якім тарыфам лічыць кошт паездак</string>
     <string name="settings_consumption_good_desc">Паездкі з меншым расходам падсвечваюцца зялёным</string>
@@ -2058,7 +2057,7 @@
     <string name="automation_tg_report_text_label">Свой тэкст (неабавязкова)</string>
     <string name="automation_tg_report_text_hint">З\'явіцца пад загалоўкам паведамлення.</string>
     <string name="automation_tg_report_own_text">свой тэкст</string>
-    <string name="automation_tg_report_no_bot">Telegram-бот не падключаны. Падключыце яго ў Наладах, раздзел «Сэрвіс і даныя».</string>
+    <string name="automation_tg_report_no_bot">Telegram-бот не падключаны. Падключыце яго ў Наладах, раздзел «Даныя і сэрвісы».</string>
     <!-- Automation audit 3.19: journal reasons, write errors, new conditions -->
     <string name="auto_log_confirm_cancelled">Скасавана ў акне пацвярджэння</string>
     <string name="auto_log_confirm_timeout">Няма адказу ў акне пацвярджэння, не выканана</string>
