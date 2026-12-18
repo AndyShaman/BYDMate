@@ -27,7 +27,7 @@ fun pickClusterFromDaemon(devices: List<DisplayDevice>, preferFull: Boolean = fa
         d.id != 0 && !(d.flags.contains("FLAG_PRIVATE") && d.ownerUid >= FIRST_APP_UID)
     }
     val candidates = eligible
-        .filter { it.name.contains("xdja", ignoreCase = true) || it.name.contains("fission", ignoreCase = true) }
+        .filter { isFissionSurfaceName(it.name) }
         .ifEmpty { eligible.filter { it.name.contains("cluster", ignoreCase = true) } }
     if (candidates.isEmpty()) return null
     val projection = candidates.filter { it.name.contains("XDJAScreenProjection", ignoreCase = true) }
@@ -37,6 +37,14 @@ fun pickClusterFromDaemon(devices: List<DisplayDevice>, preferFull: Boolean = fa
     }
     return candidates.minByOrNull { it.id }
 }
+
+/**
+ * The name family every BYD cluster projection surface seen so far belongs to (see
+ * [pickClusterFromDaemon]): `fission_bg_XDJAScreenProjection*` (Leopard 3 / DiLink 5) and
+ * `fission_bg_xdjaVirtualSurface` (DiLink 3.0 after activation, DiLink 4.0).
+ */
+fun isFissionSurfaceName(name: String): Boolean =
+    name.contains("xdja", ignoreCase = true) || name.contains("fission", ignoreCase = true)
 
 /** android.os.Process.FIRST_APPLICATION_UID — the boundary between system and ordinary apps. */
 private const val FIRST_APP_UID = 10000

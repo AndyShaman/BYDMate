@@ -430,6 +430,15 @@ interface HelperClient {
      */
     suspend fun listDisplays(): List<DisplayDevice>?
 
+    /**
+     * DiLink 3.0: asks the daemon to create the cluster projection display (auto_container
+     * sendInfo 16 -> pause -> 35, see [com.bydmate.app.helper.ClusterActivation]). Returns a
+     * HelperBinderProtocol.CLUSTER_ACTIVATION_* outcome; UNSUPPORTED also for a daemon too old to
+     * know the TX; null when the daemon did not answer in time (commands may have gone out).
+     * The default keeps test doubles and foreign implementations on the "unsupported" side.
+     */
+    suspend fun activateClusterDisplay(): Int? = HelperBinderProtocol.CLUSTER_ACTIVATION_UNSUPPORTED
+
     /** Write [value] to Settings.Global [key] via `settings put global` under shell uid.
      *  Daemon-whitelisted to sentrymode_enabled_switch and enable_freeform_support. */
     suspend fun putGlobalSetting(key: String, value: Int): Boolean
@@ -1024,6 +1033,26 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
     override suspend fun getGlobalSetting(key: String): Int? =
         transact(HelperBinderProtocol.TX_GET_GLOBAL_SETTING) { it.writeString(key) }
             ?.let { (status, value) -> if (readAccepted(status)) value else null }
+
+    override suspend fun activateClusterDisplay(): Int? =
+        withContext(Dispatchers.IO) {
+            withTimeoutOrNull(CLUSTER_ACTIVATION_TIMEOUT_MS) {
+                onBeforeLock?.invoke()
+                mutex.withLock {
+                    transactBodyUnlocked(
+                        HelperBinderProtocol.TX_ACTIVATE_CLUSTER_DISPLAY, { },
+                        notHandled = HelperBinderProtocol.CLUSTER_ACTIVATION_UNSUPPORTED,
+                        // A retry on a dead binder would send the sequence twice.
+                        attempts = 1,
+                    ) { reply ->
+                        if (reply.dataAvail() < 8) return@transactBodyUnlocked null
+                        val status = reply.readInt()
+                        val outcome = reply.readInt()
+                        if (readAccepted(status)) outcome else null
+                    }
+                }
+            }
+        }
 
     override suspend fun setClusterContainerMode(on: Boolean): Boolean =
         statusOk(HelperBinderProtocol.TX_SET_CLUSTER_MODE) { it.writeInt(if (on) 1 else 0) }
@@ -1907,6 +1936,10 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
          *  plus marshalling. Runs inside a projection attempt, so it must not sit on the
          *  default 2 s and report "no cluster display" on a merely slow head unit. */
         private const val LIST_DISPLAYS_TIMEOUT_MS = 5_000L
+        /** TX_ACTIVATE_CLUSTER_DISPLAY worst case under the daemon's own bounds: `service check`
+         *  2 s + sendInfo(16) on both service names 2 x 2 s + the 3 s gap + sendInfo(35) on both
+         *  names 2 x 2 s = 13 s, plus up to 0.5 s reader join per timed-out spawn (5 x 0.5 s). */
+        private const val CLUSTER_ACTIVATION_TIMEOUT_MS = 16_000L
 
         /** TX_CLUSTER_WM_DIAG budget: two `dumpsys` calls under the daemon's own 4 s bound each,
          *  plus marshalling. Dump-only, so a generous budget costs nothing at runtime. */

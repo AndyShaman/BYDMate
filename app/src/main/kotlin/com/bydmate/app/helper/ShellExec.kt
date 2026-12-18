@@ -58,6 +58,28 @@ internal fun shExecBounded(
     maxBytes: Int = 64 * 1024,
     vararg args: String,
 ): String {
+    val result = shExecBoundedResult(script, timeoutMs, maxBytes, *args)
+    return if (result.code == BOUNDED_TIMEOUT_CODE) {
+        result.stdout + "\n[timeout ${timeoutMs}ms]"
+    } else {
+        result.stdout
+    }
+}
+
+/** Exit code [shExecBoundedResult] reports for a killed process; a real exit value is never negative. */
+private const val BOUNDED_TIMEOUT_CODE = -1
+
+/**
+ * [shExecBounded] with the exit code kept, for callers whose verdict is the exit code (the
+ * auto_container `service call`s on the binder thread): a process that outlives [timeoutMs] is
+ * killed and reported as code -1, never as success.
+ */
+internal fun shExecBoundedResult(
+    script: String,
+    timeoutMs: Long = 4000L,
+    maxBytes: Int = 64 * 1024,
+    vararg args: String,
+): CmdResult {
     val cmd = arrayListOf("sh", "-c", script, "sh")
     cmd.addAll(args)
     val process = ProcessBuilder(cmd).redirectErrorStream(true).start()
@@ -83,5 +105,5 @@ internal fun shExecBounded(
     if (!finished) process.destroyForcibly()
     reader.join(500L)
     val out = synchronized(buffer) { buffer.toString() }.trim()
-    return if (finished) out else (out + "\n[timeout ${timeoutMs}ms]")
+    return CmdResult(if (finished) process.exitValue() else BOUNDED_TIMEOUT_CODE, out)
 }

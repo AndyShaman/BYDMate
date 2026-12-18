@@ -78,5 +78,6 @@ private val WIRE_NUMBERS: Map<String, Int> by lazy {
         "TX_READ_TOP_PROCS" to 78,
         "TX_CELL_STREAM_LISTEN" to 79,
         "TX_CELL_STREAM_SNAPSHOT" to 80,
+        "TX_ACTIVATE_CLUSTER_DISPLAY" to 81,
     )
 }
