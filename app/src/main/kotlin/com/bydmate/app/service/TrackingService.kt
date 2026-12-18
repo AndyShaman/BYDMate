@@ -141,6 +141,8 @@ class TrackingService : Service(), LocationListener {
     @Inject lateinit var vehicleKindMonitor: com.bydmate.app.data.nativestack.VehicleKindMonitor
     @Inject lateinit var counterSnapshotWriter: com.bydmate.app.data.trips.CounterSnapshotWriter
     @Inject lateinit var lastStateDao: com.bydmate.app.data.local.dao.LastStateDao
+    @Inject lateinit var dailyBatteryRecorder: com.bydmate.app.data.repository.DailyBatteryRecorder
+    @Inject lateinit var cellSnapshotCoordinator: com.bydmate.app.data.repository.CellSnapshotCoordinator
     @Inject lateinit var dashboardBackgroundStore: com.bydmate.app.data.car.DashboardBackgroundStore
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -1546,6 +1548,12 @@ class TrackingService : Service(), LocationListener {
                     blindSpotController.onPollSnapshot(data)
                     beltProbeLog.onSnapshot(data)
                     probeBatteryCurrent(data)
+                    // Daily 12 V / SoH row and the automatic cell snapshots: both decide cheaply on
+                    // the tick and do their Room and daemon work off it.
+                    runCatching { dailyBatteryRecorder.onSample(data) }
+                        .onFailure { Log.w(TAG, "daily battery row failed", it) }
+                    runCatching { cellSnapshotCoordinator.onLiveSample(data) }
+                        .onFailure { Log.w(TAG, "cell snapshot tick failed", it) }
                     alicePollingManager.latestData = data
                     // Cache for AutoserviceChargingDetector — avoids extra parsReader.fetch() inside runCatchUp.
                     autoserviceDetector.onSample(data)

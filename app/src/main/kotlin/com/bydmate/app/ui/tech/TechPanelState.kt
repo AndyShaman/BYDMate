@@ -255,11 +255,27 @@ data class TechPanelUiState(
         get() = isHybrid && anyOf(
             fuelPercent, fuelRangeKm, evRangeKm, engineRpm, mileageHevKm, mileageEvKm, fuelTotalL,
         )
-    val showTyres: Boolean
+    val hasLiveTyreReading: Boolean
         get() = anyOf(
             tirePressFL, tirePressFR, tirePressRL, tirePressRR,
             tyreTempFL, tyreTempFR, tyreTempRL, tyreTempRR,
         )
+
+    /**
+     * Saved TPMS-related faults: dedicated TPMS ECU 0x754, or exact wheel-sensor codes
+     * C1000-03..C1003-03 on other ECUs (never matching unrelated codes like BRAKES C1000-FC).
+     */
+    val tpmsDtcFaults: List<DtcFound>
+        get() = if (dtcErasedSinceScan) {
+            emptyList()
+        } else {
+            dtcSummary?.found.orEmpty().filter { f ->
+                f.addr == TPMS_ECU_ADDR || f.row.code in TPMS_SENSOR_DTC_CODES
+            }
+        }
+
+    val showTyres: Boolean
+        get() = hasLiveTyreReading || tpmsDtcFaults.isNotEmpty() || tpms.lastRead != null
     /** Provider rows, or a car that reports its gear (the scan needs it), or a saved scan. */
     val showDiagnostics: Boolean
         get() = faultCount != null || hasServiceRow || gear != null || dtcSummary != null
@@ -296,15 +312,17 @@ data class TechPanelUiState(
         /** The sensor's own grades; 0 is its "invalid", so a car without the sensor shows nothing. */
         val PM25_LEVELS = 1..6
         const val GEAR_PARK = 1
+        const val TPMS_ECU_ADDR = 0x754
+        val TPMS_SENSOR_DTC_CODES = setOf("C1000-03", "C1001-03", "C1002-03", "C1003-03")
     }
 }
 
 /**
- * Standing still, the front motor's fid answers -1 rather than 0 (seen on two consecutive
- * frames on the car). That is idle, not motion, so anything in -1..0 reads as a plain 0.
+ * Standing still (or with the rear axle decoupled on AWD hybrids), the motor speed fids answer
+ * -1 or 1 rather than 0 (#536). That is idle, not motion, so anything in -1..1 reads as a plain 0.
  * Reverse spins the motors properly negative (hundreds of rpm), which passes through.
  */
-internal fun rpmForDisplay(raw: Int?): Int? = raw?.let { if (it in -1..0) 0 else it }
+internal fun rpmForDisplay(raw: Int?): Int? = raw?.let { if (it in -1..1) 0 else it }
 
 /**
  * The car never reports the inverter below 30° (#403): on a cold start at 4° outside with the

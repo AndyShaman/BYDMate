@@ -95,6 +95,7 @@
     <string name="settings_adb_restore_status_needs_activation">Potrzebna aktywacja: podłącz ADB raz i uruchom aplikację ponownie</string>
     <string name="settings_adb_restore_status_waiting_wifi">Oczekiwanie na Wi-Fi</string>
     <string name="settings_adb_restore_status_needs_dialog">Potwierdź okno na ekranie: „Always allow on this network” i ALLOW</string>
+    <string name="settings_adb_restore_status_auth_rejected">Klucz debugowania został zresetowany przez system: włącz ADB raz ponownie</string>
     <string name="settings_adb_restore_status_connecting">Przywracanie…</string>
     <string name="settings_adb_restore_status_restored">Przywrócono o %1$s</string>
     <string name="settings_adb_restore_status_failed">Błąd: %1$s</string>
@@ -1745,6 +1746,7 @@
     <string name="tech_card_cells">Ogniwa</string>
     <string name="tech_card_motors">Silniki i falowniki</string>
     <string name="tech_card_tyres">Opony · ciśnienie / temperatura</string>
+    <string name="tech_tyres_no_signal">Brak sygnału z czujników</string>
     <string name="tech_card_history">Akumulator · historia</string>
     <string name="tech_label_remain_kwh">Pozostało</string>
     <string name="tech_label_hv_voltage">napięcie HV</string>
@@ -3012,4 +3014,24 @@
     <string name="settings_emulator_panel_desc">Pilot samochodu w przeglądarce: otwórz ten adres na dowolnym urządzeniu w tej samej sieci Wi-Fi</string>
     <string name="settings_emulator_panel_button">Pokaż adres</string>
     <string name="settings_emulator_panel_no_wifi">Urządzenie nie jest połączone z Wi-Fi: adres panelu jest niedostępny</string>
+    <string name="local_insight_12v_trend_warn">12V słabnie: poniżej 12,5 V w %1$d z ostatnich %2$d dni, ostatnie minimum %3$.1f V</string>
+    <string name="charges_chart_12v_title">12 V · min. dzienne (V)</string>
+    <string name="charges_chart_axis_km">%1$,d km</string>
+    <string name="cells_title">Ogniwa baterii</string>
+    <string name="cells_verdict_ok">Ogniwa są równe</string>
+    <string name="cells_verdict_warn_spread">Rozrzut większy niż zwykle: %1$d mV</string>
+    <string name="cells_verdict_crit_spread">Duży rozrzut: %1$d mV</string>
+    <string name="cells_verdict_laggard">Ogniwo #%1$d stale niższe od innych · %2$d z %3$d pomiarów</string>
+    <string name="cells_verdict_charging">Ładowanie · dokładna ocena na postoju</string>
+    <string name="cells_verdict_driving">W ruchu · dokładna ocena na postoju</string>
+    <string name="cells_verdict_high_current">Duży prąd baterii · dokładna ocena w spoczynku</string>
+    <string name="cells_verdict_soc_band">SOC %1$d%% · dokładna ocena przy 20..80%%</string>
+    <string name="cells_verdict_collecting">Zbieram dane ogniw…</string>
+    <string name="cells_unavailable">Napięcie każdego ogniwa jest teraz niedostępne: auto go nie podaje albo usługa BYDMate nie działa. Ogólne min, max i rozrzut zostają na ekranie Auto.</string>
+    <string name="cells_temp_range">%1$d..%2$d °C</string>
+    <string name="cells_cell_detail">#%1$d · %2$.3f V (%3$+d mV)</string>
+    <string name="cells_trend_none">Historia pojawi się po pomiarach na postoju</string>
+    <string name="cells_trend_steady">Równe we wszystkich %1$d pomiarach</string>
+    <string name="cells_trend_low">Niższe od innych w %1$d z %2$d pomiarów</string>
+    <string name="cells_trend_varied">Odchylone w %1$d z %2$d pomiarów</string>
 </resources>

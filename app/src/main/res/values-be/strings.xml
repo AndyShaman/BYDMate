@@ -95,6 +95,7 @@
     <string name="settings_adb_restore_status_needs_activation">Патрэбна актывацыя: падключыце ADB адзін раз і перазапусціце праграму</string>
     <string name="settings_adb_restore_status_waiting_wifi">Чаканне Wi-Fi</string>
     <string name="settings_adb_restore_status_needs_dialog">Пацвердзіце дыялог на экране: «Always allow on this network» і ALLOW</string>
+    <string name="settings_adb_restore_status_auth_rejected">Ключ адладкі скінуты сістэмай: адкрыйце ADB адзін раз зноў</string>
     <string name="settings_adb_restore_status_connecting">Аднаўляем…</string>
     <string name="settings_adb_restore_status_restored">Адноўлена ў %1$s</string>
     <string name="settings_adb_restore_status_failed">Памылка: %1$s</string>
@@ -1755,6 +1756,7 @@
     <string name="tech_card_cells">Ячэйкі</string>
     <string name="tech_card_motors">Маторы і інвертары</string>
     <string name="tech_card_tyres">Шыны · ціск / тэмпература</string>
+    <string name="tech_tyres_no_signal">Няма сігналу ад датчыкаў</string>
     <string name="tech_card_history">Батарэя · гісторыя</string>
     <string name="tech_label_remain_kwh">Астатак</string>
     <string name="tech_label_hv_voltage">напруга HV</string>
@@ -3010,4 +3012,24 @@
     <string name="yir_unlock_footer_picked">✓ Роля «%1$s» уключана! Можна змяніць у Наладах → Памочнік</string>
     <string name="yir_unlock_later">Пазней</string>
     <string name="yir_unlock_done">Гатова</string>
+    <string name="local_insight_12v_trend_warn">12V слабее: ніжэй за 12,5 В у %1$d з %2$d апошніх дзён, апошні мінімум %3$.1f В</string>
+    <string name="charges_chart_12v_title">12 В · мін. за дзень (В)</string>
+    <string name="charges_chart_axis_km">%1$,d км</string>
+    <string name="cells_title">Ячэйкі батарэі</string>
+    <string name="cells_verdict_ok">Ячэйкі роўныя</string>
+    <string name="cells_verdict_warn_spread">Разкід вышэй за звычайны: %1$d мВ</string>
+    <string name="cells_verdict_crit_spread">Вялікі разкід: %1$d мВ</string>
+    <string name="cells_verdict_laggard">Ячэйка #%1$d стабільна ніжэй за іншыя · %2$d з %3$d замераў</string>
+    <string name="cells_verdict_charging">Ідзе зарадка · дакладная ацэнка на стаянцы</string>
+    <string name="cells_verdict_driving">У руху · дакладная ацэнка на стаянцы</string>
+    <string name="cells_verdict_high_current">Вялікі ток батарэі · дакладная ацэнка ў спакоі</string>
+    <string name="cells_verdict_soc_band">SOC %1$d%% · дакладная ацэнка пры 20..80%%</string>
+    <string name="cells_verdict_collecting">Збіраю даныя ячэек…</string>
+    <string name="cells_unavailable">Напружанне кожнай ячэйкі зараз недаступнае: машына яго не аддае або служба BYDMate не запушчана. Агульныя min, max і разкід застаюцца на экране «Машына».</string>
+    <string name="cells_temp_range">%1$d..%2$d °C</string>
+    <string name="cells_cell_detail">#%1$d · %2$.3f В (%3$+d мВ)</string>
+    <string name="cells_trend_none">Гісторыя з\'явіцца пасля замераў на стаянцы</string>
+    <string name="cells_trend_steady">Роўная ва ўсіх %1$d замерах</string>
+    <string name="cells_trend_low">Ніжэй за іншыя ў %1$d з %2$d замераў</string>
+    <string name="cells_trend_varied">Адхілялася ў %1$d з %2$d замераў</string>
 </resources>

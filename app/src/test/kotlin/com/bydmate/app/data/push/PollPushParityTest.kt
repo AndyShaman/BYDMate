@@ -31,7 +31,7 @@ import org.junit.Test
 class PollPushParityTest {
 
     private val tx5Samples = listOf(0, 1, 2, 7, 37, 50, 100, 120, 255, 400, 3700, 12345, 65535, -1, -40)
-    private val tx7Samples = listOf(0.0f, 1.0f, 3.7f, 12.5f, 43.0f, 400.0f, -1.0f, -12.5f)
+    private val tx7Samples = listOf(0.0f, 1.0f, 3.7f, 12.5f, 43.0f, 128.0f, 400.0f, -1.0f, -12.5f)
 
     /** Anchor answers: the liveness fid that keeps fetch() from returning null. */
     private fun anchorFor(field: String): Map<String, Number> =

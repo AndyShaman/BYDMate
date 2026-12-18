@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -37,6 +39,8 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,6 +88,7 @@ fun TechPanelScreen(
     val firmwareWindow by firmwareViewModel.window.collectAsStateWithLifecycle()
     // One state for all: the scan button, the tyre window and the firmware check wait for each other.
     val state = panel.copy(tpms = tpms, tyreDialogOpen = tyreDialogOpen, firmware = firmware)
+    var cellsOpen by rememberSaveable { mutableStateOf(false) }
     // PM2.5 is read only while this screen is on display: leaving the tab or the app stops it.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) {
@@ -123,7 +128,12 @@ fun TechPanelScreen(
             onOpenDtc = viewModel::openDtcDialog,
             onOpenTyres = { tyreViewModel.openDialog(state.gear, state.serviceRunning, state.diagBusy) },
             onOpenFirmware = firmwareViewModel::openDialog,
+            onOpenCells = { cellsOpen = true },
         )
+    }
+
+    if (cellsOpen) {
+        BatteryCellsDialog(onDismiss = { cellsOpen = false })
     }
 
     if (state.dtcDialogOpen) {
@@ -190,6 +200,7 @@ private fun TechCardGrid(
     onOpenDtc: () -> Unit,
     onOpenTyres: () -> Unit,
     onOpenFirmware: () -> Unit,
+    onOpenCells: () -> Unit,
 ) {
     val cards = state.visibleCards
     val slots = remember { mutableStateMapOf<Int, Rect>() }
@@ -247,7 +258,7 @@ private fun TechCardGrid(
                             offset.value = Offset.Zero
                         },
                     ) { cardModifier ->
-                        TechCardContent(card, state, onHint, onScan, onOpenDtc, onOpenTyres, onOpenFirmware, cardModifier)
+                        TechCardContent(card, state, onHint, onScan, onOpenDtc, onOpenTyres, onOpenFirmware, onOpenCells, cardModifier)
                     }
                 }
             }
@@ -304,14 +315,15 @@ private fun TechCardContent(
     onOpenDtc: () -> Unit,
     onOpenTyres: () -> Unit,
     onOpenFirmware: () -> Unit,
+    onOpenCells: () -> Unit,
     modifier: Modifier,
 ) {
     when (card) {
-        TechCard.BATTERY_NOW -> BatteryNowCard(state, onHint, modifier)
-        TechCard.LIMITS -> LimitsAndCellsCard(state, onHint, modifier)
+        TechCard.BATTERY_NOW -> BatteryNowCard(state, onHint, onOpenCells, modifier)
+        TechCard.LIMITS -> LimitsAndCellsCard(state, onHint, onOpenCells, modifier)
         TechCard.HISTORY -> HistoryCard(state, onHint, modifier)
         TechCard.MOTORS -> MotorsCard(state, onHint, modifier)
-        TechCard.CAR_STATE -> CarStateCard(state, onHint, onOpenTyres, modifier)
+        TechCard.CAR_STATE -> CarStateCard(state, onHint, onOpenTyres, onOpenDtc, modifier)
         TechCard.FUEL -> FuelCard(state, modifier)
         TechCard.DIAGNOSTICS -> DiagnosticsCard(state, onHint, onScan, onOpenDtc, onOpenFirmware, modifier)
     }
@@ -349,20 +361,25 @@ internal fun TechCard(
     hintKey: String? = null,
     onHint: (String) -> Unit = {},
     modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val colors = BydTheme.colors
+    val shape = RoundedCornerShape(14.dp)
     Card(
-        shape = RoundedCornerShape(14.dp),
+        shape = shape,
         colors = CardDefaults.cardColors(containerColor = colors.cardSurface),
         border = androidx.compose.foundation.BorderStroke(1.dp, colors.cardBorder),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clip(shape).clickable(role = Role.Button, onClick = onClick) else Modifier)
     ) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             TechSectionHeaderRow(
                 text = header,
                 hintKey = hintKey,
                 onHint = onHint,
+                showChevron = onClick != null,
                 modifier = Modifier.padding(bottom = 2.dp),
             )
             content()
@@ -376,8 +393,35 @@ internal fun TechSectionHeaderRow(
     hintKey: String? = null,
     onHint: (String) -> Unit = {},
     modifier: Modifier = Modifier,
+    showChevron: Boolean = false,
 ) {
     val hintActionLabel = stringResource(R.string.help_badge_content_description)
+    if (showChevron) {
+        // The section opens a window: the trailing chevron belongs to the parent's click, so only
+        // the title and its «?» toggle the hint.
+        Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            val titleModifier = if (hintKey != null) {
+                Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(role = Role.Button, onClickLabel = hintActionLabel) { onHint(hintKey) }
+                    .padding(vertical = 3.dp)
+            } else {
+                Modifier.padding(vertical = 3.dp)
+            }
+            Row(modifier = titleModifier, verticalAlignment = Alignment.CenterVertically) {
+                SectionHeader(text)
+                if (hintKey != null) InlineHintIcon()
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = null,
+                tint = BydTheme.colors.textMuted,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        return
+    }
     val rowModifier = if (hintKey != null) {
         modifier
             .fillMaxWidth()

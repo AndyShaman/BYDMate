@@ -827,6 +827,7 @@
     <string name="settings_adb_restore_status_needs_activation">需要激活：请先正常连接一次 ADB，然后重启应用</string>
     <string name="settings_adb_restore_status_waiting_wifi">等待 Wi-Fi</string>
     <string name="settings_adb_restore_status_needs_dialog">请在屏幕上确认对话框：勾选“Always allow on this network”并点击 ALLOW</string>
+    <string name="settings_adb_restore_status_auth_rejected">系统已重置调试密钥：请重新开启一次 ADB</string>
     <string name="settings_adb_restore_status_connecting">正在恢复…</string>
     <string name="settings_adb_restore_status_restored">已于 %1$s 恢复</string>
     <string name="settings_adb_restore_status_failed">错误：%1$s</string>
@@ -1710,6 +1711,7 @@
     <string name="tech_card_cells">电芯</string>
     <string name="tech_card_motors">电机与逆变器</string>
     <string name="tech_card_tyres">轮胎 · 胎压 / 温度</string>
+    <string name="tech_tyres_no_signal">无胎压传感器信号</string>
     <string name="tech_card_history">电池 · 历史</string>
     <string name="tech_label_remain_kwh">剩余电量</string>
     <string name="tech_label_hv_voltage">高压电压</string>
@@ -2947,4 +2949,24 @@
     <string name="settings_emulator_panel_desc">浏览器中的车辆遥控面板：在同一 Wi-Fi 网络内的任意设备上打开此地址</string>
     <string name="settings_emulator_panel_button">显示地址</string>
     <string name="settings_emulator_panel_no_wifi">设备未连接 Wi-Fi：面板地址不可用</string>
+    <string name="local_insight_12v_trend_warn">12V 电池变弱：最近 %2$d 天中有 %1$d 天低于 12.5 V，最近最低 %3$.1f V</string>
+    <string name="charges_chart_12v_title">12 V · 每日最低 (V)</string>
+    <string name="charges_chart_axis_km">%1$,d km</string>
+    <string name="cells_title">电池电芯</string>
+    <string name="cells_verdict_ok">电芯均衡</string>
+    <string name="cells_verdict_warn_spread">压差高于平常：%1$d mV</string>
+    <string name="cells_verdict_crit_spread">压差较大：%1$d mV</string>
+    <string name="cells_verdict_laggard">电芯 #%1$d 持续偏低 · %3$d 次中 %2$d 次</string>
+    <string name="cells_verdict_charging">正在充电 · 停车时评估更准确</string>
+    <string name="cells_verdict_driving">行驶中 · 停车时评估更准确</string>
+    <string name="cells_verdict_high_current">电池电流较大 · 静置时评估更准确</string>
+    <string name="cells_verdict_soc_band">SOC %1$d%% · 在 20..80%% 时评估更准确</string>
+    <string name="cells_verdict_collecting">正在采集电芯数据…</string>
+    <string name="cells_unavailable">目前无法获取每个电芯的电压：车辆不提供该数据，或 BYDMate 服务未运行。总体最低、最高和压差仍在“车辆”页面显示。</string>
+    <string name="cells_temp_range">%1$d..%2$d °C</string>
+    <string name="cells_cell_detail">#%1$d · %2$.3f V (%3$+d mV)</string>
+    <string name="cells_trend_none">停车测量后将显示历史</string>
+    <string name="cells_trend_steady">全部 %1$d 次测量均衡</string>
+    <string name="cells_trend_low">%2$d 次测量中 %1$d 次低于其他电芯</string>
+    <string name="cells_trend_varied">%2$d 次测量中 %1$d 次偏离</string>
 </resources>

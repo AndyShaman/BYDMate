@@ -95,6 +95,7 @@
     <string name="settings_adb_restore_status_needs_activation">Нужна активация: подключите ADB один раз и перезапустите приложение</string>
     <string name="settings_adb_restore_status_waiting_wifi">Ожидание Wi-Fi</string>
     <string name="settings_adb_restore_status_needs_dialog">Подтвердите диалог на экране: «Always allow on this network» и ALLOW</string>
+    <string name="settings_adb_restore_status_auth_rejected">Ключ отладки сброшен системой: откройте ADB один раз заново</string>
     <string name="settings_adb_restore_status_connecting">Восстанавливаем…</string>
     <string name="settings_adb_restore_status_restored">Восстановлено в %1$s</string>
     <string name="settings_adb_restore_status_failed">Ошибка: %1$s</string>
@@ -1761,6 +1762,7 @@
     <string name="tech_card_cells">Ячейки</string>
     <string name="tech_card_motors">Моторы и инверторы</string>
     <string name="tech_card_tyres">Шины · давление / температура</string>
+    <string name="tech_tyres_no_signal">Нет сигнала от датчиков</string>
     <string name="tech_card_history">Батарея · история</string>
     <string name="tech_label_remain_kwh">Остаток</string>
     <string name="tech_label_hv_voltage">напряжение HV</string>
@@ -3028,4 +3030,24 @@
     <string name="yir_unlock_footer_picked">✓ Роль «%1$s» включена! Можно сменить в Настройках → Помощник</string>
     <string name="yir_unlock_later">Позже</string>
     <string name="yir_unlock_done">Готово</string>
+    <string name="local_insight_12v_trend_warn">12V слабеет: ниже 12,5 В в %1$d из %2$d последних дней, последний минимум %3$.1f В</string>
+    <string name="charges_chart_12v_title">12 В · мин. за день (В)</string>
+    <string name="charges_chart_axis_km">%1$,d км</string>
+    <string name="cells_title">Ячейки батареи</string>
+    <string name="cells_verdict_ok">Ячейки ровные</string>
+    <string name="cells_verdict_warn_spread">Разброс выше обычного: %1$d мВ</string>
+    <string name="cells_verdict_crit_spread">Большой разброс: %1$d мВ</string>
+    <string name="cells_verdict_laggard">Ячейка #%1$d стабильно ниже других · %2$d из %3$d замеров</string>
+    <string name="cells_verdict_charging">Идёт зарядка · точная оценка на стоянке</string>
+    <string name="cells_verdict_driving">В движении · точная оценка на стоянке</string>
+    <string name="cells_verdict_high_current">Большой ток батареи · точная оценка в покое</string>
+    <string name="cells_verdict_soc_band">SOC %1$d%% · точная оценка при 20..80%%</string>
+    <string name="cells_verdict_collecting">Собираю данные ячеек…</string>
+    <string name="cells_unavailable">Напряжение каждой ячейки сейчас недоступно: машина его не отдаёт или служба BYDMate не запущена. Общие min, max и разброс остаются на экране «Машина».</string>
+    <string name="cells_temp_range">%1$d..%2$d °C</string>
+    <string name="cells_cell_detail">#%1$d · %2$.3f В (%3$+d мВ)</string>
+    <string name="cells_trend_none">История появится после замеров на стоянке</string>
+    <string name="cells_trend_steady">Ровная во всех %1$d замерах</string>
+    <string name="cells_trend_low">Ниже других в %1$d из %2$d замеров</string>
+    <string name="cells_trend_varied">Отклонялась в %1$d из %2$d замеров</string>
 </resources>

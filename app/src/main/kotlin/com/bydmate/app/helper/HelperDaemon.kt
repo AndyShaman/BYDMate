@@ -4,6 +4,10 @@ package com.bydmate.app.helper
 import com.bydmate.app.BuildConfig
 import com.bydmate.app.data.vehicle.NativeAssistant
 import com.bydmate.app.diagnostics.DumpDiagnostics
+import com.bydmate.app.helper.cells.CellListenResult
+import com.bydmate.app.helper.cells.CellStreamTap
+import com.bydmate.app.helper.cells.writeCellListenReply
+import com.bydmate.app.helper.cells.writeCellStreamSnapshot
 import com.bydmate.app.helper.push.FidPushRegistry
 import com.bydmate.app.helper.push.FidRecorder
 import com.bydmate.app.helper.offreport.OffReport
@@ -478,8 +482,11 @@ fun main(args: Array<String>) {
                     // 256 KiB, not the snapshot default: the "Logical Displays" section this
                     // parses comes AFTER the device list, so a dump cut at 64 KiB on a rich
                     // firmware would report no display at all.
-                    val devices = ClusterDisplayDiag.parseDisplayDevices(
-                        shExecBounded("dumpsys display", maxBytes = 256 * 1024))
+                    val res = shExecBoundedResult("dumpsys display", maxBytes = 256 * 1024)
+                    val devices = parseDisplayListResult(res) ?: run {
+                        android.util.Log.w("bydmate_helper", "TX_LIST_DISPLAYS: failed or incomplete dumpsys (code=${res.code})")
+                        reply?.writeInt(-1); reply?.writeInt(0); return@runCatching true
+                    }
                     android.util.Log.i("bydmate_helper", "TX_LIST_DISPLAYS: ${devices.size} displays " +
                         devices.joinToString { "${it.id}:\"${it.name}\" ${it.width}x${it.height}" }.take(300))
                     reply?.writeInt(0)
@@ -623,6 +630,8 @@ fun main(args: Array<String>) {
                     reply?.writeInt(0)
                     true
                 }
+
+                HelperBinderProtocol.TX_ACTIVATE_CLUSTER_DISPLAY -> handleActivateClusterDisplay(reply)
 
                 HelperBinderProtocol.TX_SET_DISPLAY_DENSITY -> runCatching {
                     val displayId = data.readInt()
@@ -948,6 +957,9 @@ fun main(args: Array<String>) {
                 HelperBinderProtocol.TX_READ_HU_METRICS -> handleReadHuMetricsTransact(reply)
 
                 HelperBinderProtocol.TX_READ_TOP_PROCS -> handleReadTopProcsTransact(reply)
+
+                HelperBinderProtocol.TX_CELL_STREAM_LISTEN,
+                HelperBinderProtocol.TX_CELL_STREAM_SNAPSHOT -> handleCellStreamTransact(code, data, reply)
 
                 HelperBinderProtocol.TX_HUD_NAVI_STATUS,
                 HelperBinderProtocol.TX_HUD_SDK,
@@ -1327,24 +1339,84 @@ private fun logClusterDisplayDiag(): List<String> {
     return emitted
 }
 
+/**
+ * Parses `dumpsys display` output from [shExecBoundedResult]. Returns null when the command failed
+ * or timed out, or when the parsed inventory does not even contain the built-in display (id 0),
+ * indicating a truncated or unparseable dump that must not be treated as "no cluster display".
+ */
+internal fun parseDisplayListResult(result: CmdResult): List<DisplayDevice>? {
+    if (result.code != 0) return null
+    val devices = ClusterDisplayDiag.parseDisplayDevices(result.stdout)
+    return devices.takeIf { list -> list.any { it.id == 0 } }
+}
+
 /** Single named gateway: pins all am/monkey prod callers to the merged-stream runner.
  *  Extracting a val (not an inline lambda at each site) means the wiring is detectable
  *  by tests — reverting any site back to shExec would break [ShExecMergedTest.amShell]. */
 internal val amShell: (String, List<String>) -> String =
     { script, args -> shExecMerged(script, *args.toTypedArray()) }
 
-/** The single gateway for auto_container: hard whitelist {16, 18, 0}, device id fixed
- *  at 1000. Anything else is a programming error, not a runtime input. */
+/** The single gateway for auto_container: hard whitelist {16, 18, 0, 35}, device id fixed
+ *  at 1000. 35 is sent only by the gated DiLink 3.0 activation ([activateClusterDisplay]).
+ *  Anything else is a programming error, not a runtime input. */
 private fun autoContainerCall(cmd: Int): Boolean =
-    autoContainerCall(cmd) { script, arg -> shExec(script, arg).code }
+    autoContainerCall(cmd) { script, arg ->
+        shExecBoundedResult(script, timeoutMs = AUTO_CONTAINER_CALL_TIMEOUT_MS, args = arrayOf(arg)).code
+    }
+
+/** One `service call` to auto_container: a hung one is killed and counts as a failed call, so the
+ *  binder thread (and the client's activation budget) has a known worst case. */
+private const val AUTO_CONTAINER_CALL_TIMEOUT_MS = 2_000L
 
 /** Testable core: [exec] runs a shell script with one positional arg and returns its exit code. */
 internal fun autoContainerCall(cmd: Int, exec: (String, String) -> Int): Boolean {
-    require(cmd == 16 || cmd == 18 || cmd == 0) { "auto_container cmd $cmd not whitelisted" }
+    require(cmd == 16 || cmd == 18 || cmd == 0 || cmd == ClusterActivation.CMD_CREATE_DISPLAY) {
+        "auto_container cmd $cmd not whitelisted"
+    }
     // Leopard 3 / DiLink 5 answers on snake_case; DiLink 3 registers CamelCase (PR #77).
     return AUTO_CONTAINER_SERVICES.any { svc ->
         exec("service call $svc 2 i32 1000 i32 \"$1\" s16 \"\"", cmd.toString()) == 0
     }
+}
+
+/**
+ * TX_ACTIVATE_CLUSTER_DISPLAY reply: [0, outcome]. Blocks the binder thread for ~3 s
+ * (16 -> pause -> 35); the client waits with a matching budget. A throw is FAILED: something
+ * may already have been sent.
+ */
+private fun handleActivateClusterDisplay(reply: Parcel?): Boolean {
+    val outcome = runCatching { activateClusterDisplay() }
+        .getOrDefault(HelperBinderProtocol.CLUSTER_ACTIVATION_FAILED)
+    reply?.writeInt(0)
+    reply?.writeInt(outcome)
+    return true
+}
+
+/**
+ * TX_ACTIVATE_CLUSTER_DISPLAY: creates the DiLink 3.0 cluster display (see [ClusterActivation]).
+ * Sends nothing and answers UNSUPPORTED unless the firmware has the Qt projection backend.
+ */
+private fun activateClusterDisplay(): Int {
+    val tag = "bydmate_helper"
+    val singleOs = readSystemProperty("ro.build.system.fission_single_os")
+    val nativeCheck = runCatching { shExecBounded("service check AutoContainerNative", 2_000L) }
+        .getOrDefault("")
+    val sdk = android.os.Build.VERSION.SDK_INT
+    if (!ClusterActivation.supported(sdk, singleOs, nativeCheck)) {
+        android.util.Log.i(tag, "cluster activation unsupported: sdk=$sdk single_os=$singleOs " +
+            "native=\"${nativeCheck.lines().firstOrNull().orEmpty().take(80)}\"")
+        return HelperBinderProtocol.CLUSTER_ACTIVATION_UNSUPPORTED
+    }
+    val outcome = ClusterActivation.activate(
+        send = { cmd ->
+            val ok = autoContainerCall(cmd)
+            android.util.Log.i(tag, "cluster activation sendInfo(1000, $cmd) ok=$ok")
+            ok
+        },
+        sleep = { ms -> Thread.sleep(ms) },
+    )
+    android.util.Log.i(tag, "cluster activation outcome=$outcome")
+    return outcome
 }
 
 /**
@@ -1627,5 +1699,29 @@ private fun handleReadTopProcsTransact(reply: Parcel?): Boolean = runCatching {
 }.getOrElse {
     reply?.writeInt(-1)
     reply?.writeString("")
+    true
+}
+
+/**
+ * Handles [HelperBinderProtocol.TX_CELL_STREAM_LISTEN] and [HelperBinderProtocol.TX_CELL_STREAM_SNAPSHOT]:
+ * the read-only per-cell stream (registerListener / unregisterListener only).
+ */
+private fun handleCellStreamTransact(code: Int, data: Parcel, reply: Parcel?): Boolean = runCatching {
+    if (code == HelperBinderProtocol.TX_CELL_STREAM_LISTEN) {
+        val result = CellStreamTap.listen(data.readInt() == 1)
+        reply?.let { writeCellListenReply(it, result) }
+    } else {
+        val snapshot = CellStreamTap.snapshot(data.readInt(), data.readInt())
+        reply?.writeInt(0)
+        reply?.let { writeCellStreamSnapshot(it, snapshot) }
+    }
+    true
+}.getOrElse { e ->
+    android.util.Log.w("CellStream", "transact $code failed", e)
+    if (code == HelperBinderProtocol.TX_CELL_STREAM_LISTEN) {
+        reply?.let { writeCellListenReply(it, CellListenResult(CellListenResult.STATUS_FAILED, describeRootCause(e))) }
+    } else {
+        reply?.writeInt(-1)
+    }
     true
 }

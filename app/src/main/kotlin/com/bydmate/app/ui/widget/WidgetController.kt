@@ -197,9 +197,6 @@ private fun localizedContext(appCtx: Context): Context {
     return appCtx.createConfigurationContext(config)
 }
 
-private fun dp(context: Context, dp: Int): Int =
-    (dp * context.resources.displayMetrics.density).toInt()
-
 private fun dpFromMetrics(metrics: DisplayMetrics, dp: Int): Int =
     (dp * metrics.density).toInt()
 
@@ -224,8 +221,6 @@ object WidgetController {
     // width, so it stays proportional across the 70-200% widget size range.
     private const val LEFT_TAP_FRACTION = 1f / 3f
     private const val DOUBLE_TAP_MS = 250L
-    private const val BUTTON_DP = WidgetButtonLayout.BUTTON_DP
-    private const val GAP_DP = WidgetButtonLayout.GAP_DP
     private const val SUPPRESSED_PREFIX = "suppressed:"
 
     @Volatile private var appForegrounded: Boolean = false
@@ -318,8 +313,8 @@ object WidgetController {
 
         val initialScale = prefs.getScale()
         scaleState.value = initialScale
-        val widgetWpx = (dp(viewCtx, WIDGET_WIDTH_DP) * initialScale).toInt()
-        val widgetHpx = (dp(viewCtx, WIDGET_HEIGHT_DP) * initialScale).toInt()
+        val widgetWpx = WidgetButtonLayout.scaledPx(WIDGET_WIDTH_DP, metrics.density, initialScale)
+        val widgetHpx = WidgetButtonLayout.scaledPx(WIDGET_HEIGHT_DP, metrics.density, initialScale)
         currentWidgetWpx = widgetWpx
         currentWidgetHpx = widgetHpx
         val (startX, startY) = resolveStartPosition(prefs, metrics, widgetWpx, widgetHpx)
@@ -647,8 +642,8 @@ object WidgetController {
         val windowManager = wm ?: return
         val ctx = view.context ?: return
         val metrics = ctx.resources.displayMetrics
-        val widgetWpx = (dp(ctx, WIDGET_WIDTH_DP) * scale).toInt()
-        val widgetHpx = (dp(ctx, WIDGET_HEIGHT_DP) * scale).toInt()
+        val widgetWpx = WidgetButtonLayout.scaledPx(WIDGET_WIDTH_DP, metrics.density, scale)
+        val widgetHpx = WidgetButtonLayout.scaledPx(WIDGET_HEIGHT_DP, metrics.density, scale)
         currentWidgetWpx = widgetWpx
         currentWidgetHpx = widgetHpx
         // Force-fit the explicit pixel size so WindowManager respects the new
@@ -694,12 +689,8 @@ object WidgetController {
         collapsedX = params.x
         collapsedY = params.y
         val box = WidgetButtonLayout.expandedWindow(
-            collapsedX = params.x,
-            collapsedY = params.y,
-            panelWpx = currentWidgetWpx,
-            panelHpx = currentWidgetHpx,
-            buttonPx = dp(ctx, (BUTTON_DP * scaleState.value).toInt()),
-            gapPx = dp(ctx, (GAP_DP * scaleState.value).toInt()),
+            collapsed = WidgetButtonLayout.WindowBox(params.x, params.y, currentWidgetWpx, currentWidgetHpx),
+            expandedHeightPx = WidgetButtonLayout.expandedHeightPx(metrics.density, scaleState.value),
             screenW = metrics.widthPixels,
             screenH = metrics.heightPixels,
         )

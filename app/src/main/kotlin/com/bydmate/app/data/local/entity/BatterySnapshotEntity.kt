@@ -8,6 +8,9 @@ import androidx.room.PrimaryKey
 /**
  * Records a battery capacity snapshot taken at each charge session end.
  * Used for tracking battery degradation over time.
+ *
+ * One more row per day carries no charge (charge_id null, kwh_charged 0): the day's lowest
+ * confirmed 12 V, the BMS SoH and the odometer, written by DailyBatteryRecorder.
  */
 @Entity(
     tableName = "battery_snapshots",
@@ -24,5 +27,7 @@ data class BatterySnapshotEntity(
     @ColumnInfo(name = "soh_percent") val sohPercent: Double? = null,
     @ColumnInfo(name = "cell_delta_v") val cellDeltaV: Double? = null,
     @ColumnInfo(name = "bat_temp_avg") val batTempAvg: Double? = null,
-    @ColumnInfo(name = "charge_id") val chargeId: Long? = null
+    @ColumnInfo(name = "charge_id") val chargeId: Long? = null,
+    @ColumnInfo(name = "voltage_12v") val voltage12v: Double? = null,
+    @ColumnInfo(name = "ext_temp") val extTemp: Int? = null
 )

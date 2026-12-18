@@ -56,6 +56,10 @@ import com.bydmate.app.R
 import com.bydmate.app.data.local.dao.ChargeSummary
 import com.bydmate.app.data.local.entity.ChargeEntity
 import com.bydmate.app.ui.theme.BydTheme
+import com.bydmate.app.domain.BatteryThresholds
+import com.bydmate.app.ui.tech.voltage12vColor
+import androidx.compose.ui.graphics.PathEffect
+import kotlin.math.roundToInt
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -202,6 +206,9 @@ fun ChargesScreen(
                 bmsLifetimeKwh = state.bmsLifetimeKwh?.takeIf { it >= BatteryState.MIN_COUNTER_KWH } ?: state.bmsLifetimeKwhLastKnown,
                 equivCycles = state.equivCycles,
                 sohSeries = state.sohSeries,
+                sohOdometerRange = state.sohOdometerRange,
+                v12DailySeries = state.v12DailySeries,
+                v12DateRange = state.v12DateRange,
                 cellDeltaSeries = state.cellDeltaSeries,
                 batTempSeries = state.batTempSeries,
                 modifier = Modifier.weight(0.35f).fillMaxHeight()
@@ -493,12 +500,9 @@ private fun ChargeRow(
     val kwh = charge.kwhCharged?.let { "%.1f".format(it) } ?: "—"
     val cost = charge.cost?.let { "%.2f".format(it) } ?: "—"
 
-    // gunState: 1=NONE, 2=AC, 3=DC, 4=GB_DC
-    val typeLabel = when (charge.gunState) {
-        2 -> "AC"
-        3, 4 -> "DC"
-        else -> charge.type ?: "—"
-    }
+    // `type` is authoritative (classifier + user override); gunState is the raw handshake
+    // value, see chargeTypeLabel. The filter and the details header already use `type`.
+    val typeLabel = chargeTypeLabel(type = charge.type, gunState = charge.gunState)
     val typeColor = when (typeLabel) {
         "DC" -> colors.accentOrange
         else -> colors.accentBlue
@@ -586,6 +590,9 @@ private fun ChargesStatsPanel(
     bmsLifetimeKwh: Double?,
     equivCycles: Double,
     sohSeries: List<Float>,
+    sohOdometerRange: Pair<Double, Double>?,
+    v12DailySeries: List<Float>,
+    v12DateRange: Pair<Long, Long>?,
     cellDeltaSeries: List<Float>,
     batTempSeries: List<Float>,
     modifier: Modifier = Modifier
@@ -645,11 +652,30 @@ private fun ChargesStatsPanel(
                     series = sohSeries,
                     title = "SoH (%)",
                     lineColor = colors.accentGreen,
-                    valueFormat = { "%.0f".format(it) }
+                    valueFormat = { "%.0f".format(it) },
+                    axisLabels = sohOdometerRange?.let { (from, to) ->
+                        stringResource(R.string.charges_chart_axis_km, from.roundToInt()) to
+                            stringResource(R.string.charges_chart_axis_km, to.roundToInt())
+                    },
                 )
             }
         } else {
             PlaceholderBlock(stringResource(R.string.charges_lifetime_waiting))
+        }
+        // The day's lowest 12 V: the resting voltage, before the DC-DC lifts it to 13.9 V.
+        if (v12DailySeries.size >= 2) {
+            val dayFormat = SimpleDateFormat("dd MMM", Locale.getDefault())
+            MiniLineChart(
+                series = v12DailySeries,
+                title = stringResource(R.string.charges_chart_12v_title),
+                lineColor = voltage12vColor(v12DailySeries.last().toDouble(), colors),
+                valueFormat = { "%.1f".format(it) },
+                axisLabels = v12DateRange?.let { (from, to) -> dayFormat.format(Date(from)) to dayFormat.format(Date(to)) },
+                warnGuide = BatteryThresholds.V12_WARN.toFloat(),
+                critGuide = BatteryThresholds.V12_CRIT.toFloat(),
+                yMinOverride = minOf(v12DailySeries.min(), V12_CHART_FLOOR),
+                yMaxOverride = maxOf(v12DailySeries.max(), V12_CHART_CEIL),
+            )
         }
 
         SectionLabel(stringResource(R.string.charges_stats_dynamics_label))
@@ -729,16 +755,29 @@ private fun StatRow(label: String, value: String, valueColor: Color) {
     }
 }
 
+/** The 12 V chart always spans at least this band, so its guides at 12.0 and 12.5 V show. */
+private const val V12_CHART_FLOOR = 12.0f
+private const val V12_CHART_CEIL = 12.8f
+
+/**
+ * [axisLabels] are drawn under the line at its two ends (first and last point); [warnGuide] and
+ * [critGuide] are dashed reference lines; the overrides widen the value range past the data.
+ */
 @Composable
 private fun MiniLineChart(
     series: List<Float>,
     title: String,
     lineColor: Color,
-    valueFormat: (Float) -> String = { "%.2f".format(it) }
+    valueFormat: (Float) -> String = { "%.2f".format(it) },
+    axisLabels: Pair<String, String>? = null,
+    warnGuide: Float? = null,
+    critGuide: Float? = null,
+    yMinOverride: Float? = null,
+    yMaxOverride: Float? = null,
 ) {
     val colors = BydTheme.colors
-    val minVal = series.min()
-    val maxVal = series.max()
+    val minVal = yMinOverride ?: series.min()
+    val maxVal = yMaxOverride ?: series.max()
     val isFlat = maxVal - minVal < 0.005f
     val latest = series.last()
 
@@ -841,11 +880,41 @@ private fun MiniLineChart(
                     }
                     if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
                 }
+                if (!isFlat) {
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
+                    listOfNotNull(
+                        warnGuide?.let { it to colors.socYellow },
+                        critGuide?.let { it to colors.socRed },
+                    ).filter { (value, _) -> value in minVal..maxVal }.forEach { (value, color) ->
+                        val gy = pad + (1f - (value - minVal) / (maxVal - minVal)) * (h - pad * 2)
+                        drawLine(
+                            color = color.copy(alpha = GUIDE_ALPHA),
+                            start = Offset(pad, gy),
+                            end = Offset(w - pad, gy),
+                            strokeWidth = 1.dp.toPx(),
+                            pathEffect = dash,
+                        )
+                    }
+                }
                 drawPath(path, lineColor, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+        }
+        axisLabels?.let { (start, end) ->
+            // Indented by the y-axis column (36 dp) plus its 6 dp gap, so the labels sit under the line.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 42.dp, top = 3.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(start, color = colors.textMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
+                Text(end, color = colors.textMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
             }
         }
     }
 }
+
+private const val GUIDE_ALPHA = 0.45f
 
 // ─── Chip ─────────────────────────────────────────────────────────────────────
 

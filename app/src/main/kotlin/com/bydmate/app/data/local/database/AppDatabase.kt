@@ -3,9 +3,11 @@ package com.bydmate.app.data.local.database
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import com.bydmate.app.data.local.dao.BatterySnapshotDao
+import com.bydmate.app.data.local.dao.CellSnapshotDao
 import com.bydmate.app.data.local.dao.ChargeDao
 import com.bydmate.app.data.local.dao.ChargePointDao
 import com.bydmate.app.data.local.dao.CounterSnapshotDao
+import com.bydmate.app.data.local.dao.DailyBatterySnapshotDao
 import com.bydmate.app.data.local.dao.IdleDrainDao
 import com.bydmate.app.data.local.dao.OdometerSampleDao
 import com.bydmate.app.data.local.dao.PlaceDao
@@ -19,6 +21,7 @@ import com.bydmate.app.data.local.dao.TripPointDao
 import com.bydmate.app.data.local.dao.TripTombstoneDao
 import com.bydmate.app.data.local.dao.VehicleWriteLogDao
 import com.bydmate.app.data.local.entity.BatterySnapshotEntity
+import com.bydmate.app.data.local.entity.CellSnapshotEntity
 import com.bydmate.app.data.local.entity.LastStateEntity
 import com.bydmate.app.data.local.entity.ChargeEntity
 import com.bydmate.app.data.local.entity.ChargePointEntity
@@ -52,16 +55,17 @@ import com.bydmate.app.data.local.entity.VehicleWriteLogEntity
         VehicleWriteLogEntity::class,
         TripTombstoneEntity::class,
         TariffPeriodEntity::class,
-        CounterSnapshotEntity::class
+        CounterSnapshotEntity::class,
+        CellSnapshotEntity::class
     ],
-    version = 26,
+    version = 27,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         /** Current Room schema version. Must match the @Database(version = ...) annotation above. */
-        const val SCHEMA_VERSION = 26
+        const val SCHEMA_VERSION = 27
 
         /** Room database file name in the app database directory. */
         const val FILE_NAME = "bydmate.db"
@@ -83,4 +87,6 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun tripTombstoneDao(): TripTombstoneDao
     abstract fun tariffPeriodDao(): TariffPeriodDao
     abstract fun counterSnapshotDao(): CounterSnapshotDao
+    abstract fun cellSnapshotDao(): CellSnapshotDao
+    abstract fun dailyBatterySnapshotDao(): DailyBatterySnapshotDao
 }

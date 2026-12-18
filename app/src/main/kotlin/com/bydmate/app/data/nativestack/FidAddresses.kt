@@ -46,6 +46,7 @@ object FidAddresses {
         hybrid = FidResolver.constants(FidMap.hybrid)
         theme = FidResolver.constants(FidMap.theme)
         HvCurrent.reset()
+        HybridMotorTemps.reset()
     }
 
     fun of(field: String): FidAddress =

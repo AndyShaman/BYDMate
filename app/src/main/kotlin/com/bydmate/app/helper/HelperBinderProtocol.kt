@@ -780,6 +780,58 @@ object HelperBinderProtocol {
      */
     val TX_READ_TOP_PROCS: Int = IBinder.FIRST_CALL_TRANSACTION + 77  // 78
 
+    /**
+     * Starts or stops the read-only per-cell battery stream in the daemon (helper/cells): one
+     * listener on the GB device (dev 1039) for fid 0x9900001F, never a write. The daemon drops
+     * the listener by itself after 30 s without a listen or snapshot call from the app.
+     *
+     * Request: [int enable (1/0)]
+     * Reply:   [int status (0 = ok, 1 = unsupported on this firmware, -1 = failed), String detail]
+     * An old daemon without this handler makes transact return false → the client returns null.
+     */
+    val TX_CELL_STREAM_LISTEN: Int = IBinder.FIRST_CALL_TRANSACTION + 78  // 79
+
+    /**
+     * The cells assembled so far by [TX_CELL_STREAM_LISTEN]'s listener; also counts as the app's
+     * heartbeat for the daemon's watchdog. Declared counts of 0 or 255 make the daemon infer the
+     * sizes from the frames.
+     *
+     * Request: [int declaredCellCount, int declaredTempCount]
+     * Reply:   [int status (0 = ok, -1 = failed), int framesReceived, long updatedAtElapsedMs,
+     *           int[] cellsMv, int[] tempsC]
+     * An old daemon without this handler makes transact return false → the client returns null.
+     */
+    val TX_CELL_STREAM_SNAPSHOT: Int = IBinder.FIRST_CALL_TRANSACTION + 79  // 80
+
+    /**
+     * DiLink 3.0 "1-for-2" fission firmware (Qt cluster in its own container, AutoContainerNative
+     * registered, ro.build.system.fission_single_os != 1): the cluster projection display does not
+     * exist until the head unit asks the Qt side for it. The daemon sends the auto_container
+     * sequence sendInfo(1000, 16) (projection on), waits [CLUSTER_ACTIVATION_GAP_MS], then
+     * sendInfo(1000, 35), after which the container service creates the
+     * `fission_bg_xdjaVirtualSurface` VirtualDisplay (~300 ms later). Same sequence byd-dashcast
+     * (MIT) documents from on-car logcat.
+     *
+     * The daemon checks the firmware itself and sends NOTHING outside that population (Android 10
+     * only, AutoContainerNative registered, not single-OS): the Song-family black-rectangle bug
+     * (#85/#62) came from powering the compositor up on a car without a projection backend.
+     * Undo is the existing TX_SET_CLUSTER_MODE(0) power-down (18 -> pause -> 0).
+     *
+     * Request: (no args)
+     * Reply:   [int status (0 = handled), int outcome (CLUSTER_ACTIVATION_*)]
+     * An old daemon without this handler makes transact return false → client reports UNSUPPORTED.
+     */
+    val TX_ACTIVATE_CLUSTER_DISPLAY: Int = IBinder.FIRST_CALL_TRANSACTION + 80  // 81
+
+    /** TX_ACTIVATE_CLUSTER_DISPLAY outcomes. 0 is deliberately unused: it is what a relaxed test
+     *  double answers, and it must never read as "commands were sent". */
+    const val CLUSTER_ACTIVATION_SENT = 1
+    const val CLUSTER_ACTIVATION_UNSUPPORTED = 2
+    const val CLUSTER_ACTIVATION_FAILED = 3
+
+    /** Pause between sendInfo(16) and sendInfo(35): byd-dashcast's field-proven default. */
+    const val CLUSTER_ACTIVATION_GAP_MS = 3_000L
+
     const val COVER_OP_CLEAR = 0
     const val COVER_OP_SET = 1
     const val COVER_OP_REASSERT = 2
