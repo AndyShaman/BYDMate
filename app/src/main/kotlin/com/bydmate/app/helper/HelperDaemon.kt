@@ -628,6 +628,8 @@ fun main(args: Array<String>) {
                     true
                 }
 
+                HelperBinderProtocol.TX_ACTIVATE_CLUSTER_DISPLAY -> handleActivateClusterDisplay(reply)
+
                 HelperBinderProtocol.TX_SET_DISPLAY_DENSITY -> runCatching {
                     val displayId = data.readInt()
                     val density = data.readInt()
@@ -1340,18 +1342,61 @@ private fun logClusterDisplayDiag(): List<String> {
 internal val amShell: (String, List<String>) -> String =
     { script, args -> shExecMerged(script, *args.toTypedArray()) }
 
-/** The single gateway for auto_container: hard whitelist {16, 18, 0}, device id fixed
- *  at 1000. Anything else is a programming error, not a runtime input. */
+/** The single gateway for auto_container: hard whitelist {16, 18, 0, 35}, device id fixed
+ *  at 1000. 35 is sent only by the gated DiLink 3.0 activation ([activateClusterDisplay]).
+ *  Anything else is a programming error, not a runtime input. */
 private fun autoContainerCall(cmd: Int): Boolean =
     autoContainerCall(cmd) { script, arg -> shExec(script, arg).code }
 
 /** Testable core: [exec] runs a shell script with one positional arg and returns its exit code. */
 internal fun autoContainerCall(cmd: Int, exec: (String, String) -> Int): Boolean {
-    require(cmd == 16 || cmd == 18 || cmd == 0) { "auto_container cmd $cmd not whitelisted" }
+    require(cmd == 16 || cmd == 18 || cmd == 0 || cmd == ClusterActivation.CMD_CREATE_DISPLAY) {
+        "auto_container cmd $cmd not whitelisted"
+    }
     // Leopard 3 / DiLink 5 answers on snake_case; DiLink 3 registers CamelCase (PR #77).
     return AUTO_CONTAINER_SERVICES.any { svc ->
         exec("service call $svc 2 i32 1000 i32 \"$1\" s16 \"\"", cmd.toString()) == 0
     }
+}
+
+/**
+ * TX_ACTIVATE_CLUSTER_DISPLAY reply: [0, outcome]. Blocks the binder thread for ~3 s
+ * (16 -> pause -> 35); the client waits with a matching budget. A throw is FAILED: something
+ * may already have been sent.
+ */
+private fun handleActivateClusterDisplay(reply: Parcel?): Boolean {
+    val outcome = runCatching { activateClusterDisplay() }
+        .getOrDefault(HelperBinderProtocol.CLUSTER_ACTIVATION_FAILED)
+    reply?.writeInt(0)
+    reply?.writeInt(outcome)
+    return true
+}
+
+/**
+ * TX_ACTIVATE_CLUSTER_DISPLAY: creates the DiLink 3.0 cluster display (see [ClusterActivation]).
+ * Sends nothing and answers UNSUPPORTED unless the firmware has the Qt projection backend.
+ */
+private fun activateClusterDisplay(): Int {
+    val tag = "bydmate_helper"
+    val singleOs = readSystemProperty("ro.build.system.fission_single_os")
+    val nativeCheck = runCatching { shExecBounded("service check AutoContainerNative", 3000L) }
+        .getOrDefault("")
+    val sdk = android.os.Build.VERSION.SDK_INT
+    if (!ClusterActivation.supported(sdk, singleOs, nativeCheck)) {
+        android.util.Log.i(tag, "cluster activation unsupported: sdk=$sdk single_os=$singleOs " +
+            "native=\"${nativeCheck.lines().firstOrNull().orEmpty().take(80)}\"")
+        return HelperBinderProtocol.CLUSTER_ACTIVATION_UNSUPPORTED
+    }
+    val outcome = ClusterActivation.activate(
+        send = { cmd ->
+            val ok = autoContainerCall(cmd)
+            android.util.Log.i(tag, "cluster activation sendInfo(1000, $cmd) ok=$ok")
+            ok
+        },
+        sleep = { ms -> Thread.sleep(ms) },
+    )
+    android.util.Log.i(tag, "cluster activation outcome=$outcome")
+    return outcome
 }
 
 /**
