@@ -7,6 +7,7 @@ import com.bydmate.app.R
 import com.bydmate.app.data.vehicle.FreeformLaunchResult
 import com.bydmate.app.data.vehicle.HelperBootstrap
 import com.bydmate.app.data.vehicle.HelperClient
+import com.bydmate.app.helper.DisplayDevice
 import com.bydmate.app.helper.HelperBinderProtocol
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -147,6 +148,56 @@ class ClusterProjectionActivationTest {
             context.getString(R.string.cluster_no_display_for_output),
             ShadowToast.getTextOfLatestToast(),
         )
+    }
+
+    @Test
+    fun `daemon listDisplays failure does not trigger cluster activation`() {
+        val helper = mockk<HelperClient>(relaxed = true)
+        coEvery { helper.listDisplays() } returns null
+        coEvery { helper.activateClusterDisplay() } returns HelperBinderProtocol.CLUSTER_ACTIVATION_SENT
+
+        ClusterProjectionManager.setMode(context, ClusterMode.FULLSCREEN, helper, bootstrap())
+        drain(advanceClock = true) { ClusterProjectionManager.lastFailure != null }
+
+        assertEquals("projection", ClusterProjectionManager.lastFailure)
+        coVerify(exactly = 0) { helper.activateClusterDisplay() }
+        coVerify(exactly = 0) { helper.setClusterContainerMode(any()) }
+        assertFalse(prefs().getBoolean(ClusterProjectionManager.KEY_COMPOSITOR_POWERED, true))
+    }
+
+    @Test
+    fun `pre-existing fission display id 1 keeps daemon-only path without app-side fallback`() {
+        addedDisplayId = ShadowDisplayManager.addDisplay(
+            "w1920dp-h720dp",
+            "fission_bg_xdjaVirtualSurface",
+        )
+        val helper = mockk<HelperClient>(relaxed = true)
+        coEvery { helper.listDisplays() } returns listOf(
+            DisplayDevice(
+                id = addedDisplayId,
+                name = "fission_bg_xdjaVirtualSurface",
+                width = 1920,
+                height = 720,
+                densityDpi = 320,
+                ownerPkg = "com.xdja.containerservice",
+                ownerUid = 1000,
+                flags = listOf("FLAG_PRESENTATION"),
+            ),
+        )
+        coEvery {
+            helper.launchFreeform(any(), any(), any(), any(), any(), any(), any())
+        } returns FreeformLaunchResult.OK
+
+        ClusterProjectionManager.setMode(context, ClusterMode.FULLSCREEN, helper, bootstrap())
+        drain {
+            ClusterProjectionManager.lastFailure != null ||
+                field("projectedPackage").get(ClusterProjectionManager) != null
+        }
+
+        assertEquals(null, ClusterProjectionManager.lastFailure)
+        coVerify(atLeast = 1) { helper.listDisplays() }
+        coVerify(exactly = 0) { helper.activateClusterDisplay() }
+        assertTrue(prefs().getBoolean(ClusterProjectionManager.KEY_DIRECT_FORCED, false))
     }
 
     private fun bootstrap(): HelperBootstrap =
