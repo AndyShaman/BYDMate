@@ -99,7 +99,8 @@ class CellSnapshotCoordinator @Suppress("LongParameterList") internal constructo
     @Volatile private var lastSample: DiParsData? = null
     @Volatile private var unsupported = false
     @Volatile private var windowOpen = false
-    @Volatile private var declaredCounts: Pair<Int, Int>? = null
+    @Volatile private var declaredCellCount: Int? = null
+    @Volatile private var declaredTempCount: Int? = null
 
     // Touched on the tick and by the jobs below; guarded by [scheduler].
     private var liveJob: Job? = null
@@ -289,7 +290,7 @@ class CellSnapshotCoordinator @Suppress("LongParameterList") internal constructo
         }
         val cells = CellAnalyzer.aggregateCellRounds(rounds)
         val hv = data.hvVoltage?.toDouble()
-        if (!CellPackValidator.isPackSumValid(cells, hv, declaredCounts?.first ?: 0)) {
+        if (!CellPackValidator.isPackSumValid(cells, hv, declaredCellCount ?: 0)) {
             backOff("capture $slot invalid: cells=${cells.size} hv=$hv")
             return
         }
@@ -312,7 +313,7 @@ class CellSnapshotCoordinator @Suppress("LongParameterList") internal constructo
             Log.i(TAG, "manual snapshot dropped: fresh conditions not parked")
             return
         }
-        if (!CellPackValidator.isPackSumValid(snap.cellsMv, data.hvVoltage?.toDouble(), declaredCounts?.first ?: 0)) return
+        if (!CellPackValidator.isPackSumValid(snap.cellsMv, data.hvVoltage?.toDouble(), declaredCellCount ?: 0)) return
         val entity = cellSnapshotEntity(AutoSnapshotSlot.MANUAL, day, snap.cellsMv, snap.tempsC, data, now) ?: return
         if (!entity.honest) return
         val allowed = synchronized(scheduler) { scheduler.canSaveManualSnapshot(elapsed, day) }
@@ -352,14 +353,18 @@ class CellSnapshotCoordinator @Suppress("LongParameterList") internal constructo
 
     /** Cell and sensor counts the car declares, read once per session; 0 lets the daemon infer them. */
     private suspend fun declared(): Pair<Int, Int> {
-        declaredCounts?.let { return it }
-        val cells = helperClient.read(CellStreamProtocol.GB_DEVICE, CellStreamProtocol.FID_CELL_COUNT, 5)?.toInt()
-        val temps = helperClient.read(CellStreamProtocol.GB_DEVICE, CellStreamProtocol.FID_TEMP_COUNT, 5)?.toInt()
-        val counts = (cells?.takeIf { it in 1..CellStreamProtocol.COUNT_SATURATED } ?: 0) to
-            (temps?.takeIf { it in 1..CellStreamProtocol.COUNT_SATURATED } ?: 0)
-        if (cells != null && temps != null) declaredCounts = counts
-        Log.i(TAG, "declared cells=$cells temps=$temps")
-        return counts
+        // Each count is cached on its own: a firmware that never answers one must not hide the other.
+        if (declaredCellCount == null) {
+            val cells = helperClient.read(CellStreamProtocol.GB_DEVICE, CellStreamProtocol.FID_CELL_COUNT, 5)?.toInt()
+            declaredCellCount = cells?.takeIf { it in 1..CellStreamProtocol.COUNT_SATURATED }
+            Log.i(TAG, "declared cells=$cells")
+        }
+        if (declaredTempCount == null) {
+            val temps = helperClient.read(CellStreamProtocol.GB_DEVICE, CellStreamProtocol.FID_TEMP_COUNT, 5)?.toInt()
+            declaredTempCount = temps?.takeIf { it in 1..CellStreamProtocol.COUNT_SATURATED }
+            Log.i(TAG, "declared temps=$temps")
+        }
+        return (declaredCellCount ?: 0) to (declaredTempCount ?: 0)
     }
 
     private fun backOff(reason: String) {

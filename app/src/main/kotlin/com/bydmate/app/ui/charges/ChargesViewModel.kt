@@ -371,7 +371,9 @@ class ChargesViewModel @Inject constructor(
     private fun publishHealthSeries(snapshots: List<BatterySnapshotEntity>) {
         val sohPoints = sohPoints(snapshots)
         val soh = sohPoints.mapNotNull { it.sohPercent?.toFloat() }
-        val sohKm = sohPoints.mapNotNull { it.odometerKm }
+        // The axis labels belong to the edge points; one without an odometer leaves the axis unlabelled.
+        val firstOdo = sohPoints.firstOrNull()?.odometerKm
+        val lastOdo = sohPoints.lastOrNull()?.odometerKm
         val v12Days = snapshots
             .filter { it.voltage12v != null }
             .groupBy { dayKey(it.timestamp) }
@@ -385,7 +387,7 @@ class ChargesViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 sohSeries = soh,
-                sohOdometerRange = if (sohKm.isNotEmpty()) sohKm.first() to sohKm.last() else null,
+                sohOdometerRange = if (firstOdo != null && lastOdo != null) firstOdo to lastOdo else null,
                 v12DailySeries = v12Days.mapNotNull { it.voltage12v?.toFloat() },
                 v12DateRange = if (v12Days.isNotEmpty()) v12Days.first().timestamp to v12Days.last().timestamp else null,
                 capacitySeries = cap,

@@ -64,6 +64,10 @@ internal object CellStreamTap {
                 lastContactMs = clock()
                 return CellListenResult(CellListenResult.STATUS_OK)
             }
+            // A listener the firmware still holds must go first: no second one on top of it.
+            if (pendingUnregister.isNotEmpty()) {
+                return CellListenResult(CellListenResult.STATUS_FAILED, "pending unregister")
+            }
         }
         val (result, made) = register()
         if (made == null) return result
@@ -118,7 +122,10 @@ internal object CellStreamTap {
             ?: return CellListenResult(CellListenResult.STATUS_UNSUPPORTED, "no GB device class") to null
         val fid = CellStreamProtocol.GB_STREAM_FID
         val (made, register) = runCatching {
-            val listener = listenerFactory(::onFrame)
+            // Each listener's frames carry its identity, so a stale listener never feeds the assembler.
+            var createdListener: Any? = null
+            val listener = listenerFactory { frame -> onFrame(createdListener, frame) }
+            createdListener = listener
             val device = deviceFactory(className)
             val register = findListenerMethod(device, listener, "registerListener", withFeatureIds = true)
             val unregister = findListenerMethod(device, listener, "unregisterListener", withFeatureIds = false)
@@ -155,9 +162,9 @@ internal object CellStreamTap {
     }
 
     /** Vendor binder thread: never lets a throwable escape into the vendor stack. */
-    private fun onFrame(frame: ByteArray) {
+    private fun onFrame(source: Any?, frame: ByteArray) {
         runCatching {
-            synchronized(lock) { if (registration != null) assembler.onFrame(frame) }
+            synchronized(lock) { if (source != null && registration?.listener === source) assembler.onFrame(frame) }
         }.onFailure { Log.w(TAG, "frame failed: $it") }
     }
 

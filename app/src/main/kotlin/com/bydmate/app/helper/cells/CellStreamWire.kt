@@ -121,9 +121,11 @@ class CellStreamAssembler(private val clock: () -> Long = { SystemClock.elapsedR
         val now = clock()
         when (frame[CellStreamProtocol.OFFSET_TYPE].toInt() and 0xFF) {
             CellStreamProtocol.TYPE_VOLTAGES -> {
-                takeVoltages(frame, index)
-                voltageFrames++
-                voltageUpdatedAt = now
+                // A frame of only empty slots is no fresh voltage reading.
+                if (takeVoltages(frame, index)) {
+                    voltageFrames++
+                    voltageUpdatedAt = now
+                }
             }
             CellStreamProtocol.TYPE_TEMPS -> takeTemps(frame, index)
             else -> return false
@@ -157,7 +159,9 @@ class CellStreamAssembler(private val clock: () -> Long = { SystemClock.elapsedR
         voltageUpdatedAt = 0L
     }
 
-    private fun takeVoltages(frame: ByteArray, index: Int) {
+    /** True when at least one slot carried a real voltage. */
+    private fun takeVoltages(frame: ByteArray, index: Int): Boolean {
+        var taken = false
         for (k in 0 until CellStreamProtocol.CELLS_PER_FRAME) {
             val at = CellStreamProtocol.OFFSET_PAYLOAD + k * 2
             val mv = (frame[at].toInt() and 0xFF) or ((frame[at + 1].toInt() and 0xFF) shl 8)
@@ -165,7 +169,9 @@ class CellStreamAssembler(private val clock: () -> Long = { SystemClock.elapsedR
             val position = index * CellStreamProtocol.CELLS_PER_FRAME + k
             cells[position] = mv
             if (position > highestCell) highestCell = position
+            taken = true
         }
+        return taken
     }
 
     private fun takeTemps(frame: ByteArray, index: Int) {
