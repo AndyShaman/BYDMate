@@ -1346,7 +1346,13 @@ internal val amShell: (String, List<String>) -> String =
  *  at 1000. 35 is sent only by the gated DiLink 3.0 activation ([activateClusterDisplay]).
  *  Anything else is a programming error, not a runtime input. */
 private fun autoContainerCall(cmd: Int): Boolean =
-    autoContainerCall(cmd) { script, arg -> shExec(script, arg).code }
+    autoContainerCall(cmd) { script, arg ->
+        shExecBoundedResult(script, timeoutMs = AUTO_CONTAINER_CALL_TIMEOUT_MS, args = arrayOf(arg)).code
+    }
+
+/** One `service call` to auto_container: a hung one is killed and counts as a failed call, so the
+ *  binder thread (and the client's activation budget) has a known worst case. */
+private const val AUTO_CONTAINER_CALL_TIMEOUT_MS = 2_000L
 
 /** Testable core: [exec] runs a shell script with one positional arg and returns its exit code. */
 internal fun autoContainerCall(cmd: Int, exec: (String, String) -> Int): Boolean {
@@ -1379,7 +1385,7 @@ private fun handleActivateClusterDisplay(reply: Parcel?): Boolean {
 private fun activateClusterDisplay(): Int {
     val tag = "bydmate_helper"
     val singleOs = readSystemProperty("ro.build.system.fission_single_os")
-    val nativeCheck = runCatching { shExecBounded("service check AutoContainerNative", 3000L) }
+    val nativeCheck = runCatching { shExecBounded("service check AutoContainerNative", 2_000L) }
         .getOrDefault("")
     val sdk = android.os.Build.VERSION.SDK_INT
     if (!ClusterActivation.supported(sdk, singleOs, nativeCheck)) {

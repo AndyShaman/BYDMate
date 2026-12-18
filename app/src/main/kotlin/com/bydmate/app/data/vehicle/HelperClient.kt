@@ -1936,8 +1936,10 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
          *  plus marshalling. Runs inside a projection attempt, so it must not sit on the
          *  default 2 s and report "no cluster display" on a merely slow head unit. */
         private const val LIST_DISPLAYS_TIMEOUT_MS = 5_000L
-        /** TX_ACTIVATE_CLUSTER_DISPLAY: the daemon's 3 s gap plus two `service call`s and the gate. */
-        private const val CLUSTER_ACTIVATION_TIMEOUT_MS = 10_000L
+        /** TX_ACTIVATE_CLUSTER_DISPLAY worst case under the daemon's own bounds: `service check`
+         *  2 s + sendInfo(16) on both service names 2 x 2 s + the 3 s gap + sendInfo(35) on both
+         *  names 2 x 2 s = 13 s, plus up to 0.5 s reader join per timed-out spawn (5 x 0.5 s). */
+        private const val CLUSTER_ACTIVATION_TIMEOUT_MS = 16_000L
 
         /** TX_CLUSTER_WM_DIAG budget: two `dumpsys` calls under the daemon's own 4 s bound each,
          *  plus marshalling. Dump-only, so a generous budget costs nothing at runtime. */

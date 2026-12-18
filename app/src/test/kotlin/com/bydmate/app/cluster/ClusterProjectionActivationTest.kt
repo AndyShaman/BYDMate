@@ -162,7 +162,8 @@ class ClusterProjectionActivationTest {
         assertEquals("projection", ClusterProjectionManager.lastFailure)
         coVerify(exactly = 0) { helper.activateClusterDisplay() }
         coVerify(exactly = 0) { helper.setClusterContainerMode(any()) }
-        assertFalse(prefs().getBoolean(ClusterProjectionManager.KEY_COMPOSITOR_POWERED, true))
+        assertFalse(prefs().contains(ClusterProjectionManager.KEY_COMPOSITOR_POWERED))
+        assertFalse(prefs().getBoolean(ClusterProjectionManager.KEY_COMPOSITOR_POWERED, false))
     }
 
     @Test
