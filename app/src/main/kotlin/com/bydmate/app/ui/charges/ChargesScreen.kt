@@ -500,12 +500,9 @@ private fun ChargeRow(
     val kwh = charge.kwhCharged?.let { "%.1f".format(it) } ?: "—"
     val cost = charge.cost?.let { "%.2f".format(it) } ?: "—"
 
-    // gunState: 1=NONE, 2=AC, 3=DC, 4=GB_DC
-    val typeLabel = when (charge.gunState) {
-        2 -> "AC"
-        3, 4 -> "DC"
-        else -> charge.type ?: "—"
-    }
+    // `type` is authoritative (classifier + user override); gunState is the raw handshake
+    // value, see chargeTypeLabel. The filter and the details header already use `type`.
+    val typeLabel = chargeTypeLabel(type = charge.type, gunState = charge.gunState)
     val typeColor = when (typeLabel) {
         "DC" -> colors.accentOrange
         else -> colors.accentBlue
