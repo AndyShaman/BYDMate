@@ -688,6 +688,25 @@ class ChargesViewModelTest {
         coVerify { costCalculator.recalculate(sep1, Long.MAX_VALUE) }
     }
 
+    // Deleting a session changes the weighted-average pack price for the trips after it
+    // (`charges` rule), so the delete path must re-price from the session's date, like the edit
+    // path does.
+    @Test
+    fun `onConfirmDelete_recalculatesCostsFromTheDeletedChargeDate`() = runTest {
+        val sep1 = 1_756_684_800_000L
+        val existing = makeCharge(id = 5, startTs = sep1, kwhCharged = 10.0)
+        val (vm, dao) = buildViewModelAndDao(chargesFlow = MutableStateFlow(listOf(existing)))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.onLongPressCharge(existing)
+        vm.onConfirmDeletePrompt()
+        vm.onConfirmDelete()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue("charge must be deleted", dao.chargesFlow.value.none { it.id == existing.id })
+        coVerify { costCalculator.recalculate(sep1, Long.MAX_VALUE) }
+    }
+
     @Test
     fun `initialAutoserviceCheckDone_becomesTrueAfterPhase1_noLegacy`() = runTest {
         val vm = buildViewModel(legacyExists = false)
