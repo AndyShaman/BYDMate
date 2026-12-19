@@ -517,9 +517,9 @@ class BlindSpotController @Inject constructor(
     /** Brings up the windows and the camera, and watches the two ways they fail to start. */
     private suspend fun ensureWarm(now: Long) {
         if (backoff.blocked(now)) return
-        // The daemon died under the open camera (#552): an event, not a failed call, so it is
-        // caught here, before another tick feeds its crash loop.
-        if (cameraOpen && probe.daemonDied) return failCamera("daemon died", now, fatal = true)
+        // The daemon died (#552): an event or a close, not a failed open, so it is caught here,
+        // before another tick feeds its crash loop; also after a teardown closed the camera.
+        if (probe.daemonDied) return failCamera("daemon died", now, fatal = true)
 
         // The camera lookup comes before the windows: a car with no camera stack at all (Song
         // DiLink 4.0, 2026-09-18 — BmmCameraInfo missing) must not get windows that nothing will
@@ -554,7 +554,7 @@ class BlindSpotController @Inject constructor(
                 if (now - windowsAttachedAt >= SURFACE_TIMEOUT_MS) failCamera("no surface", now)
                 return
             }
-            val opened = withContext(cameraDispatcher()) { probe.openWarm(surfaces) }
+            val opened = backoff.open(now, RETRY_DELAY_MS, cameraDispatcher(), probe::daemonDied) { probe.openWarm(surfaces) }
             if (!opened) return failCamera("open failed", now, fatal = probe.daemonDied, countOpenFailure = true)
             // The windows can have gone away while the vendor stack was opening (a teardown from
             // the poll thread, a destroyed surface): do not keep a camera nobody can see.
@@ -611,8 +611,9 @@ class BlindSpotController @Inject constructor(
         Log.w(TAG, "camera error: $reason; retry in ${RETRY_DELAY_MS / 1000} s")
         Trace.event(TraceArea.CAMERA, "fail", "reason" to reason)
         clusterJournal.append("camera: error $reason, retry in ${RETRY_DELAY_MS / 1000} s")
-        awaitTeardown(reason)
+        // Recorded first: the fast loop can be cancelled while it waits for the teardown (#552).
         backoff.onFailure(reason, now, RETRY_DELAY_MS, fatal, countOpenFailure)
+        awaitTeardown(reason)
     }
 
     private fun attachedWindowCount(): Int =

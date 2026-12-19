@@ -3,6 +3,9 @@ package com.bydmate.app.camera
 import android.util.Log
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.CoroutineContext
 
 /**
  * Error backoff for the blind-spot camera pipeline.
@@ -71,6 +74,21 @@ internal class BlindSpotBackoff {
             }
             fatal -> trip(reason)
             else -> fail(now, delayMs)
+        }
+    }
+
+    /**
+     * Runs [open] on [context]. A loop cancelled meanwhile makes withContext throw instead of
+     * returning false, so a failed open is recorded here then, or the breaker would miss it (#552);
+     * the caller records the failure it gets back as usual.
+     */
+    suspend fun open(now: Long, delayMs: Long, context: CoroutineContext, fatal: () -> Boolean, open: () -> Boolean): Boolean {
+        var opened: Boolean? = null
+        try {
+            return withContext(context) { open().also { opened = it } }
+        } catch (e: CancellationException) {
+            if (opened == false) onFailure("open failed", now, delayMs, fatal(), openFailure = true)
+            throw e
         }
     }
 

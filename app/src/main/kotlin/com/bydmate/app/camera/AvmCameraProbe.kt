@@ -75,8 +75,9 @@ class AvmCameraProbe(
      *  are not ours to open (Leopard 8, #552), so discovery claims none. */
     @Volatile var mdcAvm: Boolean = false; private set
 
-    /** The camera daemon died under the last open (DeadObjectException, server-died, hal-died):
-     *  opening again only restarts its crash loop (#552). Reset by the next open. */
+    /** The camera daemon died under an open or a close (DeadObjectException, server-died,
+     *  hal-died): opening again only restarts its crash loop (#552). Latched for the probe's
+     *  lifetime, so a teardown in between does not make the next open look safe. */
     @Volatile var daemonDied: Boolean = false; private set
 
     /** Loader of the vendor jar the camera classes came from; null when they are on the class path. */
@@ -197,6 +198,11 @@ class AvmCameraProbe(
 
     @Synchronized
     private fun openBound(surfaces: Map<Int, Surface>): Boolean {
+        if (daemonDied) {
+            append("open: camera daemon already died")
+            traceOpen(cameraId, surfaces.keys, "daemon died")
+            return false
+        }
         if (cameraId < 0) {
             append("open: no camera id (run discover)")
             traceOpen(cameraId, surfaces.keys, "no camera id")
@@ -208,7 +214,6 @@ class AvmCameraProbe(
             return false
         }
         if (camera != null) close("reopen")
-        daemonDied = false
         // A late event after the last close must not count as a repeat in this session.
         events.end()
         return try {
@@ -283,9 +288,7 @@ class AvmCameraProbe(
                 true
             }
         } catch (e: Throwable) {
-            if (generateSequence(e) { it.cause?.takeIf { c -> c !== it } }.any { it is DeadObjectException }) {
-                daemonDied = true
-            }
+            if (hasCause<DeadObjectException>(e)) daemonDied = true
             append("open failed: ${e.javaClass.simpleName}: ${rootMessage(e)}")
             traceOpen(cameraId, surfaces.keys, rootMessage(e))
             close("open failed")
@@ -308,16 +311,21 @@ class AvmCameraProbe(
         var failed = false
         for (attempt in 1..2) {
             failed = false
+            fun fail(e: Throwable) {
+                failed = true
+                if (firstError == null) firstError = e
+                // The daemon can die under the close too (#552).
+                if (hasCause<DeadObjectException>(e)) daemonDied = true
+            }
             fun step(name: String, body: () -> Unit) {
                 runCatching(body).onFailure {
-                    failed = true
-                    if (firstError == null) firstError = it
+                    fail(it)
                     Log.w(TAG, "close step $name failed (attempt $attempt): $it")
                 }
             }
             val rmPreview = runCatching {
                 avm.getMethod("rmPreviewSurface", Surface::class.java, Int::class.java)
-            }.onFailure { failed = true; if (firstError == null) firstError = it }.getOrNull()
+            }.onFailure(::fail).getOrNull()
             for ((index, surface) in bound) {
                 step("rmPreviewSurface[$index]") { rmPreview?.invoke(cam, surface, index) }
             }
@@ -449,6 +457,10 @@ private fun cameraInfoFromJar(
         .onFailure { note("bmmcamera.jar: load failed: $it") }
         .getOrNull()
 }
+
+/** Whether [e] or any throwable in its cause chain is a [T]. */
+private inline fun <reified T : Throwable> hasCause(e: Throwable): Boolean =
+    generateSequence(e) { it.cause?.takeIf { c -> c !== it } }.any { it is T }
 
 /** One trace line per open attempt; [error] is null when the camera is warm. */
 private fun traceOpen(cameraId: Int, indexes: Collection<Int>, error: String?) {

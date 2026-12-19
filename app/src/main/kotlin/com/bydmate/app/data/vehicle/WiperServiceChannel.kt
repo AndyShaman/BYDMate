@@ -103,9 +103,9 @@ class WiperServiceChannel(
 
         val readback = readBack(after, move.target) ?: unsettled(before, after.last())
         // Asked only after a raise that did nothing; a failed or sentinel read is not "on".
-        val autoWipers = FidAddresses.of("autoWipers")
         val heldByAutoWipers = move == Move.RAISE && readback.result == Result.NO_EFFECT &&
-            read(autoWipers.fid, autoWipers.device)?.let(SentinelDecoder::decodeInt) == AUTO_WIPERS_ON
+            read(FidAddresses.fid("autoWipers"), FidAddresses.device("autoWipers"))
+                ?.let(SentinelDecoder::decodeInt) == AUTO_WIPERS_ON
         val outcome = if (heldByAutoWipers) {
             Outcome(Result.BLOCKED, AUTO_WIPERS_VERDICT, written = true, state = readback.state)
         } else {

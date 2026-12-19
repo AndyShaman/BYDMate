@@ -68,7 +68,10 @@ class CounterSnapshotWriter @Inject constructor(
         if (kind != VehicleKind.HYBRID || state == null) return
         if (state.onFuelTotal == null && state.onMileageHev == null) return
         val ts = state.onTs ?: state.ts
-        if (dao.nearest(ts, COLD_START_WINDOW_MS) != null) return
+        // An ignition_on row only covers this edge when it is the same instant: a trip shorter
+        // than the window still needs its end row (#492).
+        val existing = dao.nearest(ts, COLD_START_WINDOW_MS)
+        if (existing != null && (existing.reason != CounterSnapshotEntity.REASON_IGNITION_ON || existing.ts == ts)) return
         dao.insert(
             CounterSnapshotEntity(
                 ts = ts,
