@@ -6,6 +6,7 @@ import com.bydmate.app.data.local.dao.CounterSnapshotDao
 import com.bydmate.app.data.local.dao.LastStateDao
 import com.bydmate.app.data.local.dao.TripDao
 import com.bydmate.app.data.local.entity.CounterSnapshotEntity
+import com.bydmate.app.data.local.entity.LastStateEntity
 import com.bydmate.app.data.local.entity.TripEntity
 import com.bydmate.app.data.nativestack.Decoder
 import com.bydmate.app.data.nativestack.ParamDecoder
@@ -17,6 +18,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import kotlin.math.abs
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -134,6 +136,80 @@ class HybridFuelZeroStartTest {
         assertEquals(0.0, trip.captured.fuelTotalStart!!, 1e-9)
         assertEquals(0.3, trip.captured.fuelTotalEnd!!, 1e-4)
         assertEquals(0.3, trip.captured.fuelLiters!!, 1e-9)
+    }
+
+    private fun inMemoryDao(rows: MutableList<CounterSnapshotEntity>): CounterSnapshotDao =
+        mockk<CounterSnapshotDao>(relaxed = true).also { dao ->
+            coEvery { dao.insert(any()) } answers {
+                rows.add(firstArg())
+                rows.size.toLong()
+            }
+            coEvery { dao.nearest(any(), any()) } answers {
+                val ts = firstArg<Long>()
+                val window = secondArg<Long>()
+                rows.filter { abs(it.ts - ts) <= window }
+                    .minWithOrNull(compareBy({ abs(it.ts - ts) }, { it.ts }))
+            }
+        }
+
+    @Test fun `r1 f4 - cold start writes end snapshot for short 60s trip and does not duplicate`() = runTest {
+        val rows = mutableListOf<CounterSnapshotEntity>()
+        val dao = inMemoryDao(rows)
+        val t0 = 1_000_000L
+        val tEnd = 1_060_000L
+
+        CounterSnapshotWriter(dao).onTick(
+            hybrid(powerState = 2, mileage = 18004.7, fuel = 0.0, hev = 6478),
+            VehicleKind.HYBRID,
+            t0,
+        )
+        val state = LastStateEntity(
+            id = 1,
+            ts = 1_065_000L,
+            mileage = 18005.5,
+            onTs = tEnd,
+            onFuelTotal = 0.3,
+            onMileageHev = 6480.0,
+        )
+
+        CounterSnapshotWriter(dao).onColdStart(state, VehicleKind.HYBRID)
+        CounterSnapshotWriter(dao).onColdStart(state, VehicleKind.HYBRID)
+
+        val coldRows = rows.filter { it.reason == CounterSnapshotEntity.REASON_COLD_START }
+        assertEquals(1, coldRows.size)
+        assertEquals(tEnd, coldRows.single().ts)
+        assertEquals(0.3, coldRows.single().fuelTotal!!, 1e-9)
+
+        val start = dao.nearest(t0, CounterSnapshotWriter.COLD_START_WINDOW_MS)
+        val end = dao.nearest(tEnd, CounterSnapshotWriter.COLD_START_WINDOW_MS)
+        assertNotNull(start)
+        assertNotNull(end)
+        assertTrue(end!!.ts > start!!.ts)
+        assertEquals(0.3, TripFuel.liters(start.fuelTotal, end.fuelTotal)!!, 1e-9)
+    }
+
+    @Test fun `r1 f4 - cold start skips zero-duration trip when onTs equals ignition_on`() = runTest {
+        val rows = mutableListOf<CounterSnapshotEntity>()
+        val dao = inMemoryDao(rows)
+        val t0 = 1_000_000L
+
+        CounterSnapshotWriter(dao).onTick(
+            hybrid(powerState = 2, mileage = 18004.7, fuel = 0.0, hev = 6478),
+            VehicleKind.HYBRID,
+            t0,
+        )
+        val zeroDurationState = LastStateEntity(
+            id = 1,
+            ts = t0,
+            mileage = 18004.7,
+            onTs = t0,
+            onFuelTotal = 0.0,
+            onMileageHev = 6478.0,
+        )
+
+        CounterSnapshotWriter(dao).onColdStart(zeroDurationState, VehicleKind.HYBRID)
+
+        assertEquals(0, rows.count { it.reason == CounterSnapshotEntity.REASON_COLD_START })
     }
 
     private companion object {

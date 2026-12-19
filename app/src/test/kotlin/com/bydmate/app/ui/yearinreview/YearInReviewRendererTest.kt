@@ -243,12 +243,36 @@ class YearInReviewRendererTest {
                 val (redCount, blueCount) = countRedAndBlueCenterPixels(rendered)
                 assertTrue("top red band was cropped (redCount=$redCount)", redCount >= 5)
                 assertTrue("bottom blue band was cropped (blueCount=$blueCount)", blueCount >= 5)
+                assertSquarePhotoHorizontallyCentered(rendered)
             } finally {
                 rendered.recycle()
             }
         } finally {
             file.delete()
         }
+    }
+
+    private fun assertSquarePhotoHorizontallyCentered(rendered: Bitmap) {
+        val leftPhoto = rendered.getPixel(400, 600)
+        val rightPhoto = rendered.getPixel(680, 600)
+        assertTrue(
+            "left photo edge not bright green: r=${Color.red(leftPhoto)} g=${Color.green(leftPhoto)}",
+            Color.green(leftPhoto) > 200 && Color.red(leftPhoto) < 60,
+        )
+        assertTrue(
+            "right photo edge not bright green: r=${Color.red(rightPhoto)} g=${Color.green(rightPhoto)}",
+            Color.green(rightPhoto) > 200 && Color.red(rightPhoto) < 60,
+        )
+        val leftBackdrop = rendered.getPixel(130, 600)
+        val rightBackdrop = rendered.getPixel(950, 600)
+        assertTrue(
+            "left backdrop not dimmed: g=${Color.green(leftBackdrop)}",
+            Color.green(leftBackdrop) < 100,
+        )
+        assertTrue(
+            "right backdrop not dimmed: g=${Color.green(rightBackdrop)}",
+            Color.green(rightBackdrop) < 100,
+        )
     }
 
     private fun countRedAndBlueCenterPixels(rendered: Bitmap): Pair<Int, Int> {

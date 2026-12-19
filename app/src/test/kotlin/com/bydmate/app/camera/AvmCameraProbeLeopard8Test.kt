@@ -116,6 +116,18 @@ class AvmCameraProbeLeopard8Test {
         assertEquals(-1, onlyCabin.cameraId)
     }
 
+    @Test fun `r1 - unprefixed vehicle_config camInfo_avm with mixed case Supplier MDC skips BMM lookup`() {
+        val props = mapOf("vehicle.config.camInfo.avm" to "Supplier:MDC;resolution:3840x2160;")
+        val probe = AvmCameraProbe(
+            classLookup = { _, _ -> throw AssertionError("must not load BmmCameraInfo on MDC") },
+            systemProperty = { key -> props[key] ?: "" },
+        )
+
+        assertFalse(probe.discover())
+        assertTrue(probe.mdcAvm)
+        assertEquals(-1, probe.cameraId)
+    }
+
     private companion object {
         const val FIXTURE_PATH = "native-stack-fixtures/blindspot-552-leopard8-pano10000.txt"
         const val PROP_CAM_SORT = "vendor.vehicle.config.cam_sort"

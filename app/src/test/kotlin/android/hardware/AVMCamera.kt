@@ -32,6 +32,7 @@ class AVMCamera(val id: Int) {
     fun rmPreviewSurface(surface: Surface, index: Int) = Unit
 
     fun stopPreview() {
+        stopError?.let { throw it }
         if (stopFailures > 0) {
             stopFailures--
             error("stop refused")
@@ -47,6 +48,8 @@ class AVMCamera(val id: Int) {
 
     companion object {
         var openError: Throwable? = null
+        var stopError: Throwable? = null
+        var onOpenAttempt: (() -> Unit)? = null
         var startResult = true
         /** How many stopPreview calls throw before one goes through. */
         var stopFailures = 0
@@ -54,12 +57,15 @@ class AVMCamera(val id: Int) {
 
         @JvmStatic
         fun open(id: Int): AVMCamera {
+            onOpenAttempt?.invoke()
             openError?.let { throw it }
             return AVMCamera(id).also { last = it }
         }
 
         fun reset() {
             openError = null
+            stopError = null
+            onOpenAttempt = null
             startResult = true
             stopFailures = 0
             last = null

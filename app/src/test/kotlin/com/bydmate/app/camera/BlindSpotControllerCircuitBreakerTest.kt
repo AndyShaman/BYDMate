@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.SurfaceTexture
 import android.hardware.AVMCamera
 import android.os.DeadObjectException
+import android.os.Handler
+import android.os.Looper
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
@@ -57,12 +59,13 @@ class BlindSpotControllerCircuitBreakerTest {
     private val fed = mutableSetOf<TextureView>()
 
     @Volatile private var blink = BLINK_OFF
+    @Volatile private var gear = GEAR_D
 
     @Before fun setUp() {
         prefs.edit().clear().putBoolean(BlindSpotPreferences.KEY_ENABLED, true).commit()
         AVMCamera.reset()
         coEvery { helper.readBatch(any()) } answers {
-            listOf(0 to blink, 0 to java.lang.Float.floatToRawIntBits(40f), 0 to GEAR_D, 0 to 0, 0 to 0)
+            listOf(0 to blink, 0 to java.lang.Float.floatToRawIntBits(40f), 0 to gear, 0 to 0, 0 to 0)
         }
         controller = BlindSpotController(
             context,
@@ -73,12 +76,12 @@ class BlindSpotControllerCircuitBreakerTest {
             fidPush,
         )
         controller.start(scope)
-        controller.onPollSnapshot(
-            mockk<DiParsData> {
-                every { speed } returns 40
-                every { gear } returns GEAR_D
-            },
-        )
+        controller.onPollSnapshot(snapshot(speedKmh = 40, currentGear = GEAR_D))
+    }
+
+    private fun snapshot(speedKmh: Int, currentGear: Int): DiParsData = mockk {
+        every { speed } returns speedKmh
+        every { this@mockk.gear } returns currentGear
     }
 
     @After fun tearDown() {
@@ -176,12 +179,128 @@ class BlindSpotControllerCircuitBreakerTest {
         assertEquals(3, openAttempts())
     }
 
+    @Test fun `r1 f1 - server-died 1002 followed by reverse then drive still blocks next blinker`() {
+        blink = BLINK_LEFT
+        ticks(WARM_TICKS, feedFrames = true)
+        assertEquals(1, openAttempts())
+
+        AVMCamera.last!!.fire(SERVER_DIED_EVENT)
+        gear = GEAR_R
+        ticks(3, feedFrames = false)
+
+        gear = GEAR_D
+        blink = BLINK_OFF
+        ticks(OFF_WAIT_TICKS, feedFrames = false)
+
+        blink = BLINK_LEFT
+        ticks(WARM_TICKS, feedFrames = true)
+
+        assertEquals(1, openAttempts())
+    }
+
+    @Test fun `r1 f1 - hal-died 1010 followed by cooldown teardown still blocks next blinker`() {
+        blink = BLINK_LEFT
+        ticks(WARM_TICKS, feedFrames = true)
+        assertEquals(1, openAttempts())
+
+        AVMCamera.last!!.fire(HAL_DIED_EVENT)
+        blink = BLINK_OFF
+        ticks(COOL_DOWN_TICKS, feedFrames = false)
+
+        blink = BLINK_LEFT
+        ticks(WARM_TICKS, feedFrames = true)
+
+        assertEquals(1, openAttempts())
+    }
+
+    @Test fun `r1 f2 - cancelling fast loop during 3rd open failure teardown still trips circuit breaker`() {
+        AVMCamera.openError = RuntimeException("vendor busy")
+        val reverseSnapshot = snapshot(speedKmh = 0, currentGear = GEAR_R)
+        val driveSnapshot = snapshot(speedKmh = 40, currentGear = GEAR_D)
+
+        repeat(2) {
+            blink = BLINK_LEFT
+            ticks(WARM_TICKS)
+            blink = BLINK_OFF
+            ticks(OFF_WAIT_TICKS)
+        }
+        assertEquals(2, openAttempts())
+
+        AVMCamera.onOpenAttempt = {
+            Handler(Looper.getMainLooper()).postAtFrontOfQueue {
+                controller.onPollSnapshot(reverseSnapshot)
+            }
+        }
+        blink = BLINK_LEFT
+        ticks(WARM_TICKS)
+        AVMCamera.onOpenAttempt = null
+        assertEquals(3, openAttempts())
+
+        controller.onPollSnapshot(driveSnapshot)
+        blink = BLINK_OFF
+        ticks(OFF_WAIT_TICKS)
+        blink = BLINK_LEFT
+        ticks(WARM_TICKS)
+
+        assertEquals(3, openAttempts())
+    }
+
+    @Test fun `r1 f3 - DeadObjectException during close trips circuit breaker for subsequent blinkers`() {
+        blink = BLINK_LEFT
+        ticks(WARM_TICKS, feedFrames = true)
+        assertEquals(1, openAttempts())
+
+        AVMCamera.stopError = DeadObjectException("bmmcameraserver died in stopPreview")
+        gear = GEAR_R
+        ticks(3, feedFrames = false)
+
+        AVMCamera.stopError = null
+        gear = GEAR_D
+        blink = BLINK_OFF
+        ticks(OFF_WAIT_TICKS, feedFrames = false)
+
+        blink = BLINK_LEFT
+        ticks(WARM_TICKS, feedFrames = true)
+
+        assertEquals(1, openAttempts())
+    }
+
+    @Test fun `r1 - valid frame resets consecutive open failure count`() {
+        AVMCamera.openError = RuntimeException("transient")
+        repeat(2) {
+            blink = BLINK_LEFT
+            ticks(WARM_TICKS)
+            blink = BLINK_OFF
+            ticks(OFF_WAIT_TICKS)
+        }
+        assertEquals(2, openAttempts())
+
+        AVMCamera.openError = null
+        blink = BLINK_LEFT
+        ticks(WARM_TICKS, feedFrames = true)
+        assertEquals(3, openAttempts())
+
+        blink = BLINK_OFF
+        ticks(COOL_DOWN_TICKS, feedFrames = false)
+
+        AVMCamera.openError = RuntimeException("transient")
+        repeat(2) {
+            blink = BLINK_LEFT
+            ticks(WARM_TICKS)
+            blink = BLINK_OFF
+            ticks(OFF_WAIT_TICKS)
+        }
+        assertEquals(5, openAttempts())
+    }
+
     private companion object {
         const val BLINK_OFF = 1
         const val BLINK_LEFT = 2
         const val BLINK_RIGHT = 4
+        const val GEAR_R = 2
         const val GEAR_D = 4
         const val SERVER_DIED_EVENT = 1002
+        const val HAL_DIED_EVENT = 1010
         val ID = Regex(" #\\d+")
         val SPACES = Regex(" +")
         val TICK: Duration = Duration.ofMillis(150)
@@ -190,5 +309,7 @@ class BlindSpotControllerCircuitBreakerTest {
         const val STALL_TICKS = 15
         /** > 5 s so the loop clears the signal and passes RETRY_DELAY_MS (3 s). */
         const val OFF_WAIT_TICKS = 35
+        /** 11.25 s > 10 s COOL_DOWN_MS so normal cooldown tears down the camera. */
+        const val COOL_DOWN_TICKS = 75
     }
 }
