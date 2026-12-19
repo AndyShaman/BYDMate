@@ -128,7 +128,7 @@
     <string name="adb_dialog_no_access_title">Sem acesso ao ADB</string>
     <string name="adb_dialog_no_access_body">Confirme o pedido na tela ou conecte o ADB de novo e depois toque em “Verificar”.</string>
     <string name="adb_dialog_helper_down_title">O assistente do BYDMate não iniciou</string>
-    <string name="adb_dialog_helper_down_body">O ADB funciona, mas o assistente não responde. Ative a gravação de logs (Configurações, “Serviço e dados”, “Gravar logs”), espere um minuto, pare e envie o arquivo ao desenvolvedor.</string>
+    <string name="adb_dialog_helper_down_body">O ADB funciona, mas o assistente não responde. Ative a gravação de logs (Configurações, “Dados e serviços”, “Gravar logs”), espere um minuto, pare e envie o arquivo ao desenvolvedor.</string>
     <string name="adb_dialog_close">Fechar</string>
     <string name="adb_dialog_check">Verificar</string>
     <string name="adb_dialog_enable_restore">Ativar restauração</string>
@@ -1344,7 +1344,6 @@
     <string name="settings_agent_memory_slot_seat">Bancos</string>
     <string name="settings_agent_memory_slot_charge">Recarga</string>
     <string name="settings_agent_memory_slot_nav">Navegação</string>
-    <string name="settings_section_service_title">Serviço e dados</string>
     <string name="settings_battery_capacity_desc">Usado para estimar autonomia e custo</string>
     <string name="settings_tariff_trip_desc">Qual tarifa usar para o custo das viagens</string>
     <string name="settings_consumption_good_desc">Viagens com consumo menor ficam destacadas em verde</string>
@@ -1915,7 +1914,7 @@
     <string name="automation_tg_report_text_label">Seu próprio texto (opcional)</string>
     <string name="automation_tg_report_text_hint">Aparece abaixo do título da mensagem.</string>
     <string name="automation_tg_report_own_text">texto próprio</string>
-    <string name="automation_tg_report_no_bot">O bot do Telegram não está conectado. Conecte-o em Configurações, seção «Serviço e dados».</string>
+    <string name="automation_tg_report_no_bot">O bot do Telegram não está conectado. Conecte-o em Configurações, seção «Dados e serviços».</string>
     <!-- Automation audit 3.19: journal reasons, write errors, new conditions -->
     <string name="auto_log_confirm_cancelled">Cancelado na janela de confirmação</string>
     <string name="auto_log_confirm_timeout">Sem resposta na janela de confirmação, não executado</string>
