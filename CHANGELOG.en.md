@@ -8,12 +8,19 @@ Full releases with APK builds: <https://github.com/AndyShaman/BYDMate/releases>.
 
 ## [Unreleased]
 
+## [5.1.1] - 2026-12-19
+
 ### Added
 - Selectable floating widget theme: next to the existing "Classic" look (still the default) there is now "Calm", a translucent card without the colored frame, where a low SOC or weak 12V colors the number itself (PR #570, #567, thanks @morphal).
 
 ### Fixed
 - Log-recording and Telegram-bot hints in Settings now point to the current "Data & Services" section (PR #571, #555, thanks @stevenwsg).
 - Split screen: apps that open an auxiliary window on a secondary display (such as automotive builds of Google Maps) no longer falsely trigger the replacement app picker over a live split.
+- Blind-spot camera on Leopard 8 and other cars with native surround-view cameras no longer restarts the system camera stack or triggers a driver-monitoring fault; added protection against repeated camera failures (#552).
+- Hybrids (DM-i / DM-o): fixed missing fuel consumption on trips that start in EV mode at zero fuel and later switch to the engine (#492).
+- Voice assistant: turning off the screen now works while moving, without a speed restriction, matching the stock button.
+- Wiper service position: if the car refuses to raise the wipers while auto wipers are enabled, the app now suggests turning off auto wipers and trying again.
+- Custom car photo: on both the Home screen and the Year-in-Review card the photo now fits centered without cropping the edges or roof (#545).
 
 ## [5.1.0] - 2026-12-18
 
@@ -384,7 +391,8 @@ Full releases with APK builds: <https://github.com/AndyShaman/BYDMate/releases>.
 - Maneuver arrow on HUD and cluster: clears properly after passing a turn and no longer disappears while stopped when the navigator is quiet (#294, #301).
 - Floating widget on cars where the cluster and projection displays run as separate apps (Leopard 8, DiLink 5.1): their background windows are no longer treated as foreground app switches on the center screen (#303).
 
-[Unreleased]: https://github.com/AndyShaman/BYDMate/compare/v5.1.0...HEAD
+[Unreleased]: https://github.com/AndyShaman/BYDMate/compare/v5.1.1...HEAD
+[5.1.1]: https://github.com/AndyShaman/BYDMate/compare/v5.1.0...v5.1.1
 [5.1.0]: https://github.com/AndyShaman/BYDMate/compare/v5.0.1...v5.1.0
 [5.0.1]: https://github.com/AndyShaman/BYDMate/compare/v5.0.0...v5.0.1
 [5.0.0]: https://github.com/AndyShaman/BYDMate/compare/v4.7.1...v5.0.0
