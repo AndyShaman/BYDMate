@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -291,6 +292,30 @@ class BlindSpotControllerCircuitBreakerTest {
             ticks(OFF_WAIT_TICKS)
         }
         assertEquals(5, openAttempts())
+    }
+
+    @Test fun `r2 p1-1 - cancelling fast loop after successful open still closes camera`() {
+        val reverseSnapshot = snapshot(speedKmh = 0, currentGear = GEAR_R)
+        AVMCamera.openError = null
+        AVMCamera.onOpenAttempt = {
+            Handler(Looper.getMainLooper()).postAtFrontOfQueue {
+                controller.onPollSnapshot(reverseSnapshot)
+            }
+        }
+
+        blink = BLINK_LEFT
+        ticks(WARM_TICKS, feedFrames = false)
+        AVMCamera.onOpenAttempt = null
+
+        assertEquals(1, AVMCamera.openCalls)
+        assertTrue(
+            "expected opened camera to be closed, closeCalls=${AVMCamera.closeCalls}",
+            AVMCamera.closeCalls >= 1,
+        )
+        assertTrue(
+            "expected camera close trace event, got ${events()}",
+            events().any { it.startsWith("camera close ") },
+        )
     }
 
     private companion object {

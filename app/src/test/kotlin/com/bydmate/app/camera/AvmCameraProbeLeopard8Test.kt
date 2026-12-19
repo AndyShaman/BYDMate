@@ -1,6 +1,9 @@
 package com.bydmate.app.camera
 
 import android.hardware.AVMCamera
+import android.os.DeadObjectException
+import android.view.Surface
+import io.mockk.mockk
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -126,6 +129,48 @@ class AvmCameraProbeLeopard8Test {
         assertFalse(probe.discover())
         assertTrue(probe.mdcAvm)
         assertEquals(-1, probe.cameraId)
+    }
+
+    @Test fun `r2 p1-2 - DeadObjectException during close on reopen aborts second open`() {
+        FakeBmm.count = 1
+        FakeBmm.validTags = "pano_h"
+        FakeBmm.ids = mapOf("pano_h" to 1)
+        val surface = mockk<Surface>(relaxed = true)
+        val probe = probeWith(emptyMap())
+
+        assertTrue(probe.discover())
+        assertTrue(probe.openWarm(mapOf(0 to surface)))
+        assertEquals(1, AVMCamera.openCalls)
+
+        AVMCamera.stopError = DeadObjectException("bmmcameraserver died on reopen")
+        assertFalse(probe.openWarm(mapOf(0 to surface)))
+        assertTrue(probe.daemonDied)
+        assertEquals(1, AVMCamera.openCalls)
+    }
+
+    @Test fun `r2 p2-1 - DeadObjectException in setProbeSurface attach and detach latches daemonDied`() {
+        FakeBmm.count = 1
+        FakeBmm.validTags = "pano_h"
+        FakeBmm.ids = mapOf("pano_h" to 1)
+        val surface = mockk<Surface>(relaxed = true)
+        val probeSurface = mockk<Surface>(relaxed = true)
+
+        val attachProbe = probeWith(emptyMap())
+        assertTrue(attachProbe.discover())
+        assertTrue(attachProbe.openWarm(mapOf(0 to surface)))
+        AVMCamera.addPreviewError = DeadObjectException("died on addPreviewSurface")
+        assertFalse(attachProbe.setProbeSurface(3, probeSurface, attach = true))
+        assertTrue(attachProbe.daemonDied)
+
+        AVMCamera.reset()
+
+        val detachProbe = probeWith(emptyMap())
+        assertTrue(detachProbe.discover())
+        assertTrue(detachProbe.openWarm(mapOf(0 to surface)))
+        assertTrue(detachProbe.setProbeSurface(3, probeSurface, attach = true))
+        AVMCamera.rmPreviewError = DeadObjectException("died on rmPreviewSurface")
+        detachProbe.setProbeSurface(3, probeSurface, attach = false)
+        assertTrue(detachProbe.daemonDied)
     }
 
     private companion object {
