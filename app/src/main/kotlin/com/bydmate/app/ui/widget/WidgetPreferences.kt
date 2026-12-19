@@ -62,18 +62,22 @@ class WidgetPreferences(private val prefs: SharedPreferences) {
         awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
-    fun getAlpha(): Float = prefs.getFloat(KEY_ALPHA, 1.0f)
+    /** Every theme remembers its own opacity. */
+    fun getAlpha(theme: WidgetTheme = getTheme()): Float = prefs.getFloat(alphaKey(theme), theme.defaultAlpha)
 
-    fun setAlpha(alpha: Float) {
+    fun setAlpha(alpha: Float, theme: WidgetTheme = getTheme()) {
         val clamped = alpha.coerceIn(0.3f, 1.0f)
-        prefs.edit().putFloat(KEY_ALPHA, clamped).apply()
+        prefs.edit().putFloat(alphaKey(theme), clamped).apply()
     }
 
-    fun alphaFlow(): Flow<Float> = callbackFlow {
+    fun getLook(): WidgetLook = getTheme().let { WidgetLook(it, getAlpha(it)) }
+
+    /** Theme and its opacity together, so one is never drawn with the other's value. */
+    fun lookFlow(): Flow<WidgetLook> = callbackFlow {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changedKey ->
-            if (changedKey == KEY_ALPHA) trySend(getAlpha())
+            if (changedKey == KEY_THEME || changedKey == alphaKey(getTheme())) trySend(getLook())
         }
-        trySend(getAlpha())
+        trySend(getLook())
         prefs.registerOnSharedPreferenceChangeListener(listener)
         awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
@@ -92,6 +96,14 @@ class WidgetPreferences(private val prefs: SharedPreferences) {
         trySend(getScale())
         prefs.registerOnSharedPreferenceChangeListener(listener)
         awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    /** Look of the widget. A missing or unknown key (a backup from a newer version) reads as classic. */
+    fun getTheme(): WidgetTheme =
+        WidgetTheme.fromKey(prefs.getString(KEY_THEME, null)) ?: WidgetTheme.CLASSIC
+
+    fun setTheme(theme: WidgetTheme) {
+        prefs.edit().putString(KEY_THEME, theme.key).apply()
     }
 
     /**
@@ -370,6 +382,7 @@ class WidgetPreferences(private val prefs: SharedPreferences) {
         const val KEY_Y = "widget_y"
         const val KEY_ALPHA = "widget_alpha"
         const val KEY_SCALE = "widget_scale"
+        const val KEY_THEME = "widget_theme"
         const val KEY_HIDDEN_UNTIL_LAUNCH = "widget_hidden_until_launch"
         const val LEGACY_KEY_LEFT_TAP_NAVIGATOR = "widget_left_tap_navigator"
         const val KEY_LEFT_TAP_ZONING = "widget_left_tap_zoning"
@@ -386,6 +399,9 @@ class WidgetPreferences(private val prefs: SharedPreferences) {
         const val KEY_SHOW_IN_APPS = "widget_show_in_apps"
         const val KEY_WHITELIST_HOME = "widget_whitelist_home"
         private val VISIBILITY_MODE_KEYS = setOf(KEY_VISIBILITY_MODE, KEY_HOME_ONLY, KEY_HIDE_IN_APPS)
+        /** Classic keeps the key that predates themes. */
+        fun alphaKey(theme: WidgetTheme): String =
+            if (theme == WidgetTheme.CLASSIC) KEY_ALPHA else "${KEY_ALPHA}_${theme.key}"
         const val KEY_BUTTON_ICON_PREFIX = "widget_button_icon_"
         fun buttonIconKey(number: Int): String = "$KEY_BUTTON_ICON_PREFIX$number"
         const val DEFAULT_LEFT_TAP_APP_PKG = "ru.yandex.yandexnavi"

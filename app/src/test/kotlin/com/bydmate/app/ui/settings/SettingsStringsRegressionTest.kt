@@ -85,6 +85,13 @@ class SettingsStringsRegressionTest {
         }
     }
 
+    @Test
+    fun `widget theme strings exist in all 7 locales without em dash in Russian`() {
+        assertKeyPresentInAllLocales("settings_widget_theme_label")
+        assertKeyPresentInAllLocales("settings_widget_theme_classic")
+        assertKeyPresentInAllLocales("settings_widget_theme_calm")
+    }
+
     private companion object {
         val LOCALE_DIRS = listOf(
             "values",

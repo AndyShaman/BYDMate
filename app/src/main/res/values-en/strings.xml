@@ -266,6 +266,9 @@
     <string name="settings_voice_disable_native_confirm_body">The built-in BYD assistant will be turned off in the car\'s system. The Shortcuts app (quick commands) disappears with it. Before you uninstall BYDMate, turn this toggle off, or the built-in assistant stays off. If the app is already uninstalled: install BYDMate again, turn the toggle off and restart the head unit.</string>
     <string name="settings_voice_disable_native_confirm_button">Disable</string>
     <string name="settings_voice_native_assistant_reboot_note">Takes effect after restarting the head unit.</string>
+    <string name="settings_widget_theme_label">Widget theme</string>
+    <string name="settings_widget_theme_classic">Classic</string>
+    <string name="settings_widget_theme_calm">Calm</string>
     <string name="settings_widget_opacity_label">Opacity</string>
     <string name="settings_widget_scale_label">Size</string>
     <string name="settings_widget_tap_section_header">Widget tap</string>

@@ -89,14 +89,14 @@ private data class WidgetSnapshot(
     val sessionStartedAt: Long?,
     val tripDistanceKm: Double?,
     val consumption: ConsumptionState,
-    val alpha: Float,
+    val look: WidgetLook,
     val scale: Float,
     val hideOverlay: String?,
 )
 
 private data class UiBundle(
     val consumption: ConsumptionState,
-    val alpha: Float,
+    val look: WidgetLook,
     val scale: Float,
     val hideOverlay: String?,
 )
@@ -246,7 +246,7 @@ object WidgetController {
 
     private var dataScope: CoroutineScope? = null
     private var dataJob: Job? = null
-    private lateinit var prefsAlphaFlow: kotlinx.coroutines.flow.Flow<Float>
+    private lateinit var prefsLookFlow: kotlinx.coroutines.flow.Flow<WidgetLook>
     private lateinit var prefsScaleFlow: kotlinx.coroutines.flow.Flow<Float>
     private lateinit var prefsHideOnYoutubeFlow: kotlinx.coroutines.flow.Flow<Boolean>
     private lateinit var prefsHideInAppsFlow: kotlinx.coroutines.flow.Flow<Set<String>>
@@ -267,7 +267,7 @@ object WidgetController {
     private var batTempState = mutableStateOf<Int?>(null)
     private var voltsState = mutableStateOf<Double?>(null)
     private var hybridState = mutableStateOf(WidgetHybrid())
-    private var alphaState = mutableStateOf(1.0f)
+    private var lookState = mutableStateOf(WidgetLook(WidgetTheme.CLASSIC, WidgetTheme.CLASSIC.defaultAlpha))
     private var scaleState = mutableStateOf(1.0f)
     private var trashActive = mutableStateOf(false)
     // Continuous voice session (Wave B): drives the snake-border listening indication.
@@ -302,7 +302,7 @@ object WidgetController {
         val windowManager = appCtx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         wm = windowManager
 
-        prefsAlphaFlow = prefs.alphaFlow()
+        prefsLookFlow = prefs.lookFlow()
         prefsScaleFlow = prefs.scaleFlow()
         prefsHideOnYoutubeFlow = prefs.hideOnYoutubeFlow()
         prefsHideInAppsFlow = prefs.hideInAppsFlow()
@@ -313,6 +313,7 @@ object WidgetController {
 
         val initialScale = prefs.getScale()
         scaleState.value = initialScale
+        lookState.value = prefs.getLook()
         val widgetWpx = WidgetButtonLayout.scaledPx(WIDGET_WIDTH_DP, metrics.density, initialScale)
         val widgetHpx = WidgetButtonLayout.scaledPx(WIDGET_HEIGHT_DP, metrics.density, initialScale)
         currentWidgetWpx = widgetWpx
@@ -358,12 +359,13 @@ object WidgetController {
                         insideTemp = insideTempState.value,
                         batTemp = batTempState.value,
                         voltage12v = voltsState.value,
-                        alpha = alphaState.value,
+                        alpha = lookState.value.alpha,
                         scaleFactor = scaleState.value,
                         listening = listeningState.value,
                         kind = hybrid.kind,
                         fuelPercent = hybrid.fuelPercent,
                         fuelRangeKm = hybrid.fuelRangeKm,
+                        theme = lookState.value.theme,
                     )
                 }
             }
@@ -384,6 +386,8 @@ object WidgetController {
                         expanded = expandedState.value,
                         scaleFactor = scaleState.value,
                         onButtonClick = { n -> onWidgetButtonClick(viewCtx, n) },
+                        theme = lookState.value.theme,
+                        alpha = lookState.value.alpha,
                     )
                 }
             }
@@ -554,13 +558,13 @@ object WidgetController {
             reason ?: reasons.takeIf { it.isNotEmpty() }?.let { SUPPRESSED_PREFIX + it.joinToString(",") }
         }
         // Stock combine(...) is typed only up to 5 flows — bundle consumption +
-        // alpha + scale + hideOverlay into one UiBundle so we stay under the limit.
+        // look + scale + hideOverlay into one UiBundle so we stay under the limit.
         val uiFlow = combine(
             ConsumptionAggregator.state,
-            prefsAlphaFlow,
+            prefsLookFlow,
             prefsScaleFlow,
             hideFlow,
-        ) { c, a, s, hide -> UiBundle(c, a, s, hide) }
+        ) { c, look, s, hide -> UiBundle(c, look, s, hide) }
         var lastHideReason: String? = null
         dataJob = scope.launch {
             combine(
@@ -576,7 +580,7 @@ object WidgetController {
                     sessionStartedAt = sessionStart,
                     tripDistanceKm = tripDist,
                     consumption = bundled.consumption,
-                    alpha = bundled.alpha,
+                    look = bundled.look,
                     scale = bundled.scale,
                     hideOverlay = bundled.hideOverlay,
                 )
@@ -591,7 +595,7 @@ object WidgetController {
                 tripDistanceKmState.value = snap.tripDistanceKm
                 consumptionState.value = snap.consumption.displayValue
                 trendState.value = snap.consumption.trend
-                alphaState.value = snap.alpha
+                lookState.value = snap.look
 
                 if (scaleState.value != snap.scale) {
                     scaleState.value = snap.scale

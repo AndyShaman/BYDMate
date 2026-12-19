@@ -5,6 +5,7 @@ import com.bydmate.app.data.automation.RouteNavigatorUris
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.service.TrackingService
 import com.bydmate.app.split.SplitPair
+import com.bydmate.app.ui.widget.WidgetTheme
 import com.bydmate.app.voice.AgentPersona
 import com.bydmate.app.voice.SeasonalPersonaUnlock
 
@@ -30,6 +31,7 @@ interface SetupPresetRuntime {
     fun enableStarControl()
 
     fun writeWidgetPrefs(mutations: Map<SetupField, SetupValue>, leftTapLabel: String?)
+    fun setWidgetAlpha(theme: WidgetTheme, alpha: Float)
     suspend fun setWidgetAttached(enabled: Boolean)
 
     fun setHudSpeedSign(enabled: Boolean)
@@ -81,7 +83,7 @@ class SetupPresetApplier(
         val targetTouched = SetupField.CLUSTER_TARGET_PACKAGE in changes ||
             SetupField.CLUSTER_TARGET_PACKAGE in preview.skippedFields
         applyClusterPrefsAndControllers(changes, targetInPreset = targetTouched)
-        applyWidgetSettings(changes)
+        applyWidgetSettings(changes, alphaTheme = preview.preset.values.widgetAlphaTheme())
         applyHudAndBlindSpotSettings(changes)
         applySplitSettings(changes, preview.resolvedSplitPair)
         applyAssistantSettings(changes)
@@ -159,15 +161,17 @@ class SetupPresetApplier(
         }
     }
 
-    private suspend fun applyWidgetSettings(changes: Map<SetupField, SetupValue>) {
+    private suspend fun applyWidgetSettings(changes: Map<SetupField, SetupValue>, alphaTheme: WidgetTheme) {
         val mutations = changes.filterKeys {
-            it.section == SetupSection.WIDGET && it != SetupField.WIDGET_ENABLED
+            it.section == SetupSection.WIDGET && it != SetupField.WIDGET_ENABLED && it != SetupField.WIDGET_ALPHA
         }
         if (mutations.isNotEmpty()) {
             val leftTapLabel = (mutations[SetupField.WIDGET_LEFT_TAP_APP_PKG] as? SetupValue.Str)
                 ?.let { runtime.resolveAppLabel(it.value) }
             runtime.writeWidgetPrefs(mutations, leftTapLabel)
         }
+        (changes[SetupField.WIDGET_ALPHA] as? SetupValue.FloatVal)
+            ?.let { runtime.setWidgetAlpha(alphaTheme, it.value) }
         (changes[SetupField.WIDGET_ENABLED] as? SetupValue.Bool)
             ?.let { runtime.setWidgetAttached(it.value) }
     }

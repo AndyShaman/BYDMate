@@ -1,6 +1,7 @@
 package com.bydmate.app.data.setup
 
 import com.bydmate.app.split.SplitPair
+import com.bydmate.app.ui.widget.WidgetTheme
 
 /** Logical grouping of settings inside a `bydmate_setup_*.json` preset file. */
 enum class SetupSection(val jsonKey: String) {
@@ -16,7 +17,7 @@ enum class SetupSection(val jsonKey: String) {
 }
 
 /**
- * Every share-safe setting carried by a setup preset (strictly 63 fields — zero secrets,
+ * Every share-safe setting carried by a setup preset (strictly 64 fields — zero secrets,
  * keys, tokens, personal addresses, tariffs, or hardware-bound positions/keycodes).
  */
 enum class SetupField(
@@ -40,7 +41,7 @@ enum class SetupField(
     BATTERY_CONSUMPTION_BAD(SetupSection.BATTERY, "consumption_bad"),
     BATTERY_RANGE_CALC_METHOD(SetupSection.BATTERY, "range_calc_method"),
 
-    // Widget (13)
+    // Widget (14)
     WIDGET_ENABLED(SetupSection.WIDGET, "enabled"),
     WIDGET_ALPHA(SetupSection.WIDGET, "alpha"),
     WIDGET_SCALE(SetupSection.WIDGET, "scale"),
@@ -54,6 +55,7 @@ enum class SetupField(
     WIDGET_VISIBILITY_MODE(SetupSection.WIDGET, "visibility_mode"),
     WIDGET_SHOW_IN_APPS(SetupSection.WIDGET, "show_in_apps"),
     WIDGET_WHITELIST_HOME(SetupSection.WIDGET, "whitelist_home"),
+    WIDGET_THEME(SetupSection.WIDGET, "theme"),
 
     // Cluster (11)
     CLUSTER_MIRROR_ENABLED(SetupSection.CLUSTER, "mirror_enabled"),
@@ -131,6 +133,13 @@ sealed class SetupPresetParseResult {
     object NewerVersion : SetupPresetParseResult()
 }
 
+/**
+ * Theme that [SetupField.WIDGET_ALPHA] among these values belongs to: the one stored next to it, or
+ * classic for a preset made before themes existed.
+ */
+internal fun Map<SetupField, SetupValue>.widgetAlphaTheme(): WidgetTheme =
+    WidgetTheme.fromKey((this[SetupField.WIDGET_THEME] as? SetupValue.Str)?.value) ?: WidgetTheme.CLASSIC
+
 /** One setting mutation that [SetupPresetApplier.apply] will perform. */
 data class SetupChange(
     val field: SetupField,
@@ -166,6 +175,8 @@ data class SetupEnvironment(
     val platformizedSplitFirmware: Boolean = false,
     val voiceLanguageTogglesAgent: (String) -> Boolean = { false },
     val voiceLanguageSwitchesVoice: (String) -> Boolean = { false },
+    /** Stored opacity of a widget theme, selected or not. */
+    val widgetAlphaOf: (WidgetTheme) -> Float = { it.defaultAlpha },
 )
 
 /** Precomputed, TOCTOU-safe plan shown to the owner before applying a preset. */

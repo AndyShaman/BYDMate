@@ -265,6 +265,9 @@
     <string name="settings_voice_disable_native_confirm_body">O assistente integrado da BYD será desativado no sistema do carro. O app Shortcuts (comandos rápidos) desaparece junto. Antes de desinstalar o BYDMate, desligue este botão, senão o assistente integrado continuará desativado. Se o app já foi desinstalado: instale o BYDMate de novo, desligue o botão e reinicie a central multimídia.</string>
     <string name="settings_voice_disable_native_confirm_button">Desativar</string>
     <string name="settings_voice_native_assistant_reboot_note">Entra em vigor após reiniciar a central multimídia.</string>
+    <string name="settings_widget_theme_label">Tema do widget</string>
+    <string name="settings_widget_theme_classic">Clássico</string>
+    <string name="settings_widget_theme_calm">Sereno</string>
     <string name="settings_widget_opacity_label">Opacidade</string>
     <string name="settings_widget_scale_label">Tamanho</string>
     <string name="settings_widget_tap_section_header">Toque no widget</string>

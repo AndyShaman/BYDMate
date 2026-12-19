@@ -117,6 +117,10 @@ class SettingsViewModelPresetTest {
         }
         override fun reprojectCluster() { events.add("reprojectCluster") }
         override fun enableStarControl() { events.add("enableStarControl") }
+        override fun setWidgetAlpha(theme: com.bydmate.app.ui.widget.WidgetTheme, alpha: Float) {
+            events.add("setWidgetAlpha")
+        }
+
         override fun writeWidgetPrefs(mutations: Map<SetupField, SetupValue>, leftTapLabel: String?) {
             events.add("writeWidgetPrefs")
         }
