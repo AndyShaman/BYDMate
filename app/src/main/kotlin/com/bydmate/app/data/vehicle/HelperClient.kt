@@ -547,11 +547,17 @@ interface HelperClient {
     suspend fun clusterWmDiag(projectedPkg: String): ClusterWmDiag?
 
     /**
-     * Reads the windowing state (taskId, windowingMode, bounds) for [packageName]'s running task.
+     * Reads the windowing state (taskId, windowingMode, bounds, displayId) for [packageName]'s
+     * running task. Selection order when multiple tasks exist: [preferredTaskId] (> 0) first, then
+     * [preferredDisplayId] (>= 0), then MRU fallback.
      * Returns null when the daemon is unreachable or the call fails (status ≠ 0).
      * Returns a [SplitTaskState] with taskId == -1 when no task is running for that package.
      */
-    suspend fun getTaskState(packageName: String): SplitTaskState?
+    suspend fun getTaskState(
+        packageName: String,
+        preferredTaskId: Int = -1,
+        preferredDisplayId: Int = -1,
+    ): SplitTaskState?
 
     /**
      * Queries the BYD statusbar extension (IStatusBarService tx 82) to check whether
@@ -612,7 +618,12 @@ interface HelperClient {
      * Callers (reAssertSplitZOrder) treat false as "fall back to setFocusedTask" so 386-era
      * behavior is preserved when talking to a pre-Task-N daemon.
      */
-    suspend fun raiseFreeformTask(pkg: String, displayId: Int = 0, activityType: Int): Boolean
+    suspend fun raiseFreeformTask(
+        pkg: String,
+        displayId: Int = 0,
+        activityType: Int,
+        preferredTaskId: Int = -1,
+    ): Boolean
 
     /**
      * Same call as [raiseFreeformTask], but reports WHY a raise did not happen (W6-F1 FIX-A).
@@ -621,7 +632,12 @@ interface HelperClient {
      * the same live pane task to [launchFreeform] would silently report success while the pane
      * stays behind the backdrop. See [RaiseOutcome].
      */
-    suspend fun raiseFreeformTaskDetailed(pkg: String, displayId: Int = 0, activityType: Int): RaiseOutcome
+    suspend fun raiseFreeformTaskDetailed(
+        pkg: String,
+        displayId: Int = 0,
+        activityType: Int,
+        preferredTaskId: Int = -1,
+    ): RaiseOutcome
 
     /**
      * Reflects all static int/long constants out of the BYD SDK classes
@@ -1153,8 +1169,17 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
             )
         }
 
-    override suspend fun getTaskState(packageName: String): SplitTaskState? =
-        transactParsed(HelperBinderProtocol.TX_GET_TASK_STATE, { it.writeString(packageName) }) { reply ->
+    override suspend fun getTaskState(
+        packageName: String,
+        preferredTaskId: Int,
+        preferredDisplayId: Int,
+    ): SplitTaskState? =
+        transactParsed(HelperBinderProtocol.TX_GET_TASK_STATE, { d ->
+            d.writeString(packageName)
+            // Trailing args: an old daemon stops after packageName and keeps MRU lookup.
+            d.writeInt(preferredTaskId)
+            d.writeInt(preferredDisplayId)
+        }) { reply ->
             if (reply.dataAvail() < 4) return@transactParsed null
             val status = reply.readInt()
             if (status != 0) return@transactParsed null
@@ -1234,15 +1259,29 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
     // (cmd package resolve-activity + am start) — each can outrun REQ_TIMEOUT_MS on cold
     // DiLink hardware. 4.5 s covers both comfortably; FORCE_TIMEOUT_MS (15 s) is wrong
     // here because this call runs inside the session mutex on every reroute.
-    override suspend fun raiseFreeformTask(pkg: String, displayId: Int, activityType: Int): Boolean =
-        raiseFreeformTaskDetailed(pkg, displayId, activityType) == RaiseOutcome.RAISED
+    override suspend fun raiseFreeformTask(
+        pkg: String,
+        displayId: Int,
+        activityType: Int,
+        preferredTaskId: Int,
+    ): Boolean =
+        raiseFreeformTaskDetailed(pkg, displayId, activityType, preferredTaskId) == RaiseOutcome.RAISED
 
     // transactParsed already separates the two failure modes: null = no usable reply (unknown TX
     // on an old daemon, timeout, dead binder), false = the daemon replied with a rejected status.
     // The plain Boolean API collapses both into false; this variant keeps them apart (FIX-A).
-    override suspend fun raiseFreeformTaskDetailed(pkg: String, displayId: Int, activityType: Int): RaiseOutcome {
+    override suspend fun raiseFreeformTaskDetailed(
+        pkg: String,
+        displayId: Int,
+        activityType: Int,
+        preferredTaskId: Int,
+    ): RaiseOutcome {
         val accepted: Boolean? = transactParsed(HelperBinderProtocol.TX_RAISE_FREEFORM_TASK, {
-            it.writeString(pkg); it.writeInt(displayId); it.writeInt(activityType)
+            it.writeString(pkg)
+            it.writeInt(displayId)
+            it.writeInt(activityType)
+            // Trailing arg: an old daemon stops after activityType.
+            it.writeInt(preferredTaskId)
         }, timeoutMs = RAISE_TIMEOUT_MS) { reply ->
             val status = if (reply.dataAvail() >= 4) reply.readInt() else return@transactParsed false
             readAccepted(status)

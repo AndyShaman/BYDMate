@@ -399,17 +399,34 @@ class HelperClientBinderTest {
             "com.example.navi", displayId = 0, activityType = HelperBinderProtocol.PANE_TYPE_RECENTS))
     }
 
-    /** TC-30a: the pane activityType is the trailing int, written after displayId. */
+    /** TC-30a: the pane activityType and preferredTaskId are the trailing ints written after displayId. */
     @Test
-    fun `raiseFreeformTask marshals activityType after displayId`() = runBlocking {
-        var pkg: String? = null; var displayId = -1; var activityType = -1
-        clientWith(capturingFake {
-            pkg = it.readString(); displayId = it.readInt(); activityType = it.readInt()
-        }).raiseFreeformTask("com.example.navi", displayId = 0,
-            activityType = HelperBinderProtocol.PANE_TYPE_STANDARD)
+    fun `raiseFreeformTask marshals activityType and preferredTaskId after displayId`() = runBlocking {
+        var pkg: String? = null; var displayId = -1; var activityType = -1; var preferredTaskId = -999
+        val client = clientWith(capturingFake {
+            pkg = it.readString()
+            displayId = it.readInt()
+            activityType = it.readInt()
+            preferredTaskId = it.readInt()
+        })
+        client.raiseFreeformTask(
+            "com.example.navi",
+            displayId = 0,
+            activityType = HelperBinderProtocol.PANE_TYPE_STANDARD,
+        )
         assertEquals("com.example.navi", pkg)
         assertEquals(0, displayId)
         assertEquals(HelperBinderProtocol.PANE_TYPE_STANDARD, activityType)
+        assertEquals(-1, preferredTaskId)
+
+        client.raiseFreeformTaskDetailed(
+            "com.example.navi",
+            displayId = 0,
+            activityType = HelperBinderProtocol.PANE_TYPE_RECENTS,
+            preferredTaskId = 5,
+        )
+        assertEquals(HelperBinderProtocol.PANE_TYPE_RECENTS, activityType)
+        assertEquals(5, preferredTaskId)
     }
 
     /** TC-30b: setTaskWindowingMode writes the requested activityType after windowingMode. */

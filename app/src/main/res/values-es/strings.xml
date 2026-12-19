@@ -127,7 +127,7 @@
     <string name="adb_dialog_no_access_title">Sin acceso ADB</string>
     <string name="adb_dialog_no_access_body">Confirma el aviso en pantalla o reconecta ADB, luego pulsa “Comprobar”.</string>
     <string name="adb_dialog_helper_down_title">El asistente de BYDMate no inició</string>
-    <string name="adb_dialog_helper_down_body">ADB funciona, pero el asistente no responde. Activa la grabación de logs (Ajustes, “Servicio y datos”, “Grabar logs”), espera un minuto, deténla y envía el archivo al desarrollador.</string>
+    <string name="adb_dialog_helper_down_body">ADB funciona, pero el asistente no responde. Activa la grabación de logs (Ajustes, “Datos y servicios”, “Grabar logs”), espera un minuto, deténla y envía el archivo al desarrollador.</string>
     <string name="adb_dialog_close">Cerrar</string>
     <string name="adb_dialog_check">Comprobar</string>
     <string name="adb_dialog_enable_restore">Activar restauración</string>
@@ -266,6 +266,9 @@
     <string name="settings_voice_disable_native_confirm_body">Se desactivará el asistente integrado de BYD en el sistema del coche. La app Shortcuts (comandos rápidos) desaparece con él. Antes de desinstalar BYDMate, desactiva este interruptor o el asistente integrado seguirá apagado. Si ya desinstalaste la app: instala BYDMate de nuevo, desactiva el interruptor y reinicia la pantalla.</string>
     <string name="settings_voice_disable_native_confirm_button">Desactivar</string>
     <string name="settings_voice_native_assistant_reboot_note">Surte efecto tras reiniciar la unidad principal.</string>
+    <string name="settings_widget_theme_label">Tema del widget</string>
+    <string name="settings_widget_theme_classic">Clásico</string>
+    <string name="settings_widget_theme_calm">Sereno</string>
     <string name="settings_widget_opacity_label">Opacidad</string>
     <string name="settings_widget_scale_label">Tamaño</string>
     <string name="settings_widget_tap_section_header">Toque en widget</string>
@@ -1386,7 +1389,6 @@
     <string name="settings_search_source_native">búsqueda integrada de la conexión</string>
     <string name="settings_search_source_none">no disponible</string>
     <string name="settings_search_status_hint">Sin clave Exa el asistente usa la búsqueda integrada de la conexión. Si tampoco está disponible, dirá que la búsqueda no funciona.</string>
-    <string name="settings_section_service_title">Servicio y datos</string>
     <string name="settings_battery_capacity_desc">Usado para estimar autonomía y coste</string>
     <string name="settings_tariff_trip_desc">Qué tarifa usar para el coste de viajes</string>
     <string name="settings_consumption_good_desc">Los viajes con menor consumo se resaltan en verde</string>
@@ -1903,7 +1905,7 @@
     <string name="automation_tg_report_text_label">Tu texto propio (opcional)</string>
     <string name="automation_tg_report_text_hint">Se muestra bajo el título del mensaje.</string>
     <string name="automation_tg_report_own_text">texto propio</string>
-    <string name="automation_tg_report_no_bot">El bot de Telegram no está conectado. Conéctalo en Ajustes → Servicio y datos.</string>
+    <string name="automation_tg_report_no_bot">El bot de Telegram no está conectado. Conéctalo en Ajustes → Datos y servicios.</string>
     <string name="auto_log_confirm_cancelled">Cancelado en la ventana de confirmación</string>
     <string name="auto_log_confirm_timeout">Sin respuesta en la ventana de confirmación, no ejecutado</string>
     <string name="auto_log_park_required">No ejecutado: la regla requiere estar en Park (P)</string>

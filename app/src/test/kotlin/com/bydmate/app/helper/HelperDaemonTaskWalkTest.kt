@@ -86,7 +86,7 @@ class HelperDaemonTaskWalkTest {
         Src(null).also { packageForTask(1, it::call); assertEquals(100, it.asked) }
         Src(null).also { topTaskPackage(it::call); assertEquals(1, it.asked) }
         Src(null).also { topTaskInfo(it::call); assertEquals(10, it.asked) }
-        Src(null).also { findTaskState("p", it::call); assertEquals(100, it.asked) }
+        Src(null).also { findTaskState("p", atm = it::call); assertEquals(100, it.asked) }
         Src(null).also { taskModeState(1, it::call); assertEquals(100, it.asked) }
         Src(null).also { taskActivityType(1, it::call); assertEquals(100, it.asked) }
     }
@@ -99,7 +99,7 @@ class HelperDaemonTaskWalkTest {
             assertNull(packageForTask(1, f))
             assertNull(topTaskPackage(f))
             assertNull(topTaskInfo(f))
-            assertNull(findTaskState("p", f))
+            assertNull(findTaskState("p", atm = f))
             assertNull(taskModeState(1, f))
             assertEquals(-1, taskActivityType(1, f))
         }
@@ -112,7 +112,7 @@ class HelperDaemonTaskWalkTest {
         assertEquals(7, findTaskId("p", f))
         assertEquals("p", packageForTask(7, f))
         assertEquals(7, topTaskInfo(f)?.taskId)
-        assertEquals(7, findTaskState("p", f)?.taskId)
+        assertEquals(7, findTaskState("p", atm = f)?.taskId)
         assertEquals(5, taskModeState(7, f)?.windowingMode)
         assertEquals(1, taskActivityType(7, f))
     }
@@ -146,6 +146,31 @@ class HelperDaemonTaskWalkTest {
         } catch (e: IllegalStateException) {
             assertEquals("boom", e.message)
         }
+    }
+
+    @Test
+    fun `findMainDisplayTaskId and resolveFreeformTaskId handle main, foreign, cluster, and config-less tasks`() {
+        val aux = FakeTask(cn("maps"), taskId = 7, displayId = 2, configuration = cfg(FakeWin(1, 1, Rect(0, 0, 640, 540))))
+        val main = FakeTask(cn("maps"), taskId = 5, displayId = 0, configuration = win())
+        val foreignNoConfig = FakeNoConfigTask(cn("maps"), taskId = 7, displayId = 2)
+        val mainNoConfig = FakeNoConfigTask(cn("maps"), taskId = 5, displayId = 0)
+        val noDisplayField = FakeNoDisplayTask(cn("maps"), taskId = 9, configuration = null)
+
+        assertEquals(-1, findMainDisplayTaskId("maps") { listOf(foreignNoConfig) })
+        assertEquals(5, findMainDisplayTaskId("maps") { listOf(foreignNoConfig, mainNoConfig) })
+        assertEquals(9, findMainDisplayTaskId("maps") { listOf(foreignNoConfig, noDisplayField) })
+
+        // Real resolveFreeformTaskId production dispatch (no overridden lookup/fallback):
+        // 1. display 0 picks main task behind MRU auxiliary task on display 2.
+        assertEquals(5, resolveFreeformTaskId("maps", displayId = 0) { listOf(aux, main) })
+        // 2. display 0 ignores foreign-display-only task (both with and without WindowConfiguration).
+        assertEquals(-1, resolveFreeformTaskId("maps", displayId = 0) { listOf(aux) })
+        assertEquals(-1, resolveFreeformTaskId("maps", displayId = 0) { listOf(foreignNoConfig) })
+        // 3. display 0 config-less fallback still returns a main-display task.
+        assertEquals(5, resolveFreeformTaskId("maps", displayId = 0) { listOf(foreignNoConfig, mainNoConfig) })
+        // 4. cluster projection (displayId > 0) still reuses a display-0 task (with or without config).
+        assertEquals(5, resolveFreeformTaskId("maps", displayId = 2) { listOf(main) })
+        assertEquals(5, resolveFreeformTaskId("maps", displayId = 2) { listOf(mainNoConfig) })
     }
 
     // ---- packageForTask ----
@@ -277,6 +302,81 @@ class HelperDaemonTaskWalkTest {
         val tasks = listOf(FakeNoIdTask(cn("a"), 0, win()), FakeTask(cn("a"), taskId = 6, configuration = win()))
         assertEquals(6, findTaskState("a") { tasks }?.taskId)
         assertNull(findTaskState("a") { listOf(FakeNoIdTask(cn("a"), 0, win())) })
+    }
+
+    @Test
+    fun `findTaskState with preferredTaskId picks that task over an earlier MRU task of the same package`() {
+        val aux = FakeTask(cn("maps"), taskId = 7, displayId = 2, configuration = cfg(FakeWin(1, 1, Rect(0, 0, 640, 540))))
+        val pane = FakeTask(cn("maps"), taskId = 5, displayId = 0, configuration = cfg(FakeWin(5, 1, RECT)))
+        val tasks = listOf(aux, pane)
+        assertEquals(TaskWindowState(5, 5, 1, 2, 3, 4, 0), findTaskState("maps", preferredTaskId = 5) { tasks })
+        // Without a preferred id, MRU order is preserved.
+        assertEquals(TaskWindowState(7, 1, 0, 0, 640, 540, 2), findTaskState("maps") { tasks })
+    }
+
+    @Test
+    fun `findTaskState with preferredTaskId falls back to MRU task when preferred id is gone`() {
+        val relaunched = FakeTask(cn("maps"), taskId = 9, displayId = 2, configuration = cfg(FakeWin(1, 1, RECT)))
+        assertEquals(
+            TaskWindowState(9, 1, 1, 2, 3, 4, 2),
+            findTaskState("maps", preferredTaskId = 5) { listOf(relaunched) },
+        )
+    }
+
+    @Test
+    fun `findTaskState with preferredTaskId never matches a task belonging to another package`() {
+        val other = FakeTask(cn("other"), taskId = 5, displayId = 0, configuration = win())
+        val mapsCluster = FakeTask(cn("maps"), taskId = 9, displayId = 2, configuration = cfg(FakeWin(1, 1, RECT)))
+        assertEquals(
+            TaskWindowState(9, 1, 1, 2, 3, 4, 2),
+            findTaskState("maps", preferredTaskId = 5) { listOf(other, mapsCluster) },
+        )
+    }
+
+    @Test
+    fun `findTaskState with preferredTaskId survives a broken earlier auxiliary task and fails on broken preferred task`() {
+        val brokenAux = FakeNoConfigTask(cn("maps"), taskId = 7, displayId = 2)
+        val healthyPane = FakeTask(cn("maps"), taskId = 5, displayId = 0, configuration = win())
+        assertEquals(
+            TaskWindowState(5, 5, 1, 2, 3, 4, 0),
+            findTaskState("maps", preferredTaskId = 5) { listOf(brokenAux, healthyPane) },
+        )
+        // If the preferred task itself is present but unreadable, do not lie with the auxiliary task.
+        val brokenPane = FakeNoConfigTask(cn("maps"), taskId = 5, displayId = 0)
+        val healthyAux = FakeTask(cn("maps"), taskId = 7, displayId = 2, configuration = win())
+        assertNull(findTaskState("maps", preferredTaskId = 5) { listOf(healthyAux, brokenPane) })
+    }
+
+    @Test
+    fun `findTaskState with preferredDisplayId picks main-display task ahead of MRU auxiliary task and falls back when absent`() {
+        val aux = FakeTask(cn("maps"), taskId = 7, displayId = 2, configuration = cfg(FakeWin(1, 1, Rect(0, 0, 640, 540))))
+        val pane = FakeTask(cn("maps"), taskId = 5, displayId = 0, configuration = cfg(FakeWin(5, 1, RECT)))
+        assertEquals(
+            TaskWindowState(5, 5, 1, 2, 3, 4, 0),
+            findTaskState("maps", preferredDisplayId = 0) { listOf(aux, pane) },
+        )
+        // Fallback to MRU when no task exists on preferredDisplayId.
+        assertEquals(
+            TaskWindowState(7, 1, 0, 0, 640, 540, 2),
+            findTaskState("maps", preferredDisplayId = 0) { listOf(aux) },
+        )
+    }
+
+    @Test
+    fun `findTaskState priority is preferredTaskId over preferredDisplayId over MRU`() {
+        val aux = FakeTask(cn("maps"), taskId = 7, displayId = 2, configuration = cfg(FakeWin(1, 1, Rect(0, 0, 640, 540))))
+        val mainOld = FakeTask(cn("maps"), taskId = 5, displayId = 1, configuration = cfg(FakeWin(1, 1, RECT)))
+        val mainNew = FakeTask(cn("maps"), taskId = 37, displayId = 0, configuration = cfg(FakeWin(5, 1, RECT)))
+        // When preferredTaskId=5 is alive (even on display 1), it wins over preferredDisplayId=0.
+        assertEquals(
+            TaskWindowState(5, 1, 1, 2, 3, 4, 1),
+            findTaskState("maps", preferredTaskId = 5, preferredDisplayId = 0) { listOf(aux, mainNew, mainOld) },
+        )
+        // When preferredTaskId=5 is gone (recreated as 37), preferredDisplayId=0 wins over MRU aux on display 2.
+        assertEquals(
+            TaskWindowState(37, 5, 1, 2, 3, 4, 0),
+            findTaskState("maps", preferredTaskId = 5, preferredDisplayId = 0) { listOf(aux, mainNew) },
+        )
     }
 
     // ---- taskModeState ----

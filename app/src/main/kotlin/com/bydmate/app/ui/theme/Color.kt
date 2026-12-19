@@ -157,6 +157,38 @@ val LightSeasonalBadgeColors = SeasonalBadgeColors(
 fun seasonalBadgeColors(isLight: Boolean): SeasonalBadgeColors =
     if (isLight) LightSeasonalBadgeColors else DarkSeasonalBadgeColors
 
+/** Tokens of the floating widget's "Calm" theme: a translucent card, so most of them carry alpha. */
+@Immutable
+data class WidgetCalmColors(
+    val fillStart: Color,
+    val fillEnd: Color,
+    val highlight: Color,
+    val text: Color,
+    val icon: Color,
+    val divider: Color,
+)
+
+val DarkWidgetCalmColors = WidgetCalmColors(
+    fillStart = Color(0xBD0C182E),
+    fillEnd = Color(0x80142A4C),
+    highlight = Color(0xBFFFFFFF),
+    text = Color(0xEBFFFFFF),
+    icon = Color(0xB3FFFFFF),
+    divider = Color(0x14FFFFFF),
+)
+
+val LightWidgetCalmColors = WidgetCalmColors(
+    fillStart = Color(0xCCECF1F8),
+    fillEnd = Color(0xA8FFFFFF),
+    highlight = Color(0xFFFFFFFF),
+    text = Color(0xFF0F172A),
+    icon = Color(0xA60F172A),
+    divider = Color(0x140F172A),
+)
+
+fun widgetCalmColors(isLight: Boolean): WidgetCalmColors =
+    if (isLight) LightWidgetCalmColors else DarkWidgetCalmColors
+
 /** Theme-aware color tokens for the holiday persona unlock celebration modal and confetti. */
 data class HolidayUnlockColors(
     val scrim: Color,

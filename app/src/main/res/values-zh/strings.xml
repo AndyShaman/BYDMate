@@ -177,6 +177,9 @@
     <string name="settings_voice_disable_native_confirm_body">原车 BYD 语音助手将在车机系统中被关闭。快捷指令应用也会随之消失。卸载 BYDMate 前请先关闭此开关，否则原车语音助手会一直处于关闭状态。如果已经卸载：请重新安装 BYDMate，关闭此开关并重启车机。</string>
     <string name="settings_voice_disable_native_confirm_button">关闭</string>
     <string name="settings_voice_native_assistant_reboot_note">重启车机后生效。</string>
+    <string name="settings_widget_theme_label">小组件主题</string>
+    <string name="settings_widget_theme_classic">经典</string>
+    <string name="settings_widget_theme_calm">柔和</string>
     <string name="settings_widget_opacity_label">不透明度</string>
     <string name="settings_widget_scale_label">大小</string>
     <string name="settings_widget_tap_section_header">点击小组件</string>
@@ -863,7 +866,7 @@
     <string name="adb_dialog_no_access_title">无 ADB 访问权限</string>
     <string name="adb_dialog_no_access_body">请在屏幕上确认请求或重新连接 ADB，然后点击“检查”。</string>
     <string name="adb_dialog_helper_down_title">BYDMate 助手未启动</string>
-    <string name="adb_dialog_helper_down_body">ADB 正常，但助手没有响应。请开启日志录制（设置，“服务与数据”，“录制日志”），等待一分钟，停止后把文件发给开发者。</string>
+    <string name="adb_dialog_helper_down_body">ADB 正常，但助手没有响应。请开启日志录制（设置，“数据与服务”，“录制日志”），等待一分钟，停止后把文件发给开发者。</string>
     <string name="adb_dialog_close">关闭</string>
     <string name="adb_dialog_check">检查</string>
     <string name="adb_dialog_enable_restore">启用恢复</string>
@@ -1504,7 +1507,6 @@
     <string name="settings_search_source_native">连接自带搜索</string>
     <string name="settings_search_source_none">不可用</string>
     <string name="settings_search_status_hint">未配置 Exa 密钥时，代理使用当前连接的自带搜索。如果它也不可用，代理会如实告知搜索无法使用。</string>
-    <string name="settings_section_service_title">服务与数据</string>
     <string name="settings_battery_capacity_desc">用于估算续航里程和费用</string>
     <string name="settings_tariff_trip_desc">行程费用使用哪种电价计算</string>
     <string name="settings_consumption_good_desc">低于此能耗的行程显示为绿色</string>
@@ -2024,7 +2026,7 @@
     <string name="automation_tg_report_text_label">自定义文字（可选）</string>
     <string name="automation_tg_report_text_hint">将显示在消息标题下方。</string>
     <string name="automation_tg_report_own_text">自定义文字</string>
-    <string name="automation_tg_report_no_bot">Telegram 机器人未连接。请在设置的「服务与数据」中连接。</string>
+    <string name="automation_tg_report_no_bot">Telegram 机器人未连接。请在设置的「数据与服务」中连接。</string>
     <!-- Automation audit 3.19: journal reasons, write errors, new conditions -->
     <string name="auto_log_confirm_cancelled">已在确认窗口中取消</string>
     <string name="auto_log_confirm_timeout">确认窗口无响应，未执行</string>

@@ -131,7 +131,7 @@
     <string name="adb_dialog_no_access_title">Brak dostępu do ADB</string>
     <string name="adb_dialog_no_access_body">Potwierdź prośbę na ekranie lub połącz ADB ponownie, a potem naciśnij „Sprawdź”.</string>
     <string name="adb_dialog_helper_down_title">Pomocnik BYDMate się nie uruchomił</string>
-    <string name="adb_dialog_helper_down_body">ADB działa, ale pomocnik nie odpowiada. Włącz zapis logów (Ustawienia, „Serwis i dane”, „Zapis logów”), poczekaj minutę, zatrzymaj i wyślij plik programiście.</string>
+    <string name="adb_dialog_helper_down_body">ADB działa, ale pomocnik nie odpowiada. Włącz zapis logów (Ustawienia, „Dane i usługi”, „Zapis logów”), poczekaj minutę, zatrzymaj i wyślij plik programiście.</string>
     <string name="adb_dialog_close">Zamknij</string>
     <string name="adb_dialog_check">Sprawdź</string>
     <string name="adb_dialog_enable_restore">Włącz przywracanie</string>
@@ -280,6 +280,9 @@
     <string name="settings_voice_disable_native_confirm_body">Fabryczny asystent BYD zostanie wyłączony w systemie samochodu. Razem z nim zniknie aplikacja Shortcuts (szybkie polecenia). Przed odinstalowaniem BYDMate wyłącz ten przełącznik, inaczej fabryczny asystent pozostanie wyłączony. Jeśli aplikacja jest już odinstalowana: zainstaluj BYDMate ponownie, wyłącz przełącznik i zrestartuj multimedia.</string>
     <string name="settings_voice_disable_native_confirm_button">Wyłącz</string>
     <string name="settings_voice_native_assistant_reboot_note">Zmiana zadziała po restarcie jednostki centralnej.</string>
+    <string name="settings_widget_theme_label">Motyw widżetu</string>
+    <string name="settings_widget_theme_classic">Klasyczny</string>
+    <string name="settings_widget_theme_calm">Spokojny</string>
     <string name="settings_widget_opacity_label">Przezroczystość</string>
     <string name="settings_widget_scale_label">Rozmiar</string>
     <string name="settings_widget_tap_section_header">Dotknięcie widżetu</string>
@@ -1539,7 +1542,6 @@
     <string name="settings_search_source_native">wbudowane wyszukiwanie połączenia</string>
     <string name="settings_search_source_none">niedostępne</string>
     <string name="settings_search_status_hint">Bez klucza Exa agent używa wbudowanego wyszukiwania bieżącego połączenia. Jeśli i ono jest niedostępne, agent uczciwie powie, że wyszukiwanie nie działa.</string>
-    <string name="settings_section_service_title">Serwis i dane</string>
     <string name="settings_battery_capacity_desc">Używana do szacowania zasięgu i kosztu</string>
     <string name="settings_tariff_trip_desc">Według jakiej taryfy liczyć koszt przejazdów</string>
     <string name="settings_consumption_good_desc">Przejazdy z niższym zużyciem są podświetlane na zielono</string>
@@ -2059,7 +2061,7 @@
     <string name="automation_tg_report_text_label">Własny tekst (opcjonalnie)</string>
     <string name="automation_tg_report_text_hint">Pojawi się pod tytułem wiadomości.</string>
     <string name="automation_tg_report_own_text">własny tekst</string>
-    <string name="automation_tg_report_no_bot">Bot Telegram nie jest połączony. Połącz go w Ustawieniach, sekcja «Serwis i dane».</string>
+    <string name="automation_tg_report_no_bot">Bot Telegram nie jest połączony. Połącz go w Ustawieniach, sekcja «Dane i usługi».</string>
     <!-- Automation audit 3.19: journal reasons, write errors, new conditions -->
     <string name="auto_log_confirm_cancelled">Anulowano w oknie potwierdzenia</string>
     <string name="auto_log_confirm_timeout">Brak odpowiedzi w oknie potwierdzenia, nie wykonano</string>

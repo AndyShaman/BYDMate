@@ -604,17 +604,38 @@ class SplitSessionManager(
         // windows out of their roots.
         if (current.nativePanes) return@withLock
         val (wideBounds, narrowBounds) = boundsFor(current.pair.narrowSide)
-        reassertPaneLocked(current.pair.widePkg, wideBounds, widePaneDepartedEmitted)
-        reassertPaneLocked(current.pair.narrowPkg, narrowBounds, narrowPaneDepartedEmitted)
+        reassertPaneLocked(Pane.WIDE, current.pair.widePkg, current.wideTaskId, wideBounds, widePaneDepartedEmitted)
+        reassertPaneLocked(Pane.NARROW, current.pair.narrowPkg, current.narrowTaskId, narrowBounds, narrowPaneDepartedEmitted)
+    }
+
+    /** True when the snapshot represents a live freeform pane on the split display. */
+    private fun SplitTaskState.isFreeformOnMainDisplay(): Boolean =
+        taskId != -1 && displayId == DISPLAY_SPLIT && windowingMode == WINDOWING_FREEFORM
+
+    /** Updates [Active]'s tracked taskId for [pane] when a pane task is recreated on display 0. */
+    private fun updateActivePaneTaskIdLocked(pane: Pane, newTaskId: Int) {
+        if (newTaskId <= 0) return
+        val current = _state.value as? SplitSessionState.Active ?: return
+        val updated = when (pane) {
+            Pane.NARROW -> if (current.narrowTaskId != newTaskId) current.copy(narrowTaskId = newTaskId) else current
+            Pane.WIDE -> if (current.wideTaskId != newTaskId) current.copy(wideTaskId = newTaskId) else current
+        }
+        if (updated != current) _state.value = updated
     }
 
     /** Single-pane half of [onBackdropResurfaced]. Must hold [mutex]. */
-    private suspend fun reassertPaneLocked(pkg: String, bounds: SplitBounds, departed: Boolean) {
+    private suspend fun reassertPaneLocked(
+        pane: Pane,
+        pkg: String,
+        taskId: Int,
+        bounds: SplitBounds,
+        departed: Boolean,
+    ) {
         if (departed) {
             Log.d(TAG, "reassertPanes: $pkg has departed — leaving it on its display")
             return
         }
-        val state = helper.getTaskState(pkg)
+        val state = helper.getTaskState(pkg, preferredTaskId = taskId, preferredDisplayId = DISPLAY_SPLIT)
         if (state == null || state.taskId == -1 || state.displayId != DISPLAY_SPLIT) {
             Log.d(TAG, "reassertPanes: skipping $pkg (state=$state)")
             return
@@ -626,7 +647,7 @@ class SplitSessionManager(
             Log.d(TAG, "reassertPanes: $pkg is in mode ${state.windowingMode}, not ours — skipping")
             return
         }
-        if (helper.raiseFreeformTaskDetailed(pkg, DISPLAY_SPLIT, paneType)
+        if (helper.raiseFreeformTaskDetailed(pkg, DISPLAY_SPLIT, paneType, preferredTaskId = state.taskId)
             != RaiseOutcome.RAISED
         ) {
             Log.w(TAG, "reassertPanes: raise did not land for $pkg — leaving the session as is")
@@ -635,11 +656,12 @@ class SplitSessionManager(
         // The raise may have RECREATED the task: a live task cannot be re-typed in place in either
         // direction of the STANDARD/RECENTS pair (the daemon removes it and relaunches), so the
         // bounds go to the id read AFTER the raise, never the one read before it.
-        val raised = helper.getTaskState(pkg)
-        if (raised == null || raised.taskId == -1) {
-            Log.w(TAG, "reassertPanes: $pkg has no readable task after the raise — bounds skipped")
+        val raised = helper.getTaskState(pkg, preferredTaskId = state.taskId, preferredDisplayId = DISPLAY_SPLIT)
+        if (raised == null || !raised.isFreeformOnMainDisplay()) {
+            Log.w(TAG, "reassertPanes: $pkg not live freeform on display $DISPLAY_SPLIT after raise (state=$raised) — bounds skipped")
             return
         }
+        updateActivePaneTaskIdLocked(pane, raised.taskId)
         helper.setTaskBounds(raised.taskId, bounds)
     }
 
@@ -921,10 +943,19 @@ class SplitSessionManager(
                 }
                 val (wideBounds, narrowBounds) = boundsFor(current.pair.narrowSide)
                 val paneBounds = if (pane == Pane.NARROW) narrowBounds else wideBounds
+                val oldPkg = if (pane == Pane.NARROW) current.pair.narrowPkg else current.pair.widePkg
                 val oldTaskId = if (pane == Pane.NARROW) current.narrowTaskId else current.wideTaskId
+                val samePkgTaskId = if (newPkg == oldPkg) oldTaskId else -1
 
-                // Force-stop any stale fullscreen task before launching in freeform (same fix as startLocked).
-                forceStopIfNeeded(newPkg)
+                // Force-stop any stale fullscreen task on display 0 before launching in freeform
+                // (same fix as startLocked). Pinning to oldTaskId on same-pkg restore avoids
+                // misreading an auxiliary fullscreen task on another display and killing the app.
+                forceStopIfNeeded(
+                    newPkg,
+                    splitDisplayOnly = true,
+                    preferredTaskId = samePkgTaskId,
+                    preferredDisplayId = DISPLAY_SPLIT,
+                )
 
                 val result = helper.launchFreeform(
                     newPkg, DISPLAY_SPLIT,
@@ -940,9 +971,12 @@ class SplitSessionManager(
                     return@withLock SplitStartResult.LAUNCH_FAILED
                 }
 
-                val newTaskId = helper.getTaskState(newPkg)?.taskId?.takeIf { it != -1 }
+                val newTaskId = helper.getTaskState(
+                    newPkg,
+                    preferredDisplayId = DISPLAY_SPLIT,
+                )?.takeIf { it.isFreeformOnMainDisplay() }?.taskId
                     ?: run {
-                        journal.append("changeApp ${pane.name} $newPkg -> launched but no task id")
+                        journal.append("changeApp ${pane.name} $newPkg -> launched but no freeform task on display $DISPLAY_SPLIT")
                         return@withLock SplitStartResult.LAUNCH_FAILED
                     }
 
@@ -958,8 +992,7 @@ class SplitSessionManager(
                 // dismissReplacedTask flips it to FULLSCREEN, which the daemon's compat path
                 // resolves to am-stack-remove + am-start on display 0 — yanking the departed
                 // task off the cluster the moment the user picks a replacement app.
-                val oldPkg = if (pane == Pane.NARROW) current.pair.narrowPkg else current.pair.widePkg
-                val oldState = if (oldTaskId != newTaskId) helper.getTaskState(oldPkg) else null
+                val oldState = if (oldTaskId != newTaskId) helper.getTaskState(oldPkg, oldTaskId) else null
                 if (oldTaskId != newTaskId && (oldState == null || oldState.displayId == 0)) {
                     val newNarrowPkg = if (pane == Pane.NARROW) newPkg else current.pair.narrowPkg
                     val newWidePkg = if (pane == Pane.WIDE) newPkg else current.pair.widePkg
@@ -1054,9 +1087,14 @@ class SplitSessionManager(
      * and an INVALID_DISPLAY (-1) task never reached its bounded re-read. Those cases are handled
      * correctly one call later, so they are left alone here.
      */
-    private suspend fun forceStopIfNeeded(pkg: String, splitDisplayOnly: Boolean = false) {
+    private suspend fun forceStopIfNeeded(
+        pkg: String,
+        splitDisplayOnly: Boolean = false,
+        preferredTaskId: Int = -1,
+        preferredDisplayId: Int = -1,
+    ) {
         runCatching {
-            val state = helper.getTaskState(pkg) ?: return@runCatching
+            val state = helper.getTaskState(pkg, preferredTaskId, preferredDisplayId) ?: return@runCatching
             if (state.taskId == -1 || state.windowingMode == WINDOWING_FREEFORM) return@runCatching
             // Not on the split display (cluster, or INVALID mid-reparent): leave it to placePane.
             if (splitDisplayOnly && state.displayId != DISPLAY_SPLIT) return@runCatching
@@ -1065,7 +1103,7 @@ class SplitSessionManager(
             // so the task flipped into freeform ends up with its own root task instead of a leaf
             // under the shared root (which leaves the pane touch-dead).
             helper.setTaskWindowingMode(state.taskId, WINDOWING_FREEFORM, paneType)
-            val afterFlip = helper.getTaskState(pkg)
+            val afterFlip = helper.getTaskState(pkg, state.taskId, preferredDisplayId)
             if (afterFlip != null && afterFlip.windowingMode == WINDOWING_FREEFORM) return@runCatching
             // Step 2: flip did not land — force-stop so launchFreeform creates a fresh task.
             // EXCEPT under a latched verdict (#139): there the firmware is proven to ignore the
@@ -1137,7 +1175,7 @@ class SplitSessionManager(
      * Must be called from within [mutex].
      */
     private suspend fun placePaneLocked(pkg: String, bounds: SplitBounds): FreeformLaunchResult {
-        var existing = helper.getTaskState(pkg)
+        var existing = helper.getTaskState(pkg, preferredDisplayId = DISPLAY_SPLIT)
         // Branch 1: no task at all — clean start, untouched launch path.
         if (existing == null || existing.taskId == -1) return launchPaneLocked(pkg, bounds)
         // Branch 4: INVALID_DISPLAY — bounded re-read before classifying.
@@ -1148,7 +1186,7 @@ class SplitSessionManager(
             reReads++
             Log.d(TAG, "placePane: $pkg reports display ${existing.displayId} — re-reading ($reReads)")
             delay(PANE_DISPLAY_REREAD_DELAY_MS)
-            existing = helper.getTaskState(pkg)
+            existing = helper.getTaskState(pkg, preferredDisplayId = DISPLAY_SPLIT)
         }
         // Still unresolved (or the task vanished / became unreadable) after the re-reads.
         if (existing == null || existing.taskId == -1 || existing.displayId < DISPLAY_SPLIT) {
@@ -1164,16 +1202,16 @@ class SplitSessionManager(
                 .onFailure { if (it is CancellationException) throw it }
                 .getOrNull() == true
             if (ended) {
-                val after = helper.getTaskState(pkg)
+                val after = helper.getTaskState(pkg, preferredDisplayId = DISPLAY_SPLIT)
                 if (after != null && after.taskId != -1 && after.displayId == DISPLAY_SPLIT) {
                     // The projection teardown pulled the task home — treat it as a normal restart.
-                    return raisePaneLocked(pkg, bounds)
+                    return raisePaneLocked(pkg, bounds, preferredTaskId = after.taskId)
                 }
             }
             return relaunchPaneLocked(pkg, bounds, "task lives on display ${existing.displayId}")
         }
         // Branch 2: task on the split display — raise it.
-        return raisePaneLocked(pkg, bounds)
+        return raisePaneLocked(pkg, bounds, preferredTaskId = existing.taskId)
     }
 
     /** Plain freeform launch of [pkg] into [bounds] on the split display. Must hold [mutex]. */
@@ -1249,14 +1287,16 @@ class SplitSessionManager(
      *
      * Must be called from within [mutex].
      */
-    private suspend fun raisePaneLocked(pkg: String, bounds: SplitBounds): FreeformLaunchResult {
+    private suspend fun raisePaneLocked(
+        pkg: String,
+        bounds: SplitBounds,
+        preferredTaskId: Int = -1,
+    ): FreeformLaunchResult {
         repeat(PANE_RAISE_MAX_ATTEMPTS) { index ->
-            when (helper.raiseFreeformTaskDetailed(pkg, DISPLAY_SPLIT, paneType)) {
+            when (helper.raiseFreeformTaskDetailed(pkg, DISPLAY_SPLIT, paneType, preferredTaskId)) {
                 RaiseOutcome.RAISED -> {
-                    val raised = helper.getTaskState(pkg)
-                    if (raised != null && raised.taskId != -1 &&
-                        raised.windowingMode == WINDOWING_FREEFORM && raised.displayId == DISPLAY_SPLIT
-                    ) {
+                    val raised = helper.getTaskState(pkg, preferredTaskId, preferredDisplayId = DISPLAY_SPLIT)
+                    if (raised != null && raised.isFreeformOnMainDisplay()) {
                         helper.setTaskBounds(raised.taskId, bounds)
                         return FreeformLaunchResult.OK
                     }
@@ -1298,7 +1338,7 @@ class SplitSessionManager(
         var lastAbsent: String? = null
         while (reads < CONFIRM_TASK_APPEAR_ATTEMPTS) {
             if (reads > 0) delay(CONFIRM_READ_RETRY_DELAY_MS)
-            val state = helper.getTaskState(pkg)
+            val state = helper.getTaskState(pkg, preferredDisplayId = DISPLAY_SPLIT)
             reads++
             if (state == null) {
                 if (silenceRetried) {
@@ -1309,7 +1349,7 @@ class SplitSessionManager(
                 silenceRetried = true
                 continue
             }
-            if (state.taskId != -1) {
+            if (state.isFreeformOnMainDisplay()) {
                 if (reads > 1) journal.append("start $pane task state confirmed on retry (pkg=$pkg)")
                 return state.taskId
             }
@@ -1469,7 +1509,7 @@ class SplitSessionManager(
                 Log.w(TAG, "startLocked: backdrop resume timed out — launching windows without z-order guarantee")
             }
             // Force-stop any stale fullscreen task before launching in freeform (Bug A fix).
-            forceStopIfNeeded(pair.widePkg, splitDisplayOnly = true)
+            forceStopIfNeeded(pair.widePkg, splitDisplayOnly = true, preferredDisplayId = DISPLAY_SPLIT)
 
             // Wide pane launches first.
             val wideResult = placePaneLocked(pair.widePkg, wideBounds)
@@ -1483,7 +1523,7 @@ class SplitSessionManager(
             }
 
             // Force-stop any stale fullscreen task for the narrow pane before launching (Bug A fix).
-            forceStopIfNeeded(pair.narrowPkg, splitDisplayOnly = true)
+            forceStopIfNeeded(pair.narrowPkg, splitDisplayOnly = true, preferredDisplayId = DISPLAY_SPLIT)
 
             // Narrow pane launches second. Wide launched OK — revert it on any subsequent failure.
             val narrowResult = placePaneLocked(pair.narrowPkg, narrowBounds)
@@ -1535,8 +1575,10 @@ class SplitSessionManager(
      */
     private suspend fun revertFreeformToFullscreen(pkg: String) {
         runCatching {
-            val taskId = helper.getTaskState(pkg)?.taskId ?: return@runCatching
-            if (taskId != -1) helper.setTaskWindowingMode(taskId, WINDOWING_FULLSCREEN)
+            val state = helper.getTaskState(pkg, preferredDisplayId = DISPLAY_SPLIT) ?: return@runCatching
+            if (state.taskId != -1 && state.displayId == DISPLAY_SPLIT) {
+                helper.setTaskWindowingMode(state.taskId, WINDOWING_FULLSCREEN)
+            }
         }
     }
 
@@ -1667,9 +1709,9 @@ class SplitSessionManager(
         // Try raise via TX_RAISE_FREEFORM_TASK; fall back to setFocusedTask when the daemon
         // is too old to handle the new TX (returns false) or the raise itself fails.
         val raise1 = narrowDeparted ||
-            helper.raiseFreeformTask(narrowPkg, activityType = paneType)
+            helper.raiseFreeformTask(narrowPkg, activityType = paneType, preferredTaskId = narrowTaskId)
         val raise2 = wideDeparted ||
-            helper.raiseFreeformTask(widePkg, activityType = paneType)
+            helper.raiseFreeformTask(widePkg, activityType = paneType, preferredTaskId = wideTaskId)
         // Log raw raise outcomes BEFORE the fallback masks them — critical for on-car diagnosis
         // if the raise stops working (component resolution fails, am start errors, binder timeout).
         // A departed pane has raise=true by the departed flag; that path is never logged here.
@@ -2045,8 +2087,16 @@ class SplitSessionManager(
         // read the firmware's windows as maximised or natively split.
         if (current.nativePanes) return false
 
-        val narrowState = helper.getTaskState(current.pair.narrowPkg)
-        val wideState = helper.getTaskState(current.pair.widePkg)
+        val narrowState = helper.getTaskState(
+            current.pair.narrowPkg,
+            preferredTaskId = current.narrowTaskId,
+            preferredDisplayId = DISPLAY_SPLIT,
+        )
+        val wideState = helper.getTaskState(
+            current.pair.widePkg,
+            preferredTaskId = current.wideTaskId,
+            preferredDisplayId = DISPLAY_SPLIT,
+        )
 
         // Transient helper failure — skip this tick entirely.
         if (narrowState == null || wideState == null) return true
@@ -2395,11 +2445,21 @@ class SplitSessionManager(
                 // the calibrationPendingPkgs marker for this pane so that swapApps/mirror are no
                 // longer blocked. The pane is back home; nothing to calibrate.
                 leaveCalibrationPending(pkg, "abandoned: back on main display")
+                // Update the tracked taskId when the pane task was recreated on the main display
+                // (e.g. app restart or return from cluster via REMOVE+RELAUNCH) so subsequent
+                // watchdog ticks stay pinned to the live task and drifted bounds snap it instead
+                // of a dead task id.
+                val liveTaskId = if (taskState.displayId == DISPLAY_SPLIT && taskState.taskId > 0) {
+                    updateActivePaneTaskIdLocked(pane, taskState.taskId)
+                    taskState.taskId
+                } else {
+                    taskId
+                }
                 // Snap bounds back if the task drifted (silent correction).
                 if (taskState.windowingMode == WINDOWING_FREEFORM &&
                     taskState.toBounds() != expectedBounds
                 ) {
-                    helper.setTaskBounds(taskId, expectedBounds)
+                    helper.setTaskBounds(liveTaskId, expectedBounds)
                 }
                 false
             }

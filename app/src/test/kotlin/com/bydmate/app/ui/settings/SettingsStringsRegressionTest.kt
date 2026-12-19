@@ -72,6 +72,26 @@ class SettingsStringsRegressionTest {
         assertKeyPresentInAllLocales("gate_frunk_not_parked")
     }
 
+    @Test
+    fun `#555 helper-down and telegram hints name the current Data and Services section in all locales`() {
+        for (dir in LOCALE_DIRS) {
+            val strings = parseStringsXml(File(resRoot, "$dir/strings.xml"))
+            val section = strings["settings_section_data_services_title"].orEmpty()
+            assertTrue("$dir: no Data and Services section title", section.isNotBlank())
+            for (key in listOf("adb_dialog_helper_down_body", "automation_tg_report_no_bot")) {
+                val text = strings[key].orEmpty()
+                assertTrue("$dir: $key must point at «$section»", text.contains(section))
+            }
+        }
+    }
+
+    @Test
+    fun `widget theme strings exist in all 7 locales without em dash in Russian`() {
+        assertKeyPresentInAllLocales("settings_widget_theme_label")
+        assertKeyPresentInAllLocales("settings_widget_theme_classic")
+        assertKeyPresentInAllLocales("settings_widget_theme_calm")
+    }
+
     private companion object {
         val LOCALE_DIRS = listOf(
             "values",

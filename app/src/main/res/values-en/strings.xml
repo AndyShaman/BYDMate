@@ -127,7 +127,7 @@
     <string name="adb_dialog_no_access_title">No ADB access</string>
     <string name="adb_dialog_no_access_body">Confirm the prompt on the screen or reconnect ADB, then tap “Check”.</string>
     <string name="adb_dialog_helper_down_title">BYDMate helper did not start</string>
-    <string name="adb_dialog_helper_down_body">ADB works, but the helper does not respond. Turn on log recording (Settings, “Service &amp; Data”, “Record logs”), wait a minute, stop it and send the file to the developer.</string>
+    <string name="adb_dialog_helper_down_body">ADB works, but the helper does not respond. Turn on log recording (Settings, “Data &amp; Services”, “Record logs”), wait a minute, stop it and send the file to the developer.</string>
     <string name="adb_dialog_close">Close</string>
     <string name="adb_dialog_check">Check</string>
     <string name="adb_dialog_enable_restore">Enable restore</string>
@@ -266,6 +266,9 @@
     <string name="settings_voice_disable_native_confirm_body">The built-in BYD assistant will be turned off in the car\'s system. The Shortcuts app (quick commands) disappears with it. Before you uninstall BYDMate, turn this toggle off, or the built-in assistant stays off. If the app is already uninstalled: install BYDMate again, turn the toggle off and restart the head unit.</string>
     <string name="settings_voice_disable_native_confirm_button">Disable</string>
     <string name="settings_voice_native_assistant_reboot_note">Takes effect after restarting the head unit.</string>
+    <string name="settings_widget_theme_label">Widget theme</string>
+    <string name="settings_widget_theme_classic">Classic</string>
+    <string name="settings_widget_theme_calm">Calm</string>
     <string name="settings_widget_opacity_label">Opacity</string>
     <string name="settings_widget_scale_label">Size</string>
     <string name="settings_widget_tap_section_header">Widget tap</string>
@@ -1396,7 +1399,6 @@
     <string name="settings_search_source_native">connection built-in search</string>
     <string name="settings_search_source_none">unavailable</string>
     <string name="settings_search_status_hint">Without an Exa key the agent uses the current connection\'s built-in search. If that is unavailable too, the agent will honestly say search is not working.</string>
-    <string name="settings_section_service_title">Service &amp; Data</string>
     <string name="settings_battery_capacity_desc">Used to estimate range and cost</string>
     <string name="settings_tariff_trip_desc">Which tariff to use for trip costs</string>
     <string name="settings_consumption_good_desc">Trips with lower consumption are highlighted green</string>
@@ -1917,7 +1919,7 @@
     <string name="automation_tg_report_text_label">Your own text (optional)</string>
     <string name="automation_tg_report_text_hint">Shown under the message title.</string>
     <string name="automation_tg_report_own_text">own text</string>
-    <string name="automation_tg_report_no_bot">The Telegram bot is not connected. Connect it in Settings, «Service &amp; Data».</string>
+    <string name="automation_tg_report_no_bot">The Telegram bot is not connected. Connect it in Settings, «Data &amp; Services».</string>
     <!-- Automation audit 3.19: journal reasons, write errors, new conditions -->
     <string name="auto_log_confirm_cancelled">Cancelled in the confirmation window</string>
     <string name="auto_log_confirm_timeout">No answer in the confirmation window, not run</string>

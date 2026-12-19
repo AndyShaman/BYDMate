@@ -141,6 +141,44 @@ internal fun findTaskId(packageName: String, atm: (Int) -> List<*>? = ::atmTasks
     return -1
 }
 
+/**
+ * Same as [findTaskId], excluding tasks with a readable non-zero displayId.
+ * Used as the config-less fallback when placing split panes on display 0 so a task without
+ * WindowConfiguration on a secondary virtual display is never pulled onto the main screen.
+ */
+internal fun findMainDisplayTaskId(packageName: String, atm: (Int) -> List<*>? = ::atmTasks): Int {
+    val tasks = atm(100) ?: return -1
+    return tasks.asSequence()
+        .filterNotNull()
+        .filter { taskPackage(it) == packageName }
+        .filter { runCatching { taskDisplayId(it, fallback = 0) }.getOrDefault(0) == 0 }
+        .mapNotNull(::taskIdOf)
+        .firstOrNull() ?: -1
+}
+
+/**
+ * Resolves the running task id for [packageName] when placing a window on [displayId].
+ *
+ * - On the main display ([displayId] == 0, split-screen panes): only reuses a task that already
+ *   lives on display 0, so an auxiliary virtual-display task (e.g. Google Maps Automotive's
+ *   LimitedMapsActivity on display 2) is never yanked onto display 0 as a split pane.
+ * - On a secondary display ([displayId] > 0, cluster projection): prefers a task already on
+ *   [displayId] and falls back to the MRU task (typically on display 0) to move it to the cluster.
+ * - Falls back to [findMainDisplayTaskId] (display 0) / [findTaskId] (display > 0) only when
+ *   [findTaskState] returns null (no task or unreadable WindowConfiguration).
+ */
+internal fun resolveFreeformTaskId(
+    packageName: String,
+    displayId: Int,
+    atm: (Int) -> List<*>? = ::atmTasks,
+): Int {
+    val state = findTaskState(packageName, preferredDisplayId = displayId, atm = atm)
+    if (state != null) {
+        return if (displayId == 0 && state.displayId != 0) -1 else state.taskId
+    }
+    return if (displayId == 0) findMainDisplayTaskId(packageName, atm) else findTaskId(packageName, atm)
+}
+
 /** Inverse of [findTaskId]: the package owning [taskId], or null when the task is not listed. */
 internal fun packageForTask(taskId: Int, atm: (Int) -> List<*>? = ::atmTasks): String? = runCatching {
     val tasks = atm(100) ?: return@runCatching null
@@ -236,36 +274,77 @@ internal data class TaskWindowState(
 )
 
 /**
+ * Reads windowing mode, bounds and displayId for a matched [task]. Returns null when the task has
+ * no readable WindowConfiguration; throws if reflection on WindowConfiguration itself fails.
+ */
+private fun readTaskWindowState(task: Any, taskId: Int): TaskWindowState? {
+    val winConfig = taskWindowConfiguration(task) ?: return null
+    val mode = winConfig.javaClass.getMethod("getWindowingMode").invoke(winConfig) as Int
+    // getBounds() returns a live Rect; fall back to the backing field on ROMs that hide the getter.
+    val bounds: android.graphics.Rect = runCatching {
+        winConfig.javaClass.getMethod("getBounds").invoke(winConfig) as android.graphics.Rect
+    }.getOrElse {
+        fieldByName(winConfig, "mBounds")?.let { f -> f.isAccessible = true; f.get(winConfig) as? android.graphics.Rect }
+            ?: android.graphics.Rect()
+    }
+    // displayId: TaskInfo.displayId (present since API 29); fall back to 0 (main display)
+    // when absent or inaccessible so existing consumers behave identically on ROMs without it.
+    // Wrapped in its own runCatching (like the bounds read above): an AccessibleObject or
+    // IllegalAccessException from isAccessible/getInt must not propagate to the outer
+    // runCatching, which would make findTaskState return null and trigger a spurious
+    // PaneClosed storm on every watchdog tick.
+    val displayId = runCatching { taskDisplayId(task, fallback = 0) }.getOrDefault(0)
+    return TaskWindowState(taskId, mode, bounds.left, bounds.top, bounds.right, bounds.bottom, displayId)
+}
+
+/**
  * Finds [packageName]'s running task and reads its windowing mode + bounds from
  * task.configuration.windowConfiguration (hidden API, same access pattern as taskModeState).
+ *
+ * Selection priority when multiple tasks exist for [packageName]:
+ * 1. When [preferredTaskId] > 0: exact match on both [packageName] and [preferredTaskId].
+ * 2. When [preferredDisplayId] >= 0: first readable task on [preferredDisplayId].
+ * 3. Fallback: first (MRU) task matching [packageName].
+ *
+ * This keeps split watchdogs pinned to their own pane task when a multi-task package spawns an
+ * auxiliary Activity on a secondary virtual display, lets launch/raise lookups prefer the main
+ * display, and preserves MRU fallback for REMOVE+RELAUNCH departures where the task gets a new id.
+ *
  * Returns null when no matching task is running or reflection fails.
  * The caller interprets null as "no running task" (status 0, taskId -1).
  */
-internal fun findTaskState(packageName: String, atm: (Int) -> List<*>? = ::atmTasks): TaskWindowState? = runCatching {
+internal fun findTaskState(
+    packageName: String,
+    preferredTaskId: Int = -1,
+    preferredDisplayId: Int = -1,
+    atm: (Int) -> List<*>? = ::atmTasks,
+): TaskWindowState? = runCatching {
     val tasks = atm(100) ?: return@runCatching null
-    for (task in tasks) {
-        if (task == null) continue
-        if (taskPackage(task) != packageName) continue
-        val taskId = taskIdOf(task) ?: continue
-        val winConfig = taskWindowConfiguration(task) ?: return@runCatching null
-        val mode = winConfig.javaClass.getMethod("getWindowingMode").invoke(winConfig) as Int
-        // getBounds() returns a live Rect; fall back to the backing field on ROMs that hide the getter.
-        val bounds: android.graphics.Rect = runCatching {
-            winConfig.javaClass.getMethod("getBounds").invoke(winConfig) as android.graphics.Rect
-        }.getOrElse {
-            fieldByName(winConfig, "mBounds")?.let { f -> f.isAccessible = true; f.get(winConfig) as? android.graphics.Rect }
-                ?: android.graphics.Rect()
-        }
-        // displayId: TaskInfo.displayId (present since API 29); fall back to 0 (main display)
-        // when absent or inaccessible so existing consumers behave identically on ROMs without it.
-        // Wrapped in its own runCatching (like the bounds read above): an AccessibleObject or
-        // IllegalAccessException from isAccessible/getInt must not propagate to the outer
-        // runCatching, which would make findTaskState return null and trigger a spurious
-        // PaneClosed storm on every watchdog tick.
-        val displayId = runCatching { taskDisplayId(task, fallback = 0) }.getOrDefault(0)
-        return@runCatching TaskWindowState(taskId, mode, bounds.left, bounds.top, bounds.right, bounds.bottom, displayId)
+    val matching = tasks.asSequence()
+        .filterNotNull()
+        .filter { taskPackage(it) == packageName }
+        .mapNotNull { task -> taskIdOf(task)?.let { id -> task to id } }
+    if (preferredTaskId <= 0 && preferredDisplayId < 0) {
+        val (task, taskId) = matching.firstOrNull() ?: return@runCatching null
+        return@runCatching readTaskWindowState(task, taskId)
     }
-    null
+    var firstMatch: TaskWindowState? = null
+    var sawFallback = false
+    var displayMatch: TaskWindowState? = null
+    for ((task, taskId) in matching) {
+        if (preferredTaskId > 0 && taskId == preferredTaskId) {
+            return@runCatching readTaskWindowState(task, taskId)
+        }
+        val candidate = runCatching { readTaskWindowState(task, taskId) }.getOrNull()
+        if (!sawFallback) {
+            sawFallback = true
+            firstMatch = candidate
+        }
+        if (preferredDisplayId >= 0 && displayMatch == null && candidate?.displayId == preferredDisplayId) {
+            displayMatch = candidate
+        }
+    }
+    displayMatch ?: firstMatch
 }.getOrNull()
 
 /**

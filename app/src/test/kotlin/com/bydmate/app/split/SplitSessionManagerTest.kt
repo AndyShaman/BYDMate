@@ -99,7 +99,7 @@ private val recentsPanes = PaneTypePolicy(SONG_L_FINGERPRINT)
 
 /** HelperClient stub that accepts a package and returns a happy-path task state. */
 private fun HelperClient.stubTask(pkg: String, taskId: Int, mode: Int, b: SplitBounds) {
-    coEvery { getTaskState(pkg) } returns SplitTaskState(taskId, mode, b.left, b.top, b.right, b.bottom)
+    coEvery { getTaskState(pkg, any(), any()) } returns SplitTaskState(taskId, mode, b.left, b.top, b.right, b.bottom)
 }
 
 private fun HelperClient.stubLaunch(vararg pkgs: String, result: FreeformLaunchResult = FreeformLaunchResult.OK) {
@@ -196,7 +196,7 @@ class SplitSessionManagerTest {
         helper.stubLaunch("pkg.wide", "pkg.narrow")
         // Two pre-launch reads see no task (clean-start path), the confirming read is swallowed by
         // the busy channel, and the retry sees the live freeform pane.
-        coEvery { helper.getTaskState("pkg.wide") } returnsMany listOf(
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returnsMany listOf(
             null, null, null,
             SplitTaskState(10, 5, wide.left, wide.top, wide.right, wide.bottom),
         )
@@ -224,7 +224,7 @@ class SplitSessionManagerTest {
         val helper = mockk<HelperClient>(relaxed = true)
         val backdrop = FakeSplitBackdrop()
         helper.stubLaunch("pkg.wide", "pkg.narrow")
-        coEvery { helper.getTaskState(any()) } returns null
+        coEvery { helper.getTaskState(any(), any(), any()) } returns null
         val store = CountingJournalStore()
 
         val mgr = SplitSessionManager(
@@ -252,7 +252,7 @@ class SplitSessionManagerTest {
         helper.stubLaunch("pkg.wide", "pkg.narrow")
         // Two pre-launch reads see no task (clean-start path), then the cold-launching app reports
         // no task twice before its task shows up.
-        coEvery { helper.getTaskState("pkg.wide") } returnsMany listOf(
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returnsMany listOf(
             null, null,
             SplitTaskState(-1, 0, 0, 0, 0, 0),
             SplitTaskState(-1, 0, 0, 0, 0, 0),
@@ -283,7 +283,7 @@ class SplitSessionManagerTest {
         val helper = mockk<HelperClient>(relaxed = true)
         val (_, narrow) = boundsFor(SplitSide.RIGHT)
         helper.stubLaunch("pkg.wide", "pkg.narrow")
-        coEvery { helper.getTaskState("pkg.wide") } returns SplitTaskState(-1, 0, 0, 0, 0, 0)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns SplitTaskState(-1, 0, 0, 0, 0, 0)
         helper.stubTask("pkg.narrow", taskId = 11, mode = 5, b = narrow)
         val store = CountingJournalStore()
         val backdrop = FakeSplitBackdrop()
@@ -318,7 +318,7 @@ class SplitSessionManagerTest {
         val (_, narrow) = boundsFor(SplitSide.RIGHT)
         helper.stubLaunch("pkg.wide", "pkg.narrow")
         // Two pre-launch reads (clean-start path), then confirm: silence, -1, -1, silence.
-        coEvery { helper.getTaskState("pkg.wide") } returnsMany listOf(
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returnsMany listOf(
             null, null,
             null,
             SplitTaskState(-1, 0, 0, 0, 0, 0),
@@ -350,7 +350,7 @@ class SplitSessionManagerTest {
         val (wide, narrow) = boundsFor(SplitSide.RIGHT)
         helper.stubLaunch("pkg.wide", "pkg.narrow")
         // Two pre-launch reads (clean-start path), then confirm: -1, silence, -1, live task.
-        coEvery { helper.getTaskState("pkg.wide") } returnsMany listOf(
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returnsMany listOf(
             null, null,
             SplitTaskState(-1, 0, 0, 0, 0, 0),
             null,
@@ -378,7 +378,7 @@ class SplitSessionManagerTest {
     @Test fun `a failed wide placement names the pane in the journal`() = runTest {
         val helper = mockk<HelperClient>(relaxed = true)
         helper.stubLaunch("pkg.wide", result = FreeformLaunchResult.FAILED)
-        coEvery { helper.getTaskState(any()) } returns null
+        coEvery { helper.getTaskState(any(), any(), any()) } returns null
         val store = CountingJournalStore()
 
         val mgr = SplitSessionManager(
@@ -398,7 +398,7 @@ class SplitSessionManagerTest {
         val helper = mockk<HelperClient>(relaxed = true)
         helper.stubLaunch("pkg.wide")
         helper.stubLaunch("pkg.narrow", result = FreeformLaunchResult.FAILED)
-        coEvery { helper.getTaskState(any()) } returns null
+        coEvery { helper.getTaskState(any(), any(), any()) } returns null
         val store = CountingJournalStore()
 
         val mgr = SplitSessionManager(
@@ -575,7 +575,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Now make both return null (transient failure).
-        coEvery { helper.getTaskState(any()) } returns null
+        coEvery { helper.getTaskState(any(), any(), any()) } returns null
 
         advanceTimeBy(200)
         runCurrent()
@@ -599,7 +599,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Simulate narrow task bounds drifting to unexpected values.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(11, 5, 1300, 100, 1920, 980)  // drifted
         // Wide stays correct.
         helper.stubTask("pkg.wide", 10, 5, wide)
@@ -624,7 +624,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Wide drifts; narrow stays correct.
-        coEvery { helper.getTaskState("pkg.wide") } returns
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns
             SplitTaskState(10, 5, 50, 90, 1260, 985)  // drifted
         helper.stubTask("pkg.narrow", 11, 5, narrow)
 
@@ -648,7 +648,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Narrow task gone.
-        coEvery { helper.getTaskState("pkg.narrow") } returns SplitTaskState(-1, 0, 0, 0, 0, 0)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns SplitTaskState(-1, 0, 0, 0, 0, 0)
         helper.stubTask("pkg.wide", 10, 5, wide)
 
         mgr.events.test {
@@ -672,7 +672,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Wide task gone; narrow stays.
-        coEvery { helper.getTaskState("pkg.wide") } returns SplitTaskState(-1, 0, 0, 0, 0, 0)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns SplitTaskState(-1, 0, 0, 0, 0, 0)
         helper.stubTask("pkg.narrow", 11, 5, narrow)
 
         mgr.events.test {
@@ -698,7 +698,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Narrow goes fullscreen (user tapped maximize).
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(11, 1, 0, 0, 1920, 1080)
         helper.stubTask("pkg.wide", 10, 5, wide)
 
@@ -726,7 +726,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Wide goes fullscreen.
-        coEvery { helper.getTaskState("pkg.wide") } returns
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns
             SplitTaskState(10, 1, 0, 0, 1920, 1080)
         helper.stubTask("pkg.narrow", 11, 5, narrow)
 
@@ -755,7 +755,7 @@ class SplitSessionManagerTest {
         helper.stubLaunch("pkg.wide", "pkg.narrow")
         helper.stubTask("pkg.wide", 10, 5, wide)
         helper.stubTask("pkg.narrow", 11, 5, narrow)
-        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any()) } returns RaiseOutcome.RAISED
+        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any(), any()) } returns RaiseOutcome.RAISED
 
         val mgr = SplitSessionManager(
             helper, FakeSplitPreferences(), FakeSplitBackdrop(), backgroundScope, 60_000,
@@ -768,9 +768,9 @@ class SplitSessionManagerTest {
 
         // Wide first, then narrow — narrow ends up on top exactly as at start.
         coVerifyOrder {
-            helper.raiseFreeformTaskDetailed("pkg.wide", 0, HelperBinderProtocol.PANE_TYPE_STANDARD)
+            helper.raiseFreeformTaskDetailed("pkg.wide", 0, HelperBinderProtocol.PANE_TYPE_STANDARD, any())
             helper.setTaskBounds(10, wide.left, wide.top, wide.right, wide.bottom)
-            helper.raiseFreeformTaskDetailed("pkg.narrow", 0, HelperBinderProtocol.PANE_TYPE_STANDARD)
+            helper.raiseFreeformTaskDetailed("pkg.narrow", 0, HelperBinderProtocol.PANE_TYPE_STANDARD, any())
             helper.setTaskBounds(11, narrow.left, narrow.top, narrow.right, narrow.bottom)
         }
         // Cosmetic only.
@@ -797,7 +797,7 @@ class SplitSessionManagerTest {
         helper.stubLaunch("pkg.wide", "pkg.narrow")
         helper.stubTask("pkg.wide", 10, 5, wide)
         helper.stubTask("pkg.narrow", 11, 5, narrow)
-        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any()) } returns RaiseOutcome.RAISED
+        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any(), any()) } returns RaiseOutcome.RAISED
 
         val mgr = SplitSessionManager(
             helper, FakeSplitPreferences(), FakeSplitBackdrop(), backgroundScope, tickDelayMs = 100,
@@ -806,7 +806,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
         // Narrow departs to the cluster; the watchdog arms its departed flag. Afterwards the task
         // reads display 0 again while the flag is still set (the clearing tick has not run).
-        coEvery { helper.getTaskState("pkg.narrow") } returnsMany listOf(
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returnsMany listOf(
             SplitTaskState(11, 5, 0, 0, 1280, 480, displayId = 2),
             SplitTaskState(11, 5, narrow.left, narrow.top, narrow.right, narrow.bottom),
         )
@@ -815,8 +815,8 @@ class SplitSessionManagerTest {
 
         mgr.onBackdropResurfaced()
 
-        coVerify(exactly = 1) { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any()) }
-        coVerify(exactly = 0) { helper.raiseFreeformTaskDetailed("pkg.narrow", 0, any()) }
+        coVerify(exactly = 1) { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any(), any()) }
+        coVerify(exactly = 0) { helper.raiseFreeformTaskDetailed("pkg.narrow", 0, any(), any()) }
         coVerify(exactly = 0) { helper.setTaskBounds(11, any(), any(), any(), any()) }
     }
 
@@ -826,16 +826,16 @@ class SplitSessionManagerTest {
         helper.stubLaunch("pkg.wide", "pkg.narrow")
         helper.stubTask("pkg.wide", 10, 5, wide)
         helper.stubTask("pkg.narrow", 11, 5, narrow)
-        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any()) } returns RaiseOutcome.RAISED
+        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any(), any()) } returns RaiseOutcome.RAISED
 
         val mgr = SplitSessionManager(helper, FakeSplitPreferences(), FakeSplitBackdrop(), backgroundScope, 60_000)
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
-        coEvery { helper.getTaskState("pkg.narrow") } returns SplitTaskState(-1, 0, 0, 0, 0, 0)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns SplitTaskState(-1, 0, 0, 0, 0, 0)
         clearMocks(helper, answers = false)
 
         mgr.onBackdropResurfaced()
 
-        coVerify(exactly = 0) { helper.raiseFreeformTaskDetailed("pkg.narrow", 0, any()) }
+        coVerify(exactly = 0) { helper.raiseFreeformTaskDetailed("pkg.narrow", 0, any(), any()) }
         coVerify(exactly = 0) { helper.launchFreeform("pkg.narrow", any(), any(), any(), any(), any(), any()) }
         coVerify(exactly = 0) { helper.forceStop("pkg.narrow") }
     }
@@ -853,21 +853,21 @@ class SplitSessionManagerTest {
         helper.stubLaunch("pkg.wide", "pkg.narrow")
         helper.stubTask("pkg.wide", 10, 5, wide)
         helper.stubTask("pkg.narrow", 11, 5, narrow)
-        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any()) } returns RaiseOutcome.RAISED
+        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any(), any()) } returns RaiseOutcome.RAISED
 
         val mgr = SplitSessionManager(helper, FakeSplitPreferences(), FakeSplitBackdrop(), backgroundScope, 60_000)
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
         clearMocks(helper, answers = false)
         // SPLIT_SCREEN_PRIMARY — the native split, not our freeform pane.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(11, 3, narrow.left, narrow.top, narrow.right, narrow.bottom)
 
         mgr.onBackdropResurfaced()
 
-        coVerify(exactly = 0) { helper.raiseFreeformTaskDetailed("pkg.narrow", 0, any()) }
+        coVerify(exactly = 0) { helper.raiseFreeformTaskDetailed("pkg.narrow", 0, any(), any()) }
         coVerify(exactly = 0) { helper.setTaskBounds(11, any(), any(), any(), any()) }
         // The healthy pane is still reasserted.
-        coVerify(exactly = 1) { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any()) }
+        coVerify(exactly = 1) { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any(), any()) }
     }
 
     /**
@@ -883,13 +883,13 @@ class SplitSessionManagerTest {
         helper.stubLaunch("pkg.wide", "pkg.narrow")
         helper.stubTask("pkg.wide", 10, 5, wide)
         helper.stubTask("pkg.narrow", 11, 5, narrow)
-        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any()) } returns RaiseOutcome.RAISED
+        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any(), any()) } returns RaiseOutcome.RAISED
 
         val mgr = SplitSessionManager(helper, FakeSplitPreferences(), FakeSplitBackdrop(), backgroundScope, 60_000)
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
         clearMocks(helper, answers = false)
         // Pre-raise read: task 11. Post-raise read: the recreated task 37.
-        coEvery { helper.getTaskState("pkg.narrow") } returnsMany listOf(
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returnsMany listOf(
             SplitTaskState(11, 5, narrow.left, narrow.top, narrow.right, narrow.bottom),
             SplitTaskState(37, 5, narrow.left, narrow.top, narrow.right, narrow.bottom),
         )
@@ -911,8 +911,8 @@ class SplitSessionManagerTest {
         mgr.onBackdropResurfaced()
 
         assertEquals(SplitSessionState.Idle, mgr.state.value)
-        coVerify(exactly = 0) { helper.getTaskState(any()) }
-        coVerify(exactly = 0) { helper.raiseFreeformTaskDetailed(any(), any(), any()) }
+        coVerify(exactly = 0) { helper.getTaskState(any(), any(), any()) }
+        coVerify(exactly = 0) { helper.raiseFreeformTaskDetailed(any(), any(), any(), any()) }
     }
 
     @Test fun `onBackdropResurfaced keeps the session alive when the raise fails`() = runTest {
@@ -921,12 +921,12 @@ class SplitSessionManagerTest {
         helper.stubLaunch("pkg.wide", "pkg.narrow")
         helper.stubTask("pkg.wide", 10, 5, wide)
         helper.stubTask("pkg.narrow", 11, 5, narrow)
-        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any()) } returns RaiseOutcome.RAISED
+        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any(), any()) } returns RaiseOutcome.RAISED
 
         val mgr = SplitSessionManager(helper, FakeSplitPreferences(), FakeSplitBackdrop(), backgroundScope, 60_000)
         val pair = SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT)
         mgr.start(pair)
-        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any()) } returns RaiseOutcome.REFUSED
+        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any(), any()) } returns RaiseOutcome.REFUSED
         clearMocks(helper, answers = false)
 
         mgr.events.test {
@@ -957,7 +957,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Native split takes over: wide lands in SPLIT_SCREEN_PRIMARY and stays there.
-        coEvery { helper.getTaskState("pkg.wide") } returns SplitTaskState(10, 3, 0, 0, 960, 1080)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns SplitTaskState(10, 3, 0, 0, 960, 1080)
 
         mgr.events.test {
             advanceTimeBy(250)
@@ -982,7 +982,7 @@ class SplitSessionManagerTest {
         val mgr = SplitSessionManager(helper, FakeSplitPreferences(), backdrop, backgroundScope, 100)
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
-        coEvery { helper.getTaskState("pkg.narrow") } returns SplitTaskState(11, 4, 960, 0, 1920, 1080)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns SplitTaskState(11, 4, 960, 0, 1920, 1080)
 
         mgr.events.test {
             advanceTimeBy(250)
@@ -1010,7 +1010,7 @@ class SplitSessionManagerTest {
         mgr.start(pair)
 
         // One tick in mode 3, then back to freeform.
-        coEvery { helper.getTaskState("pkg.wide") } returnsMany listOf(
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returnsMany listOf(
             SplitTaskState(10, 3, 0, 0, 960, 1080),
             SplitTaskState(10, 5, wide.left, wide.top, wide.right, wide.bottom),
         )
@@ -1040,7 +1040,7 @@ class SplitSessionManagerTest {
 
         // Narrow goes fullscreen (user maximized); ATMS assigned it a new task id (12),
         // distinct from the session's narrowTaskId (11), so the fresh-id requirement is tested.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(12, 1, 0, 0, 1920, 1080)
         helper.stubTask("pkg.wide", 10, 5, wide)
 
@@ -1074,7 +1074,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Narrow goes fullscreen.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(11, 1, 0, 0, 1920, 1080)
         helper.stubTask("pkg.wide", 10, 5, wide)
 
@@ -1103,7 +1103,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Narrow goes fullscreen.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(11, 1, 0, 0, 1920, 1080)
         helper.stubTask("pkg.wide", 10, 5, wide)
 
@@ -1134,7 +1134,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Narrow goes fullscreen.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(11, 1, 0, 0, 1920, 1080)
         helper.stubTask("pkg.wide", 10, 5, wide)
 
@@ -1166,7 +1166,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Narrow goes fullscreen.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(11, 1, 0, 0, 1920, 1080)
         helper.stubTask("pkg.wide", 10, 5, wide)
 
@@ -1257,7 +1257,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Narrow task disappears; wide stays.
-        coEvery { helper.getTaskState("pkg.narrow") } returns SplitTaskState(-1, 0, 0, 0, 0, 0)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns SplitTaskState(-1, 0, 0, 0, 0, 0)
         helper.stubTask("pkg.wide", 10, 5, wide)
 
         // Advance through 4 ticks — only the first should fire PaneClosed.
@@ -1290,7 +1290,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Watchdog detects narrow maximised.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(11, 1, 0, 0, 1920, 1080)
         helper.stubTask("pkg.wide", 10, 5, wide)
 
@@ -1438,12 +1438,12 @@ class SplitSessionManagerTest {
         val (wide, narrow) = boundsFor(SplitSide.RIGHT)
 
         // Both tasks exist in fullscreen (mode=1). Flip attempts don't land (re-query still mode=1).
-        coEvery { helper.getTaskState("pkg.wide") } returnsMany listOf(
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returnsMany listOf(
             SplitTaskState(taskId = 10, windowingMode = 1, 0, 0, 1920, 1080),   // initial check
             SplitTaskState(taskId = 10, windowingMode = 1, 0, 0, 1920, 1080),   // re-query after flip: still fullscreen
             SplitTaskState(taskId = 10, windowingMode = 5, wide.left, wide.top, wide.right, wide.bottom), // post-launch
         )
-        coEvery { helper.getTaskState("pkg.narrow") } returnsMany listOf(
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returnsMany listOf(
             SplitTaskState(taskId = 11, windowingMode = 1, 0, 0, 1920, 1080),
             SplitTaskState(taskId = 11, windowingMode = 1, 0, 0, 1920, 1080),
             SplitTaskState(taskId = 11, windowingMode = 5, narrow.left, narrow.top, narrow.right, narrow.bottom),
@@ -1484,19 +1484,19 @@ class SplitSessionManagerTest {
         val (wide, narrow) = boundsFor(SplitSide.RIGHT)
 
         // Flip lands: re-query shows mode=5 after setTaskWindowingMode(taskId, 5).
-        coEvery { helper.getTaskState("pkg.wide") } returnsMany listOf(
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returnsMany listOf(
             SplitTaskState(taskId = 10, windowingMode = 1, 0, 0, 1920, 1080),   // initial: fullscreen
             SplitTaskState(taskId = 10, windowingMode = 5, wide.left, wide.top, wide.right, wide.bottom), // re-query: freeform
             SplitTaskState(taskId = 10, windowingMode = 5, wide.left, wide.top, wide.right, wide.bottom), // post-launch
         )
-        coEvery { helper.getTaskState("pkg.narrow") } returnsMany listOf(
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returnsMany listOf(
             SplitTaskState(taskId = 11, windowingMode = 1, 0, 0, 1920, 1080),
             SplitTaskState(taskId = 11, windowingMode = 5, narrow.left, narrow.top, narrow.right, narrow.bottom),
             SplitTaskState(taskId = 11, windowingMode = 5, narrow.left, narrow.top, narrow.right, narrow.bottom),
         )
         helper.stubLaunch("pkg.wide", "pkg.narrow")
         // Task-N daemon: the flipped task is then raised into the pane (W6-F1 restart path).
-        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any()) } returns RaiseOutcome.RAISED
+        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any(), any()) } returns RaiseOutcome.RAISED
 
         val mgr = SplitSessionManager(
             helper, FakeSplitPreferences(), FakeSplitBackdrop(), backgroundScope, 60_000,
@@ -1512,8 +1512,8 @@ class SplitSessionManagerTest {
         // After the flip the task exists in freeform on display 0, so W6-F1 places it by raising it
         // (bounds stamped explicitly) instead of going through launchFreeform. The raise carries
         // STANDARD so the pane keeps its own root task.
-        coVerify { helper.raiseFreeformTaskDetailed("pkg.wide", 0, HelperBinderProtocol.PANE_TYPE_STANDARD) }
-        coVerify { helper.raiseFreeformTaskDetailed("pkg.narrow", 0, HelperBinderProtocol.PANE_TYPE_STANDARD) }
+        coVerify { helper.raiseFreeformTaskDetailed("pkg.wide", 0, HelperBinderProtocol.PANE_TYPE_STANDARD, any()) }
+        coVerify { helper.raiseFreeformTaskDetailed("pkg.narrow", 0, HelperBinderProtocol.PANE_TYPE_STANDARD, any()) }
         coVerify { helper.setTaskBounds(10, wide.left, wide.top, wide.right, wide.bottom) }
         coVerify { helper.setTaskBounds(11, narrow.left, narrow.top, narrow.right, narrow.bottom) }
         // Session is Active after a successful start.
@@ -1526,12 +1526,12 @@ class SplitSessionManagerTest {
 
         // No existing tasks; after launch, fresh freeform tasks are created.
         // Two absent reads per pane: forceStopIfNeeded, then placePaneLocked's classification read.
-        coEvery { helper.getTaskState("pkg.wide") } returnsMany listOf(
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returnsMany listOf(
             SplitTaskState(taskId = -1, windowingMode = 0, 0, 0, 0, 0),
             SplitTaskState(taskId = -1, windowingMode = 0, 0, 0, 0, 0),
             SplitTaskState(taskId = 10, windowingMode = 5, wide.left, wide.top, wide.right, wide.bottom),
         )
-        coEvery { helper.getTaskState("pkg.narrow") } returnsMany listOf(
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returnsMany listOf(
             SplitTaskState(taskId = -1, windowingMode = 0, 0, 0, 0, 0),
             SplitTaskState(taskId = -1, windowingMode = 0, 0, 0, 0, 0),
             SplitTaskState(taskId = 11, windowingMode = 5, narrow.left, narrow.top, narrow.right, narrow.bottom),
@@ -1556,7 +1556,7 @@ class SplitSessionManagerTest {
         helper.stubTask("pkg.narrow", taskId = 11, mode = 5, b = narrow)
         helper.stubLaunch("pkg.wide", "pkg.narrow")
         // Task-N daemon: the existing panes are raised, which must not force-stop them either.
-        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any()) } returns RaiseOutcome.RAISED
+        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any(), any()) } returns RaiseOutcome.RAISED
 
         val mgr = SplitSessionManager(helper, FakeSplitPreferences(), FakeSplitBackdrop(), backgroundScope, 60_000)
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
@@ -1639,14 +1639,14 @@ class SplitSessionManagerTest {
         val helper = mockk<HelperClient>(relaxed = true)
         val (wide, narrow) = boundsFor(SplitSide.RIGHT)
         // Wide task is stale fullscreen (mode flip path), narrow survives in freeform (raise path).
-        coEvery { helper.getTaskState("pkg.wide") } returnsMany listOf(
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returnsMany listOf(
             SplitTaskState(taskId = 10, windowingMode = 1, 0, 0, 1920, 1080),
             SplitTaskState(taskId = 10, windowingMode = 5, wide.left, wide.top, wide.right, wide.bottom),
             SplitTaskState(taskId = 10, windowingMode = 5, wide.left, wide.top, wide.right, wide.bottom),
         )
         helper.stubTask("pkg.narrow", 11, 5, narrow)
         helper.stubLaunch("pkg.wide", "pkg.narrow")
-        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any()) } returns RaiseOutcome.RAISED
+        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any(), any()) } returns RaiseOutcome.RAISED
 
         val mgr = SplitSessionManager(
             helper, FakeSplitPreferences(), FakeSplitBackdrop(), backgroundScope, 60_000,
@@ -1657,9 +1657,9 @@ class SplitSessionManagerTest {
         // The daemon retypes a live STANDARD task through the same remove+recreate branch, so a
         // pane left over from a v3.9.1 session migrates to RECENTS on the first start after the update.
         coVerify { helper.setTaskWindowingMode(10, 5, HelperBinderProtocol.PANE_TYPE_RECENTS) }
-        coVerify { helper.raiseFreeformTaskDetailed("pkg.wide", 0, HelperBinderProtocol.PANE_TYPE_RECENTS) }
-        coVerify { helper.raiseFreeformTaskDetailed("pkg.narrow", 0, HelperBinderProtocol.PANE_TYPE_RECENTS) }
-        coVerify(exactly = 0) { helper.raiseFreeformTaskDetailed(any(), any(), HelperBinderProtocol.PANE_TYPE_STANDARD) }
+        coVerify { helper.raiseFreeformTaskDetailed("pkg.wide", 0, HelperBinderProtocol.PANE_TYPE_RECENTS, any()) }
+        coVerify { helper.raiseFreeformTaskDetailed("pkg.narrow", 0, HelperBinderProtocol.PANE_TYPE_RECENTS, any()) }
+        coVerify(exactly = 0) { helper.raiseFreeformTaskDetailed(any(), any(), HelperBinderProtocol.PANE_TYPE_STANDARD, any()) }
     }
 
     @Test fun `startLocked still launches windows when backdrop show returns false (degraded)`() = runTest {
@@ -1739,7 +1739,7 @@ class SplitSessionManagerTest {
         // that cancellation landing inside show()'s await (the field bug vector) is covered.
         // On pre-fix code (try after show()), backdrop stays shown — hideCalls == 0.
         val helper = mockk<HelperClient>(relaxed = true)
-        coEvery { helper.getTaskState(any()) } returns SplitTaskState(-1, 0, 0, 0, 0, 0)
+        coEvery { helper.getTaskState(any(), any(), any()) } returns SplitTaskState(-1, 0, 0, 0, 0, 0)
         val backdrop = SuspendingFakeSplitBackdrop()
 
         // Isolated manager scope: same test dispatcher, independent Job so we can cancel it.
@@ -1893,7 +1893,7 @@ class SplitSessionManagerTest {
         // launchFreeform: OK. getTaskState returns same taskId=11.
         // oldTaskId (11) == newTaskId (11) → dismissReplacedTask must NOT be called.
         helper.stubLaunch("pkg.narrow")
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 5, narrow.left, narrow.top, narrow.right, narrow.bottom)
 
         val result = mgr.changeApp(Pane.NARROW, "pkg.narrow")
@@ -1922,7 +1922,7 @@ class SplitSessionManagerTest {
 
         // Now pick a replacement for the narrow pane. pkg.new has a stale fullscreen task.
         helper.stubLaunch("pkg.new")
-        coEvery { helper.getTaskState("pkg.new") } returnsMany listOf(
+        coEvery { helper.getTaskState("pkg.new", any(), any()) } returnsMany listOf(
             SplitTaskState(taskId = 20, windowingMode = 1, 0, 0, 1920, 1080),  // initial: fullscreen
             SplitTaskState(taskId = 20, windowingMode = 1, 0, 0, 1920, 1080),  // re-query: flip did not land
             SplitTaskState(taskId = 20, windowingMode = 5, narrow.left, narrow.top, narrow.right, narrow.bottom), // post-launch
@@ -2092,7 +2092,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Restore: same package, same task id.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 5, narrow.left, narrow.top, narrow.right, narrow.bottom)
 
         mgr.changeApp(Pane.NARROW, "pkg.narrow")
@@ -2158,13 +2158,20 @@ class SplitSessionManagerTest {
         mgr.start(pair)
 
         // Narrow task goes fullscreen — watchdog fires the MAXIMIZED teardown path.
-        coEvery { helper.getTaskState("pkg.narrow") } returns SplitTaskState(11, 1, 0, 0, 1920, 1080)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns SplitTaskState(11, 1, 0, 0, 1920, 1080)
         helper.stubTask("pkg.wide", 10, 5, wide)
         advanceTimeBy(150); runCurrent()
         assertEquals(SplitSessionState.Idle, mgr.state.value)
 
         // Re-start 100 ms after the first launch — inside the 1500 ms window. Without CX2 the
         // guard would suppress this because the MAXIMIZED path did not clear the guard.
+        // Once relaunched, narrow returns to freeform on display 0 for the confirming read.
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returnsMany listOf(
+            SplitTaskState(11, 1, 0, 0, 1920, 1080),
+            SplitTaskState(11, 1, 0, 0, 1920, 1080),
+            SplitTaskState(11, 1, 0, 0, 1920, 1080),
+            SplitTaskState(11, 5, narrow.left, narrow.top, narrow.right, narrow.bottom),
+        )
         fakeNow = 1_100L
         val result = mgr.start(pair)
 
@@ -2202,7 +2209,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Narrow pane departs to display 2 (cluster); wide stays on main display.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 5, 0, 0, 1280, 480, displayId = 2)
         helper.stubTask("pkg.wide", 10, 5, wide)
 
@@ -2244,7 +2251,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Narrow departs with FULLSCREEN windowing mode (native mechanism may set this on cluster).
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 1, 0, 0, 1280, 480, displayId = 2)
         helper.stubTask("pkg.wide", 10, 5, wide)
 
@@ -2278,7 +2285,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Narrow task on display 0 (main) with drifted bounds — old daemon or main-display task.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 5, 1300, 100, 1920, 980, displayId = 0)
         helper.stubTask("pkg.wide", 10, 5, wide)
 
@@ -2305,7 +2312,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Narrow departed to display 2; the new task (pkg.new) is on display 0.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 5, 0, 0, 1280, 480, displayId = 2)
         helper.stubTask("pkg.new", taskId = 20, mode = 5, b = narrow)
 
@@ -2335,7 +2342,7 @@ class SplitSessionManagerTest {
 
         // launchFreeform returns the same task; getTaskState returns same taskId=11.
         helper.stubLaunch("pkg.narrow")
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 5, narrow.left, narrow.top, narrow.right, narrow.bottom)
 
         val result = mgr.changeApp(Pane.NARROW, "pkg.narrow")
@@ -2370,7 +2377,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // INVALID_DISPLAY with drifted bounds — mid-reparent transient.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 5, 1300, 100, 1920, 980, displayId = -1)
         helper.stubTask("pkg.wide", 10, 5, wide)
 
@@ -2409,7 +2416,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Phase 1: narrow pane departs to the cluster display.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 5, 0, 0, 1280, 480, displayId = 2)
         helper.stubTask("pkg.wide", 10, 5, wide)
 
@@ -2421,7 +2428,7 @@ class SplitSessionManagerTest {
 
             // Phase 2: app dies on the cluster (taskId becomes -1). The *PaneClosedEmitted
             // flag set by the departed branch must suppress a second PaneClosed here.
-            coEvery { helper.getTaskState("pkg.narrow") } returns
+            coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
                 SplitTaskState(taskId = -1, windowingMode = 5, 0, 0, 0, 0, displayId = 0)
 
             repeat(2) { advanceTimeBy(110); runCurrent() }
@@ -2472,7 +2479,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Narrow pane departs to the cluster display.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 5, 0, 0, 1280, 480, displayId = 2)
         helper.stubTask("pkg.wide", 10, 5, wide)
 
@@ -2530,7 +2537,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Narrow pane departs to the cluster display.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 5, 0, 0, 1280, 480, displayId = 2)
         helper.stubTask("pkg.wide", 10, 5, wide)
 
@@ -2577,7 +2584,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Tick 1: narrow departs to cluster, hook returns false → calibrationPendingPkgs armed.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 5, 0, 0, 1280, 480, displayId = 2)
         helper.stubTask("pkg.wide", 10, 5, wide)
         advanceTimeBy(150); runCurrent()
@@ -2586,7 +2593,7 @@ class SplitSessionManagerTest {
         clearMocks(helper, answers = false)
 
         // Tick 2: narrow task dies (taskId=-1, no grace). Death branch fires → calibrationPendingPkgs -= pkg.narrow.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = -1, windowingMode = 5, 0, 0, 0, 0, displayId = 0)
         helper.stubTask("pkg.wide", 10, 5, wide)
         advanceTimeBy(150); runCurrent()
@@ -2620,7 +2627,7 @@ class SplitSessionManagerTest {
         )
         // Session A: start, depart, hook fails → calibrationPendingPkgs armed.
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 5, 0, 0, 1280, 480, displayId = 2)
         helper.stubTask("pkg.wide", 10, 5, wide)
         advanceTimeBy(150); runCurrent()
@@ -2632,9 +2639,9 @@ class SplitSessionManagerTest {
         helper.stubLaunch("pkg.wide", "pkg.narrow")
         helper.stubTask("pkg.wide", 10, 5, wide)
         helper.stubTask("pkg.narrow", 11, 5, narrow)
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 5, 0, 0, 0, 0, displayId = 0)
-        coEvery { helper.getTaskState("pkg.wide") } returns
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns
             SplitTaskState(taskId = 10, windowingMode = 5, 0, 0, 0, 0, displayId = 0)
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
         advanceTimeBy(50); runCurrent()  // let the session settle
@@ -2682,7 +2689,7 @@ class SplitSessionManagerTest {
 
         // Tick 1 (fakeNow=0): narrow departs to cluster.
         // Noise deadline = 0 + POST_DEPARTURE_NOISE_MS = 3000 ms. Hook returns false.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 5, 0, 0, 1280, 480, displayId = 2)
         helper.stubTask("pkg.wide", 10, 5, wide)
         advanceTimeBy(60_001); runCurrent()
@@ -2692,7 +2699,7 @@ class SplitSessionManagerTest {
         // Note: FULLSCREEN tick goes to FULLSCREEN branch (displayId=0), NOT departed branch,
         // so the noise deadline is NOT refreshed here — it remains 3000 from tick 1.
         fakeNow = 100L
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 1, 0, 0, 1920, 1080, displayId = 0)
         helper.stubTask("pkg.wide", 10, 5, wide)
         advanceTimeBy(60_001); runCurrent()
@@ -2735,17 +2742,17 @@ class SplitSessionManagerTest {
         coEvery { helper.getTopTaskPackage() } returns null
         coEvery { helper.getTopTaskPackageOrSkip() } returns null
 
-        // Narrow stays on cluster display for all ticks.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
-            SplitTaskState(taskId = 11, windowingMode = 5, 0, 0, 1280, 480, displayId = 2)
-        helper.stubTask("pkg.wide", 10, 5, wide)
-
         var calibrateCount = 0
         val mgr = SplitSessionManager(
             helper, FakeSplitPreferences(), backdrop, backgroundScope, tickDelayMs = 60_000,
             applyCalibratedBounds = { _, _ -> ++calibrateCount > 2 },  // false×2, then true
         )
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
+
+        // Narrow departs to cluster display after start and stays there for all ticks.
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
+            SplitTaskState(taskId = 11, windowingMode = 5, 0, 0, 1280, 480, displayId = 2)
+        helper.stubTask("pkg.wide", 10, 5, wide)
 
         val events = mutableListOf<SplitEvent>()
         val collectJob = launch { mgr.events.collect { events.add(it) } }
@@ -2796,7 +2803,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Tick 1: narrow departs to cluster, hook fails → calibrationPendingPkgs armed.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 5, 0, 0, 1280, 480, displayId = 2)
         helper.stubTask("pkg.wide", 10, 5, wide)
         advanceTimeBy(150); runCurrent()
@@ -2806,7 +2813,7 @@ class SplitSessionManagerTest {
         // this tick so the snap-back call is cleared and only swapApps's call is verified below.
         // (clearMocks before tick 2 was vacuous: the snap-back call from tick 2 alone satisfied
         // the verify even when E-3 was absent and the gate remained blocked.)
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 5, 0, 0, 0, 0, displayId = 0)
         helper.stubTask("pkg.wide", 10, 5, wide)
         advanceTimeBy(150); runCurrent()
@@ -2864,7 +2871,7 @@ class SplitSessionManagerTest {
 
         // Narrow pane departs to the cluster (display 2). Let one watchdog tick observe it so
         // narrowPaneDepartedEmitted is set to true before the reroute fires.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 5, 0, 0, 1280, 480, displayId = 2)
         advanceTimeBy(150); runCurrent()  // watchdog tick at 100ms → narrowPaneDepartedEmitted = true
 
@@ -2874,10 +2881,10 @@ class SplitSessionManagerTest {
         advanceTimeBy(200); runCurrent()  // first media poll tick (50ms) → reroute fires
 
         // Departed narrow pane: raiseFreeformTask must NOT be called (would yank it off the cluster).
-        coVerify(exactly = 0) { helper.raiseFreeformTask("pkg.narrow", activityType = any()) }
+        coVerify(exactly = 0) { helper.raiseFreeformTask("pkg.narrow", activityType = any(), preferredTaskId = any()) }
         // Non-departed wide pane: must still be raised normally, as a STANDARD pane.
         coVerify(atLeast = 1) {
-            helper.raiseFreeformTask("pkg.wide", 0, HelperBinderProtocol.PANE_TYPE_STANDARD)
+            helper.raiseFreeformTask("pkg.wide", 0, HelperBinderProtocol.PANE_TYPE_STANDARD, any())
         }
         // setFocusedTask for narrow: also skipped (raise1=true via departed flag short-circuit).
         coVerify(exactly = 0) { helper.setFocusedTask(11) }
@@ -2910,8 +2917,8 @@ class SplitSessionManagerTest {
         every { mediaSource.findController(any()) } returns controller
         every { controller.packageName } returns "pkg.narrow"
 
-        coEvery { helper.raiseFreeformTask("pkg.narrow", activityType = any()) } answers { raiseNarrowOrder = callOrder++; true }
-        coEvery { helper.raiseFreeformTask("pkg.wide", activityType = any()) } answers { raiseWideOrder = callOrder++; true }
+        coEvery { helper.raiseFreeformTask("pkg.narrow", activityType = any(), preferredTaskId = any()) } answers { raiseNarrowOrder = callOrder++; true }
+        coEvery { helper.raiseFreeformTask("pkg.wide", activityType = any(), preferredTaskId = any()) } answers { raiseWideOrder = callOrder++; true }
 
         val (wide, narrow) = boundsFor(SplitSide.RIGHT)
         helper.stubLaunch("pkg.wide", "pkg.narrow")
@@ -2958,7 +2965,7 @@ class SplitSessionManagerTest {
         coEvery { backdrop.show() } returns true
         every { backdrop.hide() } just runs
         // Simulate old daemon: raise returns false for both panes.
-        coEvery { helper.raiseFreeformTask(any(), activityType = any()) } returns false
+        coEvery { helper.raiseFreeformTask(any(), activityType = any(), preferredTaskId = any()) } returns false
         // Old-daemon fallback: setFocusedTask succeeds for both task ids.
         coEvery { helper.setFocusedTask(any()) } returns true
 
@@ -2990,7 +2997,7 @@ class SplitSessionManagerTest {
         coEvery { backdrop.show() } returns true
         every { backdrop.hide() } just runs
         // All raise calls fail (old daemon / component not found).
-        coEvery { helper.raiseFreeformTask(any(), activityType = any()) } returns false
+        coEvery { helper.raiseFreeformTask(any(), activityType = any(), preferredTaskId = any()) } returns false
         // Fallback setFocusedTask also fails for both panes.
         coEvery { helper.setFocusedTask(any()) } returns false
 
@@ -3019,7 +3026,7 @@ class SplitSessionManagerTest {
      *
      * Anti-vacuity: removing `narrowPaneDepartedEmitted = false` from the death branch leaves
      * the flag true; reAssertSplitZOrder then short-circuits via `narrowDeparted || raise1`
-     * and `raiseFreeformTask("pkg.narrow", activityType = any())` is never called — the coVerify fails.
+     * and `raiseFreeformTask("pkg.narrow", activityType = any(), preferredTaskId = any())` is never called — the coVerify fails.
      */
     @Test fun `P2 departed flag cleared on death - reroute reAssert raises pane`() = runTest {
         val helper = mockk<HelperClient>(relaxed = true)
@@ -3047,14 +3054,14 @@ class SplitSessionManagerTest {
         clearMocks(helper, answers = false)
 
         // Step 1: Narrow pane departs to cluster — watchdog sets narrowPaneDepartedEmitted=true.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 5, 0, 0, 1280, 480, displayId = 2)
         helper.stubTask("pkg.wide", 10, 5, wide)
         advanceTimeBy(150); runCurrent()
-        coVerify(exactly = 0) { helper.raiseFreeformTask("pkg.narrow", activityType = any()) }  // still departed
+        coVerify(exactly = 0) { helper.raiseFreeformTask("pkg.narrow", activityType = any(), preferredTaskId = any()) }  // still departed
 
         // Step 2: Narrow task dies on cluster — P2 fix clears narrowPaneDepartedEmitted.
-        coEvery { helper.getTaskState("pkg.narrow") } returns SplitTaskState(-1, 0, 0, 0, 0, 0)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns SplitTaskState(-1, 0, 0, 0, 0, 0)
         advanceTimeBy(150); runCurrent()
 
         // Step 3: Reroute fires (mediacenter surfaces) → reAssertSplitZOrder runs.
@@ -3064,7 +3071,7 @@ class SplitSessionManagerTest {
 
         // P2 cleared the flag on death → raiseFreeformTask IS called for pkg.narrow.
         // Without P2: flag stays true, raise is skipped, pane stays under backdrop.
-        coVerify(atLeast = 1) { helper.raiseFreeformTask("pkg.narrow", activityType = any()) }
+        coVerify(atLeast = 1) { helper.raiseFreeformTask("pkg.narrow", activityType = any(), preferredTaskId = any()) }
     }
 
     /**
@@ -3086,7 +3093,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Narrow pane departs to cluster (displayId=2); watchdog tick sets narrowPaneDepartedEmitted=true.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(11, 5, narrow.left, narrow.top, narrow.right, narrow.bottom, displayId = 2)
         helper.stubTask("pkg.wide", 10, 5, wide)
         advanceTimeBy(150); runCurrent()
@@ -3094,7 +3101,7 @@ class SplitSessionManagerTest {
         coVerify(exactly = 0) { helper.setTaskBounds(11, any(), any(), any(), any()) }
 
         // Narrow task dies on the cluster (taskId=-1); P2 fix clears narrowPaneDepartedEmitted.
-        coEvery { helper.getTaskState("pkg.narrow") } returns SplitTaskState(-1, 0, 0, 0, 0, 0)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns SplitTaskState(-1, 0, 0, 0, 0, 0)
         advanceTimeBy(150); runCurrent()
 
         // After death the departed flag is cleared: mirror() executes (P3 guard passes).
@@ -3117,7 +3124,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Narrow pane departs to cluster — sets narrowPaneDepartedEmitted=true.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(11, 5, narrow.left, narrow.top, narrow.right, narrow.bottom, displayId = 2)
         helper.stubTask("pkg.wide", 10, 5, wide)
         advanceTimeBy(150)
@@ -3148,7 +3155,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Wide pane departs — sets widePaneDepartedEmitted=true.
-        coEvery { helper.getTaskState("pkg.wide") } returns
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns
             SplitTaskState(10, 5, wide.left, wide.top, wide.right, wide.bottom, displayId = 2)
         helper.stubTask("pkg.narrow", 11, 5, narrow)
         advanceTimeBy(150)
@@ -3195,7 +3202,7 @@ class SplitSessionManagerTest {
         // fakeNow stays 0: grace is active (0 < 18000).
 
         // Watchdog tick: narrow pane appears fullscreen on display 0 (REMOVE step).
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 1, 0, 0, 1920, 1080)
         advanceTimeBy(60_001); runCurrent()
 
@@ -3229,7 +3236,7 @@ class SplitSessionManagerTest {
         mgr.beginClusterSend("pkg.narrow")
 
         // Narrow task dies (REMOVE step).
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = -1, windowingMode = 0, 0, 0, 0, 0)
 
         mgr.events.test {
@@ -3265,7 +3272,7 @@ class SplitSessionManagerTest {
         mgr.beginClusterSend("pkg.narrow")
 
         // Tick 1: narrow task arrived on cluster (displayId=4) → departed; noise deadline = 0+3000 = 3000.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 41, windowingMode = 5, 0, 0, 1280, 480, displayId = 4)
 
         mgr.events.test {
@@ -3276,7 +3283,7 @@ class SplitSessionManagerTest {
 
         // Advance clock to t=1000 — still within noise window (1000 < 3000).
         fakeNow = 1_000L
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 41, windowingMode = 1, 0, 0, 1920, 1080, displayId = 0)
 
         mgr.events.test {
@@ -3308,7 +3315,7 @@ class SplitSessionManagerTest {
         mgr.beginClusterSend("pkg.narrow")
 
         // Tick 1: task departed to cluster at t=0 — noise deadline = 0 + 3000 = 3000.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 41, windowingMode = 5, 0, 0, 1280, 480, displayId = 4)
 
         mgr.events.test {
@@ -3318,7 +3325,7 @@ class SplitSessionManagerTest {
 
         // Jump clock past noise deadline: t=3001 > 3000 → inNoiseWindow=false.
         fakeNow = 3_001L
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 41, windowingMode = 1, 0, 0, 1920, 1080, displayId = 0)
 
         mgr.events.test {
@@ -3354,7 +3361,7 @@ class SplitSessionManagerTest {
         fakeNow = 18_001L                   // now: 18001 > 18000 → graceActive=false
 
         // Tick: narrow pane is fullscreen@display0 — grace is expired, normal MAXIMIZED must fire.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 1, 0, 0, 1920, 1080)
 
         mgr.events.test {
@@ -3384,7 +3391,7 @@ class SplitSessionManagerTest {
 
         // No beginClusterSend call — grace is inactive.
 
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 1, 0, 0, 1920, 1080)
 
         mgr.events.test {
@@ -3428,7 +3435,7 @@ class SplitSessionManagerTest {
         mgr.beginClusterSend("pkg.narrow")
 
         // Narrow pane in REMOVE step: appears fullscreen@display0.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 1, 0, 0, 1920, 1080)
 
         // Phase 1: tick at t=16000 — inside new grace window (16000 < 18000).
@@ -3619,7 +3626,7 @@ class SplitSessionManagerTest {
         mgr.beginClusterSend("pkg.narrow") // arms departure grace
 
         // Narrow pane goes through REMOVE step: taskId=-1 (dead).
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = -1, windowingMode = 1, 0, 0, 1920, 1080)
 
         // Two ticks during grace (fakeNow=0 < 18000=grace deadline).
@@ -3725,9 +3732,9 @@ class SplitSessionManagerTest {
 
         // fakeNow stays 0 (grace still active: 0 < 18000).
         // Watchdog sees pkg.nav as FULLSCREEN@display0 (REMOVE step, now in wide slot).
-        coEvery { helper.getTaskState("pkg.nav") } returns
+        coEvery { helper.getTaskState("pkg.nav", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 1 /* FULLSCREEN */, 0, 0, 1920, 1080)
-        coEvery { helper.getTaskState("pkg.music") } returns
+        coEvery { helper.getTaskState("pkg.music", any(), any()) } returns
             SplitTaskState(taskId = 10, windowingMode = 5 /* FREEFORM */, narrow.left, narrow.top, narrow.right, narrow.bottom)
 
         advanceTimeBy(60_001); runCurrent()
@@ -3763,9 +3770,9 @@ class SplitSessionManagerTest {
         runCurrent()
 
         // Narrow pane is now dead (closed by user or crashed).
-        coEvery { helper.getTaskState("pkg.narrow") } returns SplitTaskState(taskId = -1, 0, 0, 0, 0, 0)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns SplitTaskState(taskId = -1, 0, 0, 0, 0, 0)
         // Wide pane alive and freeform on display 0.
-        coEvery { helper.getTaskState("pkg.wide") } returns
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns
             SplitTaskState(taskId = 10, windowingMode = 5, wide.left, wide.top, wide.right, wide.bottom)
         // Foreign fullscreen app on top.
         coEvery { helper.getTopTask() } returns foreignFullscreenTopTask()
@@ -3802,9 +3809,9 @@ class SplitSessionManagerTest {
         runCurrent()
 
         // Narrow pane closed.
-        coEvery { helper.getTaskState("pkg.narrow") } returns SplitTaskState(taskId = -1, 0, 0, 0, 0, 0)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns SplitTaskState(taskId = -1, 0, 0, 0, 0, 0)
         // Wide pane alive freeform.
-        coEvery { helper.getTaskState("pkg.wide") } returns
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns
             SplitTaskState(taskId = 10, windowingMode = 5, wide.left, wide.top, wide.right, wide.bottom)
         // Top fullscreen task is the CLOSED narrow pane's package — not a foreign app.
         coEvery { helper.getTopTask() } returns TopTaskInfo("pkg.narrow", 77, 1, 1, 0)
@@ -3858,10 +3865,10 @@ class SplitSessionManagerTest {
         runCurrent()
 
         // Narrow has departed to cluster display (displayId=4), still alive-freeform.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 41, windowingMode = 5 /* FREEFORM */, 0, 0, 800, 480, displayId = 4)
         // Wide alive-freeform on display 0.
-        coEvery { helper.getTaskState("pkg.wide") } returns
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns
             SplitTaskState(taskId = 10, windowingMode = 5, wide.left, wide.top, wide.right, wide.bottom)
         // Foreign fullscreen on top of display 0.
         coEvery { helper.getTopTask() } returns foreignFullscreenTopTask()
@@ -4002,7 +4009,7 @@ class SplitSessionManagerTest {
 
         // Arm grace and present the departed task on the cluster (displayId=4) for tick 1.
         mgr.beginClusterSend("pkg.nav")
-        coEvery { helper.getTaskState("pkg.nav") } returns
+        coEvery { helper.getTaskState("pkg.nav", any(), any()) } returns
             SplitTaskState(11, 5, narrow.left, narrow.top, narrow.right, narrow.bottom, displayId = 4)
 
         // Tick 1: calibration returns false → departed flag NOT set → no PaneClosed.
@@ -4051,7 +4058,7 @@ class SplitSessionManagerTest {
         runCurrent()
 
         mgr.beginClusterSend("pkg.nav")
-        coEvery { helper.getTaskState("pkg.nav") } returns
+        coEvery { helper.getTaskState("pkg.nav", any(), any()) } returns
             SplitTaskState(11, 5, narrow.left, narrow.top, narrow.right, narrow.bottom, displayId = 4)
 
         val writesBeforeTicks = store.writes
@@ -4070,7 +4077,7 @@ class SplitSessionManagerTest {
         )
 
         // Leaving the state is a transition too: the recovery line is written once.
-        coEvery { helper.getTaskState("pkg.nav") } returns
+        coEvery { helper.getTaskState("pkg.nav", any(), any()) } returns
             SplitTaskState(11, 5, narrow.left, narrow.top, narrow.right, narrow.bottom, displayId = 0)
         fakeNow = 100_000  // past the departure grace, so the else (return-to-main) branch runs
         advanceTimeBy(60_001)
@@ -4206,7 +4213,7 @@ class SplitSessionManagerTest {
         helper.stubTask("pkg.narrow", 11, 5, narrow)
         // launchFreeform would report OK — it must not be used on this path at all.
         helper.stubLaunch("pkg.wide", "pkg.narrow")
-        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any()) } returns RaiseOutcome.RAISED
+        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any(), any()) } returns RaiseOutcome.RAISED
 
         val mgr = SplitSessionManager(
             helper, FakeSplitPreferences(), backdrop, backgroundScope, 60_000,
@@ -4221,10 +4228,10 @@ class SplitSessionManagerTest {
         assertEquals(true, backdrop.shown)
         // Task N mechanism (am start --windowingMode 5 --activityType 1 --display 0 -n <cmp>).
         coVerify(exactly = 1) {
-            helper.raiseFreeformTaskDetailed("pkg.wide", 0, HelperBinderProtocol.PANE_TYPE_STANDARD)
+            helper.raiseFreeformTaskDetailed("pkg.wide", 0, HelperBinderProtocol.PANE_TYPE_STANDARD, any())
         }
         coVerify(exactly = 1) {
-            helper.raiseFreeformTaskDetailed("pkg.narrow", 0, HelperBinderProtocol.PANE_TYPE_STANDARD)
+            helper.raiseFreeformTaskDetailed("pkg.narrow", 0, HelperBinderProtocol.PANE_TYPE_STANDARD, any())
         }
         // move-TX path (daemon moveRootTaskToDisplay + setFocusedRootTask by leaf id) must not run.
         coVerify(exactly = 0) { helper.launchFreeform(any(), any(), any(), any(), any(), any(), any()) }
@@ -4246,8 +4253,8 @@ class SplitSessionManagerTest {
         // entered), but the raise never lands: every post-raise read still shows fullscreen.
         val liveFreeform = SplitTaskState(10, 5, wide.left, wide.top, wide.right, wide.bottom)
         val neverRaised = SplitTaskState(10, 1, wide.left, wide.top, wide.right, wide.bottom)
-        coEvery { helper.getTaskState("pkg.wide") } returnsMany listOf(liveFreeform, liveFreeform, neverRaised)
-        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any()) } returns RaiseOutcome.RAISED
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returnsMany listOf(liveFreeform, liveFreeform, neverRaised)
+        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any(), any()) } returns RaiseOutcome.RAISED
         coEvery { helper.forceStop(any()) } returns true
         // Fresh relaunch also fails → the session must end honestly instead of going zombie.
         helper.stubLaunch("pkg.wide", result = FreeformLaunchResult.FAILED)
@@ -4263,7 +4270,7 @@ class SplitSessionManagerTest {
         assertEquals(SplitSessionState.Idle, mgr.state.value)
         assertEquals(false, backdrop.shown)
         // Finite retry loop, then ONE fresh relaunch (force-stop + launch).
-        coVerify(exactly = 2) { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any()) }
+        coVerify(exactly = 2) { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any(), any()) }
         coVerify(exactly = 1) { helper.forceStop("pkg.wide") }
         coVerify(exactly = 1) {
             helper.launchFreeform("pkg.wide", 0, wide.left, wide.top, wide.right, wide.bottom, any())
@@ -4298,7 +4305,7 @@ class SplitSessionManagerTest {
         assertTrue(mgr.departureGraceDeadlines.isNotEmpty())
 
         // Pane apps died: tasks are gone and every task op throws on the dead ids.
-        coEvery { helper.getTaskState(any()) } returns SplitTaskState(-1, 0, 0, 0, 0, 0)
+        coEvery { helper.getTaskState(any(), any(), any()) } returns SplitTaskState(-1, 0, 0, 0, 0, 0)
         coEvery { helper.setTaskWindowingMode(any(), any(), any()) } throws IllegalStateException("dead task")
         coEvery { helper.setFocusedTask(any()) } throws IllegalStateException("dead task")
 
@@ -4318,7 +4325,7 @@ class SplitSessionManagerTest {
         clearMocks(helper, answers = false)
         advanceTimeBy(180_000)
         runCurrent()
-        coVerify(exactly = 0) { helper.getTaskState(any()) }
+        coVerify(exactly = 0) { helper.getTaskState(any(), any(), any()) }
         coVerify(exactly = 0) { helper.getTopTaskPackageOrSkip() }
         coVerify(exactly = 0) { helper.getTopTaskPackage() }
         assertEquals(SplitSessionState.Idle, mgr.state.value)
@@ -4337,7 +4344,7 @@ class SplitSessionManagerTest {
         val backdrop = FakeSplitBackdrop()
         val (wide, _) = boundsFor(SplitSide.RIGHT)
         helper.stubTask("pkg.wide", 10, 5, wide)
-        coEvery { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any()) } returns RaiseOutcome.NO_REPLY
+        coEvery { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any(), any()) } returns RaiseOutcome.NO_REPLY
         helper.stubLaunch("pkg.wide")
         coEvery { helper.forceStop("pkg.wide") } returns false
 
@@ -4363,12 +4370,12 @@ class SplitSessionManagerTest {
         // re-read positively reports "no task" (taskId == -1, NOT null — null means the daemon was
         // unreachable); the post-launch read reports the placed pane.
         val goneWide = SplitTaskState(-1, 0, 0, 0, 0, 0)
-        coEvery { helper.getTaskState("pkg.wide") } returnsMany listOf(liveWide, liveWide, goneWide, liveWide)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returnsMany listOf(liveWide, liveWide, goneWide, liveWide)
         // The narrow pane has no task at all — plain clean start, untouched by this path.
-        coEvery { helper.getTaskState("pkg.narrow") } returnsMany listOf(
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returnsMany listOf(
             null, null, SplitTaskState(11, 5, narrow.left, narrow.top, narrow.right, narrow.bottom),
         )
-        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any()) } returns RaiseOutcome.NO_REPLY
+        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any(), any()) } returns RaiseOutcome.NO_REPLY
         helper.stubLaunch("pkg.wide", "pkg.narrow")
         coEvery { helper.forceStop(any()) } returns false
 
@@ -4396,8 +4403,8 @@ class SplitSessionManagerTest {
         val (wide, _) = boundsFor(SplitSide.RIGHT)
         val liveWide = SplitTaskState(10, 5, wide.left, wide.top, wide.right, wide.bottom)
         // Classification sees the live task; the post-forceStop re-read is unreadable (null).
-        coEvery { helper.getTaskState("pkg.wide") } returnsMany listOf(liveWide, liveWide, null)
-        coEvery { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any()) } returns RaiseOutcome.NO_REPLY
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returnsMany listOf(liveWide, liveWide, null)
+        coEvery { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any(), any()) } returns RaiseOutcome.NO_REPLY
         helper.stubLaunch("pkg.wide")
         coEvery { helper.forceStop("pkg.wide") } returns false
 
@@ -4421,7 +4428,7 @@ class SplitSessionManagerTest {
         val backdrop = FakeSplitBackdrop()
         val (wide, _) = boundsFor(SplitSide.RIGHT)
         helper.stubTask("pkg.wide", 10, 5, wide)
-        coEvery { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any()) } returns RaiseOutcome.REFUSED
+        coEvery { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any(), any()) } returns RaiseOutcome.REFUSED
         coEvery { helper.forceStop(any()) } returns true
         helper.stubLaunch("pkg.wide", result = FreeformLaunchResult.FAILED)
 
@@ -4430,7 +4437,7 @@ class SplitSessionManagerTest {
 
         assertEquals(SplitStartResult.LAUNCH_FAILED, result)
         // One attempt only: REFUSED is terminal, no retry storm.
-        coVerify(exactly = 1) { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any()) }
+        coVerify(exactly = 1) { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any(), any()) }
         coVerify(exactly = 1) { helper.forceStop("pkg.wide") }
         coVerify(exactly = 1) {
             helper.launchFreeform("pkg.wide", 0, wide.left, wide.top, wide.right, wide.bottom, any())
@@ -4452,7 +4459,7 @@ class SplitSessionManagerTest {
         helper.stubTask("pkg.wide", 10, 5, wide)
         helper.stubTask("pkg.narrow", 11, 5, narrow)
         helper.stubLaunch("pkg.wide", "pkg.narrow")
-        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any()) } returns RaiseOutcome.NO_REPLY
+        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any(), any()) } returns RaiseOutcome.NO_REPLY
         coEvery { helper.forceStop(any()) } returns true
 
         val mgr = SplitSessionManager(helper, FakeSplitPreferences(), backdrop, backgroundScope, 60_000)
@@ -4463,8 +4470,8 @@ class SplitSessionManagerTest {
         assertEquals(SplitStartResult.OK, result)
         assertEquals(SplitSessionState.Active(pair, 11, 10), mgr.state.value)
         // One attempt per pane (NO_REPLY is terminal), then force-stop + fresh launch for both.
-        coVerify(exactly = 1) { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any()) }
-        coVerify(exactly = 1) { helper.raiseFreeformTaskDetailed("pkg.narrow", 0, any()) }
+        coVerify(exactly = 1) { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any(), any()) }
+        coVerify(exactly = 1) { helper.raiseFreeformTaskDetailed("pkg.narrow", 0, any(), any()) }
         coVerify(exactly = 1) { helper.forceStop("pkg.wide") }
         coVerify(exactly = 1) { helper.forceStop("pkg.narrow") }
         coVerify(exactly = 1) {
@@ -4486,18 +4493,21 @@ class SplitSessionManagerTest {
         val helper = mockk<HelperClient>(relaxed = true)
         val backdrop = FakeSplitBackdrop()
         val (wide, narrow) = boundsFor(SplitSide.RIGHT)
-        // Wide pane was sent to the cluster earlier. Narrow has no task until it is launched
-        // (clean start): absent for the forceStopIfNeeded and placePane reads, live for the
-        // task-id resolution that follows the launch.
-        coEvery { helper.getTaskState("pkg.wide") } returns
-            SplitTaskState(10, 5, 0, 0, 1280, 480, displayId = 2)
-        coEvery { helper.getTaskState("pkg.narrow") } returnsMany listOf(
+        // Wide pane was sent to the cluster earlier (forceStopIfNeeded + placePane reads), then
+        // relaunched fresh into freeform on display 0 for task-id confirmation.
+        val wideOnCluster = SplitTaskState(10, 5, 0, 0, 1280, 480, displayId = 2)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returnsMany listOf(
+            wideOnCluster,
+            wideOnCluster,
+            SplitTaskState(10, 5, wide.left, wide.top, wide.right, wide.bottom, displayId = 0),
+        )
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returnsMany listOf(
             SplitTaskState(-1, 0, 0, 0, 0, 0),
             SplitTaskState(-1, 0, 0, 0, 0, 0),
             SplitTaskState(11, 5, narrow.left, narrow.top, narrow.right, narrow.bottom),
         )
         helper.stubLaunch("pkg.wide", "pkg.narrow")
-        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any()) } returns RaiseOutcome.RAISED
+        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any(), any()) } returns RaiseOutcome.RAISED
         coEvery { helper.forceStop(any()) } returns true
 
         val mgr = SplitSessionManager(helper, FakeSplitPreferences(), backdrop, backgroundScope, 60_000)
@@ -4508,10 +4518,10 @@ class SplitSessionManagerTest {
         coVerify(exactly = 1) {
             helper.launchFreeform("pkg.wide", 0, wide.left, wide.top, wide.right, wide.bottom, any())
         }
-        coVerify(exactly = 0) { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any()) }
+        coVerify(exactly = 0) { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any(), any()) }
         // The clean-start pane is untouched by both the cluster and the raise branch.
         coVerify(exactly = 0) { helper.forceStop("pkg.narrow") }
-        coVerify(exactly = 0) { helper.raiseFreeformTaskDetailed("pkg.narrow", 0, any()) }
+        coVerify(exactly = 0) { helper.raiseFreeformTaskDetailed("pkg.narrow", 0, any(), any()) }
     }
 
     /**
@@ -4530,10 +4540,10 @@ class SplitSessionManagerTest {
         val backdrop = FakeSplitBackdrop()
         val (wide, narrow) = boundsFor(SplitSide.RIGHT)
         // Wide app is projected on the cluster: FULLSCREEN on display 2.
-        coEvery { helper.getTaskState("pkg.wide") } returns SplitTaskState(10, 1, 0, 0, 1280, 480, displayId = 2)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns SplitTaskState(10, 1, 0, 0, 1280, 480, displayId = 2)
         helper.stubTask("pkg.narrow", 11, 5, narrow)
         helper.stubLaunch("pkg.wide", "pkg.narrow")
-        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any()) } returns RaiseOutcome.RAISED
+        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any(), any()) } returns RaiseOutcome.RAISED
 
         val hookCalls = mutableListOf<String>()
         val mgr = SplitSessionManager(
@@ -4567,10 +4577,10 @@ class SplitSessionManagerTest {
         val stale = SplitTaskState(10, 1, 0, 0, 1920, 1080, displayId = 0)
         val flipped = SplitTaskState(10, 5, wide.left, wide.top, wide.right, wide.bottom, displayId = 0)
         // forceStopIfNeeded: read (stale) → flip → re-read (flipped); then placePane sees freeform.
-        coEvery { helper.getTaskState("pkg.wide") } returnsMany listOf(stale, flipped, flipped)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returnsMany listOf(stale, flipped, flipped)
         helper.stubTask("pkg.narrow", 11, 5, narrow)
         helper.stubLaunch("pkg.wide", "pkg.narrow")
-        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any()) } returns RaiseOutcome.RAISED
+        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any(), any()) } returns RaiseOutcome.RAISED
 
         val mgr = SplitSessionManager(
             helper, FakeSplitPreferences(), backdrop, backgroundScope, 60_000,
@@ -4599,11 +4609,11 @@ class SplitSessionManagerTest {
         // Read 3 (after the projection ended) and later: back home on display 0.
         val onCluster = SplitTaskState(10, 5, 0, 0, 1280, 480, displayId = 2)
         val atHome = SplitTaskState(10, 5, wide.left, wide.top, wide.right, wide.bottom, displayId = 0)
-        coEvery { helper.getTaskState("pkg.wide") } returnsMany listOf(onCluster, onCluster, atHome)
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returnsMany listOf(onCluster, onCluster, atHome)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(11, 5, narrow.left, narrow.top, narrow.right, narrow.bottom)
         helper.stubLaunch("pkg.wide", "pkg.narrow")
-        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any()) } returns RaiseOutcome.RAISED
+        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any(), any()) } returns RaiseOutcome.RAISED
         coEvery { helper.forceStop(any()) } returns true
 
         val ended = mutableListOf<String>()
@@ -4618,7 +4628,7 @@ class SplitSessionManagerTest {
         assertEquals(SplitStartResult.OK, result)
         assertEquals(listOf("pkg.wide"), ended)
         // Projection ended → task at home → raise path, app process preserved.
-        coVerify(exactly = 1) { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any()) }
+        coVerify(exactly = 1) { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any(), any()) }
         coVerify(exactly = 0) { helper.forceStop("pkg.wide") }
         coVerify(exactly = 0) { helper.launchFreeform("pkg.wide", any(), any(), any(), any(), any(), any()) }
     }
@@ -4631,12 +4641,16 @@ class SplitSessionManagerTest {
         val helper = mockk<HelperClient>(relaxed = true)
         val backdrop = FakeSplitBackdrop()
         val (wide, narrow) = boundsFor(SplitSide.RIGHT)
-        coEvery { helper.getTaskState("pkg.wide") } returns
-            SplitTaskState(10, 5, 0, 0, 1280, 480, displayId = 2)
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        val wideOnCluster = SplitTaskState(10, 5, 0, 0, 1280, 480, displayId = 2)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returnsMany listOf(
+            wideOnCluster,
+            wideOnCluster,
+            SplitTaskState(10, 5, wide.left, wide.top, wide.right, wide.bottom, displayId = 0),
+        )
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(11, 5, narrow.left, narrow.top, narrow.right, narrow.bottom)
         helper.stubLaunch("pkg.wide", "pkg.narrow")
-        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any()) } returns RaiseOutcome.RAISED
+        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any(), any()) } returns RaiseOutcome.RAISED
         coEvery { helper.forceStop(any()) } returns true
 
         val mgr = SplitSessionManager(
@@ -4649,7 +4663,7 @@ class SplitSessionManagerTest {
         coVerify(exactly = 1) {
             helper.launchFreeform("pkg.wide", 0, wide.left, wide.top, wide.right, wide.bottom, any())
         }
-        coVerify(exactly = 0) { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any()) }
+        coVerify(exactly = 0) { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any(), any()) }
     }
 
     /**
@@ -4660,12 +4674,16 @@ class SplitSessionManagerTest {
         val helper = mockk<HelperClient>(relaxed = true)
         val backdrop = FakeSplitBackdrop()
         val (wide, narrow) = boundsFor(SplitSide.RIGHT)
-        coEvery { helper.getTaskState("pkg.wide") } returns
-            SplitTaskState(10, 5, 0, 0, 1280, 480, displayId = 2)
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        val wideOnCluster = SplitTaskState(10, 5, 0, 0, 1280, 480, displayId = 2)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returnsMany listOf(
+            wideOnCluster,
+            wideOnCluster,
+            SplitTaskState(10, 5, wide.left, wide.top, wide.right, wide.bottom, displayId = 0),
+        )
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(11, 5, narrow.left, narrow.top, narrow.right, narrow.bottom)
         helper.stubLaunch("pkg.wide", "pkg.narrow")
-        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any()) } returns RaiseOutcome.RAISED
+        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any(), any()) } returns RaiseOutcome.RAISED
         coEvery { helper.forceStop(any()) } returns true
 
         val mgr = SplitSessionManager(
@@ -4696,19 +4714,19 @@ class SplitSessionManagerTest {
         val reparenting = SplitTaskState(10, 5, wide.left, wide.top, wide.right, wide.bottom, displayId = -1)
         val settled = SplitTaskState(10, 5, wide.left, wide.top, wide.right, wide.bottom, displayId = 0)
         // forceStopIfNeeded, placePane classification (-1), one re-read (-1), second re-read (0).
-        coEvery { helper.getTaskState("pkg.wide") } returnsMany
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returnsMany
             listOf(reparenting, reparenting, reparenting, settled)
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(11, 5, narrow.left, narrow.top, narrow.right, narrow.bottom)
         helper.stubLaunch("pkg.wide", "pkg.narrow")
-        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any()) } returns RaiseOutcome.RAISED
+        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any(), any()) } returns RaiseOutcome.RAISED
         coEvery { helper.forceStop(any()) } returns true
 
         val mgr = SplitSessionManager(helper, FakeSplitPreferences(), backdrop, backgroundScope, 60_000)
         val result = mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         assertEquals(SplitStartResult.OK, result)
-        coVerify(exactly = 1) { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any()) }
+        coVerify(exactly = 1) { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any(), any()) }
         coVerify(exactly = 0) { helper.forceStop("pkg.wide") }
         coVerify(exactly = 0) { helper.launchFreeform("pkg.wide", any(), any(), any(), any(), any(), any()) }
     }
@@ -4722,12 +4740,12 @@ class SplitSessionManagerTest {
         val helper = mockk<HelperClient>(relaxed = true)
         val backdrop = FakeSplitBackdrop()
         val (wide, narrow) = boundsFor(SplitSide.RIGHT)
-        coEvery { helper.getTaskState("pkg.wide") } returns
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns
             SplitTaskState(10, 5, wide.left, wide.top, wide.right, wide.bottom, displayId = -1)
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(11, 5, narrow.left, narrow.top, narrow.right, narrow.bottom)
         helper.stubLaunch("pkg.wide", "pkg.narrow")
-        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any()) } returns RaiseOutcome.RAISED
+        coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any(), any()) } returns RaiseOutcome.RAISED
         coEvery { helper.forceStop(any()) } returns true
 
         val mgr = SplitSessionManager(helper, FakeSplitPreferences(), backdrop, backgroundScope, 60_000)
@@ -4737,7 +4755,7 @@ class SplitSessionManagerTest {
         coVerify(exactly = 1) {
             helper.launchFreeform("pkg.wide", 0, wide.left, wide.top, wide.right, wide.bottom, any())
         }
-        coVerify(exactly = 0) { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any()) }
+        coVerify(exactly = 0) { helper.raiseFreeformTaskDetailed("pkg.wide", 0, any(), any()) }
     }
 
     /**
@@ -4769,7 +4787,7 @@ class SplitSessionManagerTest {
         mgr.start(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
         // Narrow pane departs to the cluster; the watchdog tick arms the pending marker.
-        coEvery { helper.getTaskState("pkg.narrow") } returns
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(taskId = 11, windowingMode = 5, 0, 0, 1280, 480, displayId = 2)
         advanceTimeBy(150); runCurrent()
 

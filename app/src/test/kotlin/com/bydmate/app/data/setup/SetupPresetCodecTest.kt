@@ -3,6 +3,7 @@ package com.bydmate.app.data.setup
 import com.bydmate.app.data.backup.BackupParts
 import com.bydmate.app.split.SplitPair
 import com.bydmate.app.split.SplitSide
+import com.bydmate.app.ui.widget.WidgetTheme
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -11,11 +12,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-@Suppress("LargeClass") // flat codec + preview contract covering all 63 allowlisted fields
+@Suppress("LargeClass") // flat codec + preview contract covering all 64 allowlisted fields
 class SetupPresetCodecTest {
 
-    @Suppress("LongMethod") // flat fixture table covering all 63 allowlisted setup fields
-    private fun full63Values(): Map<SetupField, SetupValue> = mapOf(
+    @Suppress("LongMethod") // flat fixture table covering all 64 allowlisted setup fields
+    private fun full64Values(): Map<SetupField, SetupValue> = mapOf(
         SetupField.APP_LANGUAGE to SetupValue.Str("ru"),
         SetupField.APP_FONT_SCALE to SetupValue.FloatVal(1.15f),
         SetupField.APP_UNITS to SetupValue.Str("km"),
@@ -46,6 +47,7 @@ class SetupPresetCodecTest {
             listOf("ru.yandex.yandexnavi", "com.two.gis"),
         ),
         SetupField.WIDGET_WHITELIST_HOME to SetupValue.Bool(true),
+        SetupField.WIDGET_THEME to SetupValue.Str("calm"),
         SetupField.CLUSTER_MIRROR_ENABLED to SetupValue.Bool(true),
         SetupField.CLUSTER_DIRECT_PROJECTION to SetupValue.Bool(true),
         SetupField.CLUSTER_AUTO_CONTAINER to SetupValue.Bool(true),
@@ -107,8 +109,8 @@ class SetupPresetCodecTest {
 
     // --- Export & Round-trip ---
 
-    @Test fun `export header and full 63-field round-trip`() {
-        val input = SetupPreset(name = "Трасса", values = full63Values())
+    @Test fun `export header and full 64-field round-trip`() {
+        val input = SetupPreset(name = "Трасса", values = full64Values())
         assertEquals(SetupField.entries.size, input.values.size)
 
         val json = SetupPresetCodec.exportJson(input, "4.6.0")
@@ -122,7 +124,7 @@ class SetupPresetCodecTest {
         val parsed = SetupPresetCodec.parse(json) as SetupPresetParseResult.Ok
         assertEquals("Трасса", parsed.preset.name)
         assertTrue(parsed.preset.ignoredKeys.isEmpty())
-        assertEquals(63, parsed.preset.values.size)
+        assertEquals(64, parsed.preset.values.size)
 
         assertEquals(
             SetupValue.StrList(listOf("com.example.a", "com.example.b")),
@@ -169,8 +171,8 @@ class SetupPresetCodecTest {
 
     // --- Security / Exclusion Invariant ---
 
-    @Test fun `security exclusion invariant holds for all 63 fields`() {
-        assertEquals(63, SetupField.entries.size)
+    @Test fun `security exclusion invariant holds for all 64 fields`() {
+        assertEquals(64, SetupField.entries.size)
         val forbiddenKeys = setOf(
             "battery_capacity_kwh",
             "home_tariff",
@@ -333,6 +335,16 @@ class SetupPresetCodecTest {
             },
         )
         assertInvalid(singleSectionJson(SetupSection.WIDGET) { put("whitelist_home", "yes") })
+    }
+
+    @Test fun `accepts every widget theme and rejects an unknown one`() {
+        for (theme in WidgetTheme.entries) {
+            val parsed = SetupPresetCodec.parse(
+                singleSectionJson(SetupSection.WIDGET) { put("theme", theme.key) },
+            ) as SetupPresetParseResult.Ok
+            assertEquals(SetupValue.Str(theme.key), parsed.preset.values[SetupField.WIDGET_THEME])
+        }
+        assertInvalid(singleSectionJson(SetupSection.WIDGET) { put("theme", "bogus") })
     }
 
     @Test fun `accepts all valid widget visibility_mode values and export drops invalid ones`() {

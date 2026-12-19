@@ -646,7 +646,7 @@ class Split37Engine(
         var foreignDisplaySeen: Int? = null
         while (reads < CONFIRM_TASK_APPEAR_ATTEMPTS) {
             if (reads > 0) delay(CONFIRM_READ_RETRY_DELAY_MS)
-            val state = helper.getTaskState(pkg)
+            val state = helper.getTaskState(pkg, preferredDisplayId = MAIN_DISPLAY)
             reads++
             if (state == null) {
                 if (silenceRetried) {
@@ -669,7 +669,8 @@ class Split37Engine(
 
     /** Resolves the state of one pane and returns its app to the pane when it escaped. */
     private suspend fun tickPane(pkg: String, knownTaskId: Int, root: Split37Root): PaneTick {
-        val state = helper.getTaskState(pkg) ?: return PaneTick(PaneState.UNKNOWN, knownTaskId)
+        val state = helper.getTaskState(pkg, preferredTaskId = knownTaskId, preferredDisplayId = MAIN_DISPLAY)
+            ?: return PaneTick(PaneState.UNKNOWN, knownTaskId)
         if (state.taskId == NO_TASK) return PaneTick(PaneState.GONE, knownTaskId)
         if (state.displayId != MAIN_DISPLAY) {
             // Somebody else's screen (the cluster projection): not a pane of ours to repair, and its

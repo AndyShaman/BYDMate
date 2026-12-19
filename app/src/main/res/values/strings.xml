@@ -131,7 +131,7 @@
     <string name="adb_dialog_no_access_title">Нет доступа к ADB</string>
     <string name="adb_dialog_no_access_body">Подтвердите запрос на экране или подключите ADB заново, затем нажмите «Проверить».</string>
     <string name="adb_dialog_helper_down_title">Помощник BYDMate не запустился</string>
-    <string name="adb_dialog_helper_down_body">ADB работает, но помощник не отвечает. Включите запись логов (Настройки, «Сервис и данные», «Запись логов»), подождите минуту, остановите и отправьте файл разработчику.</string>
+    <string name="adb_dialog_helper_down_body">ADB работает, но помощник не отвечает. Включите запись логов (Настройки, «Данные и сервисы», «Запись логов»), подождите минуту, остановите и отправьте файл разработчику.</string>
     <string name="adb_dialog_close">Закрыть</string>
     <string name="adb_dialog_check">Проверить</string>
     <string name="adb_dialog_enable_restore">Включить восстановление</string>
@@ -280,6 +280,9 @@
     <string name="settings_voice_disable_native_confirm_body">Штатный помощник BYD будет отключён в системе машины. Вместе с ним пропадёт приложение Shortcuts (быстрые команды). Перед удалением BYDMate выключите этот тумблер, иначе штатный помощник останется отключённым. Если приложение уже удалено: установите BYDMate снова, выключите тумблер и перезагрузите мультимедиа.</string>
     <string name="settings_voice_disable_native_confirm_button">Отключить</string>
     <string name="settings_voice_native_assistant_reboot_note">Изменение вступит в силу после перезагрузки головного устройства.</string>
+    <string name="settings_widget_theme_label">Тема виджета</string>
+    <string name="settings_widget_theme_classic">Классическая</string>
+    <string name="settings_widget_theme_calm">Спокойная</string>
     <string name="settings_widget_opacity_label">Прозрачность</string>
     <string name="settings_widget_scale_label">Размер</string>
     <string name="settings_widget_tap_section_header">Тап по виджету</string>
@@ -1544,7 +1547,6 @@
     <string name="settings_search_source_native">встроенный поиск подключения</string>
     <string name="settings_search_source_none">недоступен</string>
     <string name="settings_search_status_hint">Без ключа Exa агент использует встроенный поиск текущего подключения. Если и он недоступен, агент честно скажет, что поиск не работает.</string>
-    <string name="settings_section_service_title">Сервис и данные</string>
     <string name="settings_battery_capacity_desc">Используется для оценки запаса хода и стоимости</string>
     <string name="settings_tariff_trip_desc">Каким тарифом считать стоимость поездок</string>
     <string name="settings_consumption_good_desc">Поездки с меньшим расходом подсвечиваются зелёным</string>
@@ -2075,7 +2077,7 @@
     <string name="automation_tg_report_text_label">Свой текст (опционально)</string>
     <string name="automation_tg_report_text_hint">Появится под заголовком сообщения.</string>
     <string name="automation_tg_report_own_text">свой текст</string>
-    <string name="automation_tg_report_no_bot">Telegram-бот не подключён. Подключите его в Настройках, раздел «Сервис и данные».</string>
+    <string name="automation_tg_report_no_bot">Telegram-бот не подключён. Подключите его в Настройках, раздел «Данные и сервисы».</string>
     <!-- Automation audit 3.19: journal reasons, write errors, new conditions -->
     <string name="auto_log_confirm_cancelled">Отменено в окне подтверждения</string>
     <string name="auto_log_confirm_timeout">Нет ответа в окне подтверждения, не выполнено</string>

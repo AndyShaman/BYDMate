@@ -54,6 +54,7 @@ import androidx.compose.foundation.BorderStroke
 import com.bydmate.app.R
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
+import com.bydmate.app.ui.components.BydDropdownField
 import com.bydmate.app.ui.components.bydSwitchColors
 import com.bydmate.app.ui.theme.BydTheme
 
@@ -325,6 +326,37 @@ fun SettingChipRow(
                 )
             }
         }
+    }
+}
+
+/** Row "title + hint + dropdown on the right", for a choice whose list may keep growing. */
+@Composable
+fun <T> SettingDropdownRow(
+    title: String,
+    description: String? = null,
+    options: List<T>,
+    selected: T,
+    optionLabel: (T) -> String,
+    onSelect: (T) -> Unit,
+    enabled: Boolean = true,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RowLabel(title, description, enabled, Modifier.weight(1f))
+        BydDropdownField(
+            selectedLabel = optionLabel(selected),
+            options = options,
+            optionLabel = optionLabel,
+            isSelected = { it == selected },
+            onSelect = onSelect,
+            modifier = Modifier.width(280.dp),
+            enabled = enabled,
+        )
     }
 }
 

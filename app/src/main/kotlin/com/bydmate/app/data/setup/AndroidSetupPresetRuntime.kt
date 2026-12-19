@@ -28,6 +28,7 @@ import com.bydmate.app.split.SplitPreferences
 import com.bydmate.app.ui.widget.LeftTapMode
 import com.bydmate.app.ui.widget.WidgetController
 import com.bydmate.app.ui.widget.WidgetPreferences
+import com.bydmate.app.ui.widget.WidgetTheme
 import com.bydmate.app.ui.widget.WidgetVisibilityMode
 import com.bydmate.app.util.applyAppLanguage as applyRuntimeAppLanguage
 import com.bydmate.app.voice.AgentPersona
@@ -141,6 +142,7 @@ class AndroidSetupPresetRuntime(
                     hasOpenRouterKey = hasOpenRouterKey,
                 )
             },
+            widgetAlphaOf = { widgetPreferences.getAlpha(it) },
         )
     }
 
@@ -193,10 +195,15 @@ class AndroidSetupPresetRuntime(
         }
     }
 
+    override fun setWidgetAlpha(theme: WidgetTheme, alpha: Float) {
+        widgetPreferences.setAlpha(alpha, theme)
+    }
+
     private fun writeWidgetField(field: SetupField, value: SetupValue, leftTapLabel: String?) {
         when (field) {
-            SetupField.WIDGET_ALPHA -> widgetPreferences.setAlpha((value as SetupValue.FloatVal).value)
             SetupField.WIDGET_SCALE -> widgetPreferences.setScale((value as SetupValue.FloatVal).value)
+            SetupField.WIDGET_THEME ->
+                WidgetTheme.fromKey((value as SetupValue.Str).value)?.let { widgetPreferences.setTheme(it) }
             SetupField.WIDGET_LEFT_TAP_ZONING ->
                 widgetPreferences.setLeftTapZoningEnabled((value as SetupValue.Bool).value)
             SetupField.WIDGET_LEFT_TAP_MODE ->
@@ -376,6 +383,7 @@ class AndroidSetupPresetRuntime(
         out[SetupField.WIDGET_VISIBILITY_MODE] = SetupValue.Str(widgetPreferences.getVisibilityMode().key)
         out[SetupField.WIDGET_SHOW_IN_APPS] = SetupValue.StrList(widgetPreferences.getShowInApps().sorted())
         out[SetupField.WIDGET_WHITELIST_HOME] = SetupValue.Bool(widgetPreferences.isWhitelistHome())
+        out[SetupField.WIDGET_THEME] = SetupValue.Str(widgetPreferences.getTheme().key)
     }
 
     private fun readClusterAndHudSnapshot(out: MutableMap<SetupField, SetupValue>) {

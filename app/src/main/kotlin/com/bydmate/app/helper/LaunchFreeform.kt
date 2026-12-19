@@ -251,12 +251,12 @@ private fun resolveOrLaunchTask(
     displayId: Int = 0,
     activityType: Int,
 ): Int {
-    var taskId = findTaskId(packageName)
+    var taskId = resolveFreeformTaskId(packageName, displayId)
     if (taskId <= 0) {
         launchAppCore(packageName, windowingMode, displayId, activityType, ::resolveLaunchComponent, amShell)
         var attempt = 1
         while (attempt < 16) {
-            taskId = findTaskId(packageName)
+            taskId = resolveFreeformTaskId(packageName, displayId)
             if (taskId > 0) break
             Thread.sleep(500L)
             attempt++
@@ -844,8 +844,9 @@ internal fun launchFreeform(
         // android.util.Log reaches logcat from the app_process daemon; System.err goes nowhere.
         // Passing the throwable prints the full stack trace including the cause chain.
         log = { msg, t -> android.util.Log.w("bydmate_helper", msg, t) },
-        // setMode recreates a STANDARD task (new id) — re-resolve by package, never by the old id.
-        resolveCurrentTaskId = { findTaskState(packageName)?.taskId ?: -1 },
+        // setMode recreates a STANDARD task (new id) — re-resolve for displayId, never an
+        // auxiliary task on another display when placing on display 0.
+        resolveCurrentTaskId = { resolveFreeformTaskId(packageName, displayId) },
         deadlineMs = startMs + GRACE_DEADLINE_MS,
         now = { monotonicMs() },
     ) { Thread.sleep(it) }
