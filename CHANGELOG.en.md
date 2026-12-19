@@ -17,7 +17,7 @@ Full releases with APK builds: <https://github.com/AndyShaman/BYDMate/releases>.
 - Log-recording and Telegram-bot hints in Settings now point to the current "Data & Services" section (PR #571, #555, thanks @stevenwsg).
 - Split screen: apps that open an auxiliary window on a secondary display (such as automotive builds of Google Maps) no longer falsely trigger the replacement app picker over a live split.
 - Blind-spot camera on Leopard 8 and other cars with native surround-view cameras no longer restarts the system camera stack or triggers a driver-monitoring fault; added protection against repeated camera failures (#552).
-- Hybrids (DM-i / DM-o): fixed missing fuel consumption on trips that start in EV mode at zero fuel and later switch to the engine (#492).
+- Hybrids (DM-i / DM-o): fixed missing fuel consumption on trips that start in EV mode with zero fuel consumption and later switch to the engine (#492).
 - Voice assistant: turning off the screen now works while moving, without a speed restriction, matching the stock button.
 - Wiper service position: if the car refuses to raise the wipers while auto wipers are enabled, the app now suggests turning off auto wipers and trying again.
 - Custom car photo: on both the Home screen and the Year-in-Review card the photo now fits centered without cropping the edges or roof (#545).
