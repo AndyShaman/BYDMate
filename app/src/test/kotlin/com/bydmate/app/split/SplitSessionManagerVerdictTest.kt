@@ -111,7 +111,7 @@ class SplitSessionManagerVerdictTest {
      */
     @Test fun `a latched verdict whose retry is unspent still attempts the start`() = runTest {
         val helper = mockk<HelperClient>(relaxed = true)
-        coEvery { helper.getTaskState(any()) } returns null
+        coEvery { helper.getTaskState(any(), any()) } returns null
         coEvery {
             helper.launchFreeform(any(), any(), any(), any(), any(), any(), any())
         } returns FreeformLaunchResult.UNAVAILABLE
@@ -150,7 +150,7 @@ class SplitSessionManagerVerdictTest {
             taskId = 11, windowingMode = 1, left = 0, top = 0, right = 1920, bottom = 1200,
             displayId = 0,
         )
-        coEvery { helper.getTaskState(any()) } answers { calls += "getTaskState"; fullscreen }
+        coEvery { helper.getTaskState(any(), any()) } answers { calls += "getTaskState"; fullscreen }
         coEvery { helper.setTaskWindowingMode(any(), any(), any()) } answers { calls += "flip"; false }
         coEvery { helper.forceStop(any()) } answers { calls += "forceStop"; true }
         coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any()) } answers {
@@ -258,12 +258,12 @@ class SplitSessionManagerVerdictTest {
         coEvery {
             helper.launchFreeform(any(), any(), any(), any(), any(), any(), any())
         } returns FreeformLaunchResult.OK
-        coEvery { helper.getTaskState("pkg.wide") } returns SplitTaskState(
+        coEvery { helper.getTaskState("pkg.wide", any()) } returns SplitTaskState(
             taskId = 10, windowingMode = 5,
             left = wideBounds.left, top = wideBounds.top, right = wideBounds.right, bottom = wideBounds.bottom,
             displayId = 0,
         )
-        coEvery { helper.getTaskState("pkg.narrow") } returns SplitTaskState(
+        coEvery { helper.getTaskState("pkg.narrow", any()) } returns SplitTaskState(
             taskId = 11, windowingMode = 5,
             left = narrowBounds.left, top = narrowBounds.top, right = narrowBounds.right, bottom = narrowBounds.bottom,
             displayId = 0,

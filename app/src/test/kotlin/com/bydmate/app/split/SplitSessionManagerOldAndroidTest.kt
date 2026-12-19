@@ -245,7 +245,7 @@ class SplitSessionManagerOldAndroidTest {
         assertEquals(SplitStartResult.LAUNCH_FAILED, n.mgr.start(pair))
         assertNull(n.prefs.getLastPair())
         assertFalse(n.mgr.freeformUnsupported())
-        coVerify(exactly = 0) { helper.getTaskState(any()) }
+        coVerify(exactly = 0) { helper.getTaskState(any(), any()) }
     }
 
     @Test fun `android 10 native start succeeds and clears the unsupported mark after an earlier refusal`() = runTest {
@@ -267,6 +267,6 @@ class SplitSessionManagerOldAndroidTest {
 
         assertEquals(SplitStartResult.OK, n.mgr.start(pair))
         assertEquals(pair, n.prefs.getLastPair())
-        coVerify(exactly = 0) { helper.getTaskState(any()) }
+        coVerify(exactly = 0) { helper.getTaskState(any(), any()) }
     }
 }

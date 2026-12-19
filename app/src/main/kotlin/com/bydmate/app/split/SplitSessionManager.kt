@@ -604,17 +604,22 @@ class SplitSessionManager(
         // windows out of their roots.
         if (current.nativePanes) return@withLock
         val (wideBounds, narrowBounds) = boundsFor(current.pair.narrowSide)
-        reassertPaneLocked(current.pair.widePkg, wideBounds, widePaneDepartedEmitted)
-        reassertPaneLocked(current.pair.narrowPkg, narrowBounds, narrowPaneDepartedEmitted)
+        reassertPaneLocked(current.pair.widePkg, current.wideTaskId, wideBounds, widePaneDepartedEmitted)
+        reassertPaneLocked(current.pair.narrowPkg, current.narrowTaskId, narrowBounds, narrowPaneDepartedEmitted)
     }
 
     /** Single-pane half of [onBackdropResurfaced]. Must hold [mutex]. */
-    private suspend fun reassertPaneLocked(pkg: String, bounds: SplitBounds, departed: Boolean) {
+    private suspend fun reassertPaneLocked(
+        pkg: String,
+        taskId: Int,
+        bounds: SplitBounds,
+        departed: Boolean,
+    ) {
         if (departed) {
             Log.d(TAG, "reassertPanes: $pkg has departed — leaving it on its display")
             return
         }
-        val state = helper.getTaskState(pkg)
+        val state = helper.getTaskState(pkg, taskId)
         if (state == null || state.taskId == -1 || state.displayId != DISPLAY_SPLIT) {
             Log.d(TAG, "reassertPanes: skipping $pkg (state=$state)")
             return
@@ -635,7 +640,7 @@ class SplitSessionManager(
         // The raise may have RECREATED the task: a live task cannot be re-typed in place in either
         // direction of the STANDARD/RECENTS pair (the daemon removes it and relaunches), so the
         // bounds go to the id read AFTER the raise, never the one read before it.
-        val raised = helper.getTaskState(pkg)
+        val raised = helper.getTaskState(pkg, taskId)
         if (raised == null || raised.taskId == -1) {
             Log.w(TAG, "reassertPanes: $pkg has no readable task after the raise — bounds skipped")
             return
@@ -959,7 +964,7 @@ class SplitSessionManager(
                 // resolves to am-stack-remove + am-start on display 0 — yanking the departed
                 // task off the cluster the moment the user picks a replacement app.
                 val oldPkg = if (pane == Pane.NARROW) current.pair.narrowPkg else current.pair.widePkg
-                val oldState = if (oldTaskId != newTaskId) helper.getTaskState(oldPkg) else null
+                val oldState = if (oldTaskId != newTaskId) helper.getTaskState(oldPkg, oldTaskId) else null
                 if (oldTaskId != newTaskId && (oldState == null || oldState.displayId == 0)) {
                     val newNarrowPkg = if (pane == Pane.NARROW) newPkg else current.pair.narrowPkg
                     val newWidePkg = if (pane == Pane.WIDE) newPkg else current.pair.widePkg
@@ -2045,8 +2050,8 @@ class SplitSessionManager(
         // read the firmware's windows as maximised or natively split.
         if (current.nativePanes) return false
 
-        val narrowState = helper.getTaskState(current.pair.narrowPkg)
-        val wideState = helper.getTaskState(current.pair.widePkg)
+        val narrowState = helper.getTaskState(current.pair.narrowPkg, current.narrowTaskId)
+        val wideState = helper.getTaskState(current.pair.widePkg, current.wideTaskId)
 
         // Transient helper failure — skip this tick entirely.
         if (narrowState == null || wideState == null) return true

@@ -13,6 +13,7 @@ Full releases with APK builds: <https://github.com/AndyShaman/BYDMate/releases>.
 
 ### Fixed
 - Log-recording and Telegram-bot hints in Settings now point to the current "Data & Services" section (PR #571, #555, thanks @stevenwsg).
+- Split screen: apps that open an auxiliary window on a secondary display (such as automotive builds of Google Maps) no longer falsely trigger the replacement app picker over a live split.
 
 ## [5.1.0] - 2026-12-18
 

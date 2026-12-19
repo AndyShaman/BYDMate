@@ -37,6 +37,8 @@ class TrailingArgsTest {
 
     private fun toTop(trailing: Int?): Boolean = readWith(trailing, ::readTrailingToTop)
 
+    private fun preferredTaskId(trailing: Int?): Int = readWith(trailing, ::readTrailingPreferredTaskId)
+
     // --- activityType ---
 
     @Test
@@ -76,5 +78,24 @@ class TrailingArgsTest {
     @Test
     fun `one is an ordinary onTop move`() {
         assertTrue(toTop(1))
+    }
+
+    // --- preferredTaskId ---
+
+    @Test
+    fun `absent trailing preferredTaskId means an old client and stays -1`() {
+        assertEquals(-1, preferredTaskId(null))
+    }
+
+    @Test
+    fun `positive preferredTaskId is carried through`() {
+        assertEquals(5, preferredTaskId(5))
+    }
+
+    @Test
+    fun `non-positive preferredTaskId is coerced to -1`() {
+        assertEquals(-1, preferredTaskId(0))
+        assertEquals(-1, preferredTaskId(-1))
+        assertEquals(-1, preferredTaskId(-42))
     }
 }

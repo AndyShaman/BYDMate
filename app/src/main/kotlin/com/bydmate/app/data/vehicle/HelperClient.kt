@@ -547,11 +547,14 @@ interface HelperClient {
     suspend fun clusterWmDiag(projectedPkg: String): ClusterWmDiag?
 
     /**
-     * Reads the windowing state (taskId, windowingMode, bounds) for [packageName]'s running task.
+     * Reads the windowing state (taskId, windowingMode, bounds, displayId) for [packageName]'s
+     * running task. When [preferredTaskId] > 0, prefers the running task matching both
+     * [packageName] and [preferredTaskId], falling back to the MRU task for [packageName] if that
+     * task is no longer running.
      * Returns null when the daemon is unreachable or the call fails (status ≠ 0).
      * Returns a [SplitTaskState] with taskId == -1 when no task is running for that package.
      */
-    suspend fun getTaskState(packageName: String): SplitTaskState?
+    suspend fun getTaskState(packageName: String, preferredTaskId: Int = -1): SplitTaskState?
 
     /**
      * Queries the BYD statusbar extension (IStatusBarService tx 82) to check whether
@@ -1153,8 +1156,12 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
             )
         }
 
-    override suspend fun getTaskState(packageName: String): SplitTaskState? =
-        transactParsed(HelperBinderProtocol.TX_GET_TASK_STATE, { it.writeString(packageName) }) { reply ->
+    override suspend fun getTaskState(packageName: String, preferredTaskId: Int): SplitTaskState? =
+        transactParsed(HelperBinderProtocol.TX_GET_TASK_STATE, { d ->
+            d.writeString(packageName)
+            // Trailing arg: an old daemon stops after packageName and keeps MRU lookup.
+            d.writeInt(preferredTaskId)
+        }) { reply ->
             if (reply.dataAvail() < 4) return@transactParsed null
             val status = reply.readInt()
             if (status != 0) return@transactParsed null

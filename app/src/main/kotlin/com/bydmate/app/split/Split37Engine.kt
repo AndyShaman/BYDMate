@@ -669,7 +669,7 @@ class Split37Engine(
 
     /** Resolves the state of one pane and returns its app to the pane when it escaped. */
     private suspend fun tickPane(pkg: String, knownTaskId: Int, root: Split37Root): PaneTick {
-        val state = helper.getTaskState(pkg) ?: return PaneTick(PaneState.UNKNOWN, knownTaskId)
+        val state = helper.getTaskState(pkg, knownTaskId) ?: return PaneTick(PaneState.UNKNOWN, knownTaskId)
         if (state.taskId == NO_TASK) return PaneTick(PaneState.GONE, knownTaskId)
         if (state.displayId != MAIN_DISPLAY) {
             // Somebody else's screen (the cluster projection): not a pane of ours to repair, and its

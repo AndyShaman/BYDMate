@@ -89,4 +89,31 @@ class HelperClientTaskStateTest {
     fun `getTaskState returns null when binder is unreachable`() = runBlocking {
         assertNull(clientWith(null).getTaskState("pkg.nav"))
     }
+
+    @Test
+    fun `getTaskState writes packageName and trailing preferredTaskId to the request parcel`() = runBlocking {
+        var capturedPkg: String? = null
+        var capturedPreferred = -999
+        val capturingBinder = object : FakeIBinder() {
+            override fun transact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+                data.setDataPosition(0)
+                data.enforceInterface(HelperBinderProtocol.DESCRIPTOR)
+                capturedPkg = data.readString()
+                capturedPreferred = data.readInt()
+                listOf(0, 5, 5, 0, 84, 1280, 990, 0).forEach { reply!!.writeInt(it) }
+                reply!!.setDataPosition(0)
+                return true
+            }
+        }
+        val client = clientWith(capturingBinder)
+
+        client.getTaskState("pkg.nav")
+        assertEquals("pkg.nav", capturedPkg)
+        assertEquals(-1, capturedPreferred)
+
+        val state = client.getTaskState("pkg.nav", preferredTaskId = 5)
+        assertEquals("pkg.nav", capturedPkg)
+        assertEquals(5, capturedPreferred)
+        assertEquals(5, state?.taskId)
+    }
 }

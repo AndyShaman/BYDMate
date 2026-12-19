@@ -38,6 +38,13 @@ internal fun readTrailingPaneType(data: Parcel): Int {
     return if (raw == ACTIVITY_TYPE_STANDARD) ACTIVITY_TYPE_STANDARD else ACTIVITY_TYPE_RECENTS
 }
 
+// Trailing preferredTaskId int of TX_GET_TASK_STATE: absent on clients that predate
+// multi-task pane pinning -> -1 (first/MRU task for the package).
+internal fun readTrailingPreferredTaskId(data: Parcel): Int {
+    val raw = if (data.dataAvail() >= 4) data.readInt() else -1
+    return if (raw > 0) raw else -1
+}
+
 /**
  * Force-stops [packageName] via IActivityManager.forceStopPackage(pkg, userId=0).
  * Shell uid holds FORCE_STOP_PACKAGES. Fail-soft: any reflection failure throws (caller wraps
@@ -162,7 +169,8 @@ private object TaskWindowHandlers {
 
     fun getTaskState(data: Parcel, reply: Parcel?): Boolean = runCatching {
         val pkg = data.readString() ?: ""
-        val state = findTaskState(pkg)
+        val preferredTaskId = readTrailingPreferredTaskId(data)
+        val state = findTaskState(pkg, preferredTaskId)
         reply?.writeInt(0)                           // status = ok
         reply?.writeInt(state?.taskId ?: -1)         // -1 = no running task
         reply?.writeInt(state?.windowingMode ?: 0)

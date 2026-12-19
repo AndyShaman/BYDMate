@@ -1,0 +1,19 @@
+# Tester dump, BYDMate 4.7.1, DiLink 4.0 (Android 10, SDK 29), BYD Han EV, 2026-12-09:
+# Freeform split runs wide=app.morphe.android.apps.maps.automotive (MapsActivity, task 5,
+# windowingMode=5 on display 0) alongside narrow=dev.rschwertley.gladix.auto (task 6 on display 0).
+# 28 s into the session, the navigation package spawns a secondary LimitedMapsActivity in a new
+# task (t7, windowingMode=1, 640x540) on an auxiliary virtual display (displayId=2). Because t7 is
+# now MRU ahead of t5 in getTasks(100), a package-only findTaskState() returned t7 on displayId=2
+# and the split watchdog fired a false "departed WIDE ... display=2 -> picker" over the live split.
+# Earlier journal lines (2026-11-28) confirm the main split task (task=49) stayed alive on display 0
+# the whole time: picking the same app in the replacement picker landed right back on task=49.
+2026-11-28 14:50:38 start narrow=dev.rschwertley.gladix.auto wide=app.morphe.android.apps.maps.automotive side=RIGHT -> OK paneType=recents(fallback) tasks narrow=50 wide=49
+2026-11-28 14:50:56 departed WIDE app.morphe.android.apps.maps.automotive display=4 -> picker
+2026-11-28 14:51:07 changeApp WIDE app.morphe.android.apps.maps.automotive -> app.morphe.android.apps.maps.automotive task=49
+12-09 14:11:19.321 W/ActivityTaskManager(  273): Activity top resumed state loss timeout for ActivityRecord{bec3e77 u0 app.morphe.android.apps.maps.automotive/com.google.android.maps.MapsActivity, StackId =3, windowingMode =5 t5}
+12-09 14:11:20.943 W/bydmate_helper( 4014): move(task=6) threw but task already on display 0; accepting
+12-09 14:11:20.996 I/Trace   ( 3411): split  start d=narrow=dev.rschwertley.gladix.auto_wide=app.morphe.android.apps.maps.automotive~ #12781
+12-09 14:11:48.771 I/ActivityTaskManager(  273): START u0 {act=android.intent.action.MAIN flg=0x10050000 cmp=app.morphe.android.apps.maps.automotive/com.google.android.apps.gmm.car.embedded.activity.LimitedMapsActivity} from uid 10157
+12-09 14:11:48.796 I/ActivityTaskManager(  273): Override config changes=20005df8 {0.0 ?byd_theme?mcc?mnc ?localeList ?layoutDir sw540dp w640dp h540dp 160dpi lrg land ?uimode ?night finger -keyb/v/h -nav/h winConfig={ mBounds=Rect(0, 0 - 640, 540) mAppBounds=Rect(0, 0 - 640, 540) mWindowingMode=fullscreen mDisplayWindowingMode=fullscreen mActivityType=undefined mAlwaysOnTop=undefined mRotation=ROTATION_0}} for displayId=2
+12-09 14:11:49.077 I/Trace   ( 3411): split  departed d=WIDE_app.morphe.android.apps.maps.automotive_display=2_->_picker #12784
+12-09 14:11:49.378 W/ActivityTaskManager(  273): Activity top resumed state loss timeout for ActivityRecord{2eb1c8 u0 app.morphe.android.apps.maps.automotive/com.google.android.apps.gmm.car.embedded.activity.LimitedMapsActivity, StackId =4, windowingMode =1 t7}

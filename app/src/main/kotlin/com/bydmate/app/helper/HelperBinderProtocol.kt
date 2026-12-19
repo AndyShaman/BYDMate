@@ -45,11 +45,13 @@ import android.os.IBinder
  *   TX_PRESS_BACK : (no args)                             -> reply: writeInt(status), writeInt(0)  // status 0 = system Back key sent
  *   TX_PRESS_HOME : (no args)                             -> reply: writeInt(status), writeInt(0)  // status 0 = system Home key sent
  *   TX_SET_CLUSTER_MODE: [int on(0|1)] -> [int status]; status 0 = ok.
- *   TX_GET_TASK_STATE : writeString(packageName)
+ *   TX_GET_TASK_STATE : writeString(packageName), writeInt(preferredTaskId)
+ *       preferredTaskId = trailing int (<=0 or absent on old clients -> first/MRU task for package).
  *       -> reply: writeInt(status), then on status 0:
  *          writeInt(taskId)   // -1 = no running task
  *          writeInt(windowingMode), writeInt(left), writeInt(top), writeInt(right), writeInt(bottom)
- *          All six ints are always present when status == 0; taskId -1 means not running (others = 0).
+ *          writeInt(displayId) // 7th int (additive; absent on old daemons -> 0)
+ *          All six leading ints are always present when status == 0; taskId -1 means not running (others = 0).
  *   TX_APP_SPLIT_SUPPORTED : writeString(packageName)
  *       -> reply: writeInt(status), writeInt(supported)   // status -1 on exception; supported 0|1
  *   TX_GET_VERSION : (no args)
