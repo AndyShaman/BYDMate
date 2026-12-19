@@ -238,31 +238,6 @@ internal fun ensureTypedFreeform(
 }
 
 /**
- * Resolves the running task id for [packageName] when placing a window on [displayId].
- *
- * - On the main display ([displayId] == 0, split-screen panes): only reuses a task that already
- *   lives on display 0, so an auxiliary virtual-display task (e.g. Google Maps Automotive's
- *   LimitedMapsActivity on display 2) is never yanked onto display 0 as a split pane.
- * - On a secondary display ([displayId] > 0, cluster projection): prefers a task already on
- *   [displayId] and falls back to the MRU task (typically on display 0) to move it to the cluster.
- * - Falls back to [fallbackTaskId] only when [lookup] returns null (no task or unreadable config).
- */
-internal fun resolveFreeformTaskId(
-    packageName: String,
-    displayId: Int,
-    lookup: (String, Int) -> TaskWindowState? = { pkg, disp -> findTaskState(pkg, preferredDisplayId = disp) },
-    fallbackTaskId: (String, Int) -> Int = { pkg, disp ->
-        if (disp == 0) findMainDisplayTaskId(pkg) else findTaskId(pkg)
-    },
-): Int {
-    val state = lookup(packageName, displayId)
-    if (state != null) {
-        return if (displayId == 0 && state.displayId != 0) -1 else state.taskId
-    }
-    return fallbackTaskId(packageName, displayId)
-}
-
-/**
  * Finds [packageName]'s task id, launching the app and polling (16 x 500ms + settle pause)
  * when it is not running yet. Shared by launchAndForce and launchFreeform. Blocking.
  * [windowingMode] non-null (freeform path only) passes the mode and [activityType] to the launch

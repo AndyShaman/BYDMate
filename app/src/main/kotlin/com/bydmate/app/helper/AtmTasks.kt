@@ -156,6 +156,29 @@ internal fun findMainDisplayTaskId(packageName: String, atm: (Int) -> List<*>? =
         .firstOrNull() ?: -1
 }
 
+/**
+ * Resolves the running task id for [packageName] when placing a window on [displayId].
+ *
+ * - On the main display ([displayId] == 0, split-screen panes): only reuses a task that already
+ *   lives on display 0, so an auxiliary virtual-display task (e.g. Google Maps Automotive's
+ *   LimitedMapsActivity on display 2) is never yanked onto display 0 as a split pane.
+ * - On a secondary display ([displayId] > 0, cluster projection): prefers a task already on
+ *   [displayId] and falls back to the MRU task (typically on display 0) to move it to the cluster.
+ * - Falls back to [findMainDisplayTaskId] (display 0) / [findTaskId] (display > 0) only when
+ *   [findTaskState] returns null (no task or unreadable WindowConfiguration).
+ */
+internal fun resolveFreeformTaskId(
+    packageName: String,
+    displayId: Int,
+    atm: (Int) -> List<*>? = ::atmTasks,
+): Int {
+    val state = findTaskState(packageName, preferredDisplayId = displayId, atm = atm)
+    if (state != null) {
+        return if (displayId == 0 && state.displayId != 0) -1 else state.taskId
+    }
+    return if (displayId == 0) findMainDisplayTaskId(packageName, atm) else findTaskId(packageName, atm)
+}
+
 /** Inverse of [findTaskId]: the package owning [taskId], or null when the task is not listed. */
 internal fun packageForTask(taskId: Int, atm: (Int) -> List<*>? = ::atmTasks): String? = runCatching {
     val tasks = atm(100) ?: return@runCatching null

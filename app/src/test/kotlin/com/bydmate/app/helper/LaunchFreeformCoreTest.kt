@@ -47,32 +47,6 @@ class LaunchFreeformCoreTest {
     }
 
     @Test
-    fun `resolveFreeformTaskId on display 0 picks main-display task and ignores foreign-display-only task`() {
-        val mainTask = TaskWindowState(5, 5, 0, 84, 1280, 990, displayId = 0)
-        val auxTask = TaskWindowState(7, 1, 0, 0, 640, 540, displayId = 2)
-        // Main task on display 0 is reused.
-        assertEquals(
-            5,
-            resolveFreeformTaskId("pkg.maps", displayId = 0, lookup = { _, _ -> mainTask }, fallbackTaskId = { _, _ -> 99 }),
-        )
-        // Only an auxiliary task on display 2 exists: return -1 so launchFreeform launches fresh on display 0.
-        assertEquals(
-            -1,
-            resolveFreeformTaskId("pkg.maps", displayId = 0, lookup = { _, _ -> auxTask }, fallbackTaskId = { _, _ -> 7 }),
-        )
-        // Cluster projection (displayId > 0) still reuses a main-display task so it can move to the cluster.
-        assertEquals(
-            5,
-            resolveFreeformTaskId("pkg.maps", displayId = 2, lookup = { _, _ -> mainTask }, fallbackTaskId = { _, _ -> -1 }),
-        )
-        // Fallback receives displayId when lookup returns null (unreadable WindowConfiguration on legacy ROM).
-        assertEquals(
-            42,
-            resolveFreeformTaskId("pkg.maps", displayId = 0, lookup = { _, _ -> null }, fallbackTaskId = { _, disp -> if (disp == 0) 42 else -1 }),
-        )
-    }
-
-    @Test
     fun `rejected freeform switch maps to UNAVAILABLE and runs no pin ops`() {
         val result = run(setMode = { _, _ -> throw IllegalStateException("freeform disabled") })
         assertEquals(FreeformResultCodes.UNAVAILABLE, result)

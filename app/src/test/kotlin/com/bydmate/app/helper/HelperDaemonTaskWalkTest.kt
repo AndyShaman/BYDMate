@@ -149,38 +149,28 @@ class HelperDaemonTaskWalkTest {
     }
 
     @Test
-    fun `findMainDisplayTaskId and resolveFreeformTaskId exclude foreign-display FakeNoConfigTask on display 0`() {
+    fun `findMainDisplayTaskId and resolveFreeformTaskId handle main, foreign, cluster, and config-less tasks`() {
+        val aux = FakeTask(cn("maps"), taskId = 7, displayId = 2, configuration = cfg(FakeWin(1, 1, Rect(0, 0, 640, 540))))
+        val main = FakeTask(cn("maps"), taskId = 5, displayId = 0, configuration = win())
         val foreignNoConfig = FakeNoConfigTask(cn("maps"), taskId = 7, displayId = 2)
         val mainNoConfig = FakeNoConfigTask(cn("maps"), taskId = 5, displayId = 0)
         val noDisplayField = FakeNoDisplayTask(cn("maps"), taskId = 9, configuration = null)
+
         assertEquals(-1, findMainDisplayTaskId("maps") { listOf(foreignNoConfig) })
         assertEquals(5, findMainDisplayTaskId("maps") { listOf(foreignNoConfig, mainNoConfig) })
         assertEquals(9, findMainDisplayTaskId("maps") { listOf(foreignNoConfig, noDisplayField) })
-        // End-to-end with resolveFreeformTaskId's default display-0 config-less fallback.
-        val onlyForeign = listOf<Any>(foreignNoConfig)
-        assertEquals(
-            -1,
-            resolveFreeformTaskId(
-                "maps",
-                displayId = 0,
-                lookup = { pkg, disp -> findTaskState(pkg, preferredDisplayId = disp) { onlyForeign } },
-                fallbackTaskId = { pkg, disp ->
-                    if (disp == 0) findMainDisplayTaskId(pkg) { onlyForeign } else findTaskId(pkg) { onlyForeign }
-                },
-            ),
-        )
-        val both = listOf<Any>(foreignNoConfig, mainNoConfig)
-        assertEquals(
-            5,
-            resolveFreeformTaskId(
-                "maps",
-                displayId = 0,
-                lookup = { pkg, disp -> findTaskState(pkg, preferredDisplayId = disp) { both } },
-                fallbackTaskId = { pkg, disp ->
-                    if (disp == 0) findMainDisplayTaskId(pkg) { both } else findTaskId(pkg) { both }
-                },
-            ),
-        )
+
+        // Real resolveFreeformTaskId production dispatch (no overridden lookup/fallback):
+        // 1. display 0 picks main task behind MRU auxiliary task on display 2.
+        assertEquals(5, resolveFreeformTaskId("maps", displayId = 0) { listOf(aux, main) })
+        // 2. display 0 ignores foreign-display-only task (both with and without WindowConfiguration).
+        assertEquals(-1, resolveFreeformTaskId("maps", displayId = 0) { listOf(aux) })
+        assertEquals(-1, resolveFreeformTaskId("maps", displayId = 0) { listOf(foreignNoConfig) })
+        // 3. display 0 config-less fallback still returns a main-display task.
+        assertEquals(5, resolveFreeformTaskId("maps", displayId = 0) { listOf(foreignNoConfig, mainNoConfig) })
+        // 4. cluster projection (displayId > 0) still reuses a display-0 task (with or without config).
+        assertEquals(5, resolveFreeformTaskId("maps", displayId = 2) { listOf(main) })
+        assertEquals(5, resolveFreeformTaskId("maps", displayId = 2) { listOf(mainNoConfig) })
     }
 
     // ---- packageForTask ----
