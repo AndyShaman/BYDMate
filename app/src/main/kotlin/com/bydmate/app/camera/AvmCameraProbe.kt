@@ -80,6 +80,10 @@ class AvmCameraProbe(
      *  lifetime, so a teardown in between does not make the next open look safe. */
     @Volatile var daemonDied: Boolean = false; private set
 
+    /** A camera handle is held: true from the moment open() hands one over until close() drops it.
+     *  Read off the camera thread, so a teardown sees an open that finished before its caller knew. */
+    @Volatile var isOpen: Boolean = false; private set
+
     /** Loader of the vendor jar the camera classes came from; null when they are on the class path. */
     private var cameraLoader: ClassLoader? = null
 
@@ -198,6 +202,8 @@ class AvmCameraProbe(
 
     @Synchronized
     private fun openBound(surfaces: Map<Int, Surface>): Boolean {
+        // First: the daemon can die under this close, and then nothing may be opened (#552).
+        if (camera != null) close("reopen")
         if (daemonDied) {
             append("open: camera daemon already died")
             traceOpen(cameraId, surfaces.keys, "daemon died")
@@ -213,7 +219,6 @@ class AvmCameraProbe(
             traceOpen(cameraId, surfaces.keys, "no surfaces")
             return false
         }
-        if (camera != null) close("reopen")
         // A late event after the last close must not count as a repeat in this session.
         events.end()
         return try {
@@ -228,6 +233,7 @@ class AvmCameraProbe(
             // Take ownership right after open: anything below can throw, and close()
             // on the catch path only works while the handle is stored here.
             camera = opened
+            isOpen = true
             bound.clear()
             bound.putAll(surfaces)
 
@@ -334,6 +340,7 @@ class AvmCameraProbe(
             if (!failed) break
         }
         camera = null
+        isOpen = false
         bound.clear()
         val err = firstError
         val (line, result) = when {
@@ -376,7 +383,7 @@ class AvmCameraProbe(
                 runCatching {
                     cam.javaClass.getMethod("rmPreviewSurface", Surface::class.java, Int::class.java)
                         .invoke(cam, surface, index)
-                }
+                }.onFailure { if (hasCause<DeadObjectException>(it)) daemonDied = true }
             }
             return true
         }
@@ -391,13 +398,13 @@ class AvmCameraProbe(
                 runCatching {
                     avm.getMethod("rmPreviewSurface", Surface::class.java, Int::class.java)
                         .invoke(cam, surface, index)
-                }
+                }.onFailure { if (hasCause<DeadObjectException>(it)) daemonDied = true }
                 false
             } else {
                 bound[index] = surface
                 true
             }
-        }.getOrDefault(false)
+        }.onFailure { if (hasCause<DeadObjectException>(it)) daemonDied = true }.getOrDefault(false)
     }
 
     private fun openWithConstructor(avm: Class<*>): Any? {

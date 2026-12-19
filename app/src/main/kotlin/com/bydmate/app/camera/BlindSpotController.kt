@@ -554,7 +554,7 @@ class BlindSpotController @Inject constructor(
                 if (now - windowsAttachedAt >= SURFACE_TIMEOUT_MS) failCamera("no surface", now)
                 return
             }
-            val opened = backoff.open(now, RETRY_DELAY_MS, cameraDispatcher(), probe::daemonDied) { probe.openWarm(surfaces) }
+            val opened = backoff.open(now, RETRY_DELAY_MS, cameraDispatcher(), probe, surfaces)
             if (!opened) return failCamera("open failed", now, fatal = probe.daemonDied, countOpenFailure = true)
             // The windows can have gone away while the vendor stack was opening (a teardown from
             // the poll thread, a destroyed surface): do not keep a camera nobody can see.
@@ -620,7 +620,7 @@ class BlindSpotController @Inject constructor(
         (if (clusterWindow != null) 1 else 0) + (if (pipWindow != null) 1 else 0)
 
     private fun anythingUp(): Boolean =
-        clusterWindow != null || pipWindow != null || cameraOpen || compositorPowered || compositorTarget
+        clusterWindow != null || pipWindow != null || cameraOpen || probe.isOpen || compositorPowered || compositorTarget
 
     /** True while a window of ours sits on the projection display, whichever side it carries. */
     private fun anyWindowOnCluster(): Boolean =
@@ -949,8 +949,9 @@ class BlindSpotController @Inject constructor(
         }
         Log.i(TAG, "teardown: $reason$openFor")
         try {
-            // Camera first: nothing may write into a surface that is about to be released.
-            if (cameraOpen) {
+            // Camera first: nothing may write into a surface that is about to be released. The
+            // probe counts too: an open the cancelled fast loop never got to record (#552).
+            if (cameraOpen || probe.isOpen) {
                 clusterJournal.append("camera: teardown $reason")
                 withContext(cameraDispatcher()) { probe.close(reason) }
                 cameraOpen = false

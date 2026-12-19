@@ -1,9 +1,11 @@
 package com.bydmate.app.camera
 
 import android.util.Log
+import android.view.Surface
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
 
@@ -78,16 +80,22 @@ internal class BlindSpotBackoff {
     }
 
     /**
-     * Runs [open] on [context]. A loop cancelled meanwhile makes withContext throw instead of
-     * returning false, so a failed open is recorded here then, or the breaker would miss it (#552);
-     * the caller records the failure it gets back as usual.
+     * Opens [probe] on [surfaces] on [context]. A loop cancelled meanwhile makes withContext throw
+     * instead of returning the result, so it is acted on here then: a failed open is recorded, or
+     * the breaker would miss it (#552), and a camera that did open is closed on [context] before
+     * the caller can release its surfaces, or nobody would ever close it. The caller records the
+     * failure it gets back as usual.
      */
-    suspend fun open(now: Long, delayMs: Long, context: CoroutineContext, fatal: () -> Boolean, open: () -> Boolean): Boolean {
+    suspend fun open(now: Long, delayMs: Long, context: CoroutineContext, probe: AvmCameraProbe, surfaces: Map<Int, Surface>): Boolean {
         var opened: Boolean? = null
         try {
-            return withContext(context) { open().also { opened = it } }
+            return withContext(context) { probe.openWarm(surfaces).also { opened = it } }
         } catch (e: CancellationException) {
-            if (opened == false) onFailure("open failed", now, delayMs, fatal(), openFailure = true)
+            when (opened) {
+                false -> onFailure("open failed", now, delayMs, probe.daemonDied, openFailure = true)
+                true -> withContext(NonCancellable + context) { probe.close("open cancelled") }
+                null -> Unit
+            }
             throw e
         }
     }
