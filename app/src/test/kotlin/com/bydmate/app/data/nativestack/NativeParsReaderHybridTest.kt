@@ -149,7 +149,9 @@ class NativeParsReaderHybridTest {
         assertEquals(0, data.engineRpm)
         assertEquals(0, data.mileageHevKm)
         assertNull(fetchHybrid(hybridReply(listOf(0, 0, 0, 0, 0, 0, 1048575))).evRangeKm)
-        assertNull("zero litres is no counter", fetchHybrid(hybridReply(listOf(0, 0, floatRaw(0f), 0, 0, 0, 0))).fuelTotalL)
+        // #492: 0.0 L is a real reading (EV-mode start on Song Plus DM-i), negative values stay null.
+        assertEquals(0.0, fetchHybrid(hybridReply(listOf(0, 0, floatRaw(0f), 0, 0, 0, 0))).fuelTotalL!!, 1e-9)
+        assertNull(fetchHybrid(hybridReply(listOf(0, 0, floatRaw(-0.1f), 0, 0, 0, 0))).fuelTotalL)
     }
 
     @Test

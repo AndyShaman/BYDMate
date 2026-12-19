@@ -1261,6 +1261,7 @@
     <string name="auto_act_wiper_service_park">Wycieraczki: powrót na miejsce</string>
     <string name="wiper_service_not_equipped">Ten samochód nie ma pozycji serwisowej wycieraczek</string>
     <string name="wiper_service_only_park">Wycieraczki podnoszą się tylko na P, gdy auto stoi</string>
+    <string name="wiper_service_auto_wipers_on">Wyłącz automatyczne wycieraczki i spróbuj ponownie</string>
     <string name="rear_seat_heat_not_equipped">Ten samochód nie ma podgrzewania tylnych foteli</string>
     <string name="auto_act_battery_preheat_on">Podgrzewanie baterii: włącz</string>
     <string name="auto_act_battery_preheat_off">Podgrzewanie baterii: wyłącz</string>
@@ -2810,7 +2811,7 @@
     <string name="settings_car_custom_photo_clear">Usuń zdjęcie</string>
     <string name="settings_car_custom_photo_saved">Ustawiono własne zdjęcie</string>
     <string name="settings_car_custom_photo_error">Nie udało się wczytać zdjęcia</string>
-    <string name="settings_car_custom_photo_hint">Najlepiej sprawdza się zdjęcie kwadratowe lub lekko pionowe (1:1 lub 4:5), z autem pośrodku i zapasem przy krawędziach</string>
+    <string name="settings_car_custom_photo_hint">Najlepiej sprawdza się zdjęcie poziome (16:9 lub 3:2), z autem pośrodku i zapasem przy krawędziach</string>
     <string name="settings_screens_tile_widget">Pływający widżet</string>
     <string name="settings_screens_tile_cluster">Licznik</string>
     <string name="settings_screens_tile_hud">Projekcja HUD</string>

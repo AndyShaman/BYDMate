@@ -1116,6 +1116,7 @@
     <string name="auto_act_wiper_service_park">Limpiaparabrisas: volver a su sitio</string>
     <string name="wiper_service_not_equipped">Este coche no tiene posición de servicio de los limpiaparabrisas</string>
     <string name="wiper_service_only_park">Los limpiaparabrisas solo suben en P con el coche parado</string>
+    <string name="wiper_service_auto_wipers_on">Desactiva el limpiaparabrisas automático e inténtalo de nuevo</string>
     <string name="rear_seat_heat_not_equipped">Este coche no tiene calefacción de asientos traseros</string>
     <string name="auto_act_battery_preheat_on">Precalentamiento batería: on</string>
     <string name="auto_act_battery_preheat_off">Precalentamiento batería: off</string>
@@ -2643,7 +2644,7 @@
     <string name="settings_car_custom_photo_clear">Quitar foto</string>
     <string name="settings_car_custom_photo_saved">Foto propia activa</string>
     <string name="settings_car_custom_photo_error">No se pudo cargar la foto</string>
-    <string name="settings_car_custom_photo_hint">Mejor con una foto cuadrada o ligeramente vertical (1:1 o 4:5), con el coche centrado y margen en los bordes</string>
+    <string name="settings_car_custom_photo_hint">Mejor con una foto horizontal (16:9 o 3:2), con el coche centrado y margen en los bordes</string>
     <string name="settings_screens_tile_widget">Widget flotante</string>
     <string name="settings_screens_tile_cluster">Cuadro</string>
     <string name="settings_screens_tile_hud">Proyección HUD</string>

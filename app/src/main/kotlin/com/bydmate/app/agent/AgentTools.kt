@@ -2266,28 +2266,11 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
     }
 
     // Immediate screen backlight off/on (#275): same ActionDispatcher path as a "screen"
-    // automation action, so the reported result is the real one. Turning the screen off while
-    // moving or at unknown speed fails closed using a fresh daemon speed read.
+    // automation action, so the reported result is the real one. No speed gate: the stock
+    // screen-off works in motion too (chat #394), as in ActionDispatcher.dispatchScreen.
     private suspend fun setScreen(args: JSONObject): String {
         val on = requireBoolArg(args, "on")
             ?: return """{"error":"не указано, включить или выключить экран"}"""
-        if (!on) {
-            val lang = currentVoiceLanguage()
-            val speed = runCatchingCancellable { actionDispatcher.readFreshSpeed() }
-                .getOrNull()?.takeIf { it >= 0 }
-                ?: return JSONObject()
-                    .put("ok", false)
-                    .put("error", VoiceOverlayText.screenOffSpeedUnknown(lang))
-                    .put("code", "speed_unknown")
-                    .toString()
-            if (speed > 0) {
-                return JSONObject()
-                    .put("ok", false)
-                    .put("error", VoiceOverlayText.screenOffMovingBlocked(lang))
-                    .put("code", "moving_blocked")
-                    .toString()
-            }
-        }
         val action = ActionDef(command = "screen",
             displayName = if (on) "Включить экран" else "Выключить экран",
             kind = "screen", payload = if (on) "1" else "0")
@@ -3022,11 +3005,11 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             "park_required",
             "speed_unknown",
             "speed_limit",
-            "moving_blocked",
             "forbidden",
             "forbidden_command",
             "drive_mode_speed",
             "state_blocked",
+            "auto_wipers_on",
         )
         private val CYRILLIC_VOICE_LANGUAGES = setOf(VoiceLanguage.RU, VoiceLanguage.UK, VoiceLanguage.KK)
         private val DANGEROUS_TOGGLE_KEYS = mapOf(

@@ -42,6 +42,7 @@ import com.bydmate.app.data.vehicle.SeatGroup
 import com.bydmate.app.data.vehicle.VehicleApi
 import com.bydmate.app.data.vehicle.VehicleWriteError
 import com.bydmate.app.data.vehicle.WindowPane
+import com.bydmate.app.data.vehicle.WiperServiceChannel
 import com.bydmate.app.data.vehicle.WriteAllowlist
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
@@ -442,7 +443,10 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
 
         private fun stateBlockedReason(err: VehicleWriteError.StateBlocked, strings: AppStrings): String? = when {
             err.action.startsWith("spoiler_") -> strings.get(spoilerBlockedText(err.details))
-            err.action.startsWith("wiper_service_") -> strings.get(R.string.wiper_service_only_park)
+            err.action.startsWith("wiper_service_") -> strings.get(
+                if (err.details == WiperServiceChannel.AUTO_WIPERS_VERDICT) R.string.wiper_service_auto_wipers_on
+                else R.string.wiper_service_only_park,
+            )
             err.action == "front_trunk_open" -> strings.get(R.string.gate_frunk_not_parked)
             err.action in REAR_TRUNK_OPEN_ACTIONS -> strings.get(R.string.gate_trunk_not_parked)
             else -> null
@@ -460,18 +464,19 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
 
         private val REAR_TRUNK_OPEN_ACTIONS = setOf("trunk_open", "open_trunk")
 
+        private fun stateBlockedErrorCode(err: VehicleWriteError.StateBlocked): String = when {
+            err.action.startsWith("wiper_service_") && err.details == WiperServiceChannel.AUTO_WIPERS_VERDICT ->
+                "auto_wipers_on"
+            err.action.startsWith("wiper_service_") ||
+                err.action == "front_trunk_open" ||
+                err.action in REAR_TRUNK_OPEN_ACTIONS -> "park_required"
+            else -> "state_blocked"
+        }
+
         private fun paramFailureErrorCode(err: Throwable?): String = when (err) {
             is VehicleWriteError.NotEquipped -> "not_equipped"
             is VehicleWriteError.SpeedBlocked -> if (err.speed == null) "speed_unknown" else "speed_limit"
-            is VehicleWriteError.StateBlocked ->
-                if (err.action.startsWith("wiper_service_") ||
-                    err.action == "front_trunk_open" ||
-                    err.action in REAR_TRUNK_OPEN_ACTIONS
-                ) {
-                    "park_required"
-                } else {
-                    "state_blocked"
-                }
+            is VehicleWriteError.StateBlocked -> stateBlockedErrorCode(err)
             is VehicleWriteError.HelperUnreachable -> "helper_unreachable"
             is VehicleWriteError.OutOfRange -> "out_of_range"
             is VehicleWriteError.AllowlistMiss -> "not_supported"
@@ -1280,9 +1285,6 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         return if (isSpeedGated(command)) speedOnlyBlockReason(command, gateSpeed(command))
         else speedOnlyBlockReason(command, null)
     }
-
-    /** Fresh direct speed read for non-param safety gates (e.g. voice screen-off). Null on failure/timeout. */
-    suspend fun readFreshSpeed(): Int? = gateSpeed("screen_off")
 
     private suspend fun dispatchParam(action: ActionDef): DispatchResult {
         val blockReason = gateCommand(action.command)

@@ -1188,6 +1188,7 @@
     <string name="auto_act_wiper_service_park">雨刮：复位</string>
     <string name="wiper_service_not_equipped">此车没有雨刮维修位置</string>
     <string name="wiper_service_only_park">仅在 P 挡且车辆静止时才能抬起雨刮</string>
+    <string name="wiper_service_auto_wipers_on">请先关闭自动雨刮后再试</string>
     <string name="rear_seat_heat_not_equipped">这辆车没有后排座椅加热</string>
     <string name="auto_act_battery_preheat_on">打开电池预热</string>
     <string name="auto_act_battery_preheat_off">关闭电池预热</string>
@@ -2760,7 +2761,7 @@
     <string name="settings_car_custom_photo_clear">移除图片</string>
     <string name="settings_car_custom_photo_saved">已使用自定义图片</string>
     <string name="settings_car_custom_photo_error">图片加载失败</string>
-    <string name="settings_car_custom_photo_hint">建议使用正方形或略微竖向的图片（1:1 或 4:5），车辆居中并四周留出边距</string>
+    <string name="settings_car_custom_photo_hint">建议使用横向图片（16:9 或 3:2），车辆居中并四周留出边距</string>
     <string name="settings_screens_tile_widget">悬浮窗</string>
     <string name="settings_screens_tile_cluster">仪表盘</string>
     <string name="settings_screens_tile_hud">HUD 抬头显示</string>

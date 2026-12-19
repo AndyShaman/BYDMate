@@ -124,7 +124,7 @@ class AvmCameraProbeLeopard8Test {
 }
 
 /** Configurable BmmCameraInfo stand-in for Leopard 8 discovery tests. */
-@Suppress("UnusedParameter")
+@Suppress("UnusedParameter", "FunctionOnlyReturningConstant")
 private object FakeBmm {
     var count: Int = 0
     var validTags: String = ""

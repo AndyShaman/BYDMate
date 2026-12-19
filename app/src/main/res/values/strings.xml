@@ -1266,6 +1266,7 @@
     <string name="auto_act_wiper_service_park">Дворники: вернуть на место</string>
     <string name="wiper_service_not_equipped">На этой машине нет сервисного положения дворников</string>
     <string name="wiper_service_only_park">Дворники поднимаются только на P, когда машина стоит</string>
+    <string name="wiper_service_auto_wipers_on">Выключите авторежим дворников и попробуйте снова</string>
     <string name="rear_seat_heat_not_equipped">На этой машине нет подогрева задних сидений</string>
     <string name="auto_act_battery_preheat_on">Подогрев батареи: включить</string>
     <string name="auto_act_battery_preheat_off">Подогрев батареи: выключить</string>
@@ -2827,7 +2828,7 @@
     <string name="settings_car_custom_photo_clear">Удалить фото</string>
     <string name="settings_car_custom_photo_saved">Установлено своё фото</string>
     <string name="settings_car_custom_photo_error">Не удалось загрузить фото</string>
-    <string name="settings_car_custom_photo_hint">Лучше подходит квадратное или слегка вертикальное фото (1:1 или 4:5), машина по центру с запасом по краям</string>
+    <string name="settings_car_custom_photo_hint">Лучше подходит горизонтальное фото (16:9 или 3:2), машина по центру с запасом по краям</string>
     <string name="settings_screens_tile_widget">Плавающий виджет</string>
     <string name="settings_screens_tile_cluster">Приборка</string>
     <string name="settings_screens_tile_hud">Проекция HUD</string>

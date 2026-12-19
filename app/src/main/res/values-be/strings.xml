@@ -1260,6 +1260,7 @@
     <string name="auto_act_wiper_service_park">Шклоачышчальнікі: вярнуць на месца</string>
     <string name="wiper_service_not_equipped">На гэтай машыне няма сэрвіснага становішча шклоачышчальнікаў</string>
     <string name="wiper_service_only_park">Шклоачышчальнікі падымаюцца толькі на P, калі машына стаіць</string>
+    <string name="wiper_service_auto_wipers_on">Выключыце аўтарэжым шклоачышчальнікаў і паспрабуйце зноў</string>
     <string name="rear_seat_heat_not_equipped">На гэтай машыне няма падагрэву задніх сядзенняў</string>
     <string name="auto_act_battery_preheat_on">Падагрэў батарэі: уключыць</string>
     <string name="auto_act_battery_preheat_off">Падагрэў батарэі: выключыць</string>
@@ -2809,7 +2810,7 @@
     <string name="settings_car_custom_photo_clear">Выдаліць фота</string>
     <string name="settings_car_custom_photo_saved">Усталявана сваё фота</string>
     <string name="settings_car_custom_photo_error">Не ўдалося загрузіць фота</string>
-    <string name="settings_car_custom_photo_hint">Лепш падыходзіць квадратнае або крыху вертыкальнае фота (1:1 ці 4:5), машына па цэнтры з запасам па краях</string>
+    <string name="settings_car_custom_photo_hint">Лепш падыходзіць гарызантальнае фота (16:9 ці 3:2), машына па цэнтры з запасам па краях</string>
     <string name="settings_screens_tile_widget">Плавальны віджэт</string>
     <string name="settings_screens_tile_cluster">Прыборка</string>
     <string name="settings_screens_tile_hud">Праекцыя HUD</string>

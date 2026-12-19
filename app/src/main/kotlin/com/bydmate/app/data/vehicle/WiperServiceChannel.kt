@@ -27,6 +27,8 @@ fun interface WiperReader {
  *  - park has no gear or speed gate and reads neither
  *  - state read back up to 6 times, 500 ms apart: target → OK; stayed at the known state it had
  *    before (1 or 2) → NO_EFFECT; failed read or any other value → UNCONFIRMED
+ *  - raise only, on NO_EFFECT: auto wipers on (autoWipers == 1) → BLOCKED [AUTO_WIPERS_VERDICT]; the
+ *    firmware holds the service position while they are on (Yuan Plus 26.06, #397)
  *  - TRANSIENT write (no answer) → the same read back: target → OK, otherwise UNREACHABLE.
  * Commands run one at a time under [mutex].
  */
@@ -99,7 +101,16 @@ class WiperServiceChannel(
             return Outcome(Result.UNREACHABLE, "unreachable", false, null)
         }
 
-        val outcome = readBack(after, move.target) ?: unsettled(before, after.last())
+        val readback = readBack(after, move.target) ?: unsettled(before, after.last())
+        // Asked only after a raise that did nothing; a failed or sentinel read is not "on".
+        val autoWipers = FidAddresses.of("autoWipers")
+        val heldByAutoWipers = move == Move.RAISE && readback.result == Result.NO_EFFECT &&
+            read(autoWipers.fid, autoWipers.device)?.let(SentinelDecoder::decodeInt) == AUTO_WIPERS_ON
+        val outcome = if (heldByAutoWipers) {
+            Outcome(Result.BLOCKED, AUTO_WIPERS_VERDICT, written = true, state = readback.state)
+        } else {
+            readback
+        }
         log(outcome.verdict)
         return outcome
     }
@@ -152,9 +163,9 @@ class WiperServiceChannel(
     }
 
     /** A throwing read is a failed read, not a verdict. */
-    private suspend fun read(fid: Int): Int? =
+    private suspend fun read(fid: Int, dev: Int = WriteAllowlist.WIPER_DEV): Int? =
         readGuarded({ Log.w(TAG, "Wiper: read fid=$fid failed: ${it.message}") }) {
-            reader.read(WriteAllowlist.WIPER_DEV, fid)
+            reader.read(dev, fid)
         }
 
     private enum class Move(val want: String, val action: String, val target: Int, val gated: Boolean) {
@@ -162,12 +173,15 @@ class WiperServiceChannel(
         PARK("park", "wiper_service_park", 2, gated = false),
     }
 
-    private companion object {
-        const val TAG = "WiperServiceChannel"
-        const val HAS_FITTED = 2
-        const val GEAR_PARK = 1
-        const val READBACK_ATTEMPTS = 6
-        const val READBACK_DELAY_MS = 500L
+    internal companion object {
+        /** Verdict of a raise the auto wipers held back; the dispatcher turns it into its own hint. */
+        const val AUTO_WIPERS_VERDICT = "auto_wipers"
+        private const val TAG = "WiperServiceChannel"
+        private const val HAS_FITTED = 2
+        private const val GEAR_PARK = 1
+        private const val AUTO_WIPERS_ON = 1
+        private const val READBACK_ATTEMPTS = 6
+        private const val READBACK_DELAY_MS = 500L
     }
 }
 

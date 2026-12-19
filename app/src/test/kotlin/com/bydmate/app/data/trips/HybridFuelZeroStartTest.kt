@@ -51,10 +51,9 @@ class HybridFuelZeroStartTest {
         mileage: Double,
         fuel: Double?,
         hev: Int,
-        ev: Int,
-        rpm: Int,
+        rpm: Int = 0,
     ): DiParsData = diParsData(powerState = powerState, mileage = mileage, soc = 82)
-        .copy(fuelTotalL = fuel, mileageHevKm = hev, mileageEvKm = ev, engineRpm = rpm)
+        .copy(fuelTotalL = fuel, mileageHevKm = hev, mileageEvKm = 11526, engineRpm = rpm)
 
     @Test fun `issue 492 - CounterSnapshotWriter + TripFuel preserve 0_3 L when EV start has fuelTotal=0`() = runTest {
         val startFuel = decodedStartFuel()
@@ -67,28 +66,28 @@ class HybridFuelZeroStartTest {
         val writer = CounterSnapshotWriter(dao)
 
         writer.onTick(
-            hybrid(powerState = 2, mileage = 18004.7, fuel = startFuel, hev = 6478, ev = 11526, rpm = 1829),
+            hybrid(powerState = 2, mileage = 18004.7, fuel = startFuel, hev = 6478, rpm = 1829),
             VehicleKind.HYBRID,
             1_000_000L,
         )
         writer.onTick(
-            hybrid(powerState = 2, mileage = 18005.7, fuel = midFuel, hev = 6479, ev = 11527, rpm = 1408),
+            hybrid(powerState = 2, mileage = 18005.7, fuel = midFuel, hev = 6479, rpm = 1408),
             VehicleKind.HYBRID,
             1_060_000L,
         )
         writer.onTick(
-            hybrid(powerState = 2, mileage = 18006.7, fuel = endFuel, hev = 6480, ev = 11527, rpm = 0),
+            hybrid(powerState = 2, mileage = 18006.7, fuel = endFuel, hev = 6480, rpm = 0),
             VehicleKind.HYBRID,
             1_120_000L,
         )
         // Silent ticks to trigger ignition_off edge.
         writer.onTick(
-            hybrid(powerState = 0, mileage = 18006.7, fuel = endFuel, hev = 6480, ev = 11527, rpm = 0),
+            hybrid(powerState = 0, mileage = 18006.7, fuel = endFuel, hev = 6480, rpm = 0),
             VehicleKind.HYBRID,
             1_180_000L,
         )
         writer.onTick(
-            hybrid(powerState = 0, mileage = 18006.7, fuel = endFuel, hev = 6480, ev = 11527, rpm = 0),
+            hybrid(powerState = 0, mileage = 18006.7, fuel = endFuel, hev = 6480, rpm = 0),
             VehicleKind.HYBRID,
             1_240_000L,
         )
@@ -120,15 +119,15 @@ class HybridFuelZeroStartTest {
         )
 
         clock = 0L
-        recorder.consume(hybrid(powerState = 2, mileage = 18004.7, fuel = startFuel, hev = 6478, ev = 11526, rpm = 0))
+        recorder.consume(hybrid(powerState = 2, mileage = 18004.7, fuel = startFuel, hev = 6478))
         clock = 10_000L
-        recorder.consume(hybrid(powerState = 2, mileage = 18006.7, fuel = endFuel, hev = 6480, ev = 11527, rpm = 0))
+        recorder.consume(hybrid(powerState = 2, mileage = 18006.7, fuel = endFuel, hev = 6480))
         clock = 20_000L
-        recorder.consume(hybrid(powerState = 0, mileage = 18006.7, fuel = endFuel, hev = 6480, ev = 11527, rpm = 0))
+        recorder.consume(hybrid(powerState = 0, mileage = 18006.7, fuel = endFuel, hev = 6480))
         clock = 80_000L
-        recorder.consume(hybrid(powerState = 0, mileage = 18006.7, fuel = endFuel, hev = 6480, ev = 11527, rpm = 0))
+        recorder.consume(hybrid(powerState = 0, mileage = 18006.7, fuel = endFuel, hev = 6480))
         clock = 120_000L
-        recorder.consume(hybrid(powerState = 0, mileage = 18006.7, fuel = endFuel, hev = 6480, ev = 11527, rpm = 0))
+        recorder.consume(hybrid(powerState = 0, mileage = 18006.7, fuel = endFuel, hev = 6480))
 
         val trip = slot<TripEntity>()
         coVerify(exactly = 1) { tripDao.insert(capture(trip)) }

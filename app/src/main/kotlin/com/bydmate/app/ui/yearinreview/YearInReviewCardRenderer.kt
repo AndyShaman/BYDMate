@@ -637,16 +637,25 @@ private object CardVisualHeroDrawer {
         canvas.drawText(fittedRight, rightX, 1008f, rightLabelPaint)
     }
 
+    /**
+     * The whole photo, fitted without cropping (#545: a 1:1 car lost its roof and wheels to the
+     * crop), over a darkened cover copy of itself so the sides are not bare bars.
+     */
     private fun drawCustomPhotoFrame(canvas: Canvas, photoBmp: Bitmap, palette: CardPalette) {
         val frameRect = RectF(96f, 434f, 984f, 764f)
         val radius = 26f
         val clipPath = Path().apply { addRoundRect(frameRect, radius, radius, Path.Direction.CW) }
-        val srcRect = CardBitmapLoader.centerCropRect(photoBmp.width, photoBmp.height, frameRect.width(), frameRect.height())
+        val coverRect = CardBitmapLoader.centerCropRect(photoBmp.width, photoBmp.height, frameRect.width(), frameRect.height())
 
         canvas.save()
         canvas.clipPath(clipPath)
         val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        canvas.drawBitmap(photoBmp, srcRect, frameRect, bmpPaint)
+        canvas.drawBitmap(photoBmp, coverRect, frameRect, bmpPaint)
+        val scrimPaint = Paint().apply { color = CardTextHelpers.withAlpha(palette.bgBottom, 0xCC) }
+        canvas.drawRect(frameRect, scrimPaint)
+        canvas.drawBitmap(
+            photoBmp, null, CardBitmapLoader.centerFitRect(photoBmp.width, photoBmp.height, frameRect), bmpPaint,
+        )
         canvas.restore()
 
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -918,6 +927,17 @@ private object CardBitmapLoader {
         } else {
             Rect(0, 0, w, h)
         }
+    }
+
+    /** [dst] shrunk to the source aspect and centered in it: the whole source shows, nothing cropped. */
+    fun centerFitRect(srcW: Int, srcH: Int, dst: RectF): RectF {
+        if (srcW <= 0 || srcH <= 0) return RectF(dst)
+        val scale = minOf(dst.width() / srcW, dst.height() / srcH)
+        val w = srcW * scale
+        val h = srcH * scale
+        val left = dst.centerX() - w / 2f
+        val top = dst.centerY() - h / 2f
+        return RectF(left, top, left + w, top + h)
     }
 
     fun centerCropRect(srcW: Int, srcH: Int, dstW: Float, dstH: Float): Rect {

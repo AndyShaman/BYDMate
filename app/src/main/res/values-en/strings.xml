@@ -1119,6 +1119,7 @@
     <string name="auto_act_wiper_service_park">Wipers: back to rest</string>
     <string name="wiper_service_not_equipped">This car has no wiper service position</string>
     <string name="wiper_service_only_park">Wipers go up only in P with the car standing still</string>
+    <string name="wiper_service_auto_wipers_on">Turn off auto wipers and try again</string>
     <string name="rear_seat_heat_not_equipped">This car has no rear seat heating</string>
     <string name="auto_act_battery_preheat_on">Battery warm-up: on</string>
     <string name="auto_act_battery_preheat_off">Battery warm-up: off</string>
@@ -2658,7 +2659,7 @@
     <string name="settings_car_custom_photo_clear">Remove photo</string>
     <string name="settings_car_custom_photo_saved">Custom photo active</string>
     <string name="settings_car_custom_photo_error">Failed to load photo</string>
-    <string name="settings_car_custom_photo_hint">Works best with a square or slightly vertical photo (1:1 or 4:5), with the car centered and space around the edges</string>
+    <string name="settings_car_custom_photo_hint">Works best with a landscape photo (16:9 or 3:2), with the car centered and space around the edges</string>
     <string name="settings_screens_tile_widget">Floating widget</string>
     <string name="settings_screens_tile_cluster">Cluster</string>
     <string name="settings_screens_tile_hud">HUD projection</string>

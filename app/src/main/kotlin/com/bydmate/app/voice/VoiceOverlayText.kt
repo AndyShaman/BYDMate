@@ -79,10 +79,6 @@ object VoiceOverlayText {
 
     fun actionFailedFallback(language: VoiceLanguage): String = agent(language).failedFallback
 
-    fun screenOffSpeedUnknown(language: VoiceLanguage): String = agent(language).screenOffSpeedUnknown
-
-    fun screenOffMovingBlocked(language: VoiceLanguage): String = agent(language).screenOffMovingBlocked
-
     private val KNOWN_ERRORS: Map<String, (Strings) -> String> = mapOf(
         AgentOrchestrator.NOT_CONFIGURED_TEXT to { it.agentNotConfigured },
         AgentOrchestrator.NO_CONNECTION_TEXT to { it.noConnection },
@@ -470,15 +466,12 @@ object VoiceOverlayText {
         fillerCheck = "Hemen kontrol ediyorum.",
     )
 
-    @Suppress("LongParameterList")
     private data class AgentPack(
         val forgotAllDone: String,
         val confirmTitle: String,
         val confirmedStatus: String,
         val deniedError: String,
         val failedFallback: String,
-        val screenOffSpeedUnknown: String,
-        val screenOffMovingBlocked: String,
         val dangerousActions: Map<String, String>,
     )
 
@@ -490,8 +483,6 @@ object VoiceOverlayText {
             confirmedStatus = "ожидает подтверждения на экране",
             deniedError = "нужно подтверждение на экране, но нет разрешения на оверлей",
             failedFallback = "не выполнено",
-            screenOffSpeedUnknown = "скорость неизвестна, экран не выключаю",
-            screenOffMovingBlocked = "нельзя выключить экран в движении",
             dangerousActions = mapOf(
                 "front_trunk_open" to "Открыть передний багажник", "rear_trunk_open" to "Открыть багажник",
                 "doors_unlock" to "Разблокировать двери", "sentry_off" to "Выключить охрану", "call" to "Позвонить",
@@ -504,8 +495,6 @@ object VoiceOverlayText {
             confirmedStatus = "awaiting confirmation on screen",
             deniedError = "screen confirmation is required, but overlay permission is not granted",
             failedFallback = "action failed",
-            screenOffSpeedUnknown = "speed is unknown, cannot turn off the screen",
-            screenOffMovingBlocked = "cannot turn off the screen while moving",
             dangerousActions = mapOf(
                 "front_trunk_open" to "Open front trunk", "rear_trunk_open" to "Open rear trunk",
                 "doors_unlock" to "Unlock doors", "sentry_off" to "Turn off sentry mode", "call" to "Place a call",
@@ -518,8 +507,6 @@ object VoiceOverlayText {
             confirmedStatus = "esperando confirmación en pantalla",
             deniedError = "se requiere confirmación en pantalla, pero falta el permiso de superposición",
             failedFallback = "no se pudo completar",
-            screenOffSpeedUnknown = "velocidad desconocida, no puedo apagar la pantalla",
-            screenOffMovingBlocked = "no se puede apagar la pantalla en movimiento",
             dangerousActions = mapOf(
                 "front_trunk_open" to "Abrir el maletero delantero", "rear_trunk_open" to "Abrir el maletero",
                 "doors_unlock" to "Desbloquear las puertas", "sentry_off" to "Desactivar el modo centinela",
@@ -533,8 +520,6 @@ object VoiceOverlayText {
             confirmedStatus = "oczekuje na potwierdzenie na ekranie",
             deniedError = "wymagane jest potwierdzenie na ekranie, ale brak uprawnienia nakładki",
             failedFallback = "nie udało się wykonać",
-            screenOffSpeedUnknown = "prędkość nieznana, nie wyłączam ekranu",
-            screenOffMovingBlocked = "nie można wyłączyć ekranu podczas jazdy",
             dangerousActions = mapOf(
                 "front_trunk_open" to "Otwórz przedni bagażnik", "rear_trunk_open" to "Otwórz bagażnik",
                 "doors_unlock" to "Odblokuj drzwi", "sentry_off" to "Wyłącz tryb wartownika",
@@ -548,8 +533,6 @@ object VoiceOverlayText {
             confirmedStatus = "așteaptă confirmarea pe ecran",
             deniedError = "este necesară confirmarea pe ecran, dar lipsește permisiunea de suprapunere",
             failedFallback = "acțiunea a eșuat",
-            screenOffSpeedUnknown = "viteza este necunoscută, nu opresc ecranul",
-            screenOffMovingBlocked = "nu se poate opri ecranul în mers",
             dangerousActions = mapOf(
                 "front_trunk_open" to "Deschide portbagajul față", "rear_trunk_open" to "Deschide portbagajul",
                 "doors_unlock" to "Deblochează ușile", "sentry_off" to "Oprește modul santinelă",
@@ -563,8 +546,6 @@ object VoiceOverlayText {
             confirmedStatus = "очікує підтвердження на екрані",
             deniedError = "потрібне підтвердження на екрані, але немає дозволу на оверлей",
             failedFallback = "не виконано",
-            screenOffSpeedUnknown = "швидкість невідома, екран не вимикаю",
-            screenOffMovingBlocked = "не можна вимикати екран під час руху",
             dangerousActions = mapOf(
                 "front_trunk_open" to "Відкрити передній багажник", "rear_trunk_open" to "Відкрити багажник",
                 "doors_unlock" to "Розблокувати двері", "sentry_off" to "Вимкнути охорону", "call" to "Подзвонити",
@@ -577,8 +558,6 @@ object VoiceOverlayText {
             confirmedStatus = "экранда растауды күтуде",
             deniedError = "экранда растау қажет, бірақ үстіңгі қабат рұқсаты жоқ",
             failedFallback = "орындалмады",
-            screenOffSpeedUnknown = "жылдамдық белгісіз, экранды өшірмеймін",
-            screenOffMovingBlocked = "қозғалыс кезінде экранды өшіруге болмайды",
             dangerousActions = mapOf(
                 "front_trunk_open" to "Алдыңғы жүксалғышты ашу", "rear_trunk_open" to "Жүксалғышты ашу",
                 "doors_unlock" to "Есіктерді ашу", "sentry_off" to "Күзет режимін өшіру", "call" to "Қоңырау шалу",
@@ -591,8 +570,6 @@ object VoiceOverlayText {
             confirmedStatus = "ekranda tasdiqlash kutilmoqda",
             deniedError = "ekranda tasdiqlash kerak, lekin ustki oyna ruxsati berilmagan",
             failedFallback = "bajarilmadi",
-            screenOffSpeedUnknown = "tezlik nomaʼlum, ekranni oʻchirmayman",
-            screenOffMovingBlocked = "harakat paytida ekranni oʻchirib boʻlmaydi",
             dangerousActions = mapOf(
                 "front_trunk_open" to "Old yukxonani ochish", "rear_trunk_open" to "Yukxonani ochish",
                 "doors_unlock" to "Eshiklarni qulfdan chiqarish", "sentry_off" to "Qoʻriqlash rejimini oʻchirish",
@@ -606,8 +583,6 @@ object VoiceOverlayText {
             confirmedStatus = "بانتظار التأكيد على الشاشة",
             deniedError = "يلزم التأكيد على الشاشة، لكن إذن العرض فوق التطبيقات غير ممنوح",
             failedFallback = "تعذر التنفيذ",
-            screenOffSpeedUnknown = "السرعة غير معروفة، لن أطفئ الشاشة",
-            screenOffMovingBlocked = "لا يمكن إطفاء الشاشة أثناء القيادة",
             dangerousActions = mapOf(
                 "front_trunk_open" to "فتح الصندوق الأمامي", "rear_trunk_open" to "فتح الصندوق الخلفي",
                 "doors_unlock" to "فتح أقفال الأبواب", "sentry_off" to "إيقاف وضع الحراسة", "call" to "إجراء مكالمة",
@@ -620,8 +595,6 @@ object VoiceOverlayText {
             confirmedStatus = "wartet auf Bestätigung am Bildschirm",
             deniedError = "Bestätigung am Bildschirm erforderlich, aber Overlay-Berechtigung fehlt",
             failedFallback = "nicht ausgeführt",
-            screenOffSpeedUnknown = "Geschwindigkeit unbekannt, Bildschirm bleibt an",
-            screenOffMovingBlocked = "Bildschirm kann während der Fahrt nicht ausgeschaltet werden",
             dangerousActions = mapOf(
                 "front_trunk_open" to "Vorderen Kofferraum öffnen", "rear_trunk_open" to "Kofferraum öffnen",
                 "doors_unlock" to "Türen entriegeln", "sentry_off" to "Wächtermodus ausschalten",
@@ -635,8 +608,6 @@ object VoiceOverlayText {
             confirmedStatus = "ekranda onay bekleniyor",
             deniedError = "ekranda onay gerekiyor ancak üst pencere izni verilmemiş",
             failedFallback = "gerçekleştirilemedi",
-            screenOffSpeedUnknown = "hız bilinmiyor, ekranı kapatmıyorum",
-            screenOffMovingBlocked = "hareket halindeyken ekran kapatılamaz",
             dangerousActions = mapOf(
                 "front_trunk_open" to "Ön bagajı aç", "rear_trunk_open" to "Bagajı aç",
                 "doors_unlock" to "Kapı kilitlerini aç", "sentry_off" to "Nöbetçi modunu kapat",
