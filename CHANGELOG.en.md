@@ -9,7 +9,10 @@ Full releases with APK builds: <https://github.com/AndyShaman/BYDMate/releases>.
 ## [Unreleased]
 
 ### Added
-- Selectable floating widget theme: next to the existing "Classic" look (still the default) there is now "Calm", a translucent card without the colored frame, where a low SOC or weak 12V colors the number itself (#567).
+- Selectable floating widget theme: next to the existing "Classic" look (still the default) there is now "Calm", a translucent card without the colored frame, where a low SOC or weak 12V colors the number itself (PR #570, #567, thanks @morphal).
+
+### Fixed
+- Log-recording and Telegram-bot hints in Settings now point to the current "Data & Services" section (PR #571, #555, thanks @stevenwsg).
 
 ## [5.1.0] - 2026-12-18
 

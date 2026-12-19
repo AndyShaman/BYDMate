@@ -354,7 +354,7 @@ fun <T> SettingDropdownRow(
             optionLabel = optionLabel,
             isSelected = { it == selected },
             onSelect = onSelect,
-            modifier = Modifier.width(220.dp),
+            modifier = Modifier.width(280.dp),
             enabled = enabled,
         )
     }
