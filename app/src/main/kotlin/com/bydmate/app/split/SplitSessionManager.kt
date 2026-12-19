@@ -973,7 +973,6 @@ class SplitSessionManager(
 
                 val newTaskId = helper.getTaskState(
                     newPkg,
-                    preferredTaskId = samePkgTaskId,
                     preferredDisplayId = DISPLAY_SPLIT,
                 )?.takeIf { it.isFreeformOnMainDisplay() }?.taskId
                     ?: run {

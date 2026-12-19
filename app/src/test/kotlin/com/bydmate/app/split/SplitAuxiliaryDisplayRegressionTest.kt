@@ -554,6 +554,50 @@ class SplitAuxiliaryDisplayRegressionTest {
     }
 
     @Test
+    fun `changeApp re-selecting same app after cluster departure picks new display 0 task without dismissing cluster task`() = runTest {
+        val dump = parseFixture()
+        val (wideBounds, narrowBounds) = boundsFor(SplitSide.RIGHT)
+        val wideMainTask = task(
+            ComponentName(dump.widePkg, "com.google.android.maps.MapsActivity"),
+            dump.wideTaskId, dump.wideMode, 0, wideBounds.toRect(),
+        )
+        val narrowMainTask = task(
+            ComponentName(dump.narrowPkg, "dev.brahmkshatriya.echo.MainActivity"),
+            dump.narrowTaskId, 5, 0, narrowBounds.toRect(),
+        )
+        val wideOnCluster = task(
+            ComponentName(dump.widePkg, "com.google.android.maps.MapsActivity"),
+            dump.wideTaskId, 1, 2, Rect(0, 0, 1280, 480),
+        )
+        val wideNewOnMain = task(
+            ComponentName(dump.widePkg, "com.google.android.maps.MapsActivity"),
+            37, dump.wideMode, 0, wideBounds.toRect(),
+        )
+
+        var atmTasks: List<Any> = listOf(narrowMainTask, wideMainTask)
+        val helper = helperBackedBy { atmTasks }
+        val mgr = SplitSessionManager(
+            helper, RecordingPrefs(), StubBackdrop(), backgroundScope,
+            tickDelayMs = 60_000,
+        )
+        val pair = SplitPair(dump.narrowPkg, dump.widePkg, SplitSide.RIGHT)
+        assertEquals(SplitStartResult.OK, mgr.start(pair))
+
+        // Task 5 moved to cluster display 2; user re-picks the same package and launchFreeform
+        // starts a fresh task 37 on display 0 while task 5 remains on display 2.
+        atmTasks = listOf(wideOnCluster, narrowMainTask)
+        coEvery { helper.launchFreeform(dump.widePkg, 0, any(), any(), any(), any(), any()) } answers {
+            atmTasks = listOf(wideOnCluster, wideNewOnMain, narrowMainTask)
+            FreeformLaunchResult.OK
+        }
+
+        assertEquals(SplitStartResult.OK, mgr.changeApp(Pane.WIDE, dump.widePkg))
+        assertEquals(SplitSessionState.Active(pair, dump.narrowTaskId, 37), mgr.state.value)
+        // Old task 5 lives on cluster display 2, so dismissReplacedTask must not flip it to fullscreen.
+        coVerify(exactly = 0) { helper.setTaskWindowingMode(dump.wideTaskId, 1, any()) }
+    }
+
+    @Test
     fun `split37 tick stays pinned to pane task when auxiliary display task is ahead in MRU`() = runTest {
         val dump = parseFixture()
         val narrowRoot = Split37Root(101, 18, 84, 642, 984)

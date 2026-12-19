@@ -251,13 +251,15 @@ internal fun resolveFreeformTaskId(
     packageName: String,
     displayId: Int,
     lookup: (String, Int) -> TaskWindowState? = { pkg, disp -> findTaskState(pkg, preferredDisplayId = disp) },
-    fallbackTaskId: (String) -> Int = ::findTaskId,
+    fallbackTaskId: (String, Int) -> Int = { pkg, disp ->
+        if (disp == 0) findMainDisplayTaskId(pkg) else findTaskId(pkg)
+    },
 ): Int {
     val state = lookup(packageName, displayId)
     if (state != null) {
         return if (displayId == 0 && state.displayId != 0) -1 else state.taskId
     }
-    return fallbackTaskId(packageName)
+    return fallbackTaskId(packageName, displayId)
 }
 
 /**

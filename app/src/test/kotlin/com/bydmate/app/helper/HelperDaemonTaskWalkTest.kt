@@ -148,6 +148,41 @@ class HelperDaemonTaskWalkTest {
         }
     }
 
+    @Test
+    fun `findMainDisplayTaskId and resolveFreeformTaskId exclude foreign-display FakeNoConfigTask on display 0`() {
+        val foreignNoConfig = FakeNoConfigTask(cn("maps"), taskId = 7, displayId = 2)
+        val mainNoConfig = FakeNoConfigTask(cn("maps"), taskId = 5, displayId = 0)
+        val noDisplayField = FakeNoDisplayTask(cn("maps"), taskId = 9, configuration = null)
+        assertEquals(-1, findMainDisplayTaskId("maps") { listOf(foreignNoConfig) })
+        assertEquals(5, findMainDisplayTaskId("maps") { listOf(foreignNoConfig, mainNoConfig) })
+        assertEquals(9, findMainDisplayTaskId("maps") { listOf(foreignNoConfig, noDisplayField) })
+        // End-to-end with resolveFreeformTaskId's default display-0 config-less fallback.
+        val onlyForeign = listOf<Any>(foreignNoConfig)
+        assertEquals(
+            -1,
+            resolveFreeformTaskId(
+                "maps",
+                displayId = 0,
+                lookup = { pkg, disp -> findTaskState(pkg, preferredDisplayId = disp) { onlyForeign } },
+                fallbackTaskId = { pkg, disp ->
+                    if (disp == 0) findMainDisplayTaskId(pkg) { onlyForeign } else findTaskId(pkg) { onlyForeign }
+                },
+            ),
+        )
+        val both = listOf<Any>(foreignNoConfig, mainNoConfig)
+        assertEquals(
+            5,
+            resolveFreeformTaskId(
+                "maps",
+                displayId = 0,
+                lookup = { pkg, disp -> findTaskState(pkg, preferredDisplayId = disp) { both } },
+                fallbackTaskId = { pkg, disp ->
+                    if (disp == 0) findMainDisplayTaskId(pkg) { both } else findTaskId(pkg) { both }
+                },
+            ),
+        )
+    }
+
     // ---- packageForTask ----
 
     @Test

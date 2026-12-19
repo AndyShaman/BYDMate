@@ -141,6 +141,21 @@ internal fun findTaskId(packageName: String, atm: (Int) -> List<*>? = ::atmTasks
     return -1
 }
 
+/**
+ * Same as [findTaskId], excluding tasks with a readable non-zero displayId.
+ * Used as the config-less fallback when placing split panes on display 0 so a task without
+ * WindowConfiguration on a secondary virtual display is never pulled onto the main screen.
+ */
+internal fun findMainDisplayTaskId(packageName: String, atm: (Int) -> List<*>? = ::atmTasks): Int {
+    val tasks = atm(100) ?: return -1
+    return tasks.asSequence()
+        .filterNotNull()
+        .filter { taskPackage(it) == packageName }
+        .filter { runCatching { taskDisplayId(it, fallback = 0) }.getOrDefault(0) == 0 }
+        .mapNotNull(::taskIdOf)
+        .firstOrNull() ?: -1
+}
+
 /** Inverse of [findTaskId]: the package owning [taskId], or null when the task is not listed. */
 internal fun packageForTask(taskId: Int, atm: (Int) -> List<*>? = ::atmTasks): String? = runCatching {
     val tasks = atm(100) ?: return@runCatching null
