@@ -322,6 +322,38 @@ class HelperDaemonTaskWalkTest {
         assertNull(findTaskState("maps", preferredTaskId = 5) { listOf(healthyAux, brokenPane) })
     }
 
+    @Test
+    fun `findTaskState with preferredDisplayId picks main-display task ahead of MRU auxiliary task and falls back when absent`() {
+        val aux = FakeTask(cn("maps"), taskId = 7, displayId = 2, configuration = cfg(FakeWin(1, 1, Rect(0, 0, 640, 540))))
+        val pane = FakeTask(cn("maps"), taskId = 5, displayId = 0, configuration = cfg(FakeWin(5, 1, RECT)))
+        assertEquals(
+            TaskWindowState(5, 5, 1, 2, 3, 4, 0),
+            findTaskState("maps", preferredDisplayId = 0) { listOf(aux, pane) },
+        )
+        // Fallback to MRU when no task exists on preferredDisplayId.
+        assertEquals(
+            TaskWindowState(7, 1, 0, 0, 640, 540, 2),
+            findTaskState("maps", preferredDisplayId = 0) { listOf(aux) },
+        )
+    }
+
+    @Test
+    fun `findTaskState priority is preferredTaskId over preferredDisplayId over MRU`() {
+        val aux = FakeTask(cn("maps"), taskId = 7, displayId = 2, configuration = cfg(FakeWin(1, 1, Rect(0, 0, 640, 540))))
+        val mainOld = FakeTask(cn("maps"), taskId = 5, displayId = 1, configuration = cfg(FakeWin(1, 1, RECT)))
+        val mainNew = FakeTask(cn("maps"), taskId = 37, displayId = 0, configuration = cfg(FakeWin(5, 1, RECT)))
+        // When preferredTaskId=5 is alive (even on display 1), it wins over preferredDisplayId=0.
+        assertEquals(
+            TaskWindowState(5, 1, 1, 2, 3, 4, 1),
+            findTaskState("maps", preferredTaskId = 5, preferredDisplayId = 0) { listOf(aux, mainNew, mainOld) },
+        )
+        // When preferredTaskId=5 is gone (recreated as 37), preferredDisplayId=0 wins over MRU aux on display 2.
+        assertEquals(
+            TaskWindowState(37, 5, 1, 2, 3, 4, 0),
+            findTaskState("maps", preferredTaskId = 5, preferredDisplayId = 0) { listOf(aux, mainNew) },
+        )
+    }
+
     // ---- taskModeState ----
 
     @Test

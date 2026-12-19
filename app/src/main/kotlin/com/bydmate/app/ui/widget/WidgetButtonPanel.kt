@@ -28,11 +28,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bydmate.app.ui.theme.BydTheme
+import com.bydmate.app.ui.theme.tabularNumbers
 import kotlin.math.roundToInt
 
 /** Buttons in the single bottom row. */
@@ -228,12 +230,15 @@ private fun ButtonCell(
                 modifier = Modifier.size(ICON_DP.dp),
             )
         } else {
-            Text(
-                text = number.toString(),
+            val baseStyle = TextStyle(
                 color = style.buttonContent,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = style.fontFamily,
+            )
+            Text(
+                text = number.toString(),
+                style = if (style.tabularDigits) baseStyle.tabularNumbers() else baseStyle,
             )
         }
     }

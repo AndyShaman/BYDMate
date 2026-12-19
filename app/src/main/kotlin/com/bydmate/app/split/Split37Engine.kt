@@ -646,7 +646,7 @@ class Split37Engine(
         var foreignDisplaySeen: Int? = null
         while (reads < CONFIRM_TASK_APPEAR_ATTEMPTS) {
             if (reads > 0) delay(CONFIRM_READ_RETRY_DELAY_MS)
-            val state = helper.getTaskState(pkg)
+            val state = helper.getTaskState(pkg, preferredDisplayId = MAIN_DISPLAY)
             reads++
             if (state == null) {
                 if (silenceRetried) {

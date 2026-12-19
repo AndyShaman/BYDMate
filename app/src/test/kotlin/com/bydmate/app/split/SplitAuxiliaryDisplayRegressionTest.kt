@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.graphics.Rect
 import com.bydmate.app.data.vehicle.FreeformLaunchResult
 import com.bydmate.app.data.vehicle.HelperClient
+import com.bydmate.app.data.vehicle.RaiseOutcome
 import com.bydmate.app.data.vehicle.Split37AreaInfo
 import com.bydmate.app.data.vehicle.Split37Root
 import com.bydmate.app.data.vehicle.SplitTaskState
@@ -12,6 +13,7 @@ import com.bydmate.app.helper.FakeTask
 import com.bydmate.app.helper.FakeWin
 import com.bydmate.app.helper.findTaskState
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -28,9 +30,9 @@ import org.robolectric.annotation.Config
 /**
  * Regression for the DiLink 4.0 field dump (BYD Han EV, 2026-12-09): a multi-task navigation
  * package spawns a secondary Activity on an auxiliary virtual display (displayId=2, t7) while its
- * main split pane task (t5) stays alive in freeform on display 0. The watchdog must stay pinned
- * to the pane's own task instead of firing a false "departed -> picker" over the live split,
- * while still detecting genuine cluster departures (both same-task move and REMOVE+RELAUNCH).
+ * main split pane task (t5) stays alive in freeform on display 0. Covers watchdog ticks, startup
+ * confirmation, same-package changeApp, backdrop reassert (including task recreation), and native
+ * 3:7 split ticks, while preserving genuine cluster departure detection.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -129,10 +131,12 @@ class SplitAuxiliaryDisplayRegressionTest {
         mockk<HelperClient>(relaxed = true).also { helper ->
             coEvery { helper.forceStop(any()) } returns true
             coEvery { helper.launchFreeform(any(), any(), any(), any(), any(), any(), any()) } returns FreeformLaunchResult.OK
-            coEvery { helper.getTaskState(any(), any()) } answers {
+            coEvery { helper.raiseFreeformTaskDetailed(any(), any(), any(), any()) } returns RaiseOutcome.RAISED
+            coEvery { helper.getTaskState(any(), any(), any()) } answers {
                 val pkg = firstArg<String>()
                 val preferredTaskId = secondArg<Int>()
-                findTaskState(pkg, preferredTaskId) { tasksProvider() }?.let {
+                val preferredDisplayId = thirdArg<Int>()
+                findTaskState(pkg, preferredTaskId, preferredDisplayId) { tasksProvider() }?.let {
                     SplitTaskState(it.taskId, it.windowingMode, it.left, it.top, it.right, it.bottom, it.displayId)
                 } ?: SplitTaskState(-1, 0, 0, 0, 0, 0, 0)
             }
@@ -272,6 +276,244 @@ class SplitAuxiliaryDisplayRegressionTest {
         assertEquals(listOf(SplitEvent.PaneClosed(Pane.WIDE)), events)
         assertTrue(journal.lines.any { "departed WIDE ${dump.widePkg} display=1 -> picker" in it })
         collectJob.cancel()
+    }
+
+    @Test
+    fun `onBackdropResurfaced passes known taskId, tracks recreated id, and stays pinned on next tick`() = runTest {
+        val dump = parseFixture()
+        val (wideBounds, narrowBounds) = boundsFor(SplitSide.RIGHT)
+        val wideMainTask = task(
+            ComponentName(dump.widePkg, "com.google.android.maps.MapsActivity"),
+            dump.wideTaskId, dump.wideMode, 0, wideBounds.toRect(),
+        )
+        val narrowMainTask = task(
+            ComponentName(dump.narrowPkg, "dev.brahmkshatriya.echo.MainActivity"),
+            dump.narrowTaskId, 5, 0, narrowBounds.toRect(),
+        )
+        val wideAuxTask = task(
+            ComponentName(dump.widePkg, dump.auxActivity),
+            dump.auxTaskId, dump.auxMode, dump.auxDisplayId, dump.auxRect,
+        )
+        val wideRecreatedTask = task(
+            ComponentName(dump.widePkg, "com.google.android.maps.MapsActivity"),
+            37, dump.wideMode, 0, wideBounds.toRect(),
+        )
+
+        var atmTasks: List<Any> = listOf(narrowMainTask, wideMainTask)
+        val helper = helperBackedBy { atmTasks }
+        val journal = RecordingJournal()
+        val mgr = SplitSessionManager(
+            helper, RecordingPrefs(), StubBackdrop(), backgroundScope,
+            tickDelayMs = 1_000, journal = journal,
+        )
+        val pair = SplitPair(dump.narrowPkg, dump.widePkg, SplitSide.RIGHT)
+        assertEquals(SplitStartResult.OK, mgr.start(pair))
+
+        // Auxiliary task t7 is MRU ahead of t5; during reassert, raise recreates t5 -> t37 on display 0.
+        atmTasks = listOf(wideAuxTask, narrowMainTask, wideMainTask)
+        coEvery { helper.raiseFreeformTaskDetailed(dump.widePkg, 0, any(), dump.wideTaskId) } answers {
+            atmTasks = listOf(wideAuxTask, narrowMainTask, wideRecreatedTask)
+            RaiseOutcome.RAISED
+        }
+
+        val events = mutableListOf<SplitEvent>()
+        val collectJob = backgroundScope.launch { mgr.events.collect { events += it } }
+        runCurrent()
+
+        mgr.onBackdropResurfaced()
+
+        // Raise received the known split pane id (5), bounds applied to recreated id (37),
+        // and Active updated wideTaskId from 5 to 37.
+        coVerify(atLeast = 1) { helper.raiseFreeformTaskDetailed(dump.widePkg, 0, any(), dump.wideTaskId) }
+        coVerify(atLeast = 1) { helper.setTaskBounds(37, wideBounds.left, wideBounds.top, wideBounds.right, wideBounds.bottom) }
+        assertEquals(SplitSessionState.Active(pair, dump.narrowTaskId, 37), mgr.state.value)
+
+        // Next watchdog tick stays pinned to 37 and ignores t7 on display 2.
+        advanceTimeBy(1_500)
+        runCurrent()
+
+        assertTrue("expected no false departure after task recreation; events=$events", events.isEmpty())
+        assertTrue(journal.lines.none { "departed" in it })
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `onBackdropResurfaced skips setTaskBounds and preserves Active when post-raise state is on foreign display`() = runTest {
+        val dump = parseFixture()
+        val (wideBounds, narrowBounds) = boundsFor(SplitSide.RIGHT)
+        val wideMainTask = task(
+            ComponentName(dump.widePkg, "com.google.android.maps.MapsActivity"),
+            dump.wideTaskId, dump.wideMode, 0, wideBounds.toRect(),
+        )
+        val narrowMainTask = task(
+            ComponentName(dump.narrowPkg, "dev.brahmkshatriya.echo.MainActivity"),
+            dump.narrowTaskId, 5, 0, narrowBounds.toRect(),
+        )
+        val wideAuxTask = task(
+            ComponentName(dump.widePkg, dump.auxActivity),
+            dump.auxTaskId, dump.auxMode, dump.auxDisplayId, dump.auxRect,
+        )
+
+        var atmTasks: List<Any> = listOf(narrowMainTask, wideMainTask)
+        val helper = helperBackedBy { atmTasks }
+        val mgr = SplitSessionManager(
+            helper, RecordingPrefs(), StubBackdrop(), backgroundScope,
+            tickDelayMs = 60_000,
+        )
+        val pair = SplitPair(dump.narrowPkg, dump.widePkg, SplitSide.RIGHT)
+        assertEquals(SplitStartResult.OK, mgr.start(pair))
+
+        // During raise, main task t5 disappears and only auxiliary task t7 on display 2 remains.
+        coEvery { helper.raiseFreeformTaskDetailed(dump.widePkg, 0, any(), dump.wideTaskId) } answers {
+            atmTasks = listOf(wideAuxTask, narrowMainTask)
+            RaiseOutcome.RAISED
+        }
+
+        mgr.onBackdropResurfaced()
+
+        coVerify(exactly = 0) { helper.setTaskBounds(dump.auxTaskId, any(), any(), any(), any()) }
+        assertEquals(SplitSessionState.Active(pair, dump.narrowTaskId, dump.wideTaskId), mgr.state.value)
+    }
+
+    @Test
+    fun `watchdog updates tracked taskId and snaps live task when pane task recreates on display 0`() = runTest {
+        val dump = parseFixture()
+        val (wideBounds, narrowBounds) = boundsFor(SplitSide.RIGHT)
+        val wideMainTask = task(
+            ComponentName(dump.widePkg, "com.google.android.maps.MapsActivity"),
+            dump.wideTaskId, dump.wideMode, 0, wideBounds.toRect(),
+        )
+        val narrowMainTask = task(
+            ComponentName(dump.narrowPkg, "dev.brahmkshatriya.echo.MainActivity"),
+            dump.narrowTaskId, 5, 0, narrowBounds.toRect(),
+        )
+        val wideAuxTask = task(
+            ComponentName(dump.widePkg, dump.auxActivity),
+            dump.auxTaskId, dump.auxMode, dump.auxDisplayId, dump.auxRect,
+        )
+        val wideRecreatedDrifted = task(
+            ComponentName(dump.widePkg, "com.google.android.maps.MapsActivity"),
+            37, dump.wideMode, 0, Rect(10, 84, 1270, 990),
+        )
+
+        var atmTasks: List<Any> = listOf(narrowMainTask, wideMainTask)
+        val helper = helperBackedBy { atmTasks }
+        val mgr = SplitSessionManager(
+            helper, RecordingPrefs(), StubBackdrop(), backgroundScope,
+            tickDelayMs = 1_000,
+        )
+        val pair = SplitPair(dump.narrowPkg, dump.widePkg, SplitSide.RIGHT)
+        assertEquals(SplitStartResult.OK, mgr.start(pair))
+
+        // App recreated its main task (5 -> 37) with drifted bounds on display 0.
+        atmTasks = listOf(wideRecreatedDrifted, narrowMainTask)
+        advanceTimeBy(1_100)
+        runCurrent()
+
+        assertEquals(SplitSessionState.Active(pair, dump.narrowTaskId, 37), mgr.state.value)
+        coVerify(atLeast = 1) { helper.setTaskBounds(37, wideBounds.left, wideBounds.top, wideBounds.right, wideBounds.bottom) }
+
+        // Auxiliary task t7 later jumps ahead in MRU; next tick stays pinned to 37.
+        val wideRecreatedAligned = task(
+            ComponentName(dump.widePkg, "com.google.android.maps.MapsActivity"),
+            37, dump.wideMode, 0, wideBounds.toRect(),
+        )
+        atmTasks = listOf(wideAuxTask, narrowMainTask, wideRecreatedAligned)
+        val events = mutableListOf<SplitEvent>()
+        val collectJob = backgroundScope.launch { mgr.events.collect { events += it } }
+        advanceTimeBy(1_100)
+        runCurrent()
+
+        assertTrue("expected no false departure after watchdog tracked new taskId 37; events=$events", events.isEmpty())
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `start ignores pre-existing auxiliary task on display 2 and latches main display freeform task`() = runTest {
+        val dump = parseFixture()
+        val (wideBounds, narrowBounds) = boundsFor(SplitSide.RIGHT)
+        val wideMainTask = task(
+            ComponentName(dump.widePkg, "com.google.android.maps.MapsActivity"),
+            dump.wideTaskId, dump.wideMode, 0, wideBounds.toRect(),
+        )
+        val narrowMainTask = task(
+            ComponentName(dump.narrowPkg, "dev.brahmkshatriya.echo.MainActivity"),
+            dump.narrowTaskId, 5, 0, narrowBounds.toRect(),
+        )
+        val wideAuxTask = task(
+            ComponentName(dump.widePkg, dump.auxActivity),
+            dump.auxTaskId, dump.auxMode, dump.auxDisplayId, dump.auxRect,
+        )
+
+        // Auxiliary task t7 on display 2 appears before t5 settles on display 0 during confirm.
+        var confirmCalls = 0
+        var atmTasks: List<Any> = listOf(wideAuxTask)
+        val helper = mockk<HelperClient>(relaxed = true)
+        coEvery { helper.forceStop(any()) } returns true
+        coEvery { helper.launchFreeform(any(), any(), any(), any(), any(), any(), any()) } answers {
+            val pkg = firstArg<String>()
+            if (pkg == dump.narrowPkg) atmTasks = listOf(wideAuxTask, narrowMainTask)
+            FreeformLaunchResult.OK
+        }
+        coEvery { helper.getTaskState(any(), any(), any()) } answers {
+            val pkg = firstArg<String>()
+            val preferredTaskId = secondArg<Int>()
+            val preferredDisplayId = thirdArg<Int>()
+            if (pkg == dump.widePkg && preferredDisplayId == 0) {
+                confirmCalls++
+                if (confirmCalls >= 4) {
+                    // t5 appears behind t7 in MRU order on display 0.
+                    atmTasks = listOf(wideAuxTask, narrowMainTask, wideMainTask)
+                }
+            }
+            findTaskState(pkg, preferredTaskId, preferredDisplayId) { atmTasks }?.let {
+                SplitTaskState(it.taskId, it.windowingMode, it.left, it.top, it.right, it.bottom, it.displayId)
+            } ?: SplitTaskState(-1, 0, 0, 0, 0, 0, 0)
+        }
+
+        val mgr = SplitSessionManager(
+            helper, RecordingPrefs(), StubBackdrop(), backgroundScope,
+            tickDelayMs = 60_000,
+        )
+        val pair = SplitPair(dump.narrowPkg, dump.widePkg, SplitSide.RIGHT)
+
+        assertEquals(SplitStartResult.OK, mgr.start(pair))
+        // Latched wideTaskId must be 5 (display 0), never 7 (display 2).
+        assertEquals(SplitSessionState.Active(pair, dump.narrowTaskId, dump.wideTaskId), mgr.state.value)
+    }
+
+    @Test
+    fun `changeApp re-selecting same app does not force-stop or latch auxiliary task on display 2`() = runTest {
+        val dump = parseFixture()
+        val (wideBounds, narrowBounds) = boundsFor(SplitSide.RIGHT)
+        val wideMainTask = task(
+            ComponentName(dump.widePkg, "com.google.android.maps.MapsActivity"),
+            dump.wideTaskId, dump.wideMode, 0, wideBounds.toRect(),
+        )
+        val narrowMainTask = task(
+            ComponentName(dump.narrowPkg, "dev.brahmkshatriya.echo.MainActivity"),
+            dump.narrowTaskId, 5, 0, narrowBounds.toRect(),
+        )
+        val wideAuxTask = task(
+            ComponentName(dump.widePkg, dump.auxActivity),
+            dump.auxTaskId, dump.auxMode, dump.auxDisplayId, dump.auxRect,
+        )
+
+        var atmTasks: List<Any> = listOf(narrowMainTask, wideMainTask)
+        val helper = helperBackedBy { atmTasks }
+        val mgr = SplitSessionManager(
+            helper, RecordingPrefs(), StubBackdrop(), backgroundScope,
+            tickDelayMs = 60_000,
+        )
+        val pair = SplitPair(dump.narrowPkg, dump.widePkg, SplitSide.RIGHT)
+        assertEquals(SplitStartResult.OK, mgr.start(pair))
+
+        // t7 on display 2 jumps ahead of t5 on display 0; user re-picks widePkg in picker.
+        atmTasks = listOf(wideAuxTask, narrowMainTask, wideMainTask)
+
+        assertEquals(SplitStartResult.OK, mgr.changeApp(Pane.WIDE, dump.widePkg))
+        coVerify(exactly = 0) { helper.forceStop(dump.widePkg) }
+        assertEquals(SplitSessionState.Active(pair, dump.narrowTaskId, dump.wideTaskId), mgr.state.value)
     }
 
     @Test

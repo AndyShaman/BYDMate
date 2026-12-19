@@ -45,8 +45,9 @@ import android.os.IBinder
  *   TX_PRESS_BACK : (no args)                             -> reply: writeInt(status), writeInt(0)  // status 0 = system Back key sent
  *   TX_PRESS_HOME : (no args)                             -> reply: writeInt(status), writeInt(0)  // status 0 = system Home key sent
  *   TX_SET_CLUSTER_MODE: [int on(0|1)] -> [int status]; status 0 = ok.
- *   TX_GET_TASK_STATE : writeString(packageName), writeInt(preferredTaskId)
- *       preferredTaskId = trailing int (<=0 or absent on old clients -> first/MRU task for package).
+ *   TX_GET_TASK_STATE : writeString(packageName), writeInt(preferredTaskId), writeInt(preferredDisplayId)
+ *       preferredTaskId = trailing int (<=0 or absent on old clients -> no task id preference).
+ *       preferredDisplayId = trailing int (<0 or absent on old clients -> no display preference).
  *       -> reply: writeInt(status), then on status 0:
  *          writeInt(taskId)   // -1 = no running task
  *          writeInt(windowingMode), writeInt(left), writeInt(top), writeInt(right), writeInt(bottom)
@@ -60,9 +61,10 @@ import android.os.IBinder
  *   TX_GET_TOP_PACKAGE : (no args)
  *       -> reply: writeInt(status=0), writeString(packageName)  // "" when no top task
  *       An old daemon without this handler makes transact return false → client returns null.
- *   TX_RAISE_FREEFORM_TASK : writeString(packageName), writeInt(displayId), writeInt(activityType)
+ *   TX_RAISE_FREEFORM_TASK : writeString(packageName), writeInt(displayId), writeInt(activityType), writeInt(preferredTaskId)
  *       -> reply: writeInt(status), writeInt(0)  // status 0 = ok; -1 = failed/component unresolved
  *       activityType = trailing int, absent on old clients → RECENTS (see PANE_TYPE_*).
+ *       preferredTaskId = trailing int, <=0 or absent on old clients -> match task on displayId.
  *       An old daemon without this handler makes transact return false → client returns false.
  *   TX_REGISTER_CLIENT : writeStrongBinder(clientBinder)   -> reply: writeInt(status=0)
  *   TX_DUMP_FIDS : (no args)

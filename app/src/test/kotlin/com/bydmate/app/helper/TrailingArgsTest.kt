@@ -39,6 +39,8 @@ class TrailingArgsTest {
 
     private fun preferredTaskId(trailing: Int?): Int = readWith(trailing, ::readTrailingPreferredTaskId)
 
+    private fun preferredDisplayId(trailing: Int?): Int = readWith(trailing, ::readTrailingPreferredDisplayId)
+
     // --- activityType ---
 
     @Test
@@ -97,5 +99,24 @@ class TrailingArgsTest {
         assertEquals(-1, preferredTaskId(0))
         assertEquals(-1, preferredTaskId(-1))
         assertEquals(-1, preferredTaskId(-42))
+    }
+
+    // --- preferredDisplayId ---
+
+    @Test
+    fun `absent trailing preferredDisplayId means an old client and stays -1`() {
+        assertEquals(-1, preferredDisplayId(null))
+    }
+
+    @Test
+    fun `non-negative preferredDisplayId including 0 is carried through`() {
+        assertEquals(0, preferredDisplayId(0))
+        assertEquals(2, preferredDisplayId(2))
+    }
+
+    @Test
+    fun `negative preferredDisplayId is coerced to -1`() {
+        assertEquals(-1, preferredDisplayId(-1))
+        assertEquals(-1, preferredDisplayId(-5))
     }
 }

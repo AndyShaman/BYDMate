@@ -263,11 +263,14 @@ private fun readTaskWindowState(task: Any, taskId: Int): TaskWindowState? {
  * Finds [packageName]'s running task and reads its windowing mode + bounds from
  * task.configuration.windowConfiguration (hidden API, same access pattern as taskModeState).
  *
- * When [preferredTaskId] > 0, prefers the running task matching both [packageName] and
- * [preferredTaskId], falling back to the MRU task for [packageName] when that task is no longer
- * in the list. This keeps a split watchdog pinned to its own pane task when a multi-task package
- * spawns an auxiliary Activity on a secondary virtual display, while preserving fallback for
- * REMOVE+RELAUNCH departures where the task receives a new id.
+ * Selection priority when multiple tasks exist for [packageName]:
+ * 1. When [preferredTaskId] > 0: exact match on both [packageName] and [preferredTaskId].
+ * 2. When [preferredDisplayId] >= 0: first readable task on [preferredDisplayId].
+ * 3. Fallback: first (MRU) task matching [packageName].
+ *
+ * This keeps split watchdogs pinned to their own pane task when a multi-task package spawns an
+ * auxiliary Activity on a secondary virtual display, lets launch/raise lookups prefer the main
+ * display, and preserves MRU fallback for REMOVE+RELAUNCH departures where the task gets a new id.
  *
  * Returns null when no matching task is running or reflection fails.
  * The caller interprets null as "no running task" (status 0, taskId -1).
@@ -275,6 +278,7 @@ private fun readTaskWindowState(task: Any, taskId: Int): TaskWindowState? {
 internal fun findTaskState(
     packageName: String,
     preferredTaskId: Int = -1,
+    preferredDisplayId: Int = -1,
     atm: (Int) -> List<*>? = ::atmTasks,
 ): TaskWindowState? = runCatching {
     val tasks = atm(100) ?: return@runCatching null
@@ -282,18 +286,27 @@ internal fun findTaskState(
         .filterNotNull()
         .filter { taskPackage(it) == packageName }
         .mapNotNull { task -> taskIdOf(task)?.let { id -> task to id } }
+    if (preferredTaskId <= 0 && preferredDisplayId < 0) {
+        val (task, taskId) = matching.firstOrNull() ?: return@runCatching null
+        return@runCatching readTaskWindowState(task, taskId)
+    }
     var firstMatch: TaskWindowState? = null
     var sawFallback = false
+    var displayMatch: TaskWindowState? = null
     for ((task, taskId) in matching) {
-        if (preferredTaskId <= 0 || taskId == preferredTaskId) {
+        if (preferredTaskId > 0 && taskId == preferredTaskId) {
             return@runCatching readTaskWindowState(task, taskId)
         }
+        val candidate = runCatching { readTaskWindowState(task, taskId) }.getOrNull()
         if (!sawFallback) {
             sawFallback = true
-            firstMatch = runCatching { readTaskWindowState(task, taskId) }.getOrNull()
+            firstMatch = candidate
+        }
+        if (preferredDisplayId >= 0 && displayMatch == null && candidate?.displayId == preferredDisplayId) {
+            displayMatch = candidate
         }
     }
-    firstMatch
+    displayMatch ?: firstMatch
 }.getOrNull()
 
 /**

@@ -96,8 +96,8 @@ class Split37EngineTest {
     /** A standing session with both panes readable, so a tick only has the adoption to do. */
     private fun stubPanesInPlace() {
         coEvery { helper.split37AreaInfo() } returns splitInfo()
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns task(21)
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns task(20)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns task(21)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns task(20)
         coEvery { helper.split37TaskArea(21) } returns 1
         coEvery { helper.split37TaskArea(20) } returns 2
         coEvery { helper.split37MoveTask(any(), any(), any(), any()) } returns true
@@ -156,9 +156,9 @@ class Split37EngineTest {
     @Test fun `place launches both apps and moves them into their roots, wide first`() = runTest {
         stubSplitUp(splitInfo())
         // Pre-launch read plus the confirming loop: the task appears on the second loop read.
-        coEvery { helper.getTaskState("pkg.wide", any()) } returnsMany
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returnsMany
             listOf(absent(), absent(), task(20))
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returnsMany
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returnsMany
             listOf(absent(), absent(), task(21))
 
         val pair = SplitPair("pkg.narrow", "pkg.wide", SplitSide.LEFT)
@@ -177,8 +177,8 @@ class Split37EngineTest {
 
     @Test fun `place swaps the sides once and then uses the post-swap bounds`() = runTest {
         stubSplitUp(splitInfo(), splitInfo(narrow = narrowRight, wide = wideLeft))
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns task(20)
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns task(21)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns task(20)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns task(21)
 
         val outcome = engine().place(SplitPair("pkg.narrow", "pkg.wide", SplitSide.RIGHT))
 
@@ -191,8 +191,8 @@ class Split37EngineTest {
 
     @Test fun `place does not relaunch an app that is already running`() = runTest {
         stubSplitUp(splitInfo())
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns task(20)
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns task(21)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns task(20)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns task(21)
 
         val outcome = engine().place(SplitPair("pkg.narrow", "pkg.wide", SplitSide.LEFT))
 
@@ -207,8 +207,8 @@ class Split37EngineTest {
         // widget stays on top of our pane; the bounce through the fullscreen root gives it order.
         stubSplitUp(splitInfo())
         coEvery { helper.split37MoveTask(any(), any(), any(), any()) } returns true
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns task(20)
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns task(21)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns task(20)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns task(21)
         coEvery { helper.split37TaskArea(20) } returns 2
         coEvery { helper.split37TaskArea(21) } returns 4
 
@@ -232,8 +232,8 @@ class Split37EngineTest {
         // root. The line must catch the root as it stood, so it is read before the bounce.
         stubSplitUp(splitInfo())
         coEvery { helper.split37MoveTask(any(), any(), any(), any()) } returns true
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns task(20)
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns task(21)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns task(20)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns task(21)
         coEvery { helper.split37TaskArea(20) } returns 2
         coEvery { helper.split37TaskArea(21) } returns 4
         coEvery { helper.split37RootState(102, 20) } returns Split37RootState(
@@ -264,8 +264,8 @@ class Split37EngineTest {
     @Test fun `place journals question marks when the root state read fails and still bounces`() = runTest {
         stubSplitUp(splitInfo())
         coEvery { helper.split37MoveTask(any(), any(), any(), any()) } returns true
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns task(20)
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns task(21)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns task(20)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns task(21)
         coEvery { helper.split37TaskArea(20) } returns 2
         coEvery { helper.split37TaskArea(21) } returns 4
         // An old daemon does not know the verb; the client answers null.
@@ -288,8 +288,8 @@ class Split37EngineTest {
     @Test fun `place does not bounce a task it has just launched`() = runTest {
         stubSplitUp(splitInfo())
         coEvery { helper.split37MoveTask(any(), any(), any(), any()) } returns true
-        coEvery { helper.getTaskState("pkg.wide", any()) } returnsMany listOf(absent(), task(20))
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns task(21)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returnsMany listOf(absent(), task(20))
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns task(21)
         coEvery { helper.split37TaskArea(any()) } returns 2
 
         engine().place(SplitPair("pkg.narrow", "pkg.wide", SplitSide.LEFT))
@@ -302,8 +302,8 @@ class Split37EngineTest {
     @Test fun `place does not bounce a task that stands in the other pane`() = runTest {
         stubSplitUp(splitInfo())
         coEvery { helper.split37MoveTask(any(), any(), any(), any()) } returns true
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns task(20)
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns task(21)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns task(20)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns task(21)
         // Both tasks are in the narrow area: only the narrow pane's own task is already home.
         coEvery { helper.split37TaskArea(any()) } returns 1
 
@@ -316,8 +316,8 @@ class Split37EngineTest {
     @Test fun `place cannot bounce without a fullscreen root and moves the task anyway`() = runTest {
         stubSplitUp(Split37AreaInfo(3, narrowLeft, wideRight, null))
         coEvery { helper.split37MoveTask(any(), any(), any(), any()) } returns true
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns task(20)
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns task(21)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns task(20)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns task(21)
         coEvery { helper.split37TaskArea(any()) } returns 2
 
         val outcome = engine().place(SplitPair("pkg.narrow", "pkg.wide", SplitSide.LEFT))
@@ -337,8 +337,8 @@ class Split37EngineTest {
         stubSplitUp(splitInfo())
         coEvery { helper.split37MoveTask(any(), any(), any(), any()) } returns true
         coEvery { helper.split37MoveTask(20, 100, null, false) } returns false
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns task(20)
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns task(21)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns task(20)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns task(21)
         coEvery { helper.split37TaskArea(20) } returns 2
         coEvery { helper.split37TaskArea(21) } returns 4
 
@@ -384,8 +384,8 @@ class Split37EngineTest {
         coEvery { helper.split37Enter() } returns 4
         coEvery { helper.launchApp(any()) } returns true
         coEvery { helper.split37MoveTask(any(), any(), any()) } returns true
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns task(20)
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns task(21)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns task(20)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns task(21)
 
         val outcome = engine().place(SplitPair("pkg.narrow", "pkg.wide", SplitSide.LEFT))
 
@@ -395,8 +395,8 @@ class Split37EngineTest {
 
     @Test fun `place does not enter a split that is already on screen`() = runTest {
         stubSplitUp(splitInfo())
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns task(20)
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns task(21)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns task(20)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns task(21)
 
         val outcome = engine().place(SplitPair("pkg.narrow", "pkg.wide", SplitSide.LEFT))
 
@@ -409,9 +409,9 @@ class Split37EngineTest {
         stubSplitUp(splitInfo())
         // The cluster projection keeps a task of the same package on display 2; the pane must be a
         // freshly launched task of the main screen instead.
-        coEvery { helper.getTaskState("pkg.wide", any()) } returnsMany
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returnsMany
             listOf(clusterTask(70), clusterTask(70), task(20))
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns task(21)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns task(21)
 
         val outcome = engine().place(SplitPair("pkg.narrow", "pkg.wide", SplitSide.LEFT))
 
@@ -427,7 +427,7 @@ class Split37EngineTest {
 
     @Test fun `place does not adopt a task that comes up on another display`() = runTest {
         stubSplitUp(splitInfo())
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns clusterTask(70)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns clusterTask(70)
 
         val outcome = engine().place(SplitPair("pkg.narrow", "pkg.wide", SplitSide.LEFT))
 
@@ -458,35 +458,35 @@ class Split37EngineTest {
 
     @Test fun `place fails when the task never appears after the launch`() = runTest {
         stubSplitUp(splitInfo())
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns absent()
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns absent()
 
         val outcome = engine().place(SplitPair("pkg.narrow", "pkg.wide", SplitSide.LEFT))
 
         val reason = (outcome as Split37Engine.PlaceOutcome.Failed).reason
         assertTrue(reason, reason.contains("no task after launch"))
         // One pre-launch read plus the six confirming ones.
-        coVerify(exactly = 7) { helper.getTaskState("pkg.wide") }
+        coVerify(exactly = 7) { helper.getTaskState("pkg.wide", any(), any()) }
         coVerify(exactly = 0) { helper.split37MoveTask(any(), any(), any(), any()) }
     }
 
     @Test fun `place fails after two silent task-state reads in a row`() = runTest {
         stubSplitUp(splitInfo())
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns null
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns null
 
         val outcome = engine().place(SplitPair("pkg.narrow", "pkg.wide", SplitSide.LEFT))
 
         val reason = (outcome as Split37Engine.PlaceOutcome.Failed).reason
         assertTrue(reason, reason.contains("no task state reply"))
         // Pre-launch read plus the two silences the loop is allowed to spend.
-        coVerify(exactly = 3) { helper.getTaskState("pkg.wide") }
+        coVerify(exactly = 3) { helper.getTaskState("pkg.wide", any(), any()) }
     }
 
     // ── tick() ────────────────────────────────────────────────────────────────
 
     @Test fun `tick returns an escaped app to its pane`() = runTest {
         coEvery { helper.split37AreaInfo() } returns splitInfo()
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns task(21)
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns task(20)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns task(21)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns task(20)
         coEvery { helper.split37TaskArea(21) } returns 4
         coEvery { helper.split37TaskArea(20) } returns 1
         coEvery { helper.split37MoveTask(any(), any(), any()) } returns true
@@ -501,8 +501,8 @@ class Split37EngineTest {
 
     @Test fun `tick gives up after three returns in the window and resumes after it`() = runTest {
         coEvery { helper.split37AreaInfo() } returns splitInfo()
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns task(21)
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns task(20)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns task(21)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns task(20)
         coEvery { helper.split37TaskArea(21) } returns 4
         coEvery { helper.split37TaskArea(20) } returns 2
         coEvery { helper.split37MoveTask(any(), any(), any()) } returns true
@@ -525,8 +525,8 @@ class Split37EngineTest {
 
     @Test fun `tick reports a pane whose app is gone and does not read its area`() = runTest {
         coEvery { helper.split37AreaInfo() } returns splitInfo()
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns absent()
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns null
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns absent()
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns null
 
         val outcome = engine().tick(session())
 
@@ -538,8 +538,8 @@ class Split37EngineTest {
 
     @Test fun `tick leaves a task that stands on another display alone`() = runTest {
         coEvery { helper.split37AreaInfo() } returns splitInfo()
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns clusterTask(70)
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns task(20)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns clusterTask(70)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns task(20)
         coEvery { helper.split37TaskArea(20) } returns 2
 
         val engine = engine()
@@ -562,8 +562,8 @@ class Split37EngineTest {
         val movedNarrow = narrowLeft.copy(right = 800)
         val movedWide = wideRight.copy(left = 818)
         coEvery { helper.split37AreaInfo() } returns splitInfo(narrow = movedNarrow, wide = movedWide)
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns task(21)
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns task(20)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns task(21)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns task(20)
         coEvery { helper.split37TaskArea(21) } returns 4
         coEvery { helper.split37TaskArea(20) } returns 2
         coEvery { helper.split37MoveTask(any(), any(), any()) } returns true
@@ -578,8 +578,8 @@ class Split37EngineTest {
 
     @Test fun `a silent area read is not the end of the session`() = runTest {
         coEvery { helper.split37AreaInfo() } returns null
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns task(21)
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns task(20)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns task(21)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns task(20)
         coEvery { helper.split37TaskArea(any()) } returns 1
 
         val outcome = engine().tick(session())
@@ -593,8 +593,8 @@ class Split37EngineTest {
 
     @Test fun `a new placement gives the panes their returns back`() = runTest {
         stubSplitUp(splitInfo())
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns task(21)
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns task(20)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns task(21)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns task(20)
         coEvery { helper.split37TaskArea(21) } returns 4
         coEvery { helper.split37TaskArea(20) } returns 2
         val engine = engine()
@@ -608,8 +608,8 @@ class Split37EngineTest {
 
     @Test fun `tick adopts a task id the app recreated`() = runTest {
         coEvery { helper.split37AreaInfo() } returns splitInfo()
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns task(99)
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns task(20)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns task(99)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns task(20)
         coEvery { helper.split37TaskArea(any()) } returns 1
 
         val outcome = engine().tick(session())
@@ -634,7 +634,7 @@ class Split37EngineTest {
         assertEquals(Split37Engine.PaneState.UNKNOWN, outcome.narrow)
         assertEquals(Split37Engine.PaneState.UNKNOWN, outcome.wide)
         assertTrue(journal.lines.any { it.contains("split37 tick: area mode 4 - split closed") })
-        coVerify(exactly = 0) { helper.getTaskState(any(), any()) }
+        coVerify(exactly = 0) { helper.getTaskState(any(), any(), any()) }
         coVerify(exactly = 0) { helper.split37MoveTask(any(), any(), any(), any()) }
     }
 
@@ -666,7 +666,7 @@ class Split37EngineTest {
         coEvery { helper.getTopTask() } returns topTask("com.foreign", 55)
         // Fullscreen when it is spotted, in the wide pane once it has been moved there.
         coEvery { helper.split37TaskArea(55) } returnsMany listOf(4, 2)
-        coEvery { helper.getTaskState("com.foreign", any()) } returns task(55)
+        coEvery { helper.getTaskState("com.foreign", any(), any()) } returns task(55)
 
         val outcome = adoptingEngine().tick(session())
 
@@ -687,7 +687,7 @@ class Split37EngineTest {
         stubPanesInPlace()
         coEvery { helper.getTopTask() } returns topTask("com.foreign", 55)
         coEvery { helper.split37TaskArea(55) } returns 2
-        coEvery { helper.getTaskState("com.foreign", any()) } returns task(55)
+        coEvery { helper.getTaskState("com.foreign", any(), any()) } returns task(55)
 
         val outcome = adoptingEngine().tick(session())
 
@@ -718,7 +718,7 @@ class Split37EngineTest {
         coEvery { helper.split37AreaInfo() } returnsMany listOf(fullscreenInfo(), splitInfo())
         coEvery { helper.getTopTask() } returns topTask("com.foreign", 55)
         coEvery { helper.split37TaskArea(55) } returns 4
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns task(21)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns task(21)
         coEvery { helper.split37TaskArea(21) } returns 1
         coEvery { helper.split37MoveTask(any(), any(), any(), any()) } returns true
 
@@ -779,8 +779,8 @@ class Split37EngineTest {
             fullscreenInfo(), fullscreenInfo(), fullscreenInfo(), splitInfo(), fullscreenInfo(),
         )
         coEvery { helper.getTopTask() } returns topTask(ourPkg, 60)
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns task(21)
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns task(20)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns task(21)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns task(20)
         coEvery { helper.split37TaskArea(21) } returns 1
         coEvery { helper.split37TaskArea(20) } returns 2
         val engine = adoptingEngine()
@@ -827,8 +827,8 @@ class Split37EngineTest {
     @Test fun `area mode 4 with our own pane app on top is an escape, not a closed split`() = runTest {
         coEvery { helper.split37AreaInfo() } returns fullscreenInfo()
         coEvery { helper.getTopTask() } returns topTask("pkg.wide", 20)
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns task(21)
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns task(20)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns task(21)
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns task(20)
         coEvery { helper.split37TaskArea(21) } returns 1
         coEvery { helper.split37TaskArea(20) } returns 4
         coEvery { helper.split37MoveTask(any(), any(), any(), any()) } returns true
@@ -878,7 +878,7 @@ class Split37EngineTest {
         stubPanesInPlace()
         coEvery { helper.getTopTask() } returns topTask("com.byd.bluetoothcall", 55)
         coEvery { helper.split37TaskArea(55) } returns 2
-        coEvery { helper.getTaskState("com.byd.bluetoothcall", any()) } returns task(55)
+        coEvery { helper.getTaskState("com.byd.bluetoothcall", any(), any()) } returns task(55)
 
         val outcome = adoptingEngine(isLauncherApp = { false }).tick(session())
 
@@ -1006,7 +1006,7 @@ class Split37EngineTest {
         coEvery { helper.getTopTask() } returns topTask("com.foreign", 55)
         // The move is asynchronous: the area read of this very tick can still answer "fullscreen".
         coEvery { helper.split37TaskArea(55) } returns 4
-        coEvery { helper.getTaskState("com.foreign", any()) } returns task(55)
+        coEvery { helper.getTaskState("com.foreign", any(), any()) } returns task(55)
         val engine = adoptingEngine()
 
         val adoption = engine.tick(session())
@@ -1028,10 +1028,10 @@ class Split37EngineTest {
     @Test fun `the wide pane goes back to the app an adoption displaced`() = runTest {
         coEvery { helper.split37AreaInfo() } returns splitInfo()
         coEvery { helper.getTopTask() } returns null
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns task(21)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns task(21)
         coEvery { helper.split37TaskArea(21) } returns 1
-        coEvery { helper.getTaskState("com.foreign", any()) } returns absent()
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns task(20)
+        coEvery { helper.getTaskState("com.foreign", any(), any()) } returns absent()
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns task(20)
         coEvery { helper.split37TaskArea(20) } returns 2
 
         val outcome = adoptingEngine().tick(adopted())
@@ -1049,10 +1049,10 @@ class Split37EngineTest {
     @Test fun `an adopted app that is gone leaves the pane gone when the displaced one died too`() = runTest {
         coEvery { helper.split37AreaInfo() } returns splitInfo()
         coEvery { helper.getTopTask() } returns null
-        coEvery { helper.getTaskState("pkg.narrow", any()) } returns task(21)
+        coEvery { helper.getTaskState("pkg.narrow", any(), any()) } returns task(21)
         coEvery { helper.split37TaskArea(21) } returns 1
-        coEvery { helper.getTaskState("com.foreign", any()) } returns absent()
-        coEvery { helper.getTaskState("pkg.wide", any()) } returns absent()
+        coEvery { helper.getTaskState("com.foreign", any(), any()) } returns absent()
+        coEvery { helper.getTaskState("pkg.wide", any(), any()) } returns absent()
 
         val outcome = adoptingEngine().tick(adopted())
 

@@ -214,7 +214,7 @@ class MediaKeyRerouterIntegrationTest {
     }
 
     private fun HelperClient.stubTask(pkg: String, taskId: Int, mode: Int, b: SplitBounds) {
-        coEvery { getTaskState(pkg, any()) } returns SplitTaskState(taskId, mode, b.left, b.top, b.right, b.bottom)
+        coEvery { getTaskState(pkg, any(), any()) } returns SplitTaskState(taskId, mode, b.left, b.top, b.right, b.bottom)
     }
 
     /**

@@ -91,15 +91,17 @@ class HelperClientTaskStateTest {
     }
 
     @Test
-    fun `getTaskState writes packageName and trailing preferredTaskId to the request parcel`() = runBlocking {
+    fun `getTaskState writes packageName and trailing preferredTaskId and preferredDisplayId to the request parcel`() = runBlocking {
         var capturedPkg: String? = null
-        var capturedPreferred = -999
+        var capturedPreferredTask = -999
+        var capturedPreferredDisplay = -999
         val capturingBinder = object : FakeIBinder() {
             override fun transact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
                 data.setDataPosition(0)
                 data.enforceInterface(HelperBinderProtocol.DESCRIPTOR)
                 capturedPkg = data.readString()
-                capturedPreferred = data.readInt()
+                capturedPreferredTask = data.readInt()
+                capturedPreferredDisplay = data.readInt()
                 listOf(0, 5, 5, 0, 84, 1280, 990, 0).forEach { reply!!.writeInt(it) }
                 reply!!.setDataPosition(0)
                 return true
@@ -109,11 +111,13 @@ class HelperClientTaskStateTest {
 
         client.getTaskState("pkg.nav")
         assertEquals("pkg.nav", capturedPkg)
-        assertEquals(-1, capturedPreferred)
+        assertEquals(-1, capturedPreferredTask)
+        assertEquals(-1, capturedPreferredDisplay)
 
-        val state = client.getTaskState("pkg.nav", preferredTaskId = 5)
+        val state = client.getTaskState("pkg.nav", preferredTaskId = 5, preferredDisplayId = 0)
         assertEquals("pkg.nav", capturedPkg)
-        assertEquals(5, capturedPreferred)
+        assertEquals(5, capturedPreferredTask)
+        assertEquals(0, capturedPreferredDisplay)
         assertEquals(5, state?.taskId)
     }
 }

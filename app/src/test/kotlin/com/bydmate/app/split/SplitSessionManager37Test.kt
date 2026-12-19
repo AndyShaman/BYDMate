@@ -80,9 +80,9 @@ class SplitSessionManager37Test {
         coEvery { forceStop(any()) } returns true
         coEvery { launchFreeform(any(), any(), any(), any(), any(), any(), any()) } returns
             FreeformLaunchResult.OK
-        coEvery { getTaskState("pkg.wide", any()) } returns
+        coEvery { getTaskState("pkg.wide", any(), any()) } returns
             SplitTaskState(10, 5, wide.left, wide.top, wide.right, wide.bottom)
-        coEvery { getTaskState("pkg.narrow", any()) } returns
+        coEvery { getTaskState("pkg.narrow", any(), any()) } returns
             SplitTaskState(11, 5, narrow.left, narrow.top, narrow.right, narrow.bottom)
     }
 

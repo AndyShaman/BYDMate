@@ -38,11 +38,18 @@ internal fun readTrailingPaneType(data: Parcel): Int {
     return if (raw == ACTIVITY_TYPE_STANDARD) ACTIVITY_TYPE_STANDARD else ACTIVITY_TYPE_RECENTS
 }
 
-// Trailing preferredTaskId int of TX_GET_TASK_STATE: absent on clients that predate
-// multi-task pane pinning -> -1 (first/MRU task for the package).
+// Trailing preferredTaskId int of TX_GET_TASK_STATE / TX_RAISE_FREEFORM_TASK:
+// absent on older clients -> -1 (no task id preference).
 internal fun readTrailingPreferredTaskId(data: Parcel): Int {
     val raw = if (data.dataAvail() >= 4) data.readInt() else -1
     return if (raw > 0) raw else -1
+}
+
+// Trailing preferredDisplayId int of TX_GET_TASK_STATE:
+// absent on older clients -> -1 (no display preference; 0 is a valid displayId).
+internal fun readTrailingPreferredDisplayId(data: Parcel): Int {
+    val raw = if (data.dataAvail() >= 4) data.readInt() else -1
+    return if (raw >= 0) raw else -1
 }
 
 /**
@@ -170,7 +177,8 @@ private object TaskWindowHandlers {
     fun getTaskState(data: Parcel, reply: Parcel?): Boolean = runCatching {
         val pkg = data.readString() ?: ""
         val preferredTaskId = readTrailingPreferredTaskId(data)
-        val state = findTaskState(pkg, preferredTaskId)
+        val preferredDisplayId = readTrailingPreferredDisplayId(data)
+        val state = findTaskState(pkg, preferredTaskId, preferredDisplayId)
         reply?.writeInt(0)                           // status = ok
         reply?.writeInt(state?.taskId ?: -1)         // -1 = no running task
         reply?.writeInt(state?.windowingMode ?: 0)
@@ -267,9 +275,15 @@ private object TaskWindowHandlers {
     fun raiseFreeformTask(data: Parcel, reply: Parcel?): Boolean = runCatching {
         val pkg = data.readString() ?: ""
         val displayId = data.readInt()
+        val paneType = readTrailingPaneType(data)
+        val preferredTaskId = readTrailingPreferredTaskId(data)
         val ok = raiseFreeformTaskCore(
-            pkg, displayId, readTrailingPaneType(data), ::resolveLaunchComponent, amShell,
-            taskIdForPackage = { p -> findTaskState(p)?.taskId ?: -1 },
+            pkg, displayId, paneType, ::resolveLaunchComponent, amShell,
+            taskIdForPackage = { p ->
+                findTaskState(p, preferredTaskId, preferredDisplayId = displayId)
+                    ?.takeIf { it.displayId == displayId }
+                    ?.taskId ?: -1
+            },
             getActivityType = ::taskActivityType,
             sleep = { ms -> Thread.sleep(ms) },
             // Enables the non-destructive freeform probe before a retype remove.
