@@ -46,16 +46,18 @@ class SplitAuxiliaryDisplayRegressionTest {
 
     private class RecordingPrefs : SplitPreferences {
         private var saved: SplitPair? = null
+        private var enabled: Boolean = true
         override fun getLastPair(): SplitPair? = saved
         override fun saveLastPair(pair: SplitPair) { saved = pair }
         override fun clearLastPair() { saved = null }
-        override fun isFeatureEnabled(): Boolean = true
-        override fun setFeatureEnabled(enabled: Boolean) {}
+        override fun isFeatureEnabled(): Boolean = enabled
+        override fun setFeatureEnabled(enabled: Boolean) { this.enabled = enabled }
     }
 
     private class StubBackdrop : SplitBackdrop {
-        override suspend fun show(): Boolean = true
-        override fun hide() {}
+        private var visible = false
+        override suspend fun show(): Boolean { visible = true; return true }
+        override fun hide() { visible = false }
     }
 
     private class RecordingJournal : SplitJournal {
@@ -109,14 +111,13 @@ class SplitAuxiliaryDisplayRegressionTest {
     }
 
     private fun task(
-        pkg: String,
-        activity: String,
+        component: ComponentName,
         taskId: Int,
         mode: Int,
         displayId: Int,
         rect: Rect,
     ) = FakeTask(
-        top = ComponentName(pkg, activity),
+        top = component,
         taskId = taskId,
         displayId = displayId,
         configuration = FakeConfig(FakeWin(mode, 1, rect)),
@@ -142,15 +143,15 @@ class SplitAuxiliaryDisplayRegressionTest {
         val dump = parseFixture()
         val (wideBounds, narrowBounds) = boundsFor(SplitSide.RIGHT)
         val wideMainTask = task(
-            dump.widePkg, "com.google.android.maps.MapsActivity",
+            ComponentName(dump.widePkg, "com.google.android.maps.MapsActivity"),
             dump.wideTaskId, dump.wideMode, 0, wideBounds.toRect(),
         )
         val narrowMainTask = task(
-            dump.narrowPkg, "dev.brahmkshatriya.echo.MainActivity",
+            ComponentName(dump.narrowPkg, "dev.brahmkshatriya.echo.MainActivity"),
             dump.narrowTaskId, 5, 0, narrowBounds.toRect(),
         )
         val wideAuxTask = task(
-            dump.widePkg, dump.auxActivity,
+            ComponentName(dump.widePkg, dump.auxActivity),
             dump.auxTaskId, dump.auxMode, dump.auxDisplayId, dump.auxRect,
         )
 
@@ -194,11 +195,11 @@ class SplitAuxiliaryDisplayRegressionTest {
         val dump = parseFixture()
         val (wideBounds, narrowBounds) = boundsFor(SplitSide.RIGHT)
         val wideMainTask = task(
-            dump.widePkg, "com.google.android.maps.MapsActivity",
+            ComponentName(dump.widePkg, "com.google.android.maps.MapsActivity"),
             dump.wideTaskId, dump.wideMode, 0, wideBounds.toRect(),
         )
         val narrowMainTask = task(
-            dump.narrowPkg, "dev.brahmkshatriya.echo.MainActivity",
+            ComponentName(dump.narrowPkg, "dev.brahmkshatriya.echo.MainActivity"),
             dump.narrowTaskId, 5, 0, narrowBounds.toRect(),
         )
 
@@ -218,7 +219,7 @@ class SplitAuxiliaryDisplayRegressionTest {
 
         // The split pane task itself (t5) moves to cluster display 1.
         val wideMovedToCluster = task(
-            dump.widePkg, "com.google.android.maps.MapsActivity",
+            ComponentName(dump.widePkg, "com.google.android.maps.MapsActivity"),
             dump.wideTaskId, 1, 1, Rect(0, 0, 1280, 480),
         )
         atmTasks = listOf(wideMovedToCluster, narrowMainTask)
@@ -236,11 +237,11 @@ class SplitAuxiliaryDisplayRegressionTest {
         val dump = parseFixture()
         val (wideBounds, narrowBounds) = boundsFor(SplitSide.RIGHT)
         val wideMainTask = task(
-            dump.widePkg, "com.google.android.maps.MapsActivity",
+            ComponentName(dump.widePkg, "com.google.android.maps.MapsActivity"),
             dump.wideTaskId, dump.wideMode, 0, wideBounds.toRect(),
         )
         val narrowMainTask = task(
-            dump.narrowPkg, "dev.brahmkshatriya.echo.MainActivity",
+            ComponentName(dump.narrowPkg, "dev.brahmkshatriya.echo.MainActivity"),
             dump.narrowTaskId, 5, 0, narrowBounds.toRect(),
         )
 
@@ -260,7 +261,7 @@ class SplitAuxiliaryDisplayRegressionTest {
 
         // Original split task t5 is gone and a new task t9 appears on cluster display 1.
         val wideRelaunchedOnCluster = task(
-            dump.widePkg, "com.google.android.maps.MapsActivity",
+            ComponentName(dump.widePkg, "com.google.android.maps.MapsActivity"),
             9, 1, 1, Rect(0, 0, 1280, 480),
         )
         atmTasks = listOf(wideRelaunchedOnCluster, narrowMainTask)
@@ -281,15 +282,15 @@ class SplitAuxiliaryDisplayRegressionTest {
         val fullRoot = Split37Root(100, 0, 0, 1920, 1080)
 
         val wideMainTask = task(
-            dump.widePkg, "com.google.android.maps.MapsActivity",
+            ComponentName(dump.widePkg, "com.google.android.maps.MapsActivity"),
             dump.wideTaskId, 1, 0, Rect(660, 84, 1902, 984),
         )
         val narrowMainTask = task(
-            dump.narrowPkg, "dev.brahmkshatriya.echo.MainActivity",
+            ComponentName(dump.narrowPkg, "dev.brahmkshatriya.echo.MainActivity"),
             dump.narrowTaskId, 1, 0, Rect(18, 84, 642, 984),
         )
         val wideAuxTask = task(
-            dump.widePkg, dump.auxActivity,
+            ComponentName(dump.widePkg, dump.auxActivity),
             dump.auxTaskId, dump.auxMode, dump.auxDisplayId, dump.auxRect,
         )
 
