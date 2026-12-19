@@ -405,27 +405,64 @@ class SplitAuxiliaryDisplayRegressionTest {
         val pair = SplitPair(dump.narrowPkg, dump.widePkg, SplitSide.RIGHT)
         assertEquals(SplitStartResult.OK, mgr.start(pair))
 
-        // App recreated its main task (5 -> 37) with drifted bounds on display 0.
-        atmTasks = listOf(wideRecreatedDrifted, narrowMainTask)
+        // App recreated its main task (5 -> 37) with drifted bounds on display 0 WHILE auxiliary
+        // task t7 on display 2 is ALREADY ahead in MRU order. Watchdog must still stay on display 0,
+        // update Active to 37, snap bounds on 37, and not fire a false departure.
+        val events = mutableListOf<SplitEvent>()
+        val collectJob = backgroundScope.launch { mgr.events.collect { events += it } }
+        runCurrent()
+
+        atmTasks = listOf(wideAuxTask, wideRecreatedDrifted, narrowMainTask)
         advanceTimeBy(1_100)
         runCurrent()
 
+        assertTrue("expected no false departure when t5 recreates as t37 behind MRU t7; events=$events", events.isEmpty())
         assertEquals(SplitSessionState.Active(pair, dump.narrowTaskId, 37), mgr.state.value)
         coVerify(atLeast = 1) { helper.setTaskBounds(37, wideBounds.left, wideBounds.top, wideBounds.right, wideBounds.bottom) }
 
-        // Auxiliary task t7 later jumps ahead in MRU; next tick stays pinned to 37.
+        // Next tick stays pinned to 37 with t7 still ahead in MRU.
         val wideRecreatedAligned = task(
             ComponentName(dump.widePkg, "com.google.android.maps.MapsActivity"),
             37, dump.wideMode, 0, wideBounds.toRect(),
         )
         atmTasks = listOf(wideAuxTask, narrowMainTask, wideRecreatedAligned)
-        val events = mutableListOf<SplitEvent>()
-        val collectJob = backgroundScope.launch { mgr.events.collect { events += it } }
         advanceTimeBy(1_100)
         runCurrent()
 
         assertTrue("expected no false departure after watchdog tracked new taskId 37; events=$events", events.isEmpty())
         collectJob.cancel()
+    }
+
+    @Test
+    fun `start raises existing display 0 task without force-stop when auxiliary display 2 task is ahead in MRU`() = runTest {
+        val dump = parseFixture()
+        val (wideBounds, narrowBounds) = boundsFor(SplitSide.RIGHT)
+        val wideMainTask = task(
+            ComponentName(dump.widePkg, "com.google.android.maps.MapsActivity"),
+            dump.wideTaskId, dump.wideMode, 0, wideBounds.toRect(),
+        )
+        val narrowMainTask = task(
+            ComponentName(dump.narrowPkg, "dev.brahmkshatriya.echo.MainActivity"),
+            dump.narrowTaskId, 5, 0, narrowBounds.toRect(),
+        )
+        val wideAuxTask = task(
+            ComponentName(dump.widePkg, dump.auxActivity),
+            dump.auxTaskId, dump.auxMode, dump.auxDisplayId, dump.auxRect,
+        )
+
+        // Both tasks already exist before start(), with auxiliary t7 ahead of main t5 in MRU order.
+        val atmTasks: List<Any> = listOf(wideAuxTask, narrowMainTask, wideMainTask)
+        val helper = helperBackedBy { atmTasks }
+        val mgr = SplitSessionManager(
+            helper, RecordingPrefs(), StubBackdrop(), backgroundScope,
+            tickDelayMs = 60_000,
+        )
+        val pair = SplitPair(dump.narrowPkg, dump.widePkg, SplitSide.RIGHT)
+
+        assertEquals(SplitStartResult.OK, mgr.start(pair))
+        coVerify(exactly = 0) { helper.forceStop(dump.widePkg) }
+        coVerify(atLeast = 1) { helper.raiseFreeformTaskDetailed(dump.widePkg, 0, any(), dump.wideTaskId) }
+        assertEquals(SplitSessionState.Active(pair, dump.narrowTaskId, dump.wideTaskId), mgr.state.value)
     }
 
     @Test
@@ -564,6 +601,51 @@ class SplitAuxiliaryDisplayRegressionTest {
         assertEquals(Split37Engine.PaneState.IN_PANE, outcome.wide)
         assertTrue(
             "expected no foreign-display note while pane task ${dump.wideTaskId} is alive on display 0: ${journal.lines}",
+            journal.lines.none { "display=" in it },
+        )
+    }
+
+    @Test
+    fun `split37 tick tracks recreated pane task when auxiliary display task is ahead in MRU`() = runTest {
+        val dump = parseFixture()
+        val narrowRoot = Split37Root(101, 18, 84, 642, 984)
+        val wideRoot = Split37Root(102, 660, 84, 1902, 984)
+        val fullRoot = Split37Root(100, 0, 0, 1920, 1080)
+        val narrowMainTask = task(
+            ComponentName(dump.narrowPkg, "dev.brahmkshatriya.echo.MainActivity"),
+            dump.narrowTaskId, 1, 0, Rect(18, 84, 642, 984),
+        )
+        val wideAuxTask = task(
+            ComponentName(dump.widePkg, dump.auxActivity),
+            dump.auxTaskId, dump.auxMode, dump.auxDisplayId, dump.auxRect,
+        )
+        val wideRecreated = task(
+            ComponentName(dump.widePkg, "com.google.android.maps.MapsActivity"),
+            37, 1, 0, Rect(660, 84, 1902, 984),
+        )
+        val helper = helperBackedBy { listOf(wideAuxTask, narrowMainTask, wideRecreated) }
+        coEvery { helper.split37AreaInfo() } returns Split37AreaInfo(3, narrowRoot, wideRoot, fullRoot)
+        coEvery { helper.split37TaskArea(dump.narrowTaskId) } returns 1
+        coEvery { helper.split37TaskArea(37) } returns 2
+
+        val journal = RecordingJournal()
+        val engine = Split37Engine(helper, journal, systemProperty = { "1" })
+        val session = Split37Engine.Session(
+            pair = SplitPair(dump.narrowPkg, dump.widePkg, SplitSide.LEFT),
+            narrowTaskId = dump.narrowTaskId,
+            wideTaskId = dump.wideTaskId,
+            narrowRoot = narrowRoot,
+            wideRoot = wideRoot,
+            fullRootId = fullRoot.rootTaskId,
+        )
+
+        val outcome = engine.tick(session)
+
+        assertEquals(false, outcome.sessionEnded)
+        assertEquals(Split37Engine.PaneState.IN_PANE, outcome.wide)
+        assertEquals(37, outcome.session.wideTaskId)
+        assertTrue(
+            "expected no foreign-display note on task recreation behind MRU aux task: ${journal.lines}",
             journal.lines.none { "display=" in it },
         )
     }

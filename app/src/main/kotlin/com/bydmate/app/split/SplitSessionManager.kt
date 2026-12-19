@@ -635,7 +635,7 @@ class SplitSessionManager(
             Log.d(TAG, "reassertPanes: $pkg has departed — leaving it on its display")
             return
         }
-        val state = helper.getTaskState(pkg, preferredTaskId = taskId)
+        val state = helper.getTaskState(pkg, preferredTaskId = taskId, preferredDisplayId = DISPLAY_SPLIT)
         if (state == null || state.taskId == -1 || state.displayId != DISPLAY_SPLIT) {
             Log.d(TAG, "reassertPanes: skipping $pkg (state=$state)")
             return
@@ -2088,8 +2088,16 @@ class SplitSessionManager(
         // read the firmware's windows as maximised or natively split.
         if (current.nativePanes) return false
 
-        val narrowState = helper.getTaskState(current.pair.narrowPkg, current.narrowTaskId)
-        val wideState = helper.getTaskState(current.pair.widePkg, current.wideTaskId)
+        val narrowState = helper.getTaskState(
+            current.pair.narrowPkg,
+            preferredTaskId = current.narrowTaskId,
+            preferredDisplayId = DISPLAY_SPLIT,
+        )
+        val wideState = helper.getTaskState(
+            current.pair.widePkg,
+            preferredTaskId = current.wideTaskId,
+            preferredDisplayId = DISPLAY_SPLIT,
+        )
 
         // Transient helper failure — skip this tick entirely.
         if (narrowState == null || wideState == null) return true
