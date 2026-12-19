@@ -83,13 +83,13 @@ class Wave5BSchemaAndPassportTest {
     private val llmConnections = mockk<LlmConnectionResolver>(relaxed = true)
     private val context = mockk<Context>(relaxed = true)
 
-    private fun newTools() = agentTools(
+    private fun newTools(actionDispatcher: ActionDispatcher = dispatcher) = agentTools(
         gate = gate,
         batteryStateRepository = battery,
         rangeCalculator = range,
         tripDao = tripDao,
         chargeDao = chargeDao,
-        actionDispatcher = dispatcher,
+        actionDispatcher = actionDispatcher,
         ruleDao = ruleDao,
         automationEngine = engine,
         placeRepository = places,
@@ -255,15 +255,15 @@ class Wave5BSchemaAndPassportTest {
     }
 
     @Test
-    fun `headunit_control screen off respects moving guard`() = runTest {
-        coEvery { dispatcher.readFreshSpeed() } returns 40
+    fun `headunit_control screen off succeeds while moving`() = runTest {
+        val strictDispatcher = mockk<ActionDispatcher>()
+        coEvery { strictDispatcher.dispatch(any(), any()) } returns DispatchResult(true)
         every { gate.vehicleSnapshot() } returns AgentToolsReadTest.snapshot(speed = 40)
-        val out = JSONObject(newTools().execute(
+        val out = JSONObject(newTools(actionDispatcher = strictDispatcher).execute(
             AgentToolCall("1", "headunit_control", """{"action":"screen","on":false}"""),
         ))
-        assertFalse(out.optBoolean("ok"))
-        assertEquals("moving_blocked", out.optString("code"))
-        coVerify(exactly = 0) { dispatcher.dispatch(match { it.kind == "screen" }, any()) }
+        assertTrue("expected ok while moving: $out", out.optBoolean("ok"))
+        coVerify(exactly = 1) { strictDispatcher.dispatch(match { it.kind == "screen" && it.payload == "0" }, any()) }
     }
 
     @Test

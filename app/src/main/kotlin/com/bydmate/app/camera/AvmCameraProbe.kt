@@ -1,5 +1,6 @@
 package com.bydmate.app.camera
 
+import android.os.DeadObjectException
 import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
@@ -70,6 +71,19 @@ class AvmCameraProbe(
     /** Tag [cameraId] was found under; null until one answered. Read from Main by the windows. */
     @Volatile var cameraTag: String? = null; private set
 
+    /** The car's surround view is the ADS/MDC one (camInfo.avm says supplier:mdc): its BMM ids
+     *  are not ours to open (Leopard 8, #552), so discovery claims none. */
+    @Volatile var mdcAvm: Boolean = false; private set
+
+    /** The camera daemon died under an open or a close (DeadObjectException, server-died,
+     *  hal-died): opening again only restarts its crash loop (#552). Latched for the probe's
+     *  lifetime, so a teardown in between does not make the next open look safe. */
+    @Volatile var daemonDied: Boolean = false; private set
+
+    /** A camera handle is held: true from the moment open() hands one over until close() drops it.
+     *  Read off the camera thread, so a teardown sees an open that finished before its caller knew. */
+    @Volatile var isOpen: Boolean = false; private set
+
     /** Loader of the vendor jar the camera classes came from; null when they are on the class path. */
     private var cameraLoader: ClassLoader? = null
 
@@ -98,6 +112,14 @@ class AvmCameraProbe(
         val note: (String) -> Unit = { line -> journal += line; append(line) }
         lastDiscoverAt = SystemClock.elapsedRealtime()
         try {
+            val mdc = AVM_INFO_PROPS.any { prop ->
+                runCatching { systemProperty(prop) }.getOrNull()?.contains(MDC_SUPPLIER, ignoreCase = true) == true
+            }
+            if (mdc) {
+                mdcAvm = true
+                note("avm supplier=mdc, skipping BMM camera lookup")
+                return false
+            }
             val info = try {
                 classLookup(BMM_CAMERA_INFO, null).also { cameraLoader = null }
             } catch (e: ClassNotFoundException) {
@@ -134,9 +156,13 @@ class AvmCameraProbe(
         return cameraId >= 0
     }
 
-    /** Second pass, for the cars the known tags do not cover; the first tag that answers wins. */
+    /**
+     * Second pass, for the cars the known tags do not cover; the first tag that answers wins.
+     * The cabin cameras (driver monitoring, interior) are never a blind-spot view: opening the
+     * DMS one takes the driver monitor down (#552).
+     */
     private fun sweepFirmwareTags(info: Class<*>, tags: List<String>, note: (String) -> Unit) {
-        for (tag in tags.filterNot { it in CAMERA_TAGS }) {
+        for (tag in tags.filterNot { it in CAMERA_TAGS || it.lowercase(Locale.US) in CABIN_TAGS }) {
             // One unknown tag the vendor stack refuses must not hide the ones after it.
             val claimed = runCatching { claimTag(info, tag, " via firmware tag", note) }
                 .onFailure { note("getCameraId($tag) failed: $it") }
@@ -149,6 +175,12 @@ class AvmCameraProbe(
     private fun claimTag(info: Class<*>, tag: String, suffix: String, note: (String) -> Unit): Boolean {
         val id = (info.getMethod("getCameraId", String::class.java)
             .invoke(null, tag) as Number).toInt()
+        // NormalHal3CamDevice::open formats the id into a 4-byte buffer: 1000 and up aborts
+        // bmmcameraserver (pano_h = 10000 on Leopard 8, #552).
+        if (id > MAX_BMM_CAMERA_ID) {
+            note("getCameraId($tag)=$id$suffix (rejected: out of safe BMM range)")
+            return false
+        }
         note("getCameraId($tag)=$id$suffix")
         if (id < 0 || cameraId >= 0) return false
         cameraId = id
@@ -170,6 +202,13 @@ class AvmCameraProbe(
 
     @Synchronized
     private fun openBound(surfaces: Map<Int, Surface>): Boolean {
+        // First: the daemon can die under this close, and then nothing may be opened (#552).
+        if (camera != null) close("reopen")
+        if (daemonDied) {
+            append("open: camera daemon already died")
+            traceOpen(cameraId, surfaces.keys, "daemon died")
+            return false
+        }
         if (cameraId < 0) {
             append("open: no camera id (run discover)")
             traceOpen(cameraId, surfaces.keys, "no camera id")
@@ -180,7 +219,6 @@ class AvmCameraProbe(
             traceOpen(cameraId, surfaces.keys, "no surfaces")
             return false
         }
-        if (camera != null) close("reopen")
         // A late event after the last close must not count as a repeat in this session.
         events.end()
         return try {
@@ -195,6 +233,7 @@ class AvmCameraProbe(
             // Take ownership right after open: anything below can throw, and close()
             // on the catch path only works while the handle is stored here.
             camera = opened
+            isOpen = true
             bound.clear()
             bound.putAll(surfaces)
 
@@ -211,7 +250,9 @@ class AvmCameraProbe(
                         }
                         m.name == "onEvent" && args != null && args.size >= 4 -> {
                             // Dropped before any work: it comes once per frame on the vendor thread.
-                            if ((args[1] as? Number)?.toInt() != AVM_EVENT_FRAME) {
+                            val code = (args[1] as? Number)?.toInt()
+                            if (code != AVM_EVENT_FRAME) {
+                                if (code in AVM_DAEMON_DEATH_EVENTS) daemonDied = true
                                 append("avm event type=${args[1]} arg1=${args[2]} arg2=${args[3]}")
                                 events.onEvent(args[1], args[2], args[3])
                             }
@@ -253,6 +294,7 @@ class AvmCameraProbe(
                 true
             }
         } catch (e: Throwable) {
+            if (hasCause<DeadObjectException>(e)) daemonDied = true
             append("open failed: ${e.javaClass.simpleName}: ${rootMessage(e)}")
             traceOpen(cameraId, surfaces.keys, rootMessage(e))
             close("open failed")
@@ -275,16 +317,21 @@ class AvmCameraProbe(
         var failed = false
         for (attempt in 1..2) {
             failed = false
+            fun fail(e: Throwable) {
+                failed = true
+                if (firstError == null) firstError = e
+                // The daemon can die under the close too (#552).
+                if (hasCause<DeadObjectException>(e)) daemonDied = true
+            }
             fun step(name: String, body: () -> Unit) {
                 runCatching(body).onFailure {
-                    failed = true
-                    if (firstError == null) firstError = it
+                    fail(it)
                     Log.w(TAG, "close step $name failed (attempt $attempt): $it")
                 }
             }
             val rmPreview = runCatching {
                 avm.getMethod("rmPreviewSurface", Surface::class.java, Int::class.java)
-            }.onFailure { failed = true; if (firstError == null) firstError = it }.getOrNull()
+            }.onFailure(::fail).getOrNull()
             for ((index, surface) in bound) {
                 step("rmPreviewSurface[$index]") { rmPreview?.invoke(cam, surface, index) }
             }
@@ -293,6 +340,7 @@ class AvmCameraProbe(
             if (!failed) break
         }
         camera = null
+        isOpen = false
         bound.clear()
         val err = firstError
         val (line, result) = when {
@@ -335,7 +383,7 @@ class AvmCameraProbe(
                 runCatching {
                     cam.javaClass.getMethod("rmPreviewSurface", Surface::class.java, Int::class.java)
                         .invoke(cam, surface, index)
-                }
+                }.onFailure { if (hasCause<DeadObjectException>(it)) daemonDied = true }
             }
             return true
         }
@@ -350,13 +398,13 @@ class AvmCameraProbe(
                 runCatching {
                     avm.getMethod("rmPreviewSurface", Surface::class.java, Int::class.java)
                         .invoke(cam, surface, index)
-                }
+                }.onFailure { if (hasCause<DeadObjectException>(it)) daemonDied = true }
                 false
             } else {
                 bound[index] = surface
                 true
             }
-        }.getOrDefault(false)
+        }.onFailure { if (hasCause<DeadObjectException>(it)) daemonDied = true }.getOrDefault(false)
     }
 
     private fun openWithConstructor(avm: Class<*>): Any? {
@@ -374,8 +422,18 @@ class AvmCameraProbe(
 
     companion object {
         private val CAMERA_TAGS = listOf("pano_h", "pano_l", "apa", "byd_apa")
-        /** Camera layout properties the donor prints next to its own lookup. */
-        private val CAMERA_PROPS = listOf("vehicle.config.cam_sort", "vehicle.config.camInfo.avm")
+        /** Cabin cameras the firmware tag sweep must never claim. */
+        private val CABIN_TAGS = setOf("dms", "ims")
+        /** Highest id bmmcameraserver can open: it prints the id into a char[4]. */
+        private const val MAX_BMM_CAMERA_ID = 999
+        /** camInfo.avm under both names: the unprefixed one (DiLink 4/5.0) and the vendor. one (DiLink 5.1). */
+        private val AVM_INFO_PROPS = listOf("vendor.vehicle.config.camInfo.avm", "vehicle.config.camInfo.avm")
+        private const val MDC_SUPPLIER = "supplier:mdc"
+        /** Camera layout properties the donor prints next to its own lookup, under both names. */
+        private val CAMERA_PROPS = listOf(
+            "vehicle.config.cam_sort", "vehicle.config.camInfo.avm",
+            "vendor.vehicle.config.cam_sort", "vendor.vehicle.config.camInfo.avm",
+        )
         private const val TAG = "CameraProbe"
     }
 }
@@ -406,6 +464,10 @@ private fun cameraInfoFromJar(
         .onFailure { note("bmmcamera.jar: load failed: $it") }
         .getOrNull()
 }
+
+/** Whether [e] or any throwable in its cause chain is a [T]. */
+private inline fun <reified T : Throwable> hasCause(e: Throwable): Boolean =
+    generateSequence(e) { it.cause?.takeIf { c -> c !== it } }.any { it is T }
 
 /** One trace line per open attempt; [error] is null when the camera is warm. */
 private fun traceOpen(cameraId: Int, indexes: Collection<Int>, error: String?) {
@@ -451,6 +513,9 @@ private class AvmEventTrace {
 
 /** The vendor event for every delivered frame: far too many for the camera log and the trace. */
 private const val AVM_EVENT_FRAME = 1001
+
+/** server-died and hal-died: the camera daemon is gone. */
+private val AVM_DAEMON_DEATH_EVENTS = setOf(1002, 1010)
 
 /** Trace names of the vendor event types we know; any other is traced by its number. */
 private val AVM_EVENT_NAMES = mapOf(

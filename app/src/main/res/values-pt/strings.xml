@@ -1113,6 +1113,7 @@
     <string name="auto_act_wiper_service_park">Limpa-para-brisas: voltar ao lugar</string>
     <string name="wiper_service_not_equipped">Este carro não tem posição de serviço dos limpa-para-brisas</string>
     <string name="wiper_service_only_park">Os limpa-para-brisas só sobem em P com o carro parado</string>
+    <string name="wiper_service_auto_wipers_on">Desative o limpa-para-brisas automático e tente novamente</string>
     <string name="rear_seat_heat_not_equipped">Este carro não tem aquecimento dos bancos traseiros</string>
     <string name="auto_act_battery_preheat_on">Aquecimento da bateria: ligar</string>
     <string name="auto_act_battery_preheat_off">Aquecimento da bateria: desligar</string>
@@ -2661,7 +2662,7 @@
     <string name="settings_car_custom_photo_clear">Remover foto</string>
     <string name="settings_car_custom_photo_saved">Foto própria ativa</string>
     <string name="settings_car_custom_photo_error">Não foi possível carregar a foto</string>
-    <string name="settings_car_custom_photo_hint">Funciona melhor com foto quadrada ou levemente vertical (1:1 ou 4:5), com o carro centralizado e margem nas bordas</string>
+    <string name="settings_car_custom_photo_hint">Funciona melhor com foto horizontal (16:9 ou 3:2), com o carro centralizado e margem nas bordas</string>
     <string name="settings_screens_tile_widget">Widget flutuante</string>
     <string name="settings_screens_tile_cluster">Painel</string>
     <string name="settings_screens_tile_hud">Projeção HUD</string>

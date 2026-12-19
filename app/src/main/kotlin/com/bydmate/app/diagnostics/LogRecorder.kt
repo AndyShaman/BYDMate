@@ -556,6 +556,8 @@ class LogRecorder internal constructor(
             "TripTemperature:*",
             // Trip recorder: open/close lines carry the outside temperature of both ends.
             "TripRecorder:*",
+            // DM-i counter snapshots: the fuel and engine counters at every ignition edge (#492).
+            "CounterSnapshot:*",
             // Tariff periods: period saves, recalculation totals and the per-trip price choice.
             "TARIFF:*",
             // Post-3.17.5 wave: auto backup (scheduler, worker, runner), backup restore path,

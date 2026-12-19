@@ -740,25 +740,34 @@ private fun BoxScope.DashboardCarBackground(bg: ResolvedDashboardBg) {
                     decodeCustomBackground(bg.path)
                 }
             }
+            // The whole photo in the gauge's upper zone (#545): a crop over the full column
+            // pushed a square car down and cut it.
             bitmap?.let { img ->
-                Image(
-                    bitmap = img,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    colors.navyDark.copy(alpha = if (colors.isLight) 0.78f else 0.72f),
-                                    colors.navyDeep,
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.62f),
+                ) {
+                    Image(
+                        bitmap = img,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        alignment = Alignment.Center,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0.0f to colors.navyDark.copy(alpha = if (colors.isLight) 0.76f else 0.68f),
+                                    0.65f to colors.navyDark.copy(alpha = if (colors.isLight) 0.80f else 0.74f),
+                                    1.0f to colors.navyDeep,
                                 )
                             )
-                        )
-                )
+                    )
+                }
             }
         }
     }

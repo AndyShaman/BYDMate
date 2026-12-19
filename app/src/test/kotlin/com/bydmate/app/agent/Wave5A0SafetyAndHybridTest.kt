@@ -69,13 +69,16 @@ class Wave5A0SafetyAndHybridTest {
         NavGuidanceHub.reset()
     }
 
-    private fun newTools(kind: VehicleKind? = null) = agentTools(
+    private fun newTools(
+        kind: VehicleKind? = null,
+        actionDispatcher: ActionDispatcher = dispatcher,
+    ) = agentTools(
         gate = gate,
         batteryStateRepository = battery,
         rangeCalculator = range,
         tripDao = tripDao,
         chargeDao = chargeDao,
-        actionDispatcher = dispatcher,
+        actionDispatcher = actionDispatcher,
         ruleDao = ruleDao,
         automationEngine = engine,
         placeRepository = places,
@@ -147,35 +150,27 @@ class Wave5A0SafetyAndHybridTest {
     }
 
     @Test
-    fun `set screen off blocked while moving or unknown speed and allowed at standstill`() = runTest {
-        coEvery { dispatcher.dispatch(any(), any()) } returns DispatchResult(true)
-        coEvery { dispatcher.readFreshSpeed() } returns null
-        every { gate.vehicleSnapshot() } returns AgentToolsReadTest.snapshot(speed = 0)
+    fun `set screen off allowed at unknown speed, while moving, and at standstill`() = runTest {
+        val strictDispatcher = mockk<ActionDispatcher>()
+        coEvery { strictDispatcher.dispatch(any(), any()) } returns DispatchResult(true)
+        every { gate.vehicleSnapshot() } returns AgentToolsReadTest.snapshot(speed = null)
+        val t = newTools(actionDispatcher = strictDispatcher)
 
-        val unknownOff = JSONObject(newTools().execute(AgentToolCall("0", "set_screen", """{"on":false}""")))
-        assertFalse(unknownOff.optBoolean("ok", false))
-        assertEquals("speed_unknown", unknownOff.optString("code"))
-        coVerify(exactly = 0) { dispatcher.dispatch(any(), any()) }
+        val unknownOff = JSONObject(t.execute(AgentToolCall("0", "set_screen", """{"on":false}""")))
+        assertTrue("screen off with unknown speed must succeed: $unknownOff", unknownOff.getBoolean("ok"))
 
-        coEvery { dispatcher.readFreshSpeed() } returns 60
         every { gate.vehicleSnapshot() } returns AgentToolsReadTest.snapshot(speed = 60)
+        val movingOff = JSONObject(t.execute(AgentToolCall("1", "set_screen", """{"on":false}""")))
+        assertTrue("screen off while moving must succeed: $movingOff", movingOff.getBoolean("ok"))
 
-        val movingOff = JSONObject(newTools().execute(AgentToolCall("1", "set_screen", """{"on":false}""")))
-        assertFalse(movingOff.optBoolean("ok", false))
-        assertTrue(movingOff.optString("error").isNotBlank())
-        assertTrue(movingOff.optString("code").isNotBlank())
-        coVerify(exactly = 0) { dispatcher.dispatch(any(), any()) }
-
-        coEvery { dispatcher.readFreshSpeed() } returns 0
         every { gate.vehicleSnapshot() } returns AgentToolsReadTest.snapshot(speed = 0)
-        val parkedOff = JSONObject(newTools().execute(AgentToolCall("2", "set_screen", """{"on":false}""")))
+        val parkedOff = JSONObject(t.execute(AgentToolCall("2", "set_screen", """{"on":false}""")))
         assertTrue(parkedOff.getBoolean("ok"))
 
-        coEvery { dispatcher.readFreshSpeed() } returns 80
         every { gate.vehicleSnapshot() } returns AgentToolsReadTest.snapshot(speed = 80)
-        val movingOn = JSONObject(newTools().execute(AgentToolCall("3", "set_screen", """{"on":true}""")))
+        val movingOn = JSONObject(t.execute(AgentToolCall("3", "set_screen", """{"on":true}""")))
         assertTrue(movingOn.getBoolean("ok"))
-        coVerify(exactly = 2) { dispatcher.dispatch(match { it.kind == "screen" }, any()) }
+        coVerify(exactly = 4) { strictDispatcher.dispatch(match { it.kind == "screen" }, any()) }
     }
 
     @Test

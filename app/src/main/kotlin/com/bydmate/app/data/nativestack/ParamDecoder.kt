@@ -19,7 +19,8 @@ enum class Decoder {
     INT_RANGE_KM,
     /** Engine rpm; 8191 is the "no engine" word. */
     INT_RPM,
-    /** Litres; zero or negative means the counter is absent. */
+    /** Litres; zero is a real reading (a DM-i that has burnt nothing yet, #492), -0.0 reads as 0.0;
+     *  negative values and the float sentinels mean the counter is absent. */
     FLOAT_LITERS,
 }
 
@@ -53,7 +54,12 @@ object ParamDecoder {
             }
             Decoder.FLOAT_LITERS -> {
                 val f = SentinelDecoder.parseFloatFromShellInt(rawInt) ?: return null
-                f.toDouble().takeIf { it > 0.0 }
+                val d = f.toDouble()
+                when {
+                    d < 0.0 -> null
+                    d == 0.0 -> 0.0
+                    else -> d
+                }
             }
             else -> null
         }

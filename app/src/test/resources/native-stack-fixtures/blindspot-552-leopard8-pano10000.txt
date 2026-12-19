@@ -1,0 +1,11 @@
+# Sanitized native-stack fixture for issue #552
+# Vehicle: BYD Leopard 8, DiLink 5.1 (Android 13, build 20260812)
+# Opening AVMCamera id 10000 (pano_h) overflows a 4-byte sprintf buffer inside bmmcameraserver.
+
+# System properties reported by the firmware
+vendor.vehicle.config.cam_sort = rear_v1:10;dms:3;nvs:2;ims:1;rear:0;pano_h:10000;
+vendor.vehicle.config.camInfo.avm = supplier:mdc;resolution:3840x2160;fps:30.0;datatype:nv21;
+
+# Excerpt of bmmcameraserver FORTIFY abort
+Abort message: 'FORTIFY: vsprintf: prevented 6-byte write into 4-byte buffer'
+#04 libbmmcamsrv_device.so (android::hardware::NormalHal3CamDevice::open(int)+912)

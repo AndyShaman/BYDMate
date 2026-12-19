@@ -517,6 +517,9 @@ class BlindSpotController @Inject constructor(
     /** Brings up the windows and the camera, and watches the two ways they fail to start. */
     private suspend fun ensureWarm(now: Long) {
         if (backoff.blocked(now)) return
+        // The daemon died (#552): an event or a close, not a failed open, so it is caught here,
+        // before another tick feeds its crash loop; also after a teardown closed the camera.
+        if (probe.daemonDied) return failCamera("daemon died", now, fatal = true)
 
         // The camera lookup comes before the windows: a car with no camera stack at all (Song
         // DiLink 4.0, 2026-09-18 — BmmCameraInfo missing) must not get windows that nothing will
@@ -524,6 +527,7 @@ class BlindSpotController @Inject constructor(
         if (!discovered || (probe.cameraId < 0 && now - probe.lastDiscoverAt >= REDISCOVER_MS)) {
             discoverCamera()
         }
+        if (backoff.tripped) return
         if (probe.cameraId < 0) {
             // Wait out the rest of the lookup interval, not a fresh one: a blinker pulled again
             // at second 50 must not push the next lookup from 60 to 110.
@@ -550,11 +554,8 @@ class BlindSpotController @Inject constructor(
                 if (now - windowsAttachedAt >= SURFACE_TIMEOUT_MS) failCamera("no surface", now)
                 return
             }
-            val opened = withContext(cameraDispatcher()) { probe.openWarm(surfaces) }
-            if (!opened) {
-                failCamera("open failed", now)
-                return
-            }
+            val opened = backoff.open(now, RETRY_DELAY_MS, cameraDispatcher(), probe, surfaces)
+            if (!opened) return failCamera("open failed", now, fatal = probe.daemonDied, countOpenFailure = true)
             // The windows can have gone away while the vendor stack was opening (a teardown from
             // the poll thread, a destroyed surface): do not keep a camera nobody can see.
             if (clusterWindow == null && pipWindow == null) {
@@ -574,6 +575,7 @@ class BlindSpotController @Inject constructor(
             if (now - cameraOpenedAt >= FIRST_FRAME_TIMEOUT_MS) failCamera("no frame", now)
             return
         }
+        if (!probe.daemonDied) backoff.resetOpenFailures()
         if (showLog.awaitingFrame) {
             val window = if (showLog.side == BlindSpotSide.RIGHT) pipWindow else clusterWindow
             // Only a frame of the side asked for ends the measurement; the other window's does not.
@@ -600,21 +602,25 @@ class BlindSpotController @Inject constructor(
         discovered = true
         withContext(cameraDispatcher()) { probe.discover() }
         Log.i(TAG, "camera discover: id=${probe.cameraId} " + probe.discoverJournal.joinToString(" | "))
+        // The ADS/MDC surround view (#552) is not ours to open: no lookup every REDISCOVER_MS either.
+        if (probe.mdcAvm) backoff.trip("avm supplier mdc")
     }
 
-    private suspend fun failCamera(reason: String, now: Long) {
+    /** [fatal]: the camera daemon died; [countOpenFailure]: a failed open, counted toward the breaker (#552). */
+    private suspend fun failCamera(reason: String, now: Long, fatal: Boolean = false, countOpenFailure: Boolean = false) {
         Log.w(TAG, "camera error: $reason; retry in ${RETRY_DELAY_MS / 1000} s")
         Trace.event(TraceArea.CAMERA, "fail", "reason" to reason)
         clusterJournal.append("camera: error $reason, retry in ${RETRY_DELAY_MS / 1000} s")
+        // Recorded first: the fast loop can be cancelled while it waits for the teardown (#552).
+        backoff.onFailure(reason, now, RETRY_DELAY_MS, fatal, countOpenFailure)
         awaitTeardown(reason)
-        backoff.fail(now, RETRY_DELAY_MS)
     }
 
     private fun attachedWindowCount(): Int =
         (if (clusterWindow != null) 1 else 0) + (if (pipWindow != null) 1 else 0)
 
     private fun anythingUp(): Boolean =
-        clusterWindow != null || pipWindow != null || cameraOpen || compositorPowered || compositorTarget
+        clusterWindow != null || pipWindow != null || cameraOpen || probe.isOpen || compositorPowered || compositorTarget
 
     /** True while a window of ours sits on the projection display, whichever side it carries. */
     private fun anyWindowOnCluster(): Boolean =
@@ -943,8 +949,9 @@ class BlindSpotController @Inject constructor(
         }
         Log.i(TAG, "teardown: $reason$openFor")
         try {
-            // Camera first: nothing may write into a surface that is about to be released.
-            if (cameraOpen) {
+            // Camera first: nothing may write into a surface that is about to be released. The
+            // probe counts too: an open the cancelled fast loop never got to record (#552).
+            if (cameraOpen || probe.isOpen) {
                 clusterJournal.append("camera: teardown $reason")
                 withContext(cameraDispatcher()) { probe.close(reason) }
                 cameraOpen = false

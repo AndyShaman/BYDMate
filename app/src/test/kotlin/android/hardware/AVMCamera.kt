@@ -23,22 +23,30 @@ class AVMCamera(val id: Int) {
         callback = cb
     }
 
-    fun addPreviewSurface(surface: Surface, index: Int): Boolean = true
+    fun addPreviewSurface(surface: Surface, index: Int): Boolean {
+        addPreviewError?.let { throw it }
+        return true
+    }
 
     fun setPreviewSurface(surface: Surface, index: Int): Boolean = true
 
     fun startPreview(): Boolean = startResult
 
-    fun rmPreviewSurface(surface: Surface, index: Int) = Unit
+    fun rmPreviewSurface(surface: Surface, index: Int) {
+        rmPreviewError?.let { throw it }
+    }
 
     fun stopPreview() {
+        stopError?.let { throw it }
         if (stopFailures > 0) {
             stopFailures--
             error("stop refused")
         }
     }
 
-    fun close() = Unit
+    fun close() {
+        closeCalls++
+    }
 
     /** One vendor event, as the camera service would deliver it. */
     fun fire(type: Int, arg1: Int = 0, arg2: Int = 0) {
@@ -47,6 +55,12 @@ class AVMCamera(val id: Int) {
 
     companion object {
         var openError: Throwable? = null
+        var stopError: Throwable? = null
+        var addPreviewError: Throwable? = null
+        var rmPreviewError: Throwable? = null
+        var onOpenAttempt: (() -> Unit)? = null
+        var openCalls: Int = 0
+        var closeCalls: Int = 0
         var startResult = true
         /** How many stopPreview calls throw before one goes through. */
         var stopFailures = 0
@@ -54,12 +68,20 @@ class AVMCamera(val id: Int) {
 
         @JvmStatic
         fun open(id: Int): AVMCamera {
+            openCalls++
+            onOpenAttempt?.invoke()
             openError?.let { throw it }
             return AVMCamera(id).also { last = it }
         }
 
         fun reset() {
             openError = null
+            stopError = null
+            addPreviewError = null
+            rmPreviewError = null
+            onOpenAttempt = null
+            openCalls = 0
+            closeCalls = 0
             startResult = true
             stopFailures = 0
             last = null
