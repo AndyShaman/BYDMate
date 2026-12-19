@@ -275,7 +275,6 @@ class AgentToolsControlTest {
         )
         for (c in cases) {
             clearMocks(dispatcher)
-            coEvery { dispatcher.readFreshSpeed() } returns 0
             coEvery { dispatcher.dispatch(any(), any()) } returns DispatchResult(true)
             val out = JSONObject(tools().execute(call(c.tool, c.args)))
             if (c.payload != null) {

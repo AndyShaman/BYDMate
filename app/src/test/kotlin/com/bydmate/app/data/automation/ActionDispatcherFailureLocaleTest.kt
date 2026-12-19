@@ -188,6 +188,35 @@ class ActionDispatcherFailureLocaleTest {
         }
     }
 
+    @Test fun `wiper service blocked by auto wipers returns auto_wipers_on code and localized hint in all 7 locales`() = runTest {
+        val up = ActionDef(command = "雨刮维修模式", displayName = "x", kind = "param")
+        coEvery { vehicleApi.dispatch(any()) } returns
+            Result.failure(VehicleWriteError.StateBlocked("wiper_service_up", "auto_wipers"))
+
+        val latinOrCjk = setOf("en", "es", "pl", "pt", "zh")
+        for (code in listOf("ru", "be", "en", "es", "pl", "pt", "zh")) {
+            lang(code)
+            val result = dispatcher.dispatch(up, null)
+            assertFalse("locale=$code must fail", result.success)
+            assertEquals("locale=$code errorCode", "auto_wipers_on", result.errorCode)
+            val text = result.reason.orEmpty()
+            assertTrue("locale=$code reason must not be blank", text.isNotBlank())
+            assertTrue(
+                "locale=$code reason must differ from wiper_service_only_park",
+                text != t(R.string.wiper_service_only_park),
+            )
+            if (code in latinOrCjk) {
+                assertFalse("locale=$code reason leaked Cyrillic: $text", text.hasCyrillic())
+            }
+            if (code == "ru") {
+                assertTrue("ru reason must mention авторежим: $text", text.contains("авторежим", ignoreCase = true))
+            }
+            if (code == "en") {
+                assertTrue("en reason must mention auto wiper: $text", text.contains("auto wiper", ignoreCase = true))
+            }
+        }
+    }
+
     // ── Battery warm-up (#311) ─────────────────────────────────────────────────
 
     @Test fun `a refused battery warm-up names the reason in the app language`() = runTest {

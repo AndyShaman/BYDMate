@@ -2,6 +2,7 @@ package com.bydmate.app.ui.yearinreview
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Color
 import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.data.car.CarPresetId
 import com.bydmate.app.data.car.ResolvedDashboardBg
@@ -224,6 +225,52 @@ class YearInReviewRendererTest {
             }
         } finally {
             tempPhoto.delete()
+        }
+    }
+
+    @Test
+    fun `issue 545 - square 1to1 custom photo fits inside card frame without cropping top or bottom`() {
+        val file = File.createTempFile("yir_square_1to1_", ".png", ctx.cacheDir)
+        try {
+            val src = Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888)
+            try {
+                for (y in 0 until 300) {
+                    val color = when {
+                        y in 0..29 -> 0xFFFF0000.toInt()
+                        y in 30..269 -> 0xFF00FF00.toInt()
+                        else -> 0xFF0000FF.toInt()
+                    }
+                    for (x in 0 until 300) src.setPixel(x, y, color)
+                }
+                FileOutputStream(file).use { out ->
+                    assertTrue(src.compress(Bitmap.CompressFormat.PNG, 100, out))
+                }
+            } finally {
+                src.recycle()
+            }
+
+            val rendered = YearInReviewCardRenderer.renderBitmap(
+                context = ctx,
+                summary = baseSummary(YearRole.ECO_NINJA),
+                visual = ResolvedDashboardBg.CustomPhoto(file.absolutePath, 1L),
+                defaultModelName = "Yuan Plus",
+                detectedAutoType = null,
+            )
+            try {
+                var redCount = 0
+                var blueCount = 0
+                for (y in 438..760) {
+                    val px = rendered.getPixel(540, y)
+                    if (Color.red(px) > 200 && Color.green(px) < 60 && Color.blue(px) < 60) redCount++
+                    if (Color.blue(px) > 200 && Color.red(px) < 60 && Color.green(px) < 60) blueCount++
+                }
+                assertTrue("top red band was cropped (redCount=$redCount)", redCount >= 5)
+                assertTrue("bottom blue band was cropped (blueCount=$blueCount)", blueCount >= 5)
+            } finally {
+                rendered.recycle()
+            }
+        } finally {
+            file.delete()
         }
     }
 

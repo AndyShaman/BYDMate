@@ -16,6 +16,7 @@ class WiperServiceChannelTest {
     private val readFids = mutableListOf<Int>()
     private var writeOutcome = WriteOutcome.REAL
     private var has: Int? = 2
+    private var autoWipers: Int? = null
     private var throwOnHas = false
     /** Service state reads in order (1 = service, 2 = parked); empty = the read fails. */
     private val states = ArrayDeque<Int?>()
@@ -25,6 +26,7 @@ class WiperServiceChannelTest {
     private var lockedGear: () -> Int? = { gearNow }
     private var lockedSpeed: () -> Float? = { speedNow?.toFloat() }
     private val gear = FidAddresses.of("gear")
+    private val autoWipersAddr = FidAddresses.of("autoWipers")
 
     private val locked = object : LockedReader {
         override suspend fun readFloat(dev: Int, fid: Int): Float? = lockedSpeed()
@@ -43,8 +45,11 @@ class WiperServiceChannelTest {
         return WiperServiceChannel(
             writer,
             WiperReader { dev, fid ->
-                assertEquals(WriteAllowlist.WIPER_DEV, dev)
                 readFids += fid
+                if (dev == autoWipersAddr.device && fid == autoWipersAddr.fid) {
+                    return@WiperReader autoWipers
+                }
+                assertEquals(WriteAllowlist.WIPER_DEV, dev)
                 when (fid) {
                     WriteAllowlist.WIPER_SERVICE_HAS_FID -> if (throwOnHas) error("boom") else has
                     WriteAllowlist.WIPER_SERVICE_STATE_FID -> states.removeFirstOrNull()
@@ -208,6 +213,31 @@ class WiperServiceChannelTest {
             assertEquals("state=$state", WiperServiceChannel.Result.NOT_EQUIPPED, channel(state).park().result)
         }
         assertTrue(writes.isEmpty())
+    }
+
+    @Test fun `raise with no effect when auto wipers are on returns BLOCKED with auto_wipers verdict`() = runTest {
+        autoWipers = 1
+        val out = channel(2, 2, 2, 2, 2, 2, 2).raise()
+        assertEquals(WiperServiceChannel.Result.BLOCKED, out.result)
+        assertEquals("auto_wipers", out.verdict)
+        assertTrue(out.written)
+        assertEquals(2, out.state)
+    }
+
+    @Test fun `raise with no effect when auto wipers are off or unreadable stays NO_EFFECT`() = runTest {
+        for (value in listOf(0, null, 65535, -10011)) {
+            autoWipers = value
+            val out = channel(2, 2, 2, 2, 2, 2, 2).raise()
+            assertEquals("autoWipers=$value", WiperServiceChannel.Result.NO_EFFECT, out.result)
+        }
+    }
+
+    @Test fun `happy-path raise and park do not read autoWipers`() = runTest {
+        autoWipers = 1
+        assertEquals(WiperServiceChannel.Result.OK, channel(2, 1).raise().result)
+        assertFalse("happy-path raise must not read autoWipers", autoWipersAddr.fid in readFids)
+        assertEquals(WiperServiceChannel.Result.NO_EFFECT, channel(1, 1, 1, 1, 1, 1, 1).park().result)
+        assertFalse("park must not read autoWipers", autoWipersAddr.fid in readFids)
     }
 
     private companion object {

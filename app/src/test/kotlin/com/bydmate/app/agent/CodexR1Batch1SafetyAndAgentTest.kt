@@ -114,13 +114,16 @@ class CodexR1Batch1SafetyAndAgentTest {
             .edit().clear().commit()
     }
 
-    private fun newTools(kind: VehicleKind? = null): AgentTools = agentTools(
+    private fun newTools(
+        kind: VehicleKind? = null,
+        actionDispatcher: ActionDispatcher = dispatcherMock,
+    ): AgentTools = agentTools(
         gate = gate,
         batteryStateRepository = battery,
         rangeCalculator = range,
         tripDao = tripDao,
         chargeDao = chargeDao,
-        actionDispatcher = dispatcherMock,
+        actionDispatcher = actionDispatcher,
         ruleDao = ruleDao,
         automationEngine = engine,
         placeRepository = places,
@@ -202,47 +205,42 @@ class CodexR1Batch1SafetyAndAgentTest {
         coVerify(exactly = 1) { vehicleApi.dispatch("开后备箱") }
     }
 
-    // ── R1-03: set_screen & headunit_control(screen, on=false) fresh speed ───
+    // ── chat #394: set_screen & headunit_control(screen, on=false) allowed at any speed ──
 
     @Test
-    fun `R1-03 set_screen and headunit_control screen off fail closed on unknown or moving fresh speed`() = runTest {
-        coEvery { dispatcherMock.dispatch(any(), any()) } returns DispatchResult(true)
-        every { gate.vehicleSnapshot() } returns AgentToolsReadTest.snapshot(speed = 0)
-        val t = newTools()
+    fun `chat 394 set_screen and headunit_control screen off succeed at any speed`() = runTest {
+        val strictDispatcher = mockk<ActionDispatcher>()
+        val t = newTools(actionDispatcher = strictDispatcher)
 
         for ((toolName, offArgs, onArgs) in listOf(
             Triple("set_screen", """{"on":false}""", """{"on":true}"""),
             Triple("headunit_control", """{"action":"screen","on":false}""", """{"action":"screen","on":true}"""),
         )) {
-            clearMocks(dispatcherMock, answers = false)
-            coEvery { dispatcherMock.dispatch(any(), any()) } returns DispatchResult(true)
-            every { dispatcherMock.willOpenPinned(any()) } returns null
+            clearMocks(strictDispatcher)
+            coEvery { strictDispatcher.dispatch(any(), any()) } returns DispatchResult(true)
+            every { strictDispatcher.willOpenPinned(any()) } returns null
 
-            coEvery { dispatcherMock.readFreshSpeed() } returns null
+            every { gate.vehicleSnapshot() } returns AgentToolsReadTest.snapshot(speed = null)
             val unknownOut = JSONObject(t.execute(AgentToolCall("1", toolName, offArgs)))
-            assertFalse("$toolName off with null fresh speed must fail: $unknownOut", unknownOut.optBoolean("ok", true))
-            assertEquals("speed_unknown", unknownOut.optString("code"))
-            coVerify(exactly = 0) { dispatcherMock.dispatch(any(), any()) }
+            assertTrue("$toolName off with null speed must succeed: $unknownOut", unknownOut.getBoolean("ok"))
 
-            coEvery { dispatcherMock.readFreshSpeed() } returns 40
+            every { gate.vehicleSnapshot() } returns AgentToolsReadTest.snapshot(speed = 40)
             val movingOut = JSONObject(t.execute(AgentToolCall("2", toolName, offArgs)))
-            assertFalse("$toolName off at 40 must fail: $movingOut", movingOut.optBoolean("ok", true))
-            assertEquals("moving_blocked", movingOut.optString("code"))
-            coVerify(exactly = 0) { dispatcherMock.dispatch(any(), any()) }
+            assertTrue("$toolName off at 40 must succeed: $movingOut", movingOut.getBoolean("ok"))
 
-            coEvery { dispatcherMock.readFreshSpeed() } returns 0
+            every { gate.vehicleSnapshot() } returns AgentToolsReadTest.snapshot(speed = 0)
             val stoppedOut = JSONObject(t.execute(AgentToolCall("3", toolName, offArgs)))
             assertTrue("$toolName off at 0 must succeed: $stoppedOut", stoppedOut.getBoolean("ok"))
-            coVerify(exactly = 1) { dispatcherMock.dispatch(match { it.kind == "screen" && it.payload == "0" }, any()) }
+            coVerify(exactly = 3) { strictDispatcher.dispatch(match { it.kind == "screen" && it.payload == "0" }, any()) }
 
-            coEvery { dispatcherMock.readFreshSpeed() } returns 80
+            every { gate.vehicleSnapshot() } returns AgentToolsReadTest.snapshot(speed = 80)
             val movingOnOut = JSONObject(t.execute(AgentToolCall("4", toolName, onArgs)))
             assertTrue("$toolName on at 80 must succeed: $movingOnOut", movingOnOut.getBoolean("ok"))
 
-            coEvery { dispatcherMock.readFreshSpeed() } returns null
+            every { gate.vehicleSnapshot() } returns AgentToolsReadTest.snapshot(speed = null)
             val unknownOnOut = JSONObject(t.execute(AgentToolCall("5", toolName, onArgs)))
             assertTrue("$toolName on with null speed must succeed: $unknownOnOut", unknownOnOut.getBoolean("ok"))
-            coVerify(exactly = 2) { dispatcherMock.dispatch(match { it.kind == "screen" && it.payload == "1" }, any()) }
+            coVerify(exactly = 2) { strictDispatcher.dispatch(match { it.kind == "screen" && it.payload == "1" }, any()) }
         }
     }
 

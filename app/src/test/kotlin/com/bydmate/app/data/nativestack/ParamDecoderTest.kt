@@ -2,6 +2,7 @@ package com.bydmate.app.data.nativestack
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ParamDecoderTest {
@@ -62,5 +63,17 @@ class ParamDecoderTest {
         assertEquals(1234.5, ParamDecoder.decodeScaled(12345, 0.1)!!, 0.001)
         assertEquals(3.456, ParamDecoder.decodeScaled(3456, 0.001)!!, 0.0001)
         assertNull(ParamDecoder.decodeScaled(-10011, 0.1))
+    }
+
+    @Test fun `float_liters accepts zero and positive values, normalizes negative zero, rejects negative and sentinels`() {
+        assertEquals(0.0, ParamDecoder.decodeFloat(0, Decoder.FLOAT_LITERS)!!, 0.0001)
+        val negZero = ParamDecoder.decodeFloat(java.lang.Float.floatToRawIntBits(-0.0f), Decoder.FLOAT_LITERS)!!
+        assertEquals(0.0, negZero, 0.0001)
+        assertTrue("negative zero must normalize to +0.0", 1.0 / negZero > 0.0)
+        assertEquals(0.3, ParamDecoder.decodeFloat(java.lang.Float.floatToRawIntBits(0.3f), Decoder.FLOAT_LITERS)!!, 0.001)
+        assertNull(ParamDecoder.decodeFloat(java.lang.Float.floatToRawIntBits(-0.1f), Decoder.FLOAT_LITERS))
+        assertNull(ParamDecoder.decodeFloat(0xBF800000.toInt(), Decoder.FLOAT_LITERS))
+        assertNull(ParamDecoder.decodeFloat(java.lang.Float.floatToRawIntBits(Float.NaN), Decoder.FLOAT_LITERS))
+        assertNull(ParamDecoder.decodeFloat(java.lang.Float.floatToRawIntBits(Float.POSITIVE_INFINITY), Decoder.FLOAT_LITERS))
     }
 }

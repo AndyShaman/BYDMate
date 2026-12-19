@@ -1,0 +1,9 @@
+# Sanitized telemetry fixture for issue #492
+# Vehicle: BYD Song Plus DM-i 2025 (China), DiLink 5.0
+# Trip starts in EV mode with lifetime fuel counter raw=0 (0.0 L), then switches to HEV and uses 0.3 L.
+
+vehicle_kind: HYBRID hev=6478 ev=11525 fuel=100
+fuel_total[dev=1014 fid=1246760976 tx=7]=0
+hybrid range sample odo=18004.7 elec=15.7 soc=82 fuel=0.0 ev=11526 hev=6478 rpm=1829
+hybrid range sample odo=18005.7 elec=15.5 soc=84 fuel=0.2 ev=11527 hev=6479 rpm=1408
+hybrid range sample odo=18006.7 elec=15.8 soc=82 fuel=0.3 ev=11527 hev=6480 rpm=0
