@@ -279,18 +279,23 @@ class AutomationEngineConstraintsTest {
         fx.engine.evaluate(diParsData(turnSignal = 1, exteriorTemp = 10), null)
         fx.engine.evaluate(diParsData(turnSignal = 2, exteriorTemp = 10), null)
         coVerify(exactly = 1) { fx.ruleDao.updateLastTriggered(1, any()) }
+        coVerify(timeout = 2_000, exactly = 1) { fx.ruleLogDao.insert(match { it.success }) }
+        delay(20)
 
         connected = emptySet()
         lastLocationFlow.value = locationAt(home.lat, home.lon)
         fx.engine.evaluate(diParsData(turnSignal = 1, exteriorTemp = 10), null)
         fx.engine.evaluate(diParsData(turnSignal = 2, exteriorTemp = 10), null)
         coVerify(exactly = 2) { fx.ruleDao.updateLastTriggered(1, any()) }
+        coVerify(timeout = 2_000, exactly = 2) { fx.ruleLogDao.insert(match { it.success }) }
+        delay(20)
 
         lastLocationFlow.value = locationAt(54.5, 28.0)
         online = true
         fx.engine.evaluate(diParsData(turnSignal = 1, exteriorTemp = 10), null)
         fx.engine.evaluate(diParsData(turnSignal = 2, exteriorTemp = 10), null)
         coVerify(exactly = 3) { fx.ruleDao.updateLastTriggered(1, any()) }
+        coVerify(timeout = 2_000, exactly = 3) { fx.ruleLogDao.insert(match { it.success }) }
     }
 
     @Test
