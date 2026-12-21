@@ -22,7 +22,9 @@ data class RuleEntity(
     @ColumnInfo(name = "play_sound", defaultValue = "0") val playSound: Boolean = false,
     @ColumnInfo(name = "last_triggered_at") val lastTriggeredAt: Long? = null,
     @ColumnInfo(name = "trigger_count") val triggerCount: Int = 0,
-    @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis()
+    @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "constraint_logic", defaultValue = "AND") val constraintLogic: String = "AND",
+    @ColumnInfo(name = "constraints", defaultValue = "[]") val constraints: String = "[]", // JSON: [TriggerDef]
 )
 
 data class TriggerDef(

@@ -16,8 +16,8 @@ import java.util.Locale
 
 /**
  * The rule journal entries that are not a run of the actions: a confirmation cancelled or left
- * unanswered, a manual start refused by «Только на парковке», a one-shot rule that expired. Each
- * carries a `reason` in the app language (the journal shows the first one). Every attempt gets
+ * unanswered, a manual start refused by «Только на парковке», any start refused by «Только
+ * если», a one-shot rule that expired. Each carries a `reason` in the app language (the journal shows the first one). Every attempt gets
  * its journal row; the log line goes through [skipLog], one per rule and reason per minute, the
  * same throttle as the engine's other «skipped» lines. Also keeps the journal bounded and prints
  * it for the diagnostic dump.
@@ -44,6 +44,12 @@ internal class RuleJournal(
         insert(rule, snapshot, System.currentTimeMillis(), "skipped", R.string.auto_log_park_required)
     }
 
+    /** [reasonText] is already in the app language; [detail] is for the log line only. */
+    suspend fun constraintFailed(rule: RuleEntity, snapshot: String, reasonText: String, detail: String = "") {
+        logSkip(rule, "constraint", detail)
+        insert(rule, snapshot, nowMs(), "skipped", reasonText)
+    }
+
     private fun logSkip(rule: RuleEntity, reason: String, detail: String = "") {
         if (skipLog.shouldLog("${rule.id}:$reason", nowMs())) {
             Log.i(TAG, "rule ${rule.id} '${rule.name}' skipped: $reason$detail")
@@ -56,11 +62,14 @@ internal class RuleJournal(
         insert(rule, snapshot, now, "expired", R.string.auto_log_one_shot_expired)
     }
 
-    private suspend fun insert(rule: RuleEntity, snapshot: String, at: Long, result: String, reason: Int) {
+    private suspend fun insert(rule: RuleEntity, snapshot: String, at: Long, result: String, reason: Int) =
+        insert(rule, snapshot, at, result, appStrings.get(reason))
+
+    private suspend fun insert(rule: RuleEntity, snapshot: String, at: Long, result: String, reason: String) {
         // The actions as they were at this moment: a later edit of the rule must not rewrite the entry.
         val actions = JSONArray()
         ActionDef.listFromJson(rule.actions).forEach { actions.put(recordedAction(it)) }
-        val entry = JSONObject().put("result", result).put("reason", appStrings.get(reason)).put("actions", actions)
+        val entry = JSONObject().put("result", result).put("reason", reason).put("actions", actions)
         ruleLogDao.insert(
             RuleLogEntity(
                 ruleId = rule.id,
