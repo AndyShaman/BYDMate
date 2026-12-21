@@ -433,9 +433,10 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
                 val triggersHash = (rule.triggers + rule.triggerLogic).hashCode()
                 val readings = evaluateEachTrigger(triggers, data, location, placesById, serviceStartActive, networkEdge)
                 // A sensor with no value now never makes a match; only the tracker looks past the gap.
-                val (perTrigger, firstPointOnly, seededPlaceIndexes) = placeMemory.resolve(
+                val placeResolution = placeMemory.resolve(
                     rule, triggers, location != null, readings.map { it == true },
                 ) { combineByLogic(it, rule.triggerLogic) }
+                val (perTrigger, firstPointOnly) = placeResolution
                 val matched = combineByLogic(perTrigger, rule.triggerLogic)
                 if (!matched) logMissingData(rule, triggers, data)
 
@@ -462,7 +463,8 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
                         matched = matched,
                         matchedViaEvent = matchedViaEvent,
                         firstPointOnly = firstPointOnly,
-                        seededIndexes = seededPlaceIndexes,
+                        seededIndexes = placeResolution.seededPlaceIndexes,
+                        restoredIndexes = placeResolution.restoredPlaceIndexes,
                     ),
                 )
                 if (!matchedViaEvent && firstPointOnly) {
@@ -709,7 +711,9 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         networkAvailableEdge: Boolean
     ): List<Boolean?> = triggers.map { trigger ->
         when (trigger.kind) {
-            "place_enter", "place_exit" -> evaluatePlace(trigger, location, places, enterKind = trigger.kind == "place_enter")
+            "place_enter", "place_exit" ->
+                if (location == null) null
+                else evaluatePlace(trigger, location, places, enterKind = trigger.kind == "place_enter")
             TRIGGER_KIND_BT_CONNECTED, TRIGGER_KIND_BT_DISCONNECTED ->
                 matchesBluetooth(trigger, trigger.kind == TRIGGER_KIND_BT_CONNECTED, connectedBtAddresses())
             "time_of_day" -> evaluateTimeOfDay(trigger, location)
@@ -863,11 +867,10 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
 
     private fun evaluatePlace(
         trigger: TriggerDef,
-        location: Location?,
+        location: Location,
         places: Map<Long, PlaceEntity>,
         enterKind: Boolean
     ): Boolean {
-        if (location == null) return false
         val placeId = trigger.placeId ?: return false
         val place = places[placeId] ?: return false
         val inside = PlaceGeometry.isInside(

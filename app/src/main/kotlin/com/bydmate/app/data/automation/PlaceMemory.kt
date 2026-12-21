@@ -27,11 +27,13 @@ internal class PlaceMemory(context: Context) {
      * [perTrigger]: the answers to use on this tick. [firstPointOnly]: the rule matches only because
      * of its first GPS point: the car did not enter or leave anything, it was started there.
      * [seededPlaceIndexes]: the place triggers whose first GPS point ever came on this tick.
+     * [restoredPlaceIndexes]: the place triggers that answer from memory, there is no GPS point now.
      */
     data class Resolution(
         val perTrigger: List<Boolean>,
         val firstPointOnly: Boolean,
         val seededPlaceIndexes: Set<Int> = emptySet(),
+        val restoredPlaceIndexes: Set<Int> = emptySet(),
     )
 
     private val prefs by lazy { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
@@ -82,7 +84,11 @@ internal class PlaceMemory(context: Context) {
         if (!hasFix) {
             if (memo == null) return Resolution(perTrigger, firstPointOnly = false)
             val saved = perTrigger.mapIndexed { i, r -> if (isPlace[i]) memo.results.getOrElse(i) { false } else r }
-            return Resolution(saved, firstPointOnly = false)
+            return Resolution(
+                saved,
+                firstPointOnly = false,
+                restoredPlaceIndexes = triggers.indices.filter { isPlace[it] }.toSet(),
+            )
         }
         // Only the place slots are kept, so a speed or SOC condition changing does not rewrite the file.
         val now = Memo(triggersHash, perTrigger.mapIndexed { i, r -> r && isPlace[i] })

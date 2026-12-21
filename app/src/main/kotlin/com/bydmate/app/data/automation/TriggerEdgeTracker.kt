@@ -15,6 +15,7 @@ internal class TriggerEdgeTracker {
      * One check of a rule. [readings] are the raw answers of [triggers] (null: nothing to answer from
      * yet), [perTrigger] the answers used on this check, where null is false, [matched] their AND / OR.
      * [seededIndexes]: the triggers whose answer is only a starting state on this check, not an edge.
+     * [restoredIndexes]: the triggers with no reading now whose answer was saved from an earlier one.
      */
     data class Check(
         val logic: String,
@@ -25,6 +26,7 @@ internal class TriggerEdgeTracker {
         val matchedViaEvent: Boolean,
         val firstPointOnly: Boolean,
         val seededIndexes: Set<Int> = emptySet(),
+        val restoredIndexes: Set<Int> = emptySet(),
     )
 
     /** [seededFirstCheck]: the condition was already true when first seen, so it is remembered only. */
@@ -52,6 +54,7 @@ internal class TriggerEdgeTracker {
             previousEdgePerTrigger = edgePerTrigger
             previous = check
             check.readings.forEachIndexed { i, reading -> if (reading != null) answered += i }
+            answered += check.restoredIndexes
         }
     }
 

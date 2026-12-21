@@ -78,7 +78,8 @@ class BluetoothConnectionTracker {
         }.onFailure { e ->
             Log.w(TAG, "bt receiver register failed: ${e.javaClass.simpleName}")
         }
-        seedConnected()
+        // Without the receiver the seed would go stale: the state stays unknown.
+        if (registered) seedConnected()
     }
 
     fun stop(context: Context) {
