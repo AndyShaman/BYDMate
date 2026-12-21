@@ -52,15 +52,24 @@ data class WaitConditionSpec(
          */
         internal fun parseRaw(payload: String?): WaitConditionSpec? = try {
             val json = JSONObject(payload.orEmpty())
+            val timeout = strictJsonInt(json, "timeoutSeconds") ?: return null
+            val onTimeout = json.opt("onTimeout") as? String ?: return null
             WaitConditionSpec(
                 condition = TriggerDef.fromJson(json.getJSONObject("condition")),
-                timeoutSeconds = json.getInt("timeoutSeconds"),
-                onTimeout = json.getString("onTimeout"),
+                timeoutSeconds = timeout,
+                onTimeout = onTimeout,
             )
         } catch (_: JSONException) {
             null
         }
     }
+}
+
+/** The whole number at [key]; null for a fraction, a string or anything else `getInt` would quietly convert. */
+internal fun strictJsonInt(json: JSONObject, key: String): Int? = when (val raw = json.opt(key)) {
+    is Int -> raw
+    is Long -> raw.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt()
+    else -> null
 }
 
 /** The condition a «Ждать условие» action waits for; null for every other kind and for an unreadable payload. */

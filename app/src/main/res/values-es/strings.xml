@@ -2908,6 +2908,7 @@
     <string name="auto_ui_wait_stop">Detener</string>
     <string name="auto_ui_wait_continue">Continuar</string>
     <string name="auto_ui_wait_hint">Si ya se cumple, continúa de inmediato</string>
+    <string name="auto_ui_wait_exact_schedule">Indica una franja horaria, no un minuto exacto</string>
     <string name="auto_ui_hold_for">durante %1$s</string>
     <string name="auto_ui_phrase_hold">%1$s %2$s</string>
     <string name="auto_ui_hold_now">Al instante</string>

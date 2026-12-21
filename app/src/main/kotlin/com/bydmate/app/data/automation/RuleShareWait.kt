@@ -31,7 +31,9 @@ internal object RuleShareWait {
     /** Whether a trigger holds for an impossible time, or is not a parameter: read as written, before the entity clamps it. */
     fun hasBadHold(triggers: JSONArray): Boolean = (0 until triggers.length()).any {
         val trigger = triggers.getJSONObject(it)
-        val hold = trigger.optInt("holdSeconds", 0)
-        hold !in 0..HoldPresets.MAX_SECONDS || (hold > 0 && trigger.optString("kind", "param") != "param")
+        trigger.has("holdSeconds") && isBadHold(strictJsonInt(trigger, "holdSeconds"), trigger.optString("kind", "param"))
     }
+
+    private fun isBadHold(hold: Int?, kind: String): Boolean =
+        hold == null || hold !in 0..HoldPresets.MAX_SECONDS || (hold > 0 && kind != "param")
 }

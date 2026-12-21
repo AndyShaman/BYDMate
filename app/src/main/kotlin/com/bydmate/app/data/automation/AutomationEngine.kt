@@ -32,6 +32,7 @@ import com.bydmate.app.service.AutostartTrace
 import com.bydmate.app.service.TrackingService
 import com.bydmate.app.ui.overlay.OverlayNotificationManager
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -439,10 +440,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
                 val serviceStartActive = serviceStartWindow && rule.id !in serviceStartConsumed
                 val triggersHash = (rule.triggers + rule.triggerLogic).hashCode()
                 val rawReadings = evaluateEachTrigger(triggers, data, location, placesById, serviceStartActive, networkEdge)
-                val readings = triggers.mapIndexed { i, t ->
-                    if (t.kind != "param") rawReadings[i]
-                    else holdTracker.evaluate(rule.id, triggersHash, i, t.holdSeconds, rawReadings[i], elapsedMs())
-                }
+                val readings = applyHolds(rule.id, triggersHash, triggers, rawReadings)
                 // A sensor with no value now never makes a match; only the tracker looks past the gap.
                 val placeResolution = placeMemory.resolve(
                     rule, triggers, location != null, readings.map { it == true },
@@ -578,6 +576,17 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         edgeTracker.forget(holdTracker.clearAll())
     }
 
+    /** The [raw] answers of [triggers] with «держится N с» applied to the parameter ones. */
+    private fun applyHolds(
+        ruleId: Long,
+        triggersHash: Int,
+        triggers: List<TriggerDef>,
+        raw: List<Boolean?>,
+    ): List<Boolean?> = triggers.mapIndexed { i, t ->
+        if (t.kind != "param") raw[i]
+        else holdTracker.evaluate(ruleId, triggersHash, i, t.holdSeconds, raw[i], elapsedMs())
+    }
+
     private fun powerOffWiperHolds(
         rule: RuleEntity,
         triggers: List<TriggerDef>,
@@ -587,10 +596,12 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
     ): Boolean {
         val actions = ActionDef.listFromJson(rule.actions)
         if (RuleDraftValidator.powerOffActionsInvalid(triggers, actions)) return false
-        val others = triggers.filter { it.kind != PowerOffWiperRule.KIND }
-        val legacyOk = others.isEmpty() || evaluateEachTrigger(
-            others, data, location, placesById, serviceStartActive = false, networkAvailableEdge = false,
-        ).all { it == true }
+        val rawReadings = evaluateEachTrigger(
+            triggers, data, location, placesById, serviceStartActive = false, networkAvailableEdge = false,
+        )
+        val triggersHash = (rule.triggers + rule.triggerLogic).hashCode()
+        val readings = applyHolds(rule.id, triggersHash, triggers, rawReadings)
+        val legacyOk = triggers.indices.all { triggers[it].kind == PowerOffWiperRule.KIND || readings[it] == true }
         return legacyOk && evaluateConstraints(rule, data, location, placesById).eval == ConstraintEval.PASS
     }
 
@@ -645,6 +656,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         value: String,
         triggerPredicate: (TriggerDef) -> Boolean = { true },
     ): Int {
+        val gen = runs.currentGeneration()
         val matching = ruleDao.getEnabled().filter { rule ->
             TriggerDef.listFromJson(rule.triggers).any {
                 it.kind == kind && it.value == value && triggerPredicate(it)
@@ -652,17 +664,27 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         }
         if (matching.isEmpty()) return 0
 
-        val hasConstraints = matching.any(RuleConstraints::hasRawConstraints)
         val fireCtx = ManualFireContext(
             kind = kind,
             value = value,
-            placesById = if (hasConstraints) placeRepository.getAllSnapshot().associateBy { it.id } else emptyMap(),
+            placesById = placesForConstraints(matching),
             pressId = Trace.cause(),
+            generation = gen,
         )
-        for (rule in matching) {
+        for ((idx, rule) in matching.withIndex()) {
+            // The car is switching off: the rest of the press goes with the runs in progress.
+            if (runs.isCancelledSince(gen)) break
             try {
-                // Read per rule: the rule before is awaited and may have spent minutes in a pause.
+                // The rule before is awaited and may have spent minutes in a pause: this one may have changed.
+                if (idx > 0 && !isStillEnabled(rule)) {
+                    Log.i(TAG, "$kind: rule ${rule.id} skipped, it was edited, switched off or deleted")
+                    continue
+                }
+                // Read per rule, for the same reason.
                 dispatchManualRule(rule, fireCtx, manualTriggerData(rule), System.currentTimeMillis())
+            } catch (e: CancellationException) {
+                if (runs.isCancelledSince(gen)) break
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "$kind error for rule '${rule.name}': ${e.message}")
             }
@@ -670,11 +692,24 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         return matching.size
     }
 
+    /** The places by id, read only when one of [rules] has constraints. */
+    private suspend fun placesForConstraints(rules: List<RuleEntity>): Map<Long, PlaceEntity> =
+        if (rules.any(RuleConstraints::hasRawConstraints)) {
+            placeRepository.getAllSnapshot().associateBy { it.id }
+        } else {
+            emptyMap()
+        }
+
+    /** Whether [rule], still waiting for its turn in a press, is enabled and unchanged. */
+    private suspend fun isStillEnabled(rule: RuleEntity): Boolean =
+        runs.isCurrent(rule, oneShot = false, currencyFetcher(rule, fromVoice = false, oneShot = false))
+
     private class ManualFireContext(
         val kind: String,
         val value: String,
         val placesById: Map<Long, PlaceEntity>,
         val pressId: Long?,
+        val generation: Long,
     )
 
     private fun manualTriggerData(rule: RuleEntity): DiParsData? =
@@ -718,7 +753,9 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
             // A child of the caller, awaited, so the caller's coroutine observes dispatch
             // completion deterministically; cancelling the run leaves the caller running.
             coroutineScope {
-                runs.launch(this, rule) { executeAndLog(rule, actions, snapshot, data, edgeId) }
+                runs.launch(this, rule, expectedGeneration = ctx.generation) {
+                    executeAndLog(rule, actions, snapshot, data, edgeId)
+                }
             }
         }
     }
@@ -935,6 +972,32 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
 
     // --- Execution ---
 
+    /**
+     * Reads [rule] as it is stored now: among the enabled ones, or by id when it was fired by voice
+     * (as it was looked up then) or is a one-shot one, already switched off by its own fire.
+     */
+    private fun currencyFetcher(rule: RuleEntity, fromVoice: Boolean, oneShot: Boolean): suspend () -> RuleEntity? =
+        if (fromVoice || oneShot) {
+            { ruleDao.getById(rule.id) }
+        } else {
+            { ruleDao.getEnabled().firstOrNull { it.id == rule.id } }
+        }
+
+    /** Tells whether a run of [rule] may go on: false once it was edited, switched off or deleted. */
+    private fun currencyCheck(rule: RuleEntity, fromVoice: Boolean = false): suspend () -> Boolean {
+        val oneShot = runs.isOneShot(rule)
+        val fetchCurrent = currencyFetcher(rule, fromVoice, oneShot)
+        return { runs.isCurrent(rule, oneShot, fetchCurrent) }
+    }
+
+    /** Ends the run right here, without a journal entry, when [isStillCurrent] says no. */
+    private suspend fun ensureCurrent(rule: RuleEntity, isStillCurrent: suspend () -> Boolean) {
+        if (isStillCurrent()) return
+        Log.i(TAG, "rule ${rule.id}: run stopped, the rule was edited, switched off or deleted")
+        throw CancellationException("rule changed")
+    }
+
+    @Suppress("LongParameterList") // the fired rule, its data and trace id, and the check that it has not changed
     private suspend fun executeAndLog(
         rule: RuleEntity,
         actions: List<ActionDef>,
@@ -943,13 +1006,14 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         // Trace id of the edge that fired the rule: the cause of its step lines and of what the
         // vehicle layer traces under them (a write's late check).
         cause: Long = 0L,
+        isStillCurrent: suspend () -> Boolean = currencyCheck(rule),
     ) {
         // One chime per rule firing, regardless of action kinds (per-rule "Выполнять со звуком").
         if (rule.playSound) {
             OverlayNotificationManager.playNotificationSound(context)
         }
 
-        val (results, allSuccess) = executeSteps(rule, actions, data, cause)
+        val (results, allSuccess) = executeSteps(rule, actions, data, cause, isStillCurrent)
 
         ruleLogDao.insert(
             RuleLogEntity(
@@ -969,6 +1033,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         actions: List<ActionDef>,
         data: DiParsData?,
         cause: Long,
+        isStillCurrent: suspend () -> Boolean,
     ): Pair<JSONArray, Boolean> {
         val results = JSONArray()
         var allSuccess = true
@@ -976,9 +1041,9 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         var passedDelay = false
 
         for ((i, action) in actions.withIndex()) {
-            val gapMs = RuleStepPacing.gapBefore(prevAction, action)
-            if (gapMs > 0L) delay(gapMs)
+            delay(RuleStepPacing.gapBefore(prevAction, action))
             prevAction = action
+            if (passedDelay) ensureCurrent(rule, isStillCurrent)
             // Fresh data per step: a pause may lie between the fire and this step. A speed-gated
             // step does not trust it either: the dispatcher reads the speed itself right before.
             val fresh = liveData()
@@ -995,7 +1060,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
             if (action.kind == "delay") {
                 Log.i(TAG, "rule ${rule.id} step ${i + 1}/${actions.size} delay ${action.payload} ms: waiting")
             }
-            val result = runStep(rule, action, stepData, cause)
+            val result = runStep(rule, action, stepData, cause, isStillCurrent)
             AutoTrace.step(rule.id, i + 1, action, result, by = cause)
             Log.i(
                 TAG,
@@ -1012,9 +1077,15 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         return results to allSuccess
     }
 
-    private suspend fun runStep(rule: RuleEntity, action: ActionDef, data: DiParsData?, cause: Long): DispatchResult =
+    private suspend fun runStep(
+        rule: RuleEntity,
+        action: ActionDef,
+        data: DiParsData?,
+        cause: Long,
+        isStillCurrent: suspend () -> Boolean,
+    ): DispatchResult =
         if (action.kind == WaitConditionAction.KIND) {
-            awaitCondition(rule, action)
+            awaitCondition(rule, action, isStillCurrent)
         } else {
             withContext(Trace.causedBy(cause)) {
                 actionDispatcher.dispatch(action.withReportRuleName(rule.name), data)
@@ -1022,15 +1093,22 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         }
 
     /** One «Ждать условие» step: done once its condition holds, or when the time ran out and the rule goes on anyway. */
-    private suspend fun awaitCondition(rule: RuleEntity, action: ActionDef): DispatchResult {
+    private suspend fun awaitCondition(
+        rule: RuleEntity,
+        action: ActionDef,
+        isStillCurrent: suspend () -> Boolean,
+    ): DispatchResult {
         val spec = WaitConditionSpec.fromJson(action.payload)
             ?: return DispatchResult(false, appStrings.get(R.string.auto_log_wait_invalid))
         val placesById = placeRepository.getAllSnapshot().associateBy { it.id }
         Log.i(TAG, "rule ${rule.id} wait_condition ${spec.condition.kind} up to ${spec.timeoutSeconds} s: waiting")
         val outcome = WaitConditionRunner.await(spec, pollMs = waitPollMs, elapsedMs = elapsedMs) {
+            ensureCurrent(rule, isStillCurrent)
             val data = liveData() ?: TrackingService.lastData.value
             judgeConstraint(spec.condition, data, TrackingService.lastLocation.value, placesById)
         }
+        // The wait ends at its deadline without one more look at the rule: a changed rule did not time out.
+        if (outcome != WaitOutcome.MET) ensureCurrent(rule, isStillCurrent)
         return when (outcome) {
             WaitOutcome.MET -> DispatchResult(true)
             WaitOutcome.TIMED_OUT_CONTINUE ->
@@ -1106,7 +1184,9 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         // or timeout) cancels that job mid-sequence, aborting the rule with actions half-run.
         Log.i(TAG, "voice fire: rule=${rule.id} actions=${actions.size} launched in engine scope")
         val edgeId = AutoTrace.edge(rule.id, EdgeOutcome.FIRE, SRC_VOICE)
-        runs.launch(scope, rule) { executeAndLog(rule, actions, snapshot, data, edgeId) }
+        runs.launch(scope, rule) {
+            executeAndLog(rule, actions, snapshot, data, edgeId, currencyCheck(rule, fromVoice = true))
+        }
         return VoiceFireResult.Fired
     }
 

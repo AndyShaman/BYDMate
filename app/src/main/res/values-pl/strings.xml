@@ -3085,6 +3085,7 @@
     <string name="auto_ui_wait_stop">Zatrzymaj</string>
     <string name="auto_ui_wait_continue">Kontynuuj</string>
     <string name="auto_ui_wait_hint">Jeśli już spełniony, przejdzie dalej od razu</string>
+    <string name="auto_ui_wait_exact_schedule">Podaj przedział czasu, a nie dokładną minutę</string>
     <string name="auto_ui_hold_for">przez %1$s</string>
     <string name="auto_ui_phrase_hold">%1$s %2$s</string>
     <string name="auto_ui_hold_now">Od razu</string>

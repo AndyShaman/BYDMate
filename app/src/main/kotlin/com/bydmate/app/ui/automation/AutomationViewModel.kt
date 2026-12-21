@@ -817,6 +817,7 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
         val reasons = mutableListOf<String>()
         var prevAction: ActionDef? = null
         var passedDelay = false
+        var skippedTail = 0
         for ((i, action) in actions.withIndex()) {
             val gapMs = RuleStepPacing.gapBefore(prevAction, action)
             if (gapMs > 0L) delay(gapMs)
@@ -832,10 +833,13 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
                 else -> runTestAction(action)
             }
             if (reason != null) reasons += reason
-            if (parkLost || (isWait && reason != null)) break
+            if (parkLost || (isWait && reason != null)) {
+                skippedTail = actions.size - 1 - i
+                break
+            }
             if (action.kind in PAUSE_KINDS) passedDelay = true
         }
-        return reasons.size to reasons.firstOrNull()
+        return (reasons.size + skippedTail) to reasons.firstOrNull()
     }
 
     /**

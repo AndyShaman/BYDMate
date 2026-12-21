@@ -3020,6 +3020,7 @@
     <string name="auto_ui_wait_stop">停止</string>
     <string name="auto_ui_wait_continue">继续</string>
     <string name="auto_ui_wait_hint">若条件已满足，则立即继续</string>
+    <string name="auto_ui_wait_exact_schedule">请设置时间段，而不是精确时刻</string>
     <string name="auto_ui_hold_for">持续 %1$s</string>
     <string name="auto_ui_phrase_hold">%1$s，%2$s</string>
     <string name="auto_ui_hold_now">立即</string>

@@ -2926,6 +2926,7 @@
     <string name="auto_ui_wait_stop">Parar</string>
     <string name="auto_ui_wait_continue">Continuar</string>
     <string name="auto_ui_wait_hint">Se já estiver atendida, continua na hora</string>
+    <string name="auto_ui_wait_exact_schedule">Defina um intervalo de horário, não um minuto exato</string>
     <string name="auto_ui_hold_for">por %1$s</string>
     <string name="auto_ui_phrase_hold">%1$s %2$s</string>
     <string name="auto_ui_hold_now">Na hora</string>

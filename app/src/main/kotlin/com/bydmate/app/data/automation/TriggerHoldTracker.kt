@@ -91,6 +91,9 @@ internal class TriggerHoldTracker {
     }
 
     private fun onTrue(hold: HoldState, holdSeconds: Int, now: Long): Boolean {
+        // One missing reading does not tell how long the sensor was silent, the reading after it does.
+        val nullSince = hold.nullSince
+        if (nullSince != null && now - nullSince >= HoldPresets.NULL_FREEZE_MAX_MS) hold.reset()
         val last = hold.lastTrueElapsedMs
         if (!hold.seeded) {
             hold.seeded = true

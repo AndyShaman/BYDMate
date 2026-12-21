@@ -89,6 +89,10 @@ private fun withStateKind(current: TriggerDef, kind: String, places: List<PlaceE
     else -> newParamTrigger()
 }
 
+/** The line under a schedule of one exact minute, which a wait cannot take; null for every other state. */
+internal fun waitExactScheduleErrorRes(condition: TriggerDef): Int? =
+    if (Missing.ExactSchedule(1) in missingInState(condition)) R.string.auto_ui_wait_exact_schedule else null
+
 /** «Ждать условие»: the state, «до N с, иначе Остановить / Продолжить», and whether it holds right now. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -127,7 +131,8 @@ internal fun WaitConditionActionControls(
         if (spec.condition.kind == "param") {
             StateParamDropdown(spec.condition, highlight = Missing.Param(1, isConstraint = true) in missing, onUpdate = pushCondition)
         }
-        StateConditionControls(1, spec.condition, places, missing, exactError = null, onUpdate = pushCondition)
+        val exactError = waitExactScheduleErrorRes(spec.condition)?.let { stringResource(it) }
+        StateConditionControls(1, spec.condition, places, missing, exactError = exactError, onUpdate = pushCondition)
         WaitLimitControls(spec, ::push)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),

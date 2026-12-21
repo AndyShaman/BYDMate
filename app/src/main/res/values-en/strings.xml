@@ -2923,6 +2923,7 @@
     <string name="auto_ui_wait_stop">Stop</string>
     <string name="auto_ui_wait_continue">Continue</string>
     <string name="auto_ui_wait_hint">If already met, continues right away</string>
+    <string name="auto_ui_wait_exact_schedule">Set a time window, not an exact minute</string>
     <string name="auto_ui_hold_for">for %1$s</string>
     <string name="auto_ui_phrase_hold">%1$s %2$s</string>
     <string name="auto_ui_hold_now">At once</string>

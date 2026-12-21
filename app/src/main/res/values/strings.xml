@@ -3102,6 +3102,7 @@
     <string name="auto_ui_wait_stop">Остановить</string>
     <string name="auto_ui_wait_continue">Продолжить</string>
     <string name="auto_ui_wait_hint">Если уже выполнено, продолжит сразу</string>
+    <string name="auto_ui_wait_exact_schedule">Укажите интервал времени, а не точную минуту</string>
     <string name="auto_ui_hold_for">держится %1$s</string>
     <string name="auto_ui_phrase_hold">%1$s, %2$s</string>
     <string name="auto_ui_hold_now">Сразу</string>

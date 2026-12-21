@@ -3084,6 +3084,7 @@
     <string name="auto_ui_wait_stop">Спыніць</string>
     <string name="auto_ui_wait_continue">Працягнуць</string>
     <string name="auto_ui_wait_hint">Калі ўжо выканана, працягне адразу</string>
+    <string name="auto_ui_wait_exact_schedule">Укажыце інтэрвал часу, а не дакладную хвіліну</string>
     <string name="auto_ui_hold_for">трымаецца %1$s</string>
     <string name="auto_ui_phrase_hold">%1$s, %2$s</string>
     <string name="auto_ui_hold_now">Адразу</string>
