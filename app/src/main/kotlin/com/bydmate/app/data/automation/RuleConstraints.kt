@@ -51,9 +51,12 @@ object RuleConstraints {
         return ConstraintsOutcome(eval, toBlame)
     }
 
-    /** Whether [rule] has anything stored as its constraints, readable or not. */
-    fun hasRawConstraints(rule: RuleEntity): Boolean =
-        rule.constraints.isNotBlank() && rule.constraints.trim() != "[]"
+    /** Whether [rule] has anything stored as its constraints, readable or not; a blank string is unreadable. */
+    fun hasRawConstraints(rule: RuleEntity): Boolean = rule.constraints.trim() != "[]"
+
+    /** Whether the constraints stored in [rule] cannot be read: nothing may take them for «none». */
+    fun areUnreadable(rule: RuleEntity): Boolean =
+        hasRawConstraints(rule) && TriggerDef.parseListOrNull(rule.constraints) == null
 
     /** `internet_connected`: value "0" wants the car offline. While a probe runs, neither answer is known yet. */
     fun internet(constraint: TriggerDef, monitor: NetworkAvailableMonitor): ConstraintEval {

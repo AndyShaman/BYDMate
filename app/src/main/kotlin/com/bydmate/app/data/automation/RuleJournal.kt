@@ -92,7 +92,7 @@ internal class RuleJournal(
     /**
      * The newest [DUMP_ENTRIES] entries, one line each: time, rule, verdict, then every step as
      * `kind:ok` or `kind:fail(reason)`. Commands and payloads stay out (numbers, addresses), and
-     * so does any link a stored reason still carries: see [redactUris].
+     * so do Bluetooth addresses and any link a stored reason still carries: see [redactUris].
      */
     suspend fun dumpLines(): List<String> {
         val entries = ruleLogDao.getRecentList(DUMP_ENTRIES)
@@ -100,7 +100,7 @@ internal class RuleJournal(
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
         return entries.map { e ->
             "${fmt.format(Date(e.triggeredAt))} rule=${e.ruleId} \"${e.ruleName}\" ok=${e.success} " +
-                "steps=[${formatJournalSteps(e.actionsResult)}] trig=${e.triggersSnapshot}"
+                "steps=[${formatJournalSteps(e.actionsResult)}] trig=${BtMacRedaction.redactAll(e.triggersSnapshot)}"
         }
     }
 
@@ -155,9 +155,9 @@ private fun formatJournalSteps(actionsResult: String): String = try {
     (0 until arr.length()).joinToString(", ") { i ->
         val o = arr.getJSONObject(i)
         val kind = o.optString("kind").ifEmpty { o.optString("result", "?") }
-        val reason = o.optString("reason")
+        val reason = BtMacRedaction.redactAll(RuleJournal.redactUris(o.optString("reason")))
         val ok = o.optBoolean("success", false)
-        if (ok) "$kind:ok" else "$kind:fail" + (if (reason.isNotEmpty()) "(${RuleJournal.redactUris(reason)})" else "")
+        if (ok) "$kind:ok" else "$kind:fail" + (if (reason.isNotEmpty()) "($reason)" else "")
     }
 } catch (_: Exception) {
     "?"

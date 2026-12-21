@@ -149,6 +149,8 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
     // One-shot rules waiting for a constraint's sensor: rule id -> when the wait began (elapsedMs)
     // and the constraint waited for.
     private val oneShotSensorWait = ConcurrentHashMap<Long, Pair<Long, TriggerDef?>>()
+    // service_start rules waiting for a constraint's sensor until the window runs out.
+    private val serviceStartSensorWait = ConcurrentHashMap<Long, WaitedConstraint>()
     // Service-start trigger (#177): a new process is a car start. At car off the firmware
     // force-stops every app and the process comes back through WorkManager, sometimes while the
     // screen is still dark. So the trigger fires on the first evaluate() of this process with the
@@ -194,6 +196,16 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
     internal var rangeKm: () -> Double? = { TrackingService.lastRangeKm.value }
     // Connected Bluetooth device addresses (wired by TrackingService; overridden in tests, #486).
     internal var connectedBtAddresses: () -> Set<String> = { emptySet() }
+        set(value) {
+            field = value
+            customBtProvider = true
+        }
+    private var customBtProvider = false
+    // The same for constraints, but null while it is not known what is connected: a «not connected»
+    // constraint must not pass then.
+    internal var connectedBtAddressesOrNull: () -> Set<String>? = {
+        if (customBtProvider) connectedBtAddresses() else null
+    }
     // «Why was the rule skipped» lines: one per rule and reason per minute.
     private val skipLog = com.bydmate.app.data.autoservice.LogThrottle()
     private val journal = RuleJournal(ruleLogDao, appStrings, skipLog) { nowMs() }
@@ -212,6 +224,9 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
     // Subset of steeringKeyCodes that have at least one enabled rule with press = "double" (#451).
     private val _steeringKeyDoubleCodes = MutableStateFlow<Set<Int>>(emptySet())
     val steeringKeyDoubleCodes: StateFlow<Set<Int>> = _steeringKeyDoubleCodes
+
+    /** The constraint a rule waits for; null when none can be named. */
+    private data class WaitedConstraint(val constraint: TriggerDef?)
 
     private data class PendingAction(
         val rule: RuleEntity,
@@ -362,6 +377,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         lastFiredTripByRule.keys.retainAll(activeIds)
         lastSeenNetworkAvailableAt.keys.retainAll(activeIds)
         oneShotSensorWait.keys.retainAll(activeIds)
+        serviceStartSensorWait.keys.retainAll(activeIds)
         // serviceStartConsumed is not pruned: a rule disabled for a tick must not fire twice.
 
         var wantPowerOffWiper = false
@@ -412,11 +428,12 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
                     }
                 }
 
+                refuseExpiredServiceStart(rule, triggers, data)
                 val serviceStartActive = serviceStartWindow && rule.id !in serviceStartConsumed
                 val triggersHash = (rule.triggers + rule.triggerLogic).hashCode()
                 val readings = evaluateEachTrigger(triggers, data, location, placesById, serviceStartActive, networkEdge)
                 // A sensor with no value now never makes a match; only the tracker looks past the gap.
-                val (perTrigger, firstPointOnly) = placeMemory.resolve(
+                val (perTrigger, firstPointOnly, seededPlaceIndexes) = placeMemory.resolve(
                     rule, triggers, location != null, readings.map { it == true },
                 ) { combineByLogic(it, rule.triggerLogic) }
                 val matched = combineByLogic(perTrigger, rule.triggerLogic)
@@ -445,6 +462,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
                         matched = matched,
                         matchedViaEvent = matchedViaEvent,
                         firstPointOnly = firstPointOnly,
+                        seededIndexes = seededPlaceIndexes,
                     ),
                 )
                 if (!matchedViaEvent && firstPointOnly) {
@@ -495,7 +513,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
                 val judged = evaluateConstraints(rule, data, location, placesById)
                 val outcome = when {
                     oneShot != null -> oneShotOutcome(rule.id, oneShot, judged, now)
-                    isServiceStart -> judged.takeIf { it.eval != ConstraintEval.SENSOR_MISSING }
+                    isServiceStart -> serviceStartOutcome(rule.id, judged)
                     else -> judged
                 } ?: continue // still waiting for the sensor
                 if (outcome.eval != ConstraintEval.PASS) {
@@ -693,7 +711,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         when (trigger.kind) {
             "place_enter", "place_exit" -> evaluatePlace(trigger, location, places, enterKind = trigger.kind == "place_enter")
             TRIGGER_KIND_BT_CONNECTED, TRIGGER_KIND_BT_DISCONNECTED ->
-                evaluateBluetooth(trigger, connected = trigger.kind == TRIGGER_KIND_BT_CONNECTED)
+                matchesBluetooth(trigger, trigger.kind == TRIGGER_KIND_BT_CONNECTED, connectedBtAddresses())
             "time_of_day" -> evaluateTimeOfDay(trigger, location)
             "time_range" -> evaluateSchedule(trigger)
             "service_start" -> serviceStartActive
@@ -746,6 +764,30 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         return if (expired) ConstraintsOutcome(ConstraintEval.SENSOR_MISSING, waited.second) else judged
     }
 
+    /** [judged] for a rule started by service_start, or null while it waits for a sensor. */
+    private fun serviceStartOutcome(ruleId: Long, judged: ConstraintsOutcome): ConstraintsOutcome? {
+        if (judged.eval == ConstraintEval.SENSOR_MISSING) {
+            serviceStartSensorWait[ruleId] = WaitedConstraint(judged.failedConstraint)
+            return null
+        }
+        serviceStartSensorWait.remove(ruleId)
+        return judged
+    }
+
+    /**
+     * Refuses, once, a rule whose sensor stayed silent for the whole service_start window. Judged by
+     * time alone: the screen going dark also closes the window, but it opens again with the screen.
+     */
+    private suspend fun refuseExpiredServiceStart(rule: RuleEntity, triggers: List<TriggerDef>, data: DiParsData) {
+        val firedAt = serviceStartFiredAt ?: return
+        if (elapsedMs() - firedAt <= SERVICE_START_WINDOW_MS) return
+        val waited = serviceStartSensorWait.remove(rule.id) ?: return
+        serviceStartConsumed.add(rule.id)
+        AutoTrace.edge(rule.id, EdgeOutcome.SKIP_CONSTRAINT, SRC_POLL)
+        val outcome = ConstraintsOutcome(ConstraintEval.SENSOR_MISSING, waited.constraint)
+        journal.constraintFailed(rule, buildSnapshot(triggers, data), constraintReason(outcome))
+    }
+
     private fun judgeConstraint(
         constraint: TriggerDef,
         data: DiParsData?,
@@ -754,8 +796,8 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
     ): ConstraintEval = when (constraint.kind) {
         "param" -> judgeParamConstraint(constraint, data)
         TRIGGER_KIND_INTERNET_CONNECTED -> RuleConstraints.internet(constraint, networkAvailableMonitor)
-        TRIGGER_KIND_BT_CONNECTED -> evalBool(evaluateBluetooth(constraint, connected = true))
-        TRIGGER_KIND_BT_DISCONNECTED -> evalBool(evaluateBluetooth(constraint, connected = false))
+        TRIGGER_KIND_BT_CONNECTED -> judgeBluetoothConstraint(constraint, wantConnected = true)
+        TRIGGER_KIND_BT_DISCONNECTED -> judgeBluetoothConstraint(constraint, wantConnected = false)
         "place_enter", "place_exit" ->
             if (location == null) ConstraintEval.SENSOR_MISSING
             else evalBool(evaluatePlace(constraint, location, placesById, enterKind = constraint.kind == "place_enter"))
@@ -770,6 +812,11 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         if (data == null) return ConstraintEval.SENSOR_MISSING
         val raw = getParamValue(data, constraint.param) ?: return ConstraintEval.SENSOR_MISSING
         return evalBool(compareParam(raw, constraint))
+    }
+
+    private fun judgeBluetoothConstraint(constraint: TriggerDef, wantConnected: Boolean): ConstraintEval {
+        val connected = connectedBtAddressesOrNull() ?: return ConstraintEval.SENSOR_MISSING
+        return evalBool(matchesBluetooth(constraint, wantConnected, connected))
     }
 
     private fun evalBool(passed: Boolean): ConstraintEval =
@@ -830,11 +877,11 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         return if (enterKind) inside else !inside
     }
 
-    private fun evaluateBluetooth(trigger: TriggerDef, connected: Boolean): Boolean {
+    private fun matchesBluetooth(trigger: TriggerDef, wantConnected: Boolean, connected: Set<String>): Boolean {
         val target = trigger.value.trim()
         if (target.isEmpty()) return false
-        val present = connectedBtAddresses().any { it.equals(target, ignoreCase = true) }
-        return if (connected) present else !present
+        val present = connected.any { it.equals(target, ignoreCase = true) }
+        return if (wantConnected) present else !present
     }
 
     private fun evaluateTimeOfDay(trigger: TriggerDef, location: Location?): Boolean {

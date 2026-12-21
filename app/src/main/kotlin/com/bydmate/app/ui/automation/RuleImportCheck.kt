@@ -5,6 +5,9 @@ package com.bydmate.app.ui.automation
 import android.content.Context
 import com.bydmate.app.R
 import com.bydmate.app.data.automation.ActionDispatcher
+import com.bydmate.app.data.automation.AutomationEngine
+import com.bydmate.app.data.automation.RuleConstraints
+import com.bydmate.app.data.automation.RuleDraftValidator
 import com.bydmate.app.data.automation.ScheduleSpec
 import com.bydmate.app.data.automation.SharedRule
 import com.bydmate.app.data.automation.TimeOfDay
@@ -14,7 +17,7 @@ import com.bydmate.app.data.vehicle.CommandTranslator
 
 /** Why an imported rule cannot be added: the engine would never fire it or the editor could not re-save it. */
 internal sealed interface ImportProblem {
-    data class Condition(val index: Int) : ImportProblem   // 1-based
+    data class Condition(val index: Int) : ImportProblem   // 1-based, constraints counted after the triggers
     data class Action(val index: Int) : ImportProblem      // 1-based
     data object TooManyActions : ImportProblem
 }
@@ -23,15 +26,33 @@ internal sealed interface ImportProblem {
 // matches the pressed button by its text, so "01" or "+1" would never fire.
 private val WIDGET_BUTTONS = (1..4).map { it.toString() }
 
+/** Stand-in device for validating an imported Bluetooth constraint whose address was removed on export. */
+private const val VALIDATION_BT = "00:00:00:00:00:00"
+
 /**
  * The editor's checks on a rule read from a share file: the action limit, then each condition,
- * then each action; the first problem wins. Rules built in the menus always pass.
+ * each constraint and each action; the first problem wins. Rules built in the menus always pass.
  */
 internal fun importProblem(rule: SharedRule): ImportProblem? {
     if (rule.actions.size > MAX_RULE_ACTIONS) return ImportProblem.TooManyActions
     rule.triggers.forEachIndexed { i, t -> if (!triggerOk(t)) return ImportProblem.Condition(i + 1) }
+    rule.constraints.forEachIndexed { i, c ->
+        if (i >= RuleConstraints.MAX_CONSTRAINTS || !constraintOk(c)) return ImportProblem.Condition(rule.triggers.size + i + 1)
+    }
     rule.actions.forEachIndexed { i, a -> if (!actionOk(a)) return ImportProblem.Action(i + 1) }
     return null
+}
+
+/**
+ * The editor's own validation of the constraints, run on «Добавить». A Bluetooth constraint whose
+ * device was removed on export has none by design: the rest is validated around it.
+ */
+internal fun constraintDraftProblem(rule: SharedRule): ImportProblem? {
+    val stripped = rule.unresolvedConstraintBtIndexes().toSet()
+    val forValidation = rule.constraints.mapIndexed { i, c -> if (i in stripped) c.copy(value = VALIDATION_BT) else c }
+    if (RuleDraftValidator.validateConstraints(forValidation) == null) return null
+    val index = forValidation.indexOfFirst { RuleDraftValidator.validateConstraints(listOf(it)) != null }
+    return ImportProblem.Condition(rule.triggers.size + index + 1)
 }
 
 internal fun ImportProblem.text(lc: Context): String = when (this) {
@@ -55,6 +76,12 @@ private fun triggerOk(t: TriggerDef): Boolean = when (t.kind) {
     "time_of_day" -> TimeOfDay.entries.any { it.name == t.value.uppercase() }
     "button_press" -> t.value in WIDGET_BUTTONS
     else -> true
+}
+
+private fun constraintOk(c: TriggerDef): Boolean = when (c.kind) {
+    AutomationEngine.TRIGGER_KIND_INTERNET_CONNECTED -> c.value == "0" || c.value == "1"
+    "time_range" -> !RuleConstraints.isExactSchedule(c)
+    else -> c.kind in RuleConstraints.ALLOWED_CONSTRAINT_KINDS && triggerOk(c)
 }
 
 private fun actionOk(a: ActionDef): Boolean = when (a.kind) {

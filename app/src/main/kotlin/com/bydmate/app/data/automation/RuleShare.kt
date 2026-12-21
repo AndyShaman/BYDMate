@@ -70,6 +70,10 @@ data class SharedRule(
             constraintLogic = rule.constraintLogic,
             constraints = TriggerDef.listFromJson(rule.constraints),
         )
+
+        /** Null when the constraints of [rule] cannot be read: the file would carry the rule without them. */
+        fun fromEntityOrNull(rule: RuleEntity): SharedRule? =
+            if (RuleConstraints.areUnreadable(rule)) null else fromEntity(rule)
     }
 }
 
@@ -128,7 +132,7 @@ object RuleShare {
      * - triggers `place_enter` / `place_exit`: `placeId` (a local row id); `placeName` stays so the
      *   importer can find the place by name.
      * - triggers `bt_connected` / `bt_disconnected`: `value` (the Bluetooth device MAC address);
-     *   `displayName` stays so the importer knows which device to pick.
+     *   `displayName` stays so the importer knows which device to pick, unless it is the address itself.
      * - action `call`: `phone` and `name` (the contact), and the display name (the voice agent
      *   stores the contact name there); `autoDial` stays, plus a `contactRequired` marker.
      * - action `url`: what [RuleShareUrl.strip] removes, and the display name is rebuilt from the
@@ -231,6 +235,7 @@ object RuleShare {
             return RuleParseResult.NewerVersion
         }
         constraints.firstNotNullOfOrNull(::constraintProblem)?.let { return it }
+        if (constraints.size > RuleConstraints.MAX_CONSTRAINTS) return RuleParseResult.Invalid
         val name = body.getString("name").trim()
         if (name.isEmpty() || triggers.isEmpty() || actions.isEmpty()) return RuleParseResult.Invalid
         return RuleParseResult.Ok(
@@ -664,8 +669,15 @@ private val BT_TRIGGER_KINDS = setOf(
 
 private fun stripTrigger(trigger: TriggerDef): TriggerDef = when (trigger.kind) {
     in RuleShare.PLACE_KINDS -> trigger.copy(placeId = null)
-    in BT_TRIGGER_KINDS -> trigger.copy(value = "")
+    in BT_TRIGGER_KINDS -> trigger.copy(value = "", displayName = btNameWithoutMac(trigger))
     else -> trigger
+}
+
+/** A device without a name is shown by its address: that name goes together with the address. */
+private fun btNameWithoutMac(trigger: TriggerDef): String {
+    val name = trigger.displayName
+    val isAddress = name.equals(trigger.value, ignoreCase = true) || BtMacRedaction.isMac(name)
+    return if (isAddress) "" else BtMacRedaction.redactAll(name)
 }
 
 // Unknown trigger kinds or unknown steering_key press modes came from a newer version.

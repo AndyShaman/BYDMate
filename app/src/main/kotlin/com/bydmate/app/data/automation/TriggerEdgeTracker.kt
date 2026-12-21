@@ -14,6 +14,7 @@ internal class TriggerEdgeTracker {
     /**
      * One check of a rule. [readings] are the raw answers of [triggers] (null: nothing to answer from
      * yet), [perTrigger] the answers used on this check, where null is false, [matched] their AND / OR.
+     * [seededIndexes]: the triggers whose answer is only a starting state on this check, not an edge.
      */
     data class Check(
         val logic: String,
@@ -23,6 +24,7 @@ internal class TriggerEdgeTracker {
         val matched: Boolean,
         val matchedViaEvent: Boolean,
         val firstPointOnly: Boolean,
+        val seededIndexes: Set<Int> = emptySet(),
     )
 
     /** [seededFirstCheck]: the condition was already true when first seen, so it is remembered only. */
@@ -79,7 +81,8 @@ internal class TriggerEdgeTracker {
      */
     private fun rises(state: RuleState, now: Check): Boolean {
         val triggerRose = now.perTrigger.indices.any {
-            it in state.answered && !state.previousEdgePerTrigger.getOrElse(it) { false } && now.perTrigger[it]
+            it !in now.seededIndexes && it in state.answered &&
+                !state.previousEdgePerTrigger.getOrElse(it) { false } && now.perTrigger[it]
         }
         if (now.logic == "OR") return triggerRose
         return !state.previousEdgeMatched && (triggerRose || now.perTrigger.indices.all { it in state.answered })
