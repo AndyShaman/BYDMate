@@ -498,6 +498,7 @@ class TrackingService : Service(), LocationListener {
         @Volatile var liveOnlineProvider: () -> Boolean = { false }
         @Volatile var liveProbePendingProvider: () -> Boolean = { false }
         @Volatile var liveConnectedBtProvider: () -> Set<String>? = { null }
+        @Volatile var liveDriveModeResolver: (Int?, Int?) -> Int? = { legacy, _ -> legacy }
 
         /**
          * Widget → engine bridge. Runs button N's rules through the live engine on
@@ -905,6 +906,7 @@ class TrackingService : Service(), LocationListener {
         liveOnlineProvider = { networkAvailableMonitor.isOnline }
         liveProbePendingProvider = { networkAvailableMonitor.probePending }
         liveConnectedBtProvider = { bluetoothTracker.addressesOrNull() }
+        liveDriveModeResolver = { legacy, target -> automationEngine.driveModeValue(legacy, target) }
         // Telegram reports that met no network go out now and whenever the internet comes back;
         // the edge at 0 is the start value, drained by the first line already.
         serviceScope.launch {
@@ -1410,6 +1412,7 @@ class TrackingService : Service(), LocationListener {
         liveOnlineProvider = { false }
         liveProbePendingProvider = { false }
         liveConnectedBtProvider = { null }
+        liveDriveModeResolver = { legacy, _ -> legacy }
         unregisterWifiRestoreCallback()
         unregisterWakeReceivers()
         // AutomationEngine is @Singleton — its scope must outlive the service

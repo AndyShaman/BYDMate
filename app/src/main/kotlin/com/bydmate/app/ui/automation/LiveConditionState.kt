@@ -57,6 +57,7 @@ internal data class EditorLiveSnapshot(
     val online: Boolean = false,
     val probePending: Boolean = false,
     val connectedBt: Set<String>? = null,
+    val driveModeValue: ((Int?, Int?) -> Int?)? = null,
     val nowMinute: Int = -1,
     val nowDow: Int = -1,
 )
@@ -97,7 +98,7 @@ private object LiveConditionEvaluator {
         val actual = if (trigger.param == "RangeKm") {
             snapshot.rangeKm
         } else {
-            snapshot.data?.let { AutomationParamEval.read(it, trigger.param, snapshot.rangeKm) }
+            snapshot.data?.let { AutomationParamEval.read(it, trigger.param, snapshot.rangeKm, snapshot.driveModeValue) }
         } ?: return LiveConditionEval(LiveMatch.NO_DATA)
         val expected = TriggerNumber.parse(trigger.value) ?: return LiveConditionEval(LiveMatch.NO_DATA)
         val actualText = formatParamActual(trigger.param, actual, lc)

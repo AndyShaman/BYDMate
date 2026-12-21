@@ -208,6 +208,9 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
     private val journal = RuleJournal(ruleLogDao, appStrings, skipLog) { nowMs() }
     // The DriveMode condition value; trusts the target fid once it agreed with dev 1006.
     private val driveModeCondition = DriveModeCondition { Log.i(TAG, it) }
+
+    /** Resolves DriveMode using the engine's trusted target fid state for editor live badges. */
+    fun driveModeValue(legacy: Int?, target: Int?): Int? = driveModeCondition.value(legacy, target)
     // Rules already logged as «true at the first check» in this process.
     private val firstCheckLogged: MutableSet<Long> = ConcurrentHashMap.newKeySet()
     // Runs in progress per rule id (a run can wait hours in a pause). An automatic fire is

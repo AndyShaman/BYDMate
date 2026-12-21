@@ -107,7 +107,7 @@ internal object RuleImportSummary {
             actions = rule.actions.map { action(it, context, autoGo) },
             flags = flags(rule, context),
             constraintLogic = constraintLogic,
-            constraints = rule.constraints.map { trigger(it, context) },
+            constraints = rule.constraints.map { constraint(it, context) },
         )
     }
 
@@ -147,6 +147,39 @@ internal object RuleImportSummary {
         }
     }
 
+    /** State-phrased line for a «Только если» constraint (e.g. «Находится в месте: В месте «Дача»»). */
+    fun constraint(
+        constraint: TriggerDef,
+        context: Context,
+        now: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        val lc = context.appLocalizedContext()
+        return when (constraint.kind) {
+            "place_enter", "place_exit" ->
+                labeledValue(
+                    lc.getString(R.string.auto_ui_constraint_type_place),
+                    placeValue(constraint, lc, inConstraint = true),
+                )
+            AutomationEngine.TRIGGER_KIND_BT_CONNECTED ->
+                labeledValue(
+                    lc.getString(R.string.auto_ui_constraint_type_bt_connected),
+                    constraint.displayName.ifBlank { constraint.value },
+                )
+            AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED ->
+                labeledValue(
+                    lc.getString(R.string.auto_ui_constraint_type_bt_disconnected),
+                    constraint.displayName.ifBlank { constraint.value },
+                )
+            AutomationEngine.TRIGGER_KIND_INTERNET_CONNECTED ->
+                labeledValue(
+                    lc.getString(R.string.auto_ui_constraint_type_internet),
+                    internetValue(constraint, lc),
+                )
+            else -> trigger(constraint, context, now, zone)
+        }
+    }
+
     /** The trigger type and its key value, e.g. «Скорость > 7 км/ч», «Место: Въезд в «Дача»». */
     fun trigger(
         trigger: TriggerDef,
@@ -176,15 +209,6 @@ internal object RuleImportSummary {
         AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED -> trigger.displayName.ifBlank { trigger.value }
         AutomationEngine.TRIGGER_KIND_INTERNET_CONNECTED -> internetValue(trigger, lc)
         else -> null
-    }
-
-    private fun placeValue(trigger: TriggerDef, lc: Context): String {
-        val prefix = if (trigger.kind == "place_enter") {
-            R.string.automation_trigger_place_enter_prefix
-        } else {
-            R.string.automation_trigger_place_exit_prefix
-        }
-        return "${lc.getString(prefix)} «${trigger.placeName.orEmpty()}»"
     }
 
     private fun steeringKeyValue(trigger: TriggerDef, lc: Context): String {
@@ -282,7 +306,20 @@ private fun paramDetail(command: String, lc: Context): String =
     (ACTION_COMMANDS.find { it.command == command }?.let { lc.getString(it.nameRes) } ?: levelActionName(command, lc))
         ?.let { "$it ($command)" } ?: command
 
+private fun placeValue(trigger: TriggerDef, lc: Context, inConstraint: Boolean = false): String {
+    val prefix = when {
+        inConstraint && trigger.kind == "place_enter" -> R.string.auto_ui_constraint_place_in
+        inConstraint -> R.string.auto_ui_constraint_place_out
+        trigger.kind == "place_enter" -> R.string.automation_trigger_place_enter_prefix
+        else -> R.string.automation_trigger_place_exit_prefix
+    }
+    return "${lc.getString(prefix)} «${trigger.placeName.orEmpty()}»"
+}
+
 private fun internetValue(trigger: TriggerDef, lc: Context): String {
     val wantOnline = (trigger.value != "0") xor (trigger.operator == "!=")
     return lc.getString(if (wantOnline) R.string.auto_ui_internet_yes else R.string.auto_ui_internet_no)
 }
+
+private fun labeledValue(label: String, value: String): String =
+    if (value.isBlank()) label else "$label: $value"

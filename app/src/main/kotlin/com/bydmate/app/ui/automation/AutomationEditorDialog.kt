@@ -26,7 +26,6 @@ import androidx.compose.ui.layout.positionInParent
 import com.bydmate.app.data.automation.AutomationEngine
 import com.bydmate.app.data.automation.OneShotTrigger
 import com.bydmate.app.data.automation.PowerOffWiperRule
-import com.bydmate.app.data.automation.RuleConstraints
 import com.bydmate.app.data.automation.pairedBluetoothDevices
 import com.bydmate.app.util.appLocalizedContext
 import kotlinx.coroutines.launch
@@ -87,6 +86,7 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -195,6 +195,7 @@ internal fun EditorDialog(
             // Content y of every row, so the grey «Сохранить» can scroll to what is missing.
             val leftY = remember { mutableStateMapOf<String, Int>() }
             val rightY = remember { mutableStateMapOf<String, Int>() }
+            var constraintsTopY by remember { mutableIntStateOf(0) }
             val scope = rememberCoroutineScope()
             fun Modifier.anchor(left: Boolean, key: String) = onGloballyPositioned {
                 (if (left) leftY else rightY)[key] = it.positionInParent().y.toInt()
@@ -285,17 +286,17 @@ internal fun EditorDialog(
                                 Spacer(Modifier.height(8.dp))
                             }
 
-                            val movable = movableTriggerIndexes(editing.triggers, editing.triggerLogic)
-                            val canMoveToConstraints = movable.isNotEmpty() &&
-                                editing.constraints.size + movable.size <= RuleConstraints.MAX_CONSTRAINTS
-                            if (canMoveToConstraints) {
+                            val eventKind = eventTriggerWithOthers(editing.triggers)
+                            val canMove = canMoveTriggersToConstraints(editing)
+                            if (eventKind != null) {
+                                EventTriggerWarning(
+                                    kind = eventKind,
+                                    onMoveToConstraints = if (canMove) onMoveToConstraints else null,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                            } else if (canMove) {
                                 SmartMoveConstraintBanner(onMove = onMoveToConstraints)
                                 Spacer(Modifier.height(8.dp))
-                            } else {
-                                eventTriggerWithOthers(editing.triggers)?.let { kind ->
-                                    EventTriggerWarning(kind)
-                                    Spacer(Modifier.height(8.dp))
-                                }
                             }
 
                             if (editing.triggers.size < 5) {
@@ -321,7 +322,14 @@ internal fun EditorDialog(
                                 missing = missing,
                                 liveSnapshot = liveSnapshot,
                                 onUpdate = onUpdate,
-                                rowModifier = { idx -> Modifier.anchor(true, "c$idx") },
+                                rowModifier = { idx ->
+                                    Modifier.onGloballyPositioned {
+                                        leftY["c$idx"] = constraintsTopY + it.positionInParent().y.toInt()
+                                    }
+                                },
+                                modifier = Modifier.onGloballyPositioned {
+                                    constraintsTopY = it.positionInParent().y.toInt()
+                                },
                             )
                         }
 
@@ -577,7 +585,7 @@ private fun UnsavedChangesDialog(onDiscard: () -> Unit, onCancel: () -> Unit, on
 
 /** A widget button, a steering key or a voice phrase fires the rule at once: the other conditions are not checked. */
 @Composable
-private fun EventTriggerWarning(kind: String) {
+private fun EventTriggerWarning(kind: String, onMoveToConstraints: (() -> Unit)? = null) {
     val colors = BydTheme.colors
     val name = stringResource(
         when (kind) {
@@ -586,18 +594,38 @@ private fun EventTriggerWarning(kind: String) {
             else -> R.string.auto_ui_event_voice
         }
     )
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(colors.accentOrange.copy(alpha = 0.08f), FIELD_SHAPE)
             .border(1.dp, colors.accentOrange, FIELD_SHAPE)
             .padding(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(Icons.Outlined.WarningAmber, null, tint = colors.accentOrange, modifier = Modifier.size(20.dp))
-        Column {
-            Text(stringResource(R.string.auto_ui_event_warn, name), fontSize = EDITOR_TEXT, lineHeight = 22.sp, color = colors.textPrimary)
-            Text(stringResource(R.string.auto_ui_event_warn_hint), fontSize = 14.sp, lineHeight = 20.sp, color = colors.textSecondary)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(Icons.Outlined.WarningAmber, null, tint = colors.accentOrange, modifier = Modifier.size(20.dp))
+            Column {
+                Text(stringResource(R.string.auto_ui_event_warn, name), fontSize = EDITOR_TEXT, lineHeight = 22.sp, color = colors.textPrimary)
+                Text(stringResource(R.string.auto_ui_event_warn_hint), fontSize = 14.sp, lineHeight = 20.sp, color = colors.textSecondary)
+            }
+        }
+        if (onMoveToConstraints != null) {
+            Button(
+                onClick = onMoveToConstraints,
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = colors.accentBlueBg,
+                    contentColor = colors.accentBlue,
+                ),
+                border = androidx.compose.foundation.BorderStroke(1.dp, colors.accentBlue),
+                shape = FIELD_SHAPE,
+                modifier = Modifier.heightIn(min = MIN_TOUCH),
+            ) {
+                Text(
+                    stringResource(R.string.auto_ui_smart_move_button),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
     }
 }

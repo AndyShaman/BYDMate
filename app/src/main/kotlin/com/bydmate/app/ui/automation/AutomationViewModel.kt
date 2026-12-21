@@ -411,6 +411,7 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
             online = TrackingService.liveOnlineProvider(),
             probePending = TrackingService.liveProbePendingProvider(),
             connectedBt = TrackingService.liveConnectedBtProvider(),
+            driveModeValue = TrackingService.liveDriveModeResolver,
             nowMinute = minute,
             nowDow = dow,
         )
@@ -502,9 +503,8 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
     /** Moves state triggers that belong in «Только если» out of triggers and into constraints. */
     fun moveTriggersToConstraints() {
         val e = _uiState.value.editing
-        if (e.saving) return
+        if (e.saving || !canMoveTriggersToConstraints(e)) return
         val movable = movableTriggerIndexes(e.triggers, e.triggerLogic)
-        if (movable.isEmpty() || e.constraints.size + movable.size > RuleConstraints.MAX_CONSTRAINTS) return
         val movableSet = movable.toSet()
         val moved = movable.map { e.triggers[it] }
         val remaining = e.triggers.filterIndexed { idx, _ -> idx !in movableSet }
@@ -513,6 +513,7 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
                 editing = e.copy(
                     triggers = remaining,
                     constraints = e.constraints + moved,
+                    constraintLogic = if (e.constraints.isEmpty()) "AND" else e.constraintLogic,
                     rawCorruptConstraints = null,
                 ),
             )

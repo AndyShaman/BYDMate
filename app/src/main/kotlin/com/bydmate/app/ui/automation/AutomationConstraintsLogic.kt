@@ -50,6 +50,16 @@ internal fun movableTriggerIndexes(triggers: List<TriggerDef>, triggerLogic: Str
 }
 
 /**
+ * True when state triggers under AND can be safely moved into the «Только если» block without
+ * changing rule semantics (refuses moving into an existing OR constraints group).
+ */
+internal fun canMoveTriggersToConstraints(editing: EditingRule): Boolean {
+    if (editing.constraints.isNotEmpty() && editing.constraintLogic == "OR") return false
+    val movable = movableTriggerIndexes(editing.triggers, editing.triggerLogic)
+    return movable.isNotEmpty() && editing.constraints.size + movable.size <= RuleConstraints.MAX_CONSTRAINTS
+}
+
+/**
  * Computes trigger logic when [added] is appended to [editing]. New rules default to OR on their
  * second trigger (since AND filters live in «Только если»), while one-shot/power-off rules stay AND.
  */
