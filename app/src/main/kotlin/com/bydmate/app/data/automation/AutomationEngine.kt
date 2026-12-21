@@ -146,6 +146,9 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
     // already responded to, so a single VALIDATED edge fires the rule at most
     // once even if the rule's other AND-conditions delay the actual fire.
     private val lastSeenNetworkAvailableAt = ConcurrentHashMap<Long, Long>()
+    // One-shot rules waiting for a constraint's sensor: rule id -> when the wait began (elapsedMs)
+    // and the constraint waited for.
+    private val oneShotSensorWait = ConcurrentHashMap<Long, Pair<Long, TriggerDef?>>()
     // Service-start trigger (#177): a new process is a car start. At car off the firmware
     // force-stops every app and the process comes back through WorkManager, sometimes while the
     // screen is still dark. So the trigger fires on the first evaluate() of this process with the
@@ -358,6 +361,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         placeMemory.retain(activeIds)
         lastFiredTripByRule.keys.retainAll(activeIds)
         lastSeenNetworkAvailableAt.keys.retainAll(activeIds)
+        oneShotSensorWait.keys.retainAll(activeIds)
         // serviceStartConsumed is not pruned: a rule disabled for a tick must not fire twice.
 
         var wantPowerOffWiper = false
@@ -411,9 +415,9 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
                 val serviceStartActive = serviceStartWindow && rule.id !in serviceStartConsumed
                 val triggersHash = (rule.triggers + rule.triggerLogic).hashCode()
                 val readings = evaluateEachTrigger(triggers, data, location, placesById, serviceStartActive, networkEdge)
-                val closed = edgeTracker.closeGaps(rule.id, triggersHash, triggers, readings)
+                // A sensor with no value now never makes a match; only the tracker looks past the gap.
                 val (perTrigger, firstPointOnly) = placeMemory.resolve(
-                    rule, triggers, location != null, closed,
+                    rule, triggers, location != null, readings.map { it == true },
                 ) { combineByLogic(it, rule.triggerLogic) }
                 val matched = combineByLogic(perTrigger, rule.triggerLogic)
                 if (!matched) logMissingData(rule, triggers, data)
@@ -435,6 +439,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
                     rule.id, triggersHash,
                     TriggerEdgeTracker.Check(
                         logic = rule.triggerLogic,
+                        triggers = triggers,
                         readings = readings,
                         perTrigger = perTrigger,
                         matched = matched,
@@ -486,20 +491,18 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
                 }
 
                 // Constraints («Только если»): checked strictly before mutating any fired/consumed state.
-                val outcome = evaluateConstraints(rule, data, location, placesById)
+                val isServiceStart = serviceStartActive && triggers.any { it.kind == "service_start" }
+                val judged = evaluateConstraints(rule, data, location, placesById)
+                val outcome = when {
+                    oneShot != null -> oneShotOutcome(rule.id, oneShot, judged, now)
+                    isServiceStart -> judged.takeIf { it.eval != ConstraintEval.SENSOR_MISSING }
+                    else -> judged
+                } ?: continue // still waiting for the sensor
                 if (outcome.eval != ConstraintEval.PASS) {
-                    val isServiceStart = serviceStartActive && triggers.any { it.kind == "service_start" }
-                    val waitForSensor = outcome.eval == ConstraintEval.SENSOR_MISSING && (
-                        isServiceStart ||
-                            oneShot?.let { OneShotTrigger.momentMs(it.value) }
-                                ?.let { now - it < SERVICE_START_WINDOW_MS } == true
-                        )
-                    if (!waitForSensor) {
-                        if (isServiceStart) serviceStartConsumed.add(rule.id)
-                        else if (oneShot != null) ruleDao.setEnabled(rule.id, false)
-                        AutoTrace.edge(rule.id, EdgeOutcome.SKIP_CONSTRAINT, SRC_POLL)
-                        journal.constraintFailed(rule, buildSnapshot(triggers, data), constraintReason(outcome))
-                    }
+                    if (isServiceStart) serviceStartConsumed.add(rule.id)
+                    if (oneShot != null) ruleDao.setEnabled(rule.id, false)
+                    AutoTrace.edge(rule.id, EdgeOutcome.SKIP_CONSTRAINT, SRC_POLL)
+                    journal.constraintFailed(rule, buildSnapshot(triggers, data), constraintReason(outcome))
                     continue
                 }
 
@@ -508,9 +511,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
 
                 // Mark triggered immediately to prevent re-fire
                 ruleDao.updateLastTriggered(rule.id, now)
-                if (serviceStartActive && triggers.any { it.kind == "service_start" }) {
-                    serviceStartConsumed.add(rule.id)
-                }
+                if (isServiceStart) serviceStartConsumed.add(rule.id)
                 if (rule.fireOncePerTrip && tripStartedAt != null) {
                     lastFiredTripByRule[rule.id] = tripStartedAt
                 }
@@ -593,7 +594,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
      *    action),
      *  - requirePark and confirmBeforeExecute are honored, and every per-action
      *    ActionDispatcher safety gate stays in force (it reads the same snapshot).
-     * Safety snapshot is the latest TrackingService.lastData.value.
+     * Safety snapshot is the latest TrackingService.lastData.value, read anew for every rule.
      *
      * Returns the number of matched rules. A matched-but-park-gated rule still
      * counts, so the caller does not falsely report "no rules".
@@ -610,18 +611,17 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         }
         if (matching.isEmpty()) return 0
 
-        val now = System.currentTimeMillis()
-        val hasConstraints = matching.any { TriggerDef.listFromJson(it.constraints).isNotEmpty() }
+        val hasConstraints = matching.any(RuleConstraints::hasRawConstraints)
         val fireCtx = ManualFireContext(
             kind = kind,
             value = value,
-            data = manualTriggerData(matching, hasConstraints),
             placesById = if (hasConstraints) placeRepository.getAllSnapshot().associateBy { it.id } else emptyMap(),
             pressId = Trace.cause(),
         )
         for (rule in matching) {
             try {
-                dispatchManualRule(rule, fireCtx, now)
+                // Read per rule: the rule before is awaited and may have spent minutes in a pause.
+                dispatchManualRule(rule, fireCtx, manualTriggerData(rule), System.currentTimeMillis())
             } catch (e: Exception) {
                 Log.e(TAG, "$kind error for rule '${rule.name}': ${e.message}")
             }
@@ -632,29 +632,28 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
     private class ManualFireContext(
         val kind: String,
         val value: String,
-        val data: DiParsData?,
         val placesById: Map<Long, PlaceEntity>,
         val pressId: Long?,
     )
 
-    private fun manualTriggerData(matching: List<RuleEntity>, hasConstraints: Boolean): DiParsData? =
-        if (hasConstraints || matching.any { it.requirePark }) {
+    private fun manualTriggerData(rule: RuleEntity): DiParsData? =
+        if (rule.requirePark || RuleConstraints.hasRawConstraints(rule)) {
             liveData() ?: TrackingService.lastData.value
         } else {
             TrackingService.lastData.value
         }
 
-    private suspend fun dispatchManualRule(rule: RuleEntity, ctx: ManualFireContext, now: Long) {
+    private suspend fun dispatchManualRule(rule: RuleEntity, ctx: ManualFireContext, data: DiParsData?, now: Long) {
         // Honor requirePark even on the manual path. Reuse the engine's
         // existing parked-check semantics: parked = gear == 1. When data
         // is null the park gate is closed (null?.gear != 1 → true).
-        if (rule.requirePark && ctx.data?.gear != 1) {
-            journal.parkRequired(rule, JSONObject().put(ctx.kind, ctx.value).toString(), ctx.data?.gear)
+        if (rule.requirePark && data?.gear != 1) {
+            journal.parkRequired(rule, JSONObject().put(ctx.kind, ctx.value).toString(), data?.gear)
             AutoTrace.edge(rule.id, EdgeOutcome.SKIP_PARK, ctx.kind, by = ctx.pressId)
             return
         }
 
-        val outcome = evaluateConstraints(rule, ctx.data, TrackingService.lastLocation.value, ctx.placesById)
+        val outcome = evaluateConstraints(rule, data, TrackingService.lastLocation.value, ctx.placesById)
         if (outcome.eval != ConstraintEval.PASS) {
             journal.constraintFailed(rule, JSONObject().put(ctx.kind, ctx.value).toString(), constraintReason(outcome))
             AutoTrace.edge(rule.id, EdgeOutcome.SKIP_CONSTRAINT, ctx.kind, by = ctx.pressId)
@@ -665,7 +664,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         if (actions.isEmpty()) return
 
         val triggers = TriggerDef.listFromJson(rule.triggers)
-        val snapshot = if (ctx.data != null) buildSnapshot(triggers, ctx.data) else "{}"
+        val snapshot = if (data != null) buildSnapshot(triggers, data) else "{}"
 
         // Mark triggered before execution (same ordering as evaluate path).
         ruleDao.updateLastTriggered(rule.id, now)
@@ -677,7 +676,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
             val edgeId = AutoTrace.edge(rule.id, EdgeOutcome.FIRE, ctx.kind, by = ctx.pressId)
             // Awaited directly (not scope.launch) so the caller's
             // coroutine observes dispatch completion deterministically.
-            executeAndLog(rule, actions, snapshot, ctx.data, edgeId)
+            executeAndLog(rule, actions, snapshot, data, edgeId)
         }
     }
 
@@ -720,10 +719,32 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         data: DiParsData?,
         location: Location?,
         placesById: Map<Long, PlaceEntity>,
-    ): ConstraintsOutcome = RuleConstraints.evaluate(
-        TriggerDef.listFromJson(rule.constraints),
-        rule.constraintLogic,
-    ) { c -> judgeConstraint(c, data, location, placesById) }
+    ): ConstraintsOutcome {
+        if (!RuleConstraints.hasRawConstraints(rule)) return ConstraintsOutcome(ConstraintEval.PASS)
+        // Constraints that cannot be read refuse the rule: it must not run as if it had none.
+        val parsed = TriggerDef.parseListOrNull(rule.constraints) ?: return ConstraintsOutcome(ConstraintEval.FAIL)
+        return RuleConstraints.evaluate(parsed, rule.constraintLogic) { c -> judgeConstraint(c, data, location, placesById) }
+    }
+
+    /**
+     * [judged] for a one-shot rule, or null while it waits for a sensor. The wait ends
+     * [SERVICE_START_WINDOW_MS] after it began or after the moment itself, whichever is first; from
+     * then on the rule is refused even if the sensor has answered since, so it never fires late.
+     */
+    private fun oneShotOutcome(ruleId: Long, oneShot: TriggerDef, judged: ConstraintsOutcome, now: Long): ConstraintsOutcome? {
+        val sinceMoment = OneShotTrigger.momentMs(oneShot.value)?.let { now - it }
+        // A wait that began well before the moment is left from before the user moved the rule to a new time.
+        val known = oneShotSensorWait[ruleId]
+            ?.takeIf { sinceMoment == null || elapsedMs() - it.first <= sinceMoment + SERVICE_START_WINDOW_MS }
+        val missing = judged.eval == ConstraintEval.SENSOR_MISSING
+        if (known == null && !missing) return judged
+        val waited = known ?: (elapsedMs() to judged.failedConstraint).also { oneShotSensorWait[ruleId] = it }
+        val expired = elapsedMs() - waited.first >= SERVICE_START_WINDOW_MS ||
+            (sinceMoment != null && sinceMoment >= SERVICE_START_WINDOW_MS)
+        if (missing && !expired) return null
+        oneShotSensorWait.remove(ruleId)
+        return if (expired) ConstraintsOutcome(ConstraintEval.SENSOR_MISSING, waited.second) else judged
+    }
 
     private fun judgeConstraint(
         constraint: TriggerDef,
@@ -735,10 +756,12 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         TRIGGER_KIND_INTERNET_CONNECTED -> RuleConstraints.internet(constraint, networkAvailableMonitor)
         TRIGGER_KIND_BT_CONNECTED -> evalBool(evaluateBluetooth(constraint, connected = true))
         TRIGGER_KIND_BT_DISCONNECTED -> evalBool(evaluateBluetooth(constraint, connected = false))
-        "place_enter", "place_exit" -> evalBool(
-            evaluatePlace(constraint, location, placesById, enterKind = constraint.kind == "place_enter"),
-        )
-        "time_of_day" -> evalBool(evaluateTimeOfDay(constraint, location))
+        "place_enter", "place_exit" ->
+            if (location == null) ConstraintEval.SENSOR_MISSING
+            else evalBool(evaluatePlace(constraint, location, placesById, enterKind = constraint.kind == "place_enter"))
+        "time_of_day" ->
+            if (location == null) ConstraintEval.SENSOR_MISSING
+            else evalBool(evaluateTimeOfDay(constraint, location))
         "time_range" -> evalBool(evaluateSchedule(constraint))
         else -> ConstraintEval.FAIL
     }
@@ -953,11 +976,13 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
             prevAction = action
             // Fresh data per step: a pause may lie between the fire and this step. A speed-gated
             // step does not trust it either: the dispatcher reads the speed itself right before.
-            val stepData = liveData() ?: data
-            if (passedDelay && rule.requirePark && stepData?.gear != 1) {
+            val fresh = liveData()
+            val stepData = fresh ?: data
+            // After a pause the gear at fire time proves nothing: no fresh data means not parked.
+            if (passedDelay && rule.requirePark && fresh?.gear != 1) {
                 val blocked = DispatchResult(false, appStrings.get(R.string.auto_log_park_lost))
                 AutoTrace.step(rule.id, i + 1, action, blocked, by = cause)
-                Log.i(TAG, "rule ${rule.id} step ${i + 1}/${actions.size} ${action.kind} aborted: gear=${stepData?.gear}")
+                Log.i(TAG, "rule ${rule.id} step ${i + 1}/${actions.size} ${action.kind} aborted: gear=${fresh?.gear}")
                 recordStep(results, action, blocked)
                 allSuccess = false
                 break

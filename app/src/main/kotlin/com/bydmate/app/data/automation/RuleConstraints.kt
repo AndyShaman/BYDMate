@@ -1,5 +1,6 @@
 package com.bydmate.app.data.automation
 
+import com.bydmate.app.data.local.entity.RuleEntity
 import com.bydmate.app.data.local.entity.TriggerDef
 
 /** What one constraint, or all of them together, says right now. */
@@ -50,12 +51,16 @@ object RuleConstraints {
         return ConstraintsOutcome(eval, toBlame)
     }
 
-    /** `internet_connected`: value "0" wants the car offline. While a probe runs, «online» is unknown, not false. */
+    /** Whether [rule] has anything stored as its constraints, readable or not. */
+    fun hasRawConstraints(rule: RuleEntity): Boolean =
+        rule.constraints.isNotBlank() && rule.constraints.trim() != "[]"
+
+    /** `internet_connected`: value "0" wants the car offline. While a probe runs, neither answer is known yet. */
     fun internet(constraint: TriggerDef, monitor: NetworkAvailableMonitor): ConstraintEval {
         val wantOnline = (constraint.value != "0") xor (constraint.operator == "!=")
         val online = monitor.isOnline
         return when {
-            !online && wantOnline && monitor.probePending -> ConstraintEval.SENSOR_MISSING
+            !online && monitor.probePending -> ConstraintEval.SENSOR_MISSING
             online == wantOnline -> ConstraintEval.PASS
             else -> ConstraintEval.FAIL
         }

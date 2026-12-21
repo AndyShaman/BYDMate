@@ -65,7 +65,8 @@ class NetworkAvailableMonitor @Inject constructor(
     val isOnlineFlow: StateFlow<Boolean> = _isOnline
     val isOnline: Boolean get() = _isOnline.value
 
-    // Test seams: one reachability probe, and the pauses before a failed one is repeated.
+    // Test seams: one reachability probe, and the pauses before a failed one is repeated. The last
+    // pause repeats for as long as the network stays validated.
     internal var probeRunner: suspend (Network) -> Boolean = { withContext(Dispatchers.IO) { tryProbe(it) } }
     internal var retryDelaysMs: List<Long> = listOf(5_000L, 15_000L, 30_000L)
 
@@ -142,19 +143,26 @@ class NetworkAvailableMonitor @Inject constructor(
         _probePending = true
         probeJob = scope.launch {
             if (probeAndPublish(network, nid)) return@launch
-            for (pauseMs in retryDelaysMs) {
+            var index = 0
+            while (isActive && validatedNetworkId == nid) {
+                val pauseMs = retryDelaysMs.getOrNull(index) ?: retryDelaysMs.lastOrNull() ?: return@launch
+                index++
                 delay(pauseMs)
-                if (validatedNetworkId != nid) return@launch
+                if (!isActive || validatedNetworkId != nid) return@launch
                 if (probeAndPublish(network, nid)) return@launch
             }
         }
     }
 
     /**
-     * One probe of [network]; when it got through, publishes the edge and [isOnline]. A failed one
-     * clears [probePending] as well, so the engine does not wait through the retries.
+     * One probe of [network]; when it got through, publishes the edge and [isOnline]. [probePending]
+     * holds only while a probe runs, so the engine does not wait through the pauses between them.
      */
     private suspend fun CoroutineScope.probeAndPublish(network: Network, nid: Long): Boolean {
+        synchronized(stateLock) {
+            if (!isActive || validatedNetworkId != nid) return false
+            _probePending = true
+        }
         val reached = probeRunner(network)
         synchronized(stateLock) {
             // Race guard: by the time the probe returns, the user may have already switched to yet

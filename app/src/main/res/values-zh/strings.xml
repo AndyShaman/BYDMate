@@ -1858,6 +1858,7 @@
     <string name="automation_rule_deleted">该规则已被删除</string>
     <string name="automation_rule_deleted_save_new">另存为新规则</string>
     <string name="automation_test_run_unrecognized">无法识别该指令，已跳过该操作</string>
+    <string name="automation_import_bt_missing">需要重新选择蓝牙设备</string>
     <string name="automation_import_url_required">需要重新输入链接地址</string>
     <string name="automation_import_url_params_stripped">已从链接中删除类似密钥的参数，请检查地址</string>
     <string name="automation_import_logic_all">满足所有条件</string>

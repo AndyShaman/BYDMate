@@ -1892,6 +1892,7 @@
     <string name="automation_rule_deleted">Правіла ўжо выдалена</string>
     <string name="automation_rule_deleted_save_new">Захаваць як новае</string>
     <string name="automation_test_run_unrecognized">каманда не распазнана, дзеянне прапушчана</string>
+    <string name="automation_import_bt_missing">Bluetooth-прыладу трэба выбраць нанова</string>
     <string name="automation_import_url_required">Адрас спасылкі трэба ўвесці нанова</string>
     <string name="automation_import_url_params_stripped">З спасылкі выдалены параметры, падобныя на ключы, праверце адрас</string>
     <string name="automation_import_logic_all">Усе ўмовы</string>

@@ -1738,6 +1738,7 @@
     <string name="automation_rule_deleted">Esta regla ya fue eliminada</string>
     <string name="automation_rule_deleted_save_new">Guardar como nueva</string>
     <string name="automation_test_run_unrecognized">comando no reconocido, acción omitida</string>
+    <string name="automation_import_bt_missing">Hay que volver a elegir el dispositivo Bluetooth</string>
     <string name="automation_import_url_required">Hay que volver a introducir la dirección del enlace</string>
     <string name="automation_import_url_params_stripped">Se quitaron parámetros tipo clave del enlace, revísalo</string>
     <string name="automation_import_logic_all">Todas las condiciones</string>

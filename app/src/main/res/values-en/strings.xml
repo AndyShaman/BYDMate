@@ -1751,6 +1751,7 @@
     <string name="automation_rule_deleted">This rule has already been deleted</string>
     <string name="automation_rule_deleted_save_new">Save as new</string>
     <string name="automation_test_run_unrecognized">command not recognized, action skipped</string>
+    <string name="automation_import_bt_missing">Bluetooth device needs to be selected again</string>
     <string name="automation_import_url_required">The link address needs to be entered again</string>
     <string name="automation_import_url_params_stripped">Key-like parameters were removed from the link, check the address</string>
     <string name="automation_import_logic_all">All conditions</string>

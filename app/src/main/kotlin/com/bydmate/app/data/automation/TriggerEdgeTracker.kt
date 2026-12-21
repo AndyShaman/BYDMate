@@ -12,11 +12,12 @@ import java.util.concurrent.ConcurrentHashMap
 internal class TriggerEdgeTracker {
 
     /**
-     * One check of a rule. [readings] are the raw answers (null: nothing to answer from yet),
-     * [perTrigger] the answers used on this check, [matched] their AND / OR.
+     * One check of a rule. [readings] are the raw answers of [triggers] (null: nothing to answer from
+     * yet), [perTrigger] the answers used on this check, where null is false, [matched] their AND / OR.
      */
     data class Check(
         val logic: String,
+        val triggers: List<TriggerDef>,
         val readings: List<Boolean?>,
         val perTrigger: List<Boolean>,
         val matched: Boolean,
@@ -30,9 +31,26 @@ internal class TriggerEdgeTracker {
     private class RuleState(val triggersHash: Int) {
         /** The last check; null until the first one. */
         var previous: Check? = null
-        val lastValidParamMatched = mutableMapOf<Int, Boolean>()
+        /** What a new edge is compared with: the last answers, the gaps of `param` sensors closed. */
+        var previousEdgePerTrigger: List<Boolean> = emptyList()
+        var previousEdgeMatched = false
         /** Triggers that have had a reading at least once. */
         val answered = mutableSetOf<Int>()
+
+        fun remember(check: Check) {
+            // A `param` sensor that drops to null for a poll keeps its last answer here: taken as
+            // false, the return of the same value would look like a new edge.
+            val edgePerTrigger = check.perTrigger.mapIndexed { i, answer ->
+                val gap = check.triggers[i].kind == "param" && check.readings[i] == null
+                if (gap) previousEdgePerTrigger.getOrElse(i) { false } else answer
+            }
+            val gapClosedMatched = if (check.logic == "OR") edgePerTrigger.any { it } else edgePerTrigger.all { it }
+            // A gap can keep a match that was there, never make one.
+            previousEdgeMatched = check.matched || (previousEdgeMatched && gapClosedMatched)
+            previousEdgePerTrigger = edgePerTrigger
+            previous = check
+            check.readings.forEachIndexed { i, reading -> if (reading != null) answered += i }
+        }
     }
 
     private val states = ConcurrentHashMap<Long, RuleState>()
@@ -42,46 +60,29 @@ internal class TriggerEdgeTracker {
         states.keys.retainAll(activeIds)
     }
 
-    /**
-     * [readings] with the gaps closed. A `param` sensor that drops to null for a poll keeps its last
-     * answer: taken as false, the return of the same value would look like a new edge. With no
-     * answer to keep, a gap is false.
-     */
-    fun closeGaps(ruleId: Long, triggersHash: Int, triggers: List<TriggerDef>, readings: List<Boolean?>): List<Boolean> {
-        val lastValid = stateOf(ruleId, triggersHash).lastValidParamMatched
-        return readings.mapIndexed { i, reading ->
-            when {
-                triggers[i].kind != "param" -> reading ?: false
-                reading == null -> lastValid[i] ?: false
-                else -> reading.also { lastValid[i] = it }
-            }
-        }
-    }
-
     /** Whether [check] fires the rule. The check is remembered whatever the answer. */
     fun onCheck(ruleId: Long, triggersHash: Int, check: Check): Edge {
         val state = stateOf(ruleId, triggersHash)
-        val previous = state.previous
         val edge = when {
             check.matchedViaEvent -> Edge(check.matched)
             check.firstPointOnly -> Edge(false)
-            previous == null -> Edge(false, seededFirstCheck = check.matched)
-            else -> Edge(rises(previous, check, state.answered))
+            state.previous == null -> Edge(false, seededFirstCheck = check.matched)
+            else -> Edge(check.matched && rises(state, check))
         }
-        state.previous = check
-        check.readings.forEachIndexed { i, reading -> if (reading != null) state.answered += i }
+        state.remember(check)
         return edge
     }
 
     /**
-     * The whole condition turned true, or, under OR, any one trigger did while another kept the
-     * condition true. The first reading a trigger ever gives is not such a turn: the sensor woke
-     * up, nothing happened to the car.
+     * Under OR any one trigger turned true, under AND the whole condition did. The first reading a
+     * trigger ever gives is not such a turn: the sensor woke up, nothing happened to the car.
      */
-    private fun rises(previous: Check, now: Check, answered: Set<Int>): Boolean {
-        if (!previous.matched && now.matched) return true
-        return now.logic == "OR" &&
-            now.perTrigger.indices.any { it in answered && !previous.perTrigger[it] && now.perTrigger[it] }
+    private fun rises(state: RuleState, now: Check): Boolean {
+        val triggerRose = now.perTrigger.indices.any {
+            it in state.answered && !state.previousEdgePerTrigger.getOrElse(it) { false } && now.perTrigger[it]
+        }
+        if (now.logic == "OR") return triggerRose
+        return !state.previousEdgeMatched && (triggerRose || now.perTrigger.indices.all { it in state.answered })
     }
 
     private fun stateOf(ruleId: Long, triggersHash: Int): RuleState =

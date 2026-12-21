@@ -109,6 +109,8 @@ data class EditingRule(
     val enabled: Boolean = true,
     /** A save is in flight: the draft is frozen, [AutomationViewModel.updateEditing] ignores edits. */
     val saving: Boolean = false,
+    val constraintLogic: String = "AND",
+    val constraints: List<TriggerDef> = emptyList(),
 ) {
     fun toShared() = SharedRule(
         name = name.trim(),
@@ -120,6 +122,8 @@ data class EditingRule(
         confirmBeforeExecute = confirmBeforeExecute,
         fireOncePerTrip = fireOncePerTrip,
         playSound = playSound,
+        constraintLogic = constraintLogic,
+        constraints = constraints,
     )
 
     /** [base] with what the editor edits; enabled, counters and creation time stay as in [base]. */
@@ -133,6 +137,8 @@ data class EditingRule(
         confirmBeforeExecute = confirmBeforeExecute,
         fireOncePerTrip = fireOncePerTrip,
         playSound = playSound,
+        constraintLogic = constraintLogic,
+        constraints = TriggerDef.listToJson(constraints),
     )
 }
 
@@ -374,6 +380,8 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
                     playSound = rule.playSound,
                     isNew = false,
                     enabled = rule.enabled,
+                    constraintLogic = rule.constraintLogic,
+                    constraints = TriggerDef.listFromJson(rule.constraints),
                 )
             )
         }
@@ -908,16 +916,21 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
     }
 
     /** «Выбрать место» for the place trigger at [index] of the draft [token]. */
-    fun resolveImportPlace(token: Long, index: Int, place: PlaceEntity) {
+    fun resolveImportPlace(token: Long, index: Int, place: PlaceEntity) =
+        updateImportRule(token) { it.copy(triggers = withPlaceAt(it.triggers, index, place)) }
+
+    /** «Выбрать место» for the place constraint at [index] of the draft [token]. */
+    fun resolveImportConstraintPlace(token: Long, index: Int, place: PlaceEntity) =
+        updateImportRule(token) { it.copy(constraints = withPlaceAt(it.constraints, index, place)) }
+
+    private fun withPlaceAt(conditions: List<TriggerDef>, index: Int, place: PlaceEntity): List<TriggerDef> {
         val lc = context.appLocalizedContext()
-        updateImportRule(token) { rule ->
-            val t = rule.triggers.getOrNull(index) ?: return@updateImportRule rule
-            val resolved = RuleShare.withPlace(
+        return conditions.mapIndexed { i, t ->
+            if (i != index) t else RuleShare.withPlace(
                 t, place,
                 lc.getString(R.string.automation_trigger_place_enter_prefix),
                 lc.getString(R.string.automation_trigger_place_exit_prefix),
             )
-            rule.copy(triggers = rule.triggers.toMutableList().apply { set(index, resolved) })
         }
     }
 

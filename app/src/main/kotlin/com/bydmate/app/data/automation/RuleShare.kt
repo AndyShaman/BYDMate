@@ -33,6 +33,10 @@ data class SharedRule(
     /** Place constraints that point at no local place yet. */
     fun unresolvedConstraintPlaceIndexes(): List<Int> = unresolvedPlaces(constraints)
 
+    /** Bluetooth constraints without a device: its address was removed on export, the user picks it again. */
+    fun unresolvedConstraintBtIndexes(): List<Int> =
+        constraints.indices.filter { constraints[it].kind in BT_TRIGGER_KINDS && constraints[it].value.isBlank() }
+
     /** `url` actions whose address could not be cleaned on export: the user enters it again in the editor. */
     fun unresolvedUrlIndexes(): List<Int> = actions.indices.filter { needsUrl(actions[it]) }
 
@@ -49,6 +53,7 @@ data class SharedRule(
 
     fun hasUnresolved(): Boolean =
         unresolvedPlaceIndexes().isNotEmpty() || unresolvedConstraintPlaceIndexes().isNotEmpty() ||
+            unresolvedConstraintBtIndexes().isNotEmpty() ||
             unresolvedCallIndexes().isNotEmpty() || unresolvedUrlIndexes().isNotEmpty()
 
     companion object {

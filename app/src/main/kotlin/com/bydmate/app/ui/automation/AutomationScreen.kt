@@ -258,6 +258,7 @@ fun AutomationScreen(
                 draft = draft,
                 places = state.places,
                 onPickPlace = { index, place -> viewModel.resolveImportPlace(draft.token, index, place) },
+                onPickConstraintPlace = { index, place -> viewModel.resolveImportConstraintPlace(draft.token, index, place) },
                 onPickContact = { index, phone, name, autoDial ->
                     viewModel.resolveImportContact(draft.token, index, phone, name, autoDial)
                 },
