@@ -2033,6 +2033,8 @@
     <string name="auto_log_confirm_timeout">确认窗口无响应，未执行</string>
     <string name="auto_log_park_required">未执行：该规则仅限驻车，当前挡位不是 P</string>
     <string name="auto_log_one_shot_expired">单次规则一天内未触发，已关闭</string>
+    <string name="auto_log_constraint_failed">条件未满足：%1$s</string>
+    <string name="auto_log_park_lost">已中止：已不在驻车挡 (P)</string>
     <string name="auto_err_not_confirmed">车辆未确认该指令</string>
     <string name="auto_err_not_supported">不支持此指令</string>
     <string name="auto_err_out_of_range">指令的值无效</string>

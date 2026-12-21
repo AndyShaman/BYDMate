@@ -100,21 +100,8 @@ internal class RuleJournal(
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
         return entries.map { e ->
             "${fmt.format(Date(e.triggeredAt))} rule=${e.ruleId} \"${e.ruleName}\" ok=${e.success} " +
-                "steps=[${steps(e.actionsResult)}] trig=${e.triggersSnapshot}"
+                "steps=[${formatJournalSteps(e.actionsResult)}] trig=${e.triggersSnapshot}"
         }
-    }
-
-    private fun steps(actionsResult: String): String = try {
-        val arr = JSONArray(actionsResult)
-        (0 until arr.length()).joinToString(", ") { i ->
-            val o = arr.getJSONObject(i)
-            val kind = o.optString("kind").ifEmpty { o.optString("result", "?") }
-            val reason = o.optString("reason")
-            val ok = o.optBoolean("success", false)
-            if (ok) "$kind:ok" else "$kind:fail" + (if (reason.isNotEmpty()) "(${redactUris(reason)})" else "")
-        }
-    } catch (_: Exception) {
-        "?"
     }
 
     companion object {
@@ -161,4 +148,17 @@ internal class RuleJournal(
             }
         }
     }
+}
+
+private fun formatJournalSteps(actionsResult: String): String = try {
+    val arr = JSONArray(actionsResult)
+    (0 until arr.length()).joinToString(", ") { i ->
+        val o = arr.getJSONObject(i)
+        val kind = o.optString("kind").ifEmpty { o.optString("result", "?") }
+        val reason = o.optString("reason")
+        val ok = o.optBoolean("success", false)
+        if (ok) "$kind:ok" else "$kind:fail" + (if (reason.isNotEmpty()) "(${RuleJournal.redactUris(reason)})" else "")
+    }
+} catch (_: Exception) {
+    "?"
 }

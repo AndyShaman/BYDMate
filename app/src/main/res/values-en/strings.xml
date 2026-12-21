@@ -1926,6 +1926,8 @@
     <string name="auto_log_confirm_timeout">No answer in the confirmation window, not run</string>
     <string name="auto_log_park_required">Not run: the rule is for park only and the gear is not P</string>
     <string name="auto_log_one_shot_expired">One-time rule did not fire within a day and was switched off</string>
+    <string name="auto_log_constraint_failed">Constraint not met: %1$s</string>
+    <string name="auto_log_park_lost">Aborted: no longer in Park (P)</string>
     <string name="auto_err_not_confirmed">The car did not confirm the command</string>
     <string name="auto_err_not_supported">This command is not supported</string>
     <string name="auto_err_out_of_range">Invalid value for the command</string>

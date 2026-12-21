@@ -251,14 +251,6 @@ object RuleShare {
             stripTrigger(TriggerDef.fromJson(json.getJSONObject(it)))
         }.let(TrunkRuleMigration::fix)  // a file from before 3.19 may still say Trunk "0" for closed
 
-    /** An event or an exact minute as a constraint is a broken file; a kind this build does not know, a newer one. */
-    private fun constraintProblem(constraint: TriggerDef): RuleParseResult? = when {
-        constraint.kind !in RuleConstraints.ALLOWED_CONSTRAINT_KINDS ->
-            if (constraint.kind in KNOWN_TRIGGER_KINDS) RuleParseResult.Invalid else RuleParseResult.NewerVersion
-        RuleConstraints.isExactSchedule(constraint) -> RuleParseResult.Invalid
-        else -> null
-    }
-
     // A toggle on a target this build cannot name came from a newer version too.
     private fun isKnownAction(action: ActionDef): Boolean =
         action.kind in KNOWN_ACTION_KINDS &&
@@ -679,6 +671,14 @@ private fun isKnownTrigger(trigger: TriggerDef): Boolean {
         if (press != null && press != TriggerDef.PRESS_DOUBLE) return false
     }
     return true
+}
+
+/** An event or an exact minute as a constraint is a broken file; a kind this build does not know, a newer one. */
+private fun constraintProblem(constraint: TriggerDef): RuleParseResult? = when {
+    constraint.kind !in RuleConstraints.ALLOWED_CONSTRAINT_KINDS ->
+        if (constraint.kind in RuleShare.KNOWN_TRIGGER_KINDS) RuleParseResult.Invalid else RuleParseResult.NewerVersion
+    RuleConstraints.isExactSchedule(constraint) -> RuleParseResult.Invalid
+    else -> null
 }
 
 private val WHITESPACE = Regex("\\s+")

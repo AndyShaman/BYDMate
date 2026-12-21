@@ -2084,6 +2084,8 @@
     <string name="auto_log_confirm_timeout">Нет ответа в окне подтверждения, не выполнено</string>
     <string name="auto_log_park_required">Не выполнено: правило только на парковке, а передача не P</string>
     <string name="auto_log_one_shot_expired">Разовое правило не сработало за сутки и выключено</string>
+    <string name="auto_log_constraint_failed">Не выполнено: %1$s</string>
+    <string name="auto_log_park_lost">Прервано: уже не на парковке (P)</string>
     <string name="auto_err_not_confirmed">Машина не подтвердила команду</string>
     <string name="auto_err_not_supported">Эта команда не поддерживается</string>
     <string name="auto_err_out_of_range">Недопустимое значение для команды</string>

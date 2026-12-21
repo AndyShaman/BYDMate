@@ -2067,6 +2067,8 @@
     <string name="auto_log_confirm_timeout">Няма адказу ў акне пацвярджэння, не выканана</string>
     <string name="auto_log_park_required">Не выканана: правіла толькі на паркоўцы, а перадача не P</string>
     <string name="auto_log_one_shot_expired">Аднаразовае правіла не спрацавала за суткі і выключана</string>
+    <string name="auto_log_constraint_failed">Не выканана: %1$s</string>
+    <string name="auto_log_park_lost">Перапынена: ужо не на паркоўцы (P)</string>
     <string name="auto_err_not_confirmed">Машына не пацвердзіла каманду</string>
     <string name="auto_err_not_supported">Гэтая каманда не падтрымліваецца</string>
     <string name="auto_err_out_of_range">Недапушчальнае значэнне для каманды</string>
