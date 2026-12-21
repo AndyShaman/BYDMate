@@ -74,15 +74,28 @@ class StarterTemplatesTest {
         assertTrue(starterTemplates("be").any { it.name == "Эко при низком заряде" })
     }
 
-    @Test fun `two Telegram report templates ship disabled with a report action`() {
+    @Test fun `two Telegram report templates ship disabled with a report action and startup waits for internet`() {
         val rules = telegramReportTemplates("ru")
         assertEquals(listOf("Где машина", "Статус при запуске"), rules.map { it.name })
-        rules.forEach { rule ->
-            assertFalse(rule.enabled)
-            val action = ActionDef.listFromJson(rule.actions).single()
-            assertEquals("telegram_report", action.kind)
-            assertTrue(action.payload!!.contains("\"soc\""))
-        }
+        val whereActions = ActionDef.listFromJson(rules[0].actions)
+        assertFalse(rules[0].enabled)
+        assertEquals(1, whereActions.size)
+        assertEquals("telegram_report", whereActions[0].kind)
+        assertTrue(whereActions[0].payload!!.contains("\"soc\""))
+
+        val startupActions = ActionDef.listFromJson(rules[1].actions)
+        assertFalse(rules[1].enabled)
+        assertEquals(2, startupActions.size)
+        assertEquals(com.bydmate.app.data.automation.WaitConditionAction.KIND, startupActions[0].kind)
+        val waitSpec = com.bydmate.app.data.automation.WaitConditionSpec.fromJson(startupActions[0].payload)
+        assertTrue(waitSpec != null)
+        assertEquals(com.bydmate.app.data.automation.AutomationEngine.TRIGGER_KIND_INTERNET_CONNECTED, waitSpec!!.condition.kind)
+        assertEquals("1", waitSpec.condition.value)
+        assertEquals(30, waitSpec.timeoutSeconds)
+        assertEquals(com.bydmate.app.data.automation.WaitConditionAction.ON_TIMEOUT_STOP, waitSpec.onTimeout)
+        assertEquals("telegram_report", startupActions[1].kind)
+        assertTrue(startupActions[1].payload!!.contains("\"soc\""))
+
         assertTrue(starterTemplates("ru").map { it.name }.containsAll(listOf("Где машина", "Статус при запуске")))
     }
 
