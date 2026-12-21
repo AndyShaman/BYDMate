@@ -3090,4 +3090,26 @@
     <string name="auto_ui_err_constraint_event_not_allowed">В «Только если» можно добавлять только условия состояния</string>
     <string name="automation_import_constraint_logic_all">Все ограничения</string>
     <string name="automation_import_constraint_logic_any">Любое ограничение</string>
+
+    <!-- Automations Stage 3: wait for condition, hold time (#551) -->
+    <string name="auto_log_wait_invalid">Ожидание условия не настроено, правило остановлено</string>
+    <string name="auto_log_wait_timeout_continue">Условие не выполнилось за %1$d с, правило продолжено</string>
+    <string name="auto_log_wait_timeout_stop">Условие не выполнилось за %1$d с, правило остановлено</string>
+    <string name="auto_ui_action_wait_condition">Ждать условие</string>
+    <string name="auto_ui_act_wait_condition">Ждать %1$s (до %2$s)</string>
+    <string name="auto_ui_wait_up_to">до</string>
+    <string name="auto_ui_wait_otherwise">с, иначе</string>
+    <string name="auto_ui_wait_stop">Остановить</string>
+    <string name="auto_ui_wait_continue">Продолжить</string>
+    <string name="auto_ui_wait_hint">Если уже выполнено, продолжит сразу</string>
+    <string name="auto_ui_hold_for">держится %1$s</string>
+    <string name="auto_ui_phrase_hold">%1$s, %2$s</string>
+    <string name="auto_ui_hold_now">Сразу</string>
+    <string name="auto_ui_hold_label">Сколько условие должно держаться</string>
+    <string name="auto_ui_test_wait">Тест · шаг %1$d/%2$d: жду «%3$s»</string>
+    <string name="auto_ui_test_wait_left">осталось %1$d с</string>
+    <string name="auto_ui_test_wait_park">защита P активна</string>
+    <string name="auto_ui_test_wait_skip">Пропустить ожидание</string>
+    <string name="auto_msg_wait_invalid">Действие #%1$d: заполните условие и время ожидания от 5 до 300 с</string>
+    <string name="auto_ui_err_hold_invalid">Условие %1$d: держаться может только параметр машины, не дольше 10 мин</string>
 </resources>

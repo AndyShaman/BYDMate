@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import com.bydmate.app.R
 import com.bydmate.app.data.automation.ActionDispatcher
+import com.bydmate.app.data.automation.WaitConditionAction
 import com.bydmate.app.data.local.entity.ActionDef
 import com.bydmate.app.data.local.entity.PlaceEntity
 import com.bydmate.app.ui.components.bydSwitchColors
@@ -84,6 +85,7 @@ internal fun ActionRow(
     action: ActionDef,
     places: List<PlaceEntity>,
     tgBotConnected: Boolean,
+    liveSnapshot: EditorLiveSnapshot,
     highlight: Boolean,
     showArrows: Boolean,
     onUpdate: (ActionDef) -> Unit,
@@ -148,6 +150,10 @@ internal fun ActionRow(
                     YandexMusicActionControls(action = action, onUpdate = onUpdate, modifier = fill)
                 "delay" ->
                     DelayActionControls(action = action, onUpdate = onUpdate, modifier = fill)
+                WaitConditionAction.KIND ->
+                    WaitConditionActionControls(
+                        action = action, places = places, liveSnapshot = liveSnapshot, onUpdate = onUpdate, modifier = fill,
+                    )
                 "media_volume" ->
                     MediaVolumeActionControls(action = action, onUpdate = onUpdate, modifier = fill)
                 "sentry" ->

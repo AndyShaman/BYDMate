@@ -2911,4 +2911,26 @@
     <string name="auto_ui_err_constraint_event_not_allowed">Only state conditions can be added to \"Only if\"</string>
     <string name="automation_import_constraint_logic_all">All constraints</string>
     <string name="automation_import_constraint_logic_any">Any constraint</string>
+
+    <!-- Automations Stage 3: wait for condition, hold time (#551) -->
+    <string name="auto_log_wait_invalid">The wait condition is not set up, rule stopped</string>
+    <string name="auto_log_wait_timeout_continue">Condition not met within %1$d s, rule continued</string>
+    <string name="auto_log_wait_timeout_stop">Condition not met within %1$d s, rule stopped</string>
+    <string name="auto_ui_action_wait_condition">Wait for condition</string>
+    <string name="auto_ui_act_wait_condition">Wait until %1$s (up to %2$s)</string>
+    <string name="auto_ui_wait_up_to">up to</string>
+    <string name="auto_ui_wait_otherwise">s, otherwise</string>
+    <string name="auto_ui_wait_stop">Stop</string>
+    <string name="auto_ui_wait_continue">Continue</string>
+    <string name="auto_ui_wait_hint">If already met, continues right away</string>
+    <string name="auto_ui_hold_for">for %1$s</string>
+    <string name="auto_ui_phrase_hold">%1$s %2$s</string>
+    <string name="auto_ui_hold_now">At once</string>
+    <string name="auto_ui_hold_label">How long the condition must hold</string>
+    <string name="auto_ui_test_wait">Test · step %1$d/%2$d: waiting for «%3$s»</string>
+    <string name="auto_ui_test_wait_left">%1$d s left</string>
+    <string name="auto_ui_test_wait_park">Park (P) guard on</string>
+    <string name="auto_ui_test_wait_skip">Skip the wait</string>
+    <string name="auto_msg_wait_invalid">Action #%1$d: complete the condition and a wait time from 5 to 300 s</string>
+    <string name="auto_ui_err_hold_invalid">Condition %1$d: only a car parameter can have a hold time, 10 min at most</string>
 </resources>

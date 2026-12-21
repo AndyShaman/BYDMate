@@ -35,6 +35,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -133,6 +134,8 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
     // comparing the new condition against state of the OLD one — which fired
     // rules right at save time (issue #51).
     private val edgeTracker = TriggerEdgeTracker()
+    // How long each «держится N с» condition has been true (#551).
+    private val holdTracker = TriggerHoldTracker()
 
     // What the place conditions of each rule answered at the last GPS point (#418).
     private val placeMemory = PlaceMemory(context)
@@ -186,6 +189,8 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
     internal var quickBootOffProvider: () -> Boolean = { AutostartTrace.isQuickBootOffNow() }
     // Test seam: wall clock of evaluate().
     internal var nowMs: () -> Long = { System.currentTimeMillis() }
+    // Test seam: how often «Ждать условие» looks at its condition.
+    internal var waitPollMs: Long = 500L
     // Test seam: the freshest poll, read before every step so a speed gate after a pause sees
     // the car as it is then, not as it was when the rule fired.
     internal var liveData: () -> DiParsData? = { TrackingService.lastData.value }
@@ -213,9 +218,9 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
     fun driveModeValue(legacy: Int?, target: Int?): Int? = driveModeCondition.value(legacy, target)
     // Rules already logged as «true at the first check» in this process.
     private val firstCheckLogged: MutableSet<Long> = ConcurrentHashMap.newKeySet()
-    // Runs in progress per rule id (a run can wait hours in a pause). An automatic fire is
-    // skipped while its rule still runs; manual starts are never gated but are counted.
-    private val runningRuns = ConcurrentHashMap<Long, Int>()
+    // Runs in progress (a run can wait hours in a pause). An automatic fire is skipped while its
+    // rule still runs; manual starts are never gated but are counted.
+    private val runs = RuleRuns()
     // Keycodes bound to a steering_key trigger of an ENABLED rule. Kept as a
     // live cache so the a11y key filter can answer "is this key mine?" on the
     // key event itself — a DB read there would run on the input path.
@@ -373,12 +378,14 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         // rules. O(rules) per tick — negligible at typical N (≤ a few dozen).
         val activeIds = rules.mapTo(HashSet()) { it.id }
         edgeTracker.retain(activeIds)
+        holdTracker.retain(activeIds)
         placeMemory.retain(activeIds)
         lastFiredTripByRule.keys.retainAll(activeIds)
         lastSeenNetworkAvailableAt.keys.retainAll(activeIds)
         oneShotSensorWait.keys.retainAll(activeIds)
         serviceStartSensorWait.keys.retainAll(activeIds)
         // serviceStartConsumed is not pruned: a rule disabled for a tick must not fire twice.
+        runs.cancelStale(rules, ruleDao::getById)
 
         var wantPowerOffWiper = false
         for (rule in rules) {
@@ -431,7 +438,11 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
                 refuseExpiredServiceStart(rule, triggers, data)
                 val serviceStartActive = serviceStartWindow && rule.id !in serviceStartConsumed
                 val triggersHash = (rule.triggers + rule.triggerLogic).hashCode()
-                val readings = evaluateEachTrigger(triggers, data, location, placesById, serviceStartActive, networkEdge)
+                val rawReadings = evaluateEachTrigger(triggers, data, location, placesById, serviceStartActive, networkEdge)
+                val readings = triggers.mapIndexed { i, t ->
+                    if (t.kind != "param") rawReadings[i]
+                    else holdTracker.evaluate(rule.id, triggersHash, i, t.holdSeconds, rawReadings[i], elapsedMs())
+                }
                 // A sensor with no value now never makes a match; only the tracker looks past the gap.
                 val placeResolution = placeMemory.resolve(
                     rule, triggers, location != null, readings.map { it == true },
@@ -480,9 +491,9 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
                 if (!edge.shouldFire) continue
 
                 // Still running (e.g. waiting in a pause): the front is consumed, not deferred
-                val runs = runningRuns[rule.id]
-                if (runs != null) {
-                    logSkip(rule, "running", "$runs run in progress")
+                val running = runs.count(rule.id)
+                if (running > 0) {
+                    logSkip(rule, "running", "$running run in progress")
                     AutoTrace.edge(rule.id, EdgeOutcome.SKIP_RUNNING, SRC_POLL)
                     continue
                 }
@@ -548,13 +559,23 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
                     confirmThenRun(rule, actions, snapshot, now, edgeId)
                 } else {
                     val edgeId = AutoTrace.edge(rule.id, EdgeOutcome.FIRE, SRC_POLL)
-                    scope.launch { executeAndLog(rule, actions, snapshot, data, edgeId) }
+                    runs.launch(scope, rule) { executeAndLog(rule, actions, snapshot, data, edgeId) }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Error evaluating rule '${rule.name}': ${e.message}")
             }
         }
         powerOffWiper.wanted = wantPowerOffWiper
+    }
+
+    /**
+     * The car is switching off: every run in progress stops where it is and the «держится N с»
+     * counts start over. The rules that had one also forget their last answers, otherwise a
+     * condition still true after the restart would look like it has just turned true.
+     */
+    fun cancelAllRuns() {
+        runs.cancelAll()
+        edgeTracker.forget(holdTracker.clearAll())
     }
 
     private fun powerOffWiperHolds(
@@ -694,9 +715,11 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
             confirmThenRun(rule, actions, snapshot, now, edgeId)
         } else {
             val edgeId = AutoTrace.edge(rule.id, EdgeOutcome.FIRE, ctx.kind, by = ctx.pressId)
-            // Awaited directly (not scope.launch) so the caller's
-            // coroutine observes dispatch completion deterministically.
-            executeAndLog(rule, actions, snapshot, data, edgeId)
+            // A child of the caller, awaited, so the caller's coroutine observes dispatch
+            // completion deterministically; cancelling the run leaves the caller running.
+            coroutineScope {
+                runs.launch(this, rule) { executeAndLog(rule, actions, snapshot, data, edgeId) }
+            }
         }
     }
 
@@ -921,29 +944,24 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         // vehicle layer traces under them (a write's late check).
         cause: Long = 0L,
     ) {
-        runningRuns.merge(rule.id, 1, Int::plus)
-        try {
-            // One chime per rule firing, regardless of action kinds (per-rule "Выполнять со звуком").
-            if (rule.playSound) {
-                OverlayNotificationManager.playNotificationSound(context)
-            }
-
-            val (results, allSuccess) = executeSteps(rule, actions, data, cause)
-
-            ruleLogDao.insert(
-                RuleLogEntity(
-                    ruleId = rule.id,
-                    ruleName = rule.name,
-                    triggeredAt = System.currentTimeMillis(),
-                    triggersSnapshot = snapshot,
-                    actionsResult = results.toString(),
-                    success = allSuccess
-                )
-            )
-            Log.i(TAG, "Rule '${rule.name}' executed: success=$allSuccess")
-        } finally {
-            runningRuns.compute(rule.id) { _, n -> if (n == null || n <= 1) null else n - 1 }
+        // One chime per rule firing, regardless of action kinds (per-rule "Выполнять со звуком").
+        if (rule.playSound) {
+            OverlayNotificationManager.playNotificationSound(context)
         }
+
+        val (results, allSuccess) = executeSteps(rule, actions, data, cause)
+
+        ruleLogDao.insert(
+            RuleLogEntity(
+                ruleId = rule.id,
+                ruleName = rule.name,
+                triggeredAt = System.currentTimeMillis(),
+                triggersSnapshot = snapshot,
+                actionsResult = results.toString(),
+                success = allSuccess
+            )
+        )
+        Log.i(TAG, "Rule '${rule.name}' executed: success=$allSuccess")
     }
 
     private suspend fun executeSteps(
@@ -977,9 +995,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
             if (action.kind == "delay") {
                 Log.i(TAG, "rule ${rule.id} step ${i + 1}/${actions.size} delay ${action.payload} ms: waiting")
             }
-            val result = withContext(Trace.causedBy(cause)) {
-                actionDispatcher.dispatch(action.withReportRuleName(rule.name), stepData)
-            }
+            val result = runStep(rule, action, stepData, cause)
             AutoTrace.step(rule.id, i + 1, action, result, by = cause)
             Log.i(
                 TAG,
@@ -987,10 +1003,41 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
                     "-> ${if (result.success) "ok" else "failed: ${result.reason}"}",
             )
             recordStep(results, action, result)
-            if (!result.success) allSuccess = false
-            if (action.kind == "delay") passedDelay = true
+            if (!result.success) {
+                allSuccess = false
+                if (action.kind == WaitConditionAction.KIND) break
+            }
+            if (action.kind in PAUSE_KINDS) passedDelay = true
         }
         return results to allSuccess
+    }
+
+    private suspend fun runStep(rule: RuleEntity, action: ActionDef, data: DiParsData?, cause: Long): DispatchResult =
+        if (action.kind == WaitConditionAction.KIND) {
+            awaitCondition(rule, action)
+        } else {
+            withContext(Trace.causedBy(cause)) {
+                actionDispatcher.dispatch(action.withReportRuleName(rule.name), data)
+            }
+        }
+
+    /** One «Ждать условие» step: done once its condition holds, or when the time ran out and the rule goes on anyway. */
+    private suspend fun awaitCondition(rule: RuleEntity, action: ActionDef): DispatchResult {
+        val spec = WaitConditionSpec.fromJson(action.payload)
+            ?: return DispatchResult(false, appStrings.get(R.string.auto_log_wait_invalid))
+        val placesById = placeRepository.getAllSnapshot().associateBy { it.id }
+        Log.i(TAG, "rule ${rule.id} wait_condition ${spec.condition.kind} up to ${spec.timeoutSeconds} s: waiting")
+        val outcome = WaitConditionRunner.await(spec, pollMs = waitPollMs, elapsedMs = elapsedMs) {
+            val data = liveData() ?: TrackingService.lastData.value
+            judgeConstraint(spec.condition, data, TrackingService.lastLocation.value, placesById)
+        }
+        return when (outcome) {
+            WaitOutcome.MET -> DispatchResult(true)
+            WaitOutcome.TIMED_OUT_CONTINUE ->
+                DispatchResult(true, appStrings.get(R.string.auto_log_wait_timeout_continue, spec.timeoutSeconds))
+            WaitOutcome.TIMED_OUT_STOP ->
+                DispatchResult(false, appStrings.get(R.string.auto_log_wait_timeout_stop, spec.timeoutSeconds))
+        }
     }
 
     private fun recordStep(results: JSONArray, action: ActionDef, result: DispatchResult) {
@@ -1059,7 +1106,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         // or timeout) cancels that job mid-sequence, aborting the rule with actions half-run.
         Log.i(TAG, "voice fire: rule=${rule.id} actions=${actions.size} launched in engine scope")
         val edgeId = AutoTrace.edge(rule.id, EdgeOutcome.FIRE, SRC_VOICE)
-        scope.launch { executeAndLog(rule, actions, snapshot, data, edgeId) }
+        runs.launch(scope, rule) { executeAndLog(rule, actions, snapshot, data, edgeId) }
         return VoiceFireResult.Fired
     }
 
@@ -1091,7 +1138,9 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
             context = context,
             ruleName = rule.name,
             actionsSummary = actions.joinToString(", ") { it.displayName },
-            onConfirm = { scope.launch { executeAndLog(rule, actions, snapshot, TrackingService.lastData.value, cause) } },
+            onConfirm = {
+                runs.launch(scope, rule) { executeAndLog(rule, actions, snapshot, TrackingService.lastData.value, cause) }
+            },
             onCancel = CancelOrTimeout(
                 onCancel = { scope.launch { journal.cancelled(rule, snapshot, at) } },
                 onTimeout = { scope.launch { journal.timeout(rule, snapshot, at) } },
@@ -1195,7 +1244,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
                 nm.cancel(notifId)
 
                 when (intent.action) {
-                    ACTION_CONFIRM -> scope.launch {
+                    ACTION_CONFIRM -> runs.launch(scope, pending.rule) {
                         val currentData = TrackingService.lastData.value
                         executeAndLog(pending.rule, pending.actions, pending.snapshot, currentData)
                     }

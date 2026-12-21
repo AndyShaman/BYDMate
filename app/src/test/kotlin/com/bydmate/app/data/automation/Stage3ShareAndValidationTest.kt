@@ -154,7 +154,7 @@ class Stage3ShareAndValidationTest {
     }
 
     @Test
-    fun `RuleDraftValidator validates wait_condition payload, timeout range 5..300 and trigger holdSeconds`() {
+    fun `RuleDraftValidator validates wait_condition payload, timeout range 5 to 300 and trigger holdSeconds`() {
         assertNull(RuleDraftValidator.validateActions(listOf(waitAction(internetCondition("1"), timeoutSeconds = 5))))
         assertNull(RuleDraftValidator.validateActions(listOf(waitAction(internetCondition("1"), timeoutSeconds = 300))))
 

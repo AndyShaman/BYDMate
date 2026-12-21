@@ -2896,4 +2896,26 @@
     <string name="auto_ui_err_constraint_event_not_allowed">Solo se pueden añadir condiciones de estado en «Solo si»</string>
     <string name="automation_import_constraint_logic_all">Todas las restricciones</string>
     <string name="automation_import_constraint_logic_any">Cualquier restricción</string>
+
+    <!-- Automations Stage 3: wait for condition, hold time (#551) -->
+    <string name="auto_log_wait_invalid">La espera de la condición no está configurada, regla detenida</string>
+    <string name="auto_log_wait_timeout_continue">La condición no se cumplió en %1$d s, la regla continuó</string>
+    <string name="auto_log_wait_timeout_stop">La condición no se cumplió en %1$d s, regla detenida</string>
+    <string name="auto_ui_action_wait_condition">Esperar condición</string>
+    <string name="auto_ui_act_wait_condition">Esperar a que se cumpla: %1$s (hasta %2$s)</string>
+    <string name="auto_ui_wait_up_to">hasta</string>
+    <string name="auto_ui_wait_otherwise">s, si no</string>
+    <string name="auto_ui_wait_stop">Detener</string>
+    <string name="auto_ui_wait_continue">Continuar</string>
+    <string name="auto_ui_wait_hint">Si ya se cumple, continúa de inmediato</string>
+    <string name="auto_ui_hold_for">durante %1$s</string>
+    <string name="auto_ui_phrase_hold">%1$s %2$s</string>
+    <string name="auto_ui_hold_now">Al instante</string>
+    <string name="auto_ui_hold_label">Cuánto debe mantenerse la condición</string>
+    <string name="auto_ui_test_wait">Prueba · paso %1$d/%2$d: esperando «%3$s»</string>
+    <string name="auto_ui_test_wait_left">quedan %1$d s</string>
+    <string name="auto_ui_test_wait_park">protección P activa</string>
+    <string name="auto_ui_test_wait_skip">Omitir la espera</string>
+    <string name="auto_msg_wait_invalid">Acción #%1$d: completa la condición y un tiempo de espera de 5 a 300 s</string>
+    <string name="auto_ui_err_hold_invalid">Condición %1$d: solo un parámetro del coche puede tener tiempo de permanencia, 10 min como máximo</string>
 </resources>

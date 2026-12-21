@@ -13,6 +13,8 @@ import com.bydmate.app.data.automation.RuleConstraints
 import com.bydmate.app.data.automation.RuleDraftValidator
 import com.bydmate.app.data.automation.ScheduleSpec
 import com.bydmate.app.data.automation.TriggerNumber
+import com.bydmate.app.data.automation.WaitConditionAction
+import com.bydmate.app.data.automation.WaitConditionSpec
 import com.bydmate.app.data.automation.minuteToHHmm
 import com.bydmate.app.data.local.entity.ActionDef
 import com.bydmate.app.data.local.entity.RuleEntity
@@ -147,7 +149,7 @@ internal fun conditionText(
     zone: ZoneId,
     inConstraint: Boolean = false,
 ): String = when (t.kind) {
-    "param" -> paramConditionText(t, lc)
+    "param" -> if (inConstraint) paramConditionText(t, lc) else heldConditionText(t, lc)
     AutomationEngine.TRIGGER_KIND_INTERNET_CONNECTED -> {
         val wantOffline = (t.value == "0") xor (t.operator == "!=")
         lc.getString(
@@ -204,6 +206,11 @@ internal fun conditionText(
     else -> t.displayName
 }
 
+/** An awaited condition as a state, for the middle of a phrase: «интернет есть», «скорость больше 5 км/ч». */
+internal fun stateText(condition: TriggerDef, lc: Context): String = decapitalize(
+    conditionText(condition, lc, System.currentTimeMillis(), ZoneId.systemDefault(), inConstraint = true), lc,
+)
+
 private fun paramConditionText(t: TriggerDef, lc: Context): String {
     val option = TRIGGER_PARAMS.firstOrNull { it.param == t.param }
         ?: return t.displayName.ifBlank { lc.getString(R.string.auto_ui_pick_param) }
@@ -219,6 +226,16 @@ private fun paramConditionText(t: TriggerDef, lc: Context): String {
     val unit = option.unitRes?.let { lc.getString(it) }.orEmpty()
     return lc.getString(R.string.auto_ui_phrase_compare, name, operatorWord(t.operator, lc), withUnit(t.value.trim(), unit))
 }
+
+/** «Скорость больше 5 км/ч, держится 10 с»; without a hold, the bare condition. */
+private fun heldConditionText(t: TriggerDef, lc: Context): String {
+    val text = paramConditionText(t, lc)
+    return if (t.holdSeconds > 0) lc.getString(R.string.auto_ui_phrase_hold, text, holdDurationText(t.holdSeconds, lc)) else text
+}
+
+/** «держится 10 с», «держится 1 мин». */
+internal fun holdDurationText(seconds: Int, lc: Context): String =
+    lc.getString(R.string.auto_ui_hold_for, durationText(seconds * 1000L, lc))
 
 private val WEEKDAYS = setOf(1, 2, 3, 4, 5)
 private val WEEKEND = setOf(6, 7)
@@ -318,6 +335,9 @@ internal fun actionText(a: ActionDef, lc: Context): String = when (a.kind) {
     "toggle" -> a.payload?.let { ActionDispatcher.toggleTargetNameRes(it) }
         ?.let { lc.getString(R.string.auto_ui_act_toggle, lc.getString(it)) } ?: a.displayName
     "delay" -> lc.getString(R.string.auto_ui_act_wait, durationText(a.payload?.toLongOrNull() ?: 1000L, lc))
+    WaitConditionAction.KIND -> WaitConditionSpec.fromJson(a.payload)
+        ?.let { lc.getString(R.string.auto_ui_act_wait_condition, stateText(it.condition, lc), durationText(it.timeoutSeconds * 1000L, lc)) }
+        ?: lc.getString(R.string.auto_ui_action_wait_condition)
     "notification", "notification_silent", "notification_sound" ->
         quoted(R.string.auto_act_notification, a.notificationTitle(), lc)
     "speak" -> quoted(R.string.automation_action_speak, a.speakText(), lc)
@@ -411,6 +431,7 @@ internal data class JournalLine(
 private val PAYLOAD_KIND_NAMES = mapOf(
     "toggle" to R.string.automation_action_toggle,
     "delay" to R.string.automation_action_delay,
+    WaitConditionAction.KIND to R.string.auto_ui_action_wait_condition,
     "notification" to R.string.auto_act_notification,
     "notification_silent" to R.string.auto_act_notification,
     "notification_sound" to R.string.auto_act_notification,
@@ -538,6 +559,10 @@ internal fun missingParts(e: EditingRule, context: Context): List<Missing> {
     RuleDraftValidator.validateActions(e.actions)?.let { out += it.toMissing(lc) }
     return out
 }
+
+/** What the state of a «Ждать условие» action still needs, numbered as constraint 1. */
+internal fun missingInState(condition: TriggerDef): List<Missing> =
+    buildList { missingInCondition(1, condition, isConstraint = true, this) }
 
 private fun missingInCondition(n: Int, t: TriggerDef, isConstraint: Boolean, out: MutableList<Missing>) {
     when (t.kind) {
@@ -667,4 +692,5 @@ internal fun ActionValidationError.toMissing(lc: Context): Missing.Action = when
     is ActionValidationError.SplitScreenInvalidSide -> Missing.Action(index, lc.getString(R.string.auto_msg_split_invalid_side, index))
     is ActionValidationError.TelegramReportEmpty -> Missing.Action(index, lc.getString(R.string.auto_msg_tg_report_empty, index))
     is ActionValidationError.DelayInvalid -> Missing.Action(index, lc.getString(R.string.auto_msg_delay_invalid, index))
+    is ActionValidationError.WaitConditionInvalid -> Missing.Action(index, lc.getString(R.string.auto_msg_wait_invalid, index))
 }

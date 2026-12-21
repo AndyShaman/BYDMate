@@ -2862,6 +2862,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
 
     private fun triggerErrorText(err: TriggerValidationError): String = when (err) {
         is TriggerValidationError.ValueNotNumber -> "значение для «${err.param}» должно быть числом"
+        is TriggerValidationError.HoldInvalid -> "недопустимое время «держится» для «${err.param}»"
         TriggerValidationError.SteeringKeyUnassigned -> "не назначена клавиша руля"
         TriggerValidationError.BluetoothDeviceMissing -> "не выбрано Bluetooth-устройство"
         TriggerValidationError.OneShotInvalid,
@@ -2910,6 +2911,8 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
                 "в отчёте в Telegram не выбран ни один пункт (действие ${err.index})"
             is ActionValidationError.DelayInvalid ->
                 "длительность паузы вне 0..${ActionDispatcher.MAX_DELAY_MS} мс (действие ${err.index})"
+            is ActionValidationError.WaitConditionInvalid ->
+                "не заполнено ожидание условия (действие ${err.index})"
         }
         return JSONObject().put("error", msg).toString()
     }

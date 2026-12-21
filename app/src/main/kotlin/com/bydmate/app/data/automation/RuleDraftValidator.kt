@@ -33,12 +33,16 @@ sealed class ActionValidationError {
     data class TelegramReportEmpty(val index: Int) : ActionValidationError()
     /** A pause that is empty, not a number, negative or above [ActionDispatcher.MAX_DELAY_MS]. */
     data class DelayInvalid(val index: Int) : ActionValidationError()
+    /** A wait whose condition is not complete, or whose time is out of range. */
+    data class WaitConditionInvalid(val index: Int) : ActionValidationError()
 }
 
 /** Reason a trigger draft failed validation. */
 sealed class TriggerValidationError {
     /** A condition on [param] whose value is empty or not a number («12,5» is one). */
     data class ValueNotNumber(val param: String) : TriggerValidationError()
+    /** A hold outside 0..[HoldPresets.MAX_SECONDS], or on a condition that is not a parameter. */
+    data class HoldInvalid(val param: String) : TriggerValidationError()
     /** A steering-wheel key trigger with no key picked yet (code 0). */
     object SteeringKeyUnassigned : TriggerValidationError()
     /** A Bluetooth trigger with no device selected yet. */
@@ -178,6 +182,12 @@ object RuleDraftValidator {
                     val ms = a.payload?.toLongOrNull()
                     if (ms == null || ms !in 0..ActionDispatcher.MAX_DELAY_MS) return ActionValidationError.DelayInvalid(n)
                 }
+                WaitConditionAction.KIND -> {
+                    val condition = a.waitCondition()
+                    if (condition == null || validateConstraints(listOf(condition)) != null) {
+                        return ActionValidationError.WaitConditionInvalid(n)
+                    }
+                }
             }
         }
         return null
@@ -196,6 +206,8 @@ object RuleDraftValidator {
     ): TriggerValidationError? {
         triggers.firstOrNull { it.kind == "param" && TriggerNumber.parse(it.value) == null }
             ?.let { return TriggerValidationError.ValueNotNumber(it.param) }
+        triggers.firstOrNull { it.holdSeconds !in 0..HoldPresets.MAX_SECONDS || (it.holdSeconds > 0 && it.kind != "param") }
+            ?.let { return TriggerValidationError.HoldInvalid(it.param) }
         validateOneShot(triggers, triggerLogic)?.let { return it }
         validatePowerOff(triggers, triggerLogic)?.let { return it }
         validateVoice(triggers, editingId, existingRules)?.let { return it }

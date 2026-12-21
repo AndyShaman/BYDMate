@@ -49,7 +49,7 @@ private fun constraintIcon(kind: String): ImageVector = when (kind) {
 }
 
 @Composable
-private fun constraintTitle(kind: String): String = stringResource(
+internal fun constraintTitle(kind: String): String = stringResource(
     when (kind) {
         AutomationEngine.TRIGGER_KIND_INTERNET_CONNECTED -> R.string.auto_ui_constraint_type_internet
         AutomationEngine.TRIGGER_KIND_BT_CONNECTED -> R.string.auto_ui_constraint_type_bt_connected
@@ -105,16 +105,7 @@ internal fun ConstraintRow(
             )
             Box(Modifier.weight(1f)) {
                 if (constraint.kind == "param") {
-                    val option = TRIGGER_PARAMS.find { it.param == constraint.param }
-                    CatalogDropdown(
-                        selected = option?.localizedName(context) ?: "",
-                        placeholder = stringResource(R.string.auto_ui_pick_param),
-                        highlight = Missing.Param(n, isConstraint = true) in missing,
-                        items = TRIGGER_PARAMS.map { it.localizedName(context) },
-                        categories = TRIGGER_PARAMS.map { it.localizedCategory(context) },
-                        modifier = Modifier.fillMaxWidth(),
-                        onSelect = { idx -> onUpdate(withParam(constraint, TRIGGER_PARAMS[idx], context)) },
-                    )
+                    StateParamDropdown(constraint, highlight = Missing.Param(n, isConstraint = true) in missing, onUpdate = onUpdate)
                 } else {
                     Row(Modifier.heightIn(min = MIN_TOUCH), verticalAlignment = Alignment.CenterVertically) {
                         Icon(constraintIcon(constraint.kind), null, tint = colors.accentBlue, modifier = Modifier.size(20.dp))
@@ -130,33 +121,68 @@ internal fun ConstraintRow(
             modifier = Modifier.padding(start = 24.dp, end = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            when (constraint.kind) {
-                AutomationEngine.TRIGGER_KIND_INTERNET_CONNECTED ->
-                    InternetConstraintControls(constraint, onUpdate)
-                AutomationEngine.TRIGGER_KIND_BT_CONNECTED,
-                AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED ->
-                    BluetoothConstraintControls(
-                        constraint = constraint,
-                        highlight = Missing.BluetoothDevice(n, isConstraint = true) in missing,
-                        onUpdate = onUpdate,
-                    )
-                "place_enter", "place_exit" ->
-                    PlaceConstraintControls(constraint, places, onUpdate)
-                "time_of_day" ->
-                    TimeOfDayTriggerControls(constraint, onUpdate)
-                "time_range" ->
-                    ScheduleConstraintControls(constraint, constraintNumber = n, highlight = hasExactError, onUpdate = onUpdate)
-                else -> TRIGGER_PARAMS.find { it.param == constraint.param }?.let { option ->
-                    ParamTriggerControls(
-                        trigger = constraint,
-                        option = option,
-                        valueMissing = Missing.Value(n, isConstraint = true) in missing,
-                        numberMissing = Missing.Number(n, isConstraint = true) in missing,
-                        onUpdate = onUpdate,
-                    )
-                }
-            }
+            StateConditionControls(
+                n, constraint, places, missing,
+                exactError = if (hasExactError) stringResource(R.string.auto_ui_miss_constraint_exact_schedule, n) else null,
+                onUpdate = onUpdate,
+            )
             LiveConditionBadge(eval = liveEval)
+        }
+    }
+}
+
+/** The parameter of a «param» state: the same catalog as in «Когда». */
+@Composable
+internal fun StateParamDropdown(condition: TriggerDef, highlight: Boolean, onUpdate: (TriggerDef) -> Unit) {
+    val context = LocalContext.current
+    CatalogDropdown(
+        selected = TRIGGER_PARAMS.find { it.param == condition.param }?.localizedName(context) ?: "",
+        placeholder = stringResource(R.string.auto_ui_pick_param),
+        highlight = highlight,
+        items = TRIGGER_PARAMS.map { it.localizedName(context) },
+        categories = TRIGGER_PARAMS.map { it.localizedCategory(context) },
+        modifier = Modifier.fillMaxWidth(),
+        onSelect = { idx -> onUpdate(withParam(condition, TRIGGER_PARAMS[idx], context)) },
+    )
+}
+
+/**
+ * The controls of one state, shared by «Только если» and «Ждать условие». [missing] names what the
+ * state numbered [number] still needs; [exactError] is the line under a schedule of one exact minute.
+ */
+@Composable
+internal fun StateConditionControls(
+    number: Int,
+    condition: TriggerDef,
+    places: List<PlaceEntity>,
+    missing: List<Missing>,
+    exactError: String?,
+    onUpdate: (TriggerDef) -> Unit,
+) {
+    when (condition.kind) {
+        AutomationEngine.TRIGGER_KIND_INTERNET_CONNECTED ->
+            InternetConstraintControls(condition, onUpdate)
+        AutomationEngine.TRIGGER_KIND_BT_CONNECTED,
+        AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED ->
+            BluetoothConstraintControls(
+                constraint = condition,
+                highlight = Missing.BluetoothDevice(number, isConstraint = true) in missing,
+                onUpdate = onUpdate,
+            )
+        "place_enter", "place_exit" ->
+            PlaceConstraintControls(condition, places, onUpdate)
+        "time_of_day" ->
+            TimeOfDayTriggerControls(condition, onUpdate)
+        "time_range" ->
+            ScheduleConstraintControls(condition, exactError = exactError, onUpdate = onUpdate)
+        else -> TRIGGER_PARAMS.find { it.param == condition.param }?.let { option ->
+            ParamTriggerControls(
+                trigger = condition,
+                option = option,
+                valueMissing = Missing.Value(number, isConstraint = true) in missing,
+                numberMissing = Missing.Number(number, isConstraint = true) in missing,
+                onUpdate = onUpdate,
+            )
         }
     }
 }
@@ -274,8 +300,7 @@ private fun PlaceConstraintControls(
 @Composable
 private fun ScheduleConstraintControls(
     constraint: TriggerDef,
-    constraintNumber: Int,
-    highlight: Boolean,
+    exactError: String?,
     onUpdate: (TriggerDef) -> Unit,
 ) {
     val colors = BydTheme.colors
@@ -303,12 +328,12 @@ private fun ScheduleConstraintControls(
                 TimeChip(minuteToHHmm(spec.toMinute)) { pickingSlot = "to" }
             }
         }
-        if (highlight) {
+        if (exactError != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.WarningAmber, null, tint = colors.accentOrange, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    stringResource(R.string.auto_ui_miss_constraint_exact_schedule, constraintNumber),
+                    exactError,
                     fontSize = 14.sp,
                     color = colors.accentOrange,
                 )

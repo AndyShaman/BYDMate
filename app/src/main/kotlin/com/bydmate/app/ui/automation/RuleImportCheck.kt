@@ -11,6 +11,9 @@ import com.bydmate.app.data.automation.RuleDraftValidator
 import com.bydmate.app.data.automation.ScheduleSpec
 import com.bydmate.app.data.automation.SharedRule
 import com.bydmate.app.data.automation.TimeOfDay
+import com.bydmate.app.data.automation.WaitConditionAction
+import com.bydmate.app.data.automation.mapWaitCondition
+import com.bydmate.app.data.automation.waitCondition
 import com.bydmate.app.data.local.entity.ActionDef
 import com.bydmate.app.data.local.entity.TriggerDef
 import com.bydmate.app.data.vehicle.CommandTranslator
@@ -55,6 +58,12 @@ internal fun constraintDraftProblem(rule: SharedRule): ImportProblem? {
     return ImportProblem.Condition(rule.triggers.size + index + 1)
 }
 
+/** The actions of [rule] for the editor's validation: a wait whose Bluetooth device was removed on export gets a stand-in one. */
+internal fun actionsForValidation(rule: SharedRule): List<ActionDef> {
+    val stripped = rule.unresolvedWaitBtIndexes().toSet()
+    return rule.actions.mapIndexed { i, a -> if (i in stripped) a.mapWaitCondition { it.copy(value = VALIDATION_BT) } else a }
+}
+
 internal fun ImportProblem.text(lc: Context): String = when (this) {
     is ImportProblem.Condition -> lc.getString(R.string.automation_import_bad_condition, index)
     is ImportProblem.Action -> lc.getString(R.string.automation_import_bad_action, index)
@@ -93,5 +102,6 @@ private fun actionOk(a: ActionDef): Boolean = when (a.kind) {
             CommandTranslator.resolve(a.command).isNotEmpty()
     }.getOrDefault(false)
     "delay" -> a.payload?.toLongOrNull()?.let { it in 0..ActionDispatcher.MAX_DELAY_MS } == true
+    WaitConditionAction.KIND -> a.waitCondition()?.let(::constraintOk) == true
     else -> true
 }

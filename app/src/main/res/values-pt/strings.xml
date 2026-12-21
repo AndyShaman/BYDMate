@@ -2914,4 +2914,26 @@
     <string name="auto_ui_err_constraint_event_not_allowed">Apenas condições de estado podem ser adicionadas em «Somente se»</string>
     <string name="automation_import_constraint_logic_all">Todas as restrições</string>
     <string name="automation_import_constraint_logic_any">Qualquer restrição</string>
+
+    <!-- Automations Stage 3: wait for condition, hold time (#551) -->
+    <string name="auto_log_wait_invalid">A espera pela condição não está configurada, regra interrompida</string>
+    <string name="auto_log_wait_timeout_continue">A condição não foi atendida em %1$d s, a regra continuou</string>
+    <string name="auto_log_wait_timeout_stop">A condição não foi atendida em %1$d s, regra interrompida</string>
+    <string name="auto_ui_action_wait_condition">Esperar condição</string>
+    <string name="auto_ui_act_wait_condition">Esperar até que se cumpra: %1$s (até %2$s)</string>
+    <string name="auto_ui_wait_up_to">até</string>
+    <string name="auto_ui_wait_otherwise">s, senão</string>
+    <string name="auto_ui_wait_stop">Parar</string>
+    <string name="auto_ui_wait_continue">Continuar</string>
+    <string name="auto_ui_wait_hint">Se já estiver atendida, continua na hora</string>
+    <string name="auto_ui_hold_for">por %1$s</string>
+    <string name="auto_ui_phrase_hold">%1$s %2$s</string>
+    <string name="auto_ui_hold_now">Na hora</string>
+    <string name="auto_ui_hold_label">Quanto tempo a condição deve se manter</string>
+    <string name="auto_ui_test_wait">Teste · passo %1$d/%2$d: esperando «%3$s»</string>
+    <string name="auto_ui_test_wait_left">faltam %1$d s</string>
+    <string name="auto_ui_test_wait_park">proteção P ativa</string>
+    <string name="auto_ui_test_wait_skip">Pular a espera</string>
+    <string name="auto_msg_wait_invalid">Ação #%1$d: preencha a condição e um tempo de espera de 5 a 300 s</string>
+    <string name="auto_ui_err_hold_invalid">Condição %1$d: só um parâmetro do carro pode ter tempo de permanência, no máximo 10 min</string>
 </resources>

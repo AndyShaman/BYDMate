@@ -315,161 +315,155 @@ class WaitConditionEngineTest {
     }
 
     @Test
-    fun `post-wait requirePark re-check fails closed when gear leaves P or liveData becomes null during wait`() = runBlocking {
-        // Sub-case A: gear moves from P (1) to D (4) while waiting.
-        run {
-            val online = AtomicBoolean(false)
-            val checks = AtomicInteger(0)
-            val liveSnapshot = AtomicReference<DiParsData?>(diParsData(gear = 1, turnSignal = 2))
-            val rule = RuleEntity(
-                id = 5,
-                name = "wait-park-changed",
-                requirePark = true,
-                triggers = TriggerDef.listToJson(listOf(paramTrigger("TurnSignal", "==", "2"))),
-                actions = ActionDef.listToJson(
-                    listOf(
-                        waitAction(internetCondition("1"), timeoutSeconds = 30, onTimeout = WaitConditionAction.ON_TIMEOUT_STOP),
-                        ActionDef("主驾打开100", "open"),
-                    ),
+    fun `post-wait requirePark re-check fails closed when gear leaves P during wait`() = runBlocking {
+        val online = AtomicBoolean(false)
+        val checks = AtomicInteger(0)
+        val liveSnapshot = AtomicReference<DiParsData?>(diParsData(gear = 1, turnSignal = 2))
+        val rule = RuleEntity(
+            id = 5,
+            name = "wait-park-changed",
+            requirePark = true,
+            triggers = TriggerDef.listToJson(listOf(paramTrigger("TurnSignal", "==", "2"))),
+            actions = ActionDef.listToJson(
+                listOf(
+                    waitAction(internetCondition("1"), timeoutSeconds = 30, onTimeout = WaitConditionAction.ON_TIMEOUT_STOP),
+                    ActionDef("主驾打开100", "open"),
                 ),
-                cooldownSeconds = 0,
-            )
-            val fx = createFixture(
-                rulesProvider = { listOf(rule) },
-                onlineProvider = {
-                    checks.incrementAndGet()
-                    online.get()
-                },
-            )
-            fx.engine.liveData = { liveSnapshot.get() }
+            ),
+            cooldownSeconds = 0,
+        )
+        val fx = createFixture(
+            rulesProvider = { listOf(rule) },
+            onlineProvider = {
+                checks.incrementAndGet()
+                online.get()
+            },
+        )
+        fx.engine.liveData = { liveSnapshot.get() }
 
-            fx.engine.evaluate(diParsData(gear = 1, turnSignal = 1), null)
-            fx.engine.evaluate(diParsData(gear = 1, turnSignal = 2), null)
-            awaitTrue { checks.get() >= 2 }
+        fx.engine.evaluate(diParsData(gear = 1, turnSignal = 1), null)
+        fx.engine.evaluate(diParsData(gear = 1, turnSignal = 2), null)
+        awaitTrue { checks.get() >= 2 }
 
-            liveSnapshot.set(diParsData(gear = 4, turnSignal = 2))
-            online.set(true)
+        liveSnapshot.set(diParsData(gear = 4, turnSignal = 2))
+        online.set(true)
 
-            coVerify(timeout = 2_000, exactly = 1) { fx.ruleLogDao.insert(any()) }
-            coVerify(exactly = 0) { fx.dispatcher.dispatch(match { it.command == "主驾打开100" }, any()) }
-            assertFalse("expected failure when gear left P", fx.logs.single().success)
-        }
-
-        // Sub-case B: liveData becomes null while waiting.
-        run {
-            val online = AtomicBoolean(false)
-            val checks = AtomicInteger(0)
-            val liveSnapshot = AtomicReference<DiParsData?>(diParsData(gear = 1, turnSignal = 2))
-            val rule = RuleEntity(
-                id = 6,
-                name = "wait-park-null",
-                requirePark = true,
-                triggers = TriggerDef.listToJson(listOf(paramTrigger("TurnSignal", "==", "2"))),
-                actions = ActionDef.listToJson(
-                    listOf(
-                        waitAction(internetCondition("1"), timeoutSeconds = 30, onTimeout = WaitConditionAction.ON_TIMEOUT_STOP),
-                        ActionDef("主驾打开100", "open"),
-                    ),
-                ),
-                cooldownSeconds = 0,
-            )
-            val fx = createFixture(
-                rulesProvider = { listOf(rule) },
-                onlineProvider = {
-                    checks.incrementAndGet()
-                    online.get()
-                },
-            )
-            fx.engine.liveData = { liveSnapshot.get() }
-
-            fx.engine.evaluate(diParsData(gear = 1, turnSignal = 1), null)
-            fx.engine.evaluate(diParsData(gear = 1, turnSignal = 2), null)
-            awaitTrue { checks.get() >= 2 }
-
-            liveSnapshot.set(null)
-            online.set(true)
-
-            coVerify(timeout = 2_000, exactly = 1) { fx.ruleLogDao.insert(any()) }
-            coVerify(exactly = 0) { fx.dispatcher.dispatch(match { it.command == "主驾打开100" }, any()) }
-            assertFalse("expected failure when liveData became null", fx.logs.single().success)
-        }
+        coVerify(timeout = 2_000, exactly = 1) { fx.ruleLogDao.insert(any()) }
+        coVerify(exactly = 0) { fx.dispatcher.dispatch(match { it.command == "主驾打开100" }, any()) }
+        assertFalse("expected failure when gear left P", fx.logs.single().success)
     }
 
     @Test
-    fun `cancelAllRuns and rule disable abort an active wait_condition without running subsequent actions`() = runBlocking {
-        // Sub-case A: cancelAllRuns() while waiting.
-        run {
-            val online = AtomicBoolean(false)
-            val checks = AtomicInteger(0)
-            val rule = RuleEntity(
-                id = 7,
-                name = "wait-cancel-all",
-                triggers = TriggerDef.listToJson(listOf(paramTrigger("TurnSignal", "==", "2"))),
-                actions = ActionDef.listToJson(
-                    listOf(
-                        waitAction(internetCondition("1"), timeoutSeconds = 60, onTimeout = WaitConditionAction.ON_TIMEOUT_STOP),
-                        ActionDef("车窗关闭", "Close"),
-                    ),
+    fun `post-wait requirePark re-check fails closed when liveData becomes null during wait`() = runBlocking {
+        val online = AtomicBoolean(false)
+        val checks = AtomicInteger(0)
+        val liveSnapshot = AtomicReference<DiParsData?>(diParsData(gear = 1, turnSignal = 2))
+        val rule = RuleEntity(
+            id = 6,
+            name = "wait-park-null",
+            requirePark = true,
+            triggers = TriggerDef.listToJson(listOf(paramTrigger("TurnSignal", "==", "2"))),
+            actions = ActionDef.listToJson(
+                listOf(
+                    waitAction(internetCondition("1"), timeoutSeconds = 30, onTimeout = WaitConditionAction.ON_TIMEOUT_STOP),
+                    ActionDef("主驾打开100", "open"),
                 ),
-                cooldownSeconds = 0,
-            )
-            val fx = createFixture(
-                rulesProvider = { listOf(rule) },
-                onlineProvider = {
-                    checks.incrementAndGet()
-                    online.get()
-                },
-            )
+            ),
+            cooldownSeconds = 0,
+        )
+        val fx = createFixture(
+            rulesProvider = { listOf(rule) },
+            onlineProvider = {
+                checks.incrementAndGet()
+                online.get()
+            },
+        )
+        fx.engine.liveData = { liveSnapshot.get() }
 
-            fx.engine.evaluate(diParsData(turnSignal = 1), null)
-            fx.engine.evaluate(diParsData(turnSignal = 2), null)
-            awaitTrue { checks.get() >= 2 }
+        fx.engine.evaluate(diParsData(gear = 1, turnSignal = 1), null)
+        fx.engine.evaluate(diParsData(gear = 1, turnSignal = 2), null)
+        awaitTrue { checks.get() >= 2 }
 
-            fx.engine.cancelAllRuns()
-            delay(30L)
-            online.set(true)
-            delay(80L)
+        liveSnapshot.set(null)
+        online.set(true)
 
-            coVerify(exactly = 0) { fx.dispatcher.dispatch(match { it.command == "车窗关闭" }, any()) }
-        }
+        coVerify(timeout = 2_000, exactly = 1) { fx.ruleLogDao.insert(any()) }
+        coVerify(exactly = 0) { fx.dispatcher.dispatch(match { it.command == "主驾打开100" }, any()) }
+        assertFalse("expected failure when liveData became null", fx.logs.single().success)
+    }
 
-        // Sub-case B: rule removed from getEnabled() and evaluate() runs while waiting.
-        run {
-            val enabled = AtomicBoolean(true)
-            val online = AtomicBoolean(false)
-            val checks = AtomicInteger(0)
-            val rule = RuleEntity(
-                id = 8,
-                name = "wait-disable-rule",
-                triggers = TriggerDef.listToJson(listOf(paramTrigger("TurnSignal", "==", "2"))),
-                actions = ActionDef.listToJson(
-                    listOf(
-                        waitAction(internetCondition("1"), timeoutSeconds = 60, onTimeout = WaitConditionAction.ON_TIMEOUT_STOP),
-                        ActionDef("车窗关闭", "Close"),
-                    ),
+    @Test
+    fun `cancelAllRuns aborts an active wait_condition without running subsequent actions`() = runBlocking {
+        val online = AtomicBoolean(false)
+        val checks = AtomicInteger(0)
+        val rule = RuleEntity(
+            id = 7,
+            name = "wait-cancel-all",
+            triggers = TriggerDef.listToJson(listOf(paramTrigger("TurnSignal", "==", "2"))),
+            actions = ActionDef.listToJson(
+                listOf(
+                    waitAction(internetCondition("1"), timeoutSeconds = 60, onTimeout = WaitConditionAction.ON_TIMEOUT_STOP),
+                    ActionDef("车窗关闭", "Close"),
                 ),
-                cooldownSeconds = 0,
-            )
-            val fx = createFixture(
-                rulesProvider = { if (enabled.get()) listOf(rule) else emptyList() },
-                onlineProvider = {
-                    checks.incrementAndGet()
-                    online.get()
-                },
-            )
+            ),
+            cooldownSeconds = 0,
+        )
+        val fx = createFixture(
+            rulesProvider = { listOf(rule) },
+            onlineProvider = {
+                checks.incrementAndGet()
+                online.get()
+            },
+        )
 
-            fx.engine.evaluate(diParsData(turnSignal = 1), null)
-            fx.engine.evaluate(diParsData(turnSignal = 2), null)
-            awaitTrue { checks.get() >= 2 }
+        fx.engine.evaluate(diParsData(turnSignal = 1), null)
+        fx.engine.evaluate(diParsData(turnSignal = 2), null)
+        awaitTrue { checks.get() >= 2 }
 
-            enabled.set(false)
-            fx.engine.evaluate(diParsData(turnSignal = 2), null)
-            delay(30L)
-            online.set(true)
-            delay(80L)
+        fx.engine.cancelAllRuns()
+        delay(30L)
+        online.set(true)
+        delay(80L)
 
-            coVerify(exactly = 0) { fx.dispatcher.dispatch(match { it.command == "车窗关闭" }, any()) }
-        }
+        coVerify(exactly = 0) { fx.dispatcher.dispatch(match { it.command == "车窗关闭" }, any()) }
+    }
+
+    @Test
+    fun `rule disable aborts an active wait_condition without running subsequent actions`() = runBlocking {
+        val enabled = AtomicBoolean(true)
+        val online = AtomicBoolean(false)
+        val checks = AtomicInteger(0)
+        val rule = RuleEntity(
+            id = 8,
+            name = "wait-disable-rule",
+            triggers = TriggerDef.listToJson(listOf(paramTrigger("TurnSignal", "==", "2"))),
+            actions = ActionDef.listToJson(
+                listOf(
+                    waitAction(internetCondition("1"), timeoutSeconds = 60, onTimeout = WaitConditionAction.ON_TIMEOUT_STOP),
+                    ActionDef("车窗关闭", "Close"),
+                ),
+            ),
+            cooldownSeconds = 0,
+        )
+        val fx = createFixture(
+            rulesProvider = { if (enabled.get()) listOf(rule) else emptyList() },
+            onlineProvider = {
+                checks.incrementAndGet()
+                online.get()
+            },
+        )
+
+        fx.engine.evaluate(diParsData(turnSignal = 1), null)
+        fx.engine.evaluate(diParsData(turnSignal = 2), null)
+        awaitTrue { checks.get() >= 2 }
+
+        enabled.set(false)
+        fx.engine.evaluate(diParsData(turnSignal = 2), null)
+        delay(30L)
+        online.set(true)
+        delay(80L)
+
+        coVerify(exactly = 0) { fx.dispatcher.dispatch(match { it.command == "车窗关闭" }, any()) }
     }
 
     @Test

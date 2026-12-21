@@ -5,6 +5,8 @@ import com.bydmate.app.R
 import com.bydmate.app.util.appLocalizedContext
 import com.bydmate.app.data.automation.AutomationEngine
 import com.bydmate.app.data.automation.RuleShare
+import com.bydmate.app.data.automation.WaitConditionAction
+import com.bydmate.app.data.automation.mapWaitCondition
 import com.bydmate.app.data.local.entity.ActionDef
 import com.bydmate.app.data.local.entity.TriggerDef
 import com.bydmate.app.data.automation.ActionDispatcher
@@ -274,13 +276,15 @@ internal fun withCatalogName(trigger: TriggerDef, context: Context): TriggerDef 
     return trigger.copy(displayName = "${option.localizedName(context)} ${trigger.operator} $value")
 }
 
-/** [action] with the catalog's name of its command or toggle target; anything else as it is. */
+/** [action] with the catalog's name of its command, toggle target or awaited condition; anything else as it is. */
 internal fun withCatalogName(action: ActionDef, context: Context): ActionDef = when (action.kind) {
     "toggle" -> action.payload?.let { action.copy(displayName = toggleDisplayName(context, it)) } ?: action
     "param" -> ACTION_COMMANDS.firstOrNull { it.toggleTarget == null && it.command == action.command }
         ?.let { action.copy(displayName = it.localizedName(context)) }
         ?: levelActionName(action.command, context.appLocalizedContext())?.let { action.copy(displayName = it) }
         ?: action
+    WaitConditionAction.KIND -> action.mapWaitCondition { withCatalogName(it, context) }
+        .let { it.copy(displayName = actionText(it, context.appLocalizedContext())) }
     else -> action
 }
 
