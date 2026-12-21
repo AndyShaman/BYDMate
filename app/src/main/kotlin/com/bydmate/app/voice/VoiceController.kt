@@ -1086,7 +1086,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             VoiceJournalEntry(transcript = transcript, route = VoiceJournalEntry.Route.AUTOMATION,
                 detail = withDecodeMs(transcript, decodeMs), outcome = outcome, reason = reason,
                 command = match.ruleName, refusal = refusal, asrMs = decodeMs)
-        when (automationEngine.fireVoiceRule(ruleId, gate.vehicleSnapshot())) {
+        when (val fired = automationEngine.fireVoiceRule(ruleId, gate.vehicleSnapshot())) {
             VoiceFireResult.Fired -> {
                 // Fired means the rule's actions were handed off to the engine's own
                 // scope, not that they already finished (they may still contain a delay);
@@ -1119,6 +1119,12 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                 record(entry(VoiceJournalEntry.Outcome.BLOCKED, reason, VoiceRefusal.gate("speed_unknown")),
                     "NLU automation blocked (speed unknown): ruleId=$ruleId transcript=\"$transcript\"")
                 announce(VoiceOverlayText.refused(lang, transcript, reason), "Не получилось")
+            }
+            is VoiceFireResult.ConstraintNotMet -> {
+                earcon.fail(); _state.value = VoiceUiState.Blocked(fired.reason)
+                record(entry(VoiceJournalEntry.Outcome.BLOCKED, fired.reason, VoiceRefusal.gate("constraint_not_met")),
+                    "NLU automation blocked (constraint not met): ruleId=$ruleId transcript=\"$transcript\"")
+                announce(VoiceOverlayText.refused(lang, transcript, fired.reason), "Не получилось")
             }
             VoiceFireResult.NotFound -> {
                 earcon.fail(); _state.value = VoiceUiState.NotUnderstood(transcript)

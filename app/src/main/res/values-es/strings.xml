@@ -1738,6 +1738,7 @@
     <string name="automation_rule_deleted">Esta regla ya fue eliminada</string>
     <string name="automation_rule_deleted_save_new">Guardar como nueva</string>
     <string name="automation_test_run_unrecognized">comando no reconocido, acción omitida</string>
+    <string name="automation_import_bt_missing">Hay que volver a elegir el dispositivo Bluetooth</string>
     <string name="automation_import_url_required">Hay que volver a introducir la dirección del enlace</string>
     <string name="automation_import_url_params_stripped">Se quitaron parámetros tipo clave del enlace, revísalo</string>
     <string name="automation_import_logic_all">Todas las condiciones</string>
@@ -1911,6 +1912,8 @@
     <string name="auto_log_confirm_timeout">Sin respuesta en la ventana de confirmación, no ejecutado</string>
     <string name="auto_log_park_required">No ejecutado: la regla requiere estar en Park (P)</string>
     <string name="auto_log_one_shot_expired">Regla única no se disparó en un día y se desactivó</string>
+    <string name="auto_log_constraint_failed">Condición no cumplida: %1$s</string>
+    <string name="auto_log_park_lost">Interrumpido: ya no está en Park (P)</string>
     <string name="auto_err_not_confirmed">El coche no confirmó el comando</string>
     <string name="auto_err_not_supported">Este comando no está soportado</string>
     <string name="auto_err_out_of_range">Valor no válido para el comando</string>

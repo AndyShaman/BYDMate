@@ -1751,6 +1751,7 @@
     <string name="automation_rule_deleted">This rule has already been deleted</string>
     <string name="automation_rule_deleted_save_new">Save as new</string>
     <string name="automation_test_run_unrecognized">command not recognized, action skipped</string>
+    <string name="automation_import_bt_missing">Bluetooth device needs to be selected again</string>
     <string name="automation_import_url_required">The link address needs to be entered again</string>
     <string name="automation_import_url_params_stripped">Key-like parameters were removed from the link, check the address</string>
     <string name="automation_import_logic_all">All conditions</string>
@@ -1926,6 +1927,8 @@
     <string name="auto_log_confirm_timeout">No answer in the confirmation window, not run</string>
     <string name="auto_log_park_required">Not run: the rule is for park only and the gear is not P</string>
     <string name="auto_log_one_shot_expired">One-time rule did not fire within a day and was switched off</string>
+    <string name="auto_log_constraint_failed">Constraint not met: %1$s</string>
+    <string name="auto_log_park_lost">Aborted: no longer in Park (P)</string>
     <string name="auto_err_not_confirmed">The car did not confirm the command</string>
     <string name="auto_err_not_supported">This command is not supported</string>
     <string name="auto_err_out_of_range">Invalid value for the command</string>

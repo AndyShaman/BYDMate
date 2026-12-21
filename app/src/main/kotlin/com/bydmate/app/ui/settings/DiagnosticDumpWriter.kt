@@ -4,9 +4,12 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import com.bydmate.app.agent.LlmConnectionResolver
+import com.bydmate.app.data.automation.AutomationEngine
+import com.bydmate.app.data.automation.RuleConstraints
 import com.bydmate.app.data.backup.BackupPart
 import com.bydmate.app.data.local.HistoryImporter
 import com.bydmate.app.data.local.LocalePreferences
+import com.bydmate.app.data.local.entity.TriggerDef
 import com.bydmate.app.data.vehicle.DumpDiagExtras
 import com.bydmate.app.diagnostics.DumpDiagnostics
 import com.bydmate.app.diagnostics.Trace
@@ -230,18 +233,6 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
             totalMemMb = totalMemMb,
             lowMemory = lowMemory,
         )
-    }
-
-    /** One-line trigger summary for the dump: param, operator and value only. */
-    private fun describeTriggers(json: String): String {
-        val triggers = com.bydmate.app.data.local.entity.TriggerDef.listFromJson(json)
-        if (triggers.isEmpty()) return if (json.isBlank() || json == "[]") "(none)" else "(unparseable)"
-        // kind + placeId: place_enter / place_exit share value="enter", only the kind
-        // tells them apart, and the id tells which geofence (name is user data, omitted).
-        return triggers.joinToString(" ") {
-            val place = it.placeId?.let { id -> " placeId=$id" } ?: ""
-            "[${it.kind}$place param=${it.param} op=${it.operator} value=${it.value}]"
-        }
     }
 
     /**
@@ -486,7 +477,10 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                                 "once=${rule.fireOncePerTrip} confirm=${rule.confirmBeforeExecute} " +
                                 "cooldown=${rule.cooldownSeconds}s fired=${rule.triggerCount} last=$last"
                         )
-                        appendLine("  triggers: " + describeTriggers(rule.triggers))
+                        appendLine("  triggers: " + describeRuleTriggers(rule.triggers))
+                        if (RuleConstraints.hasRawConstraints(rule)) {
+                            appendLine("  constraints (${rule.constraintLogic}): " + describeRuleTriggers(rule.constraints))
+                        }
                         appendLine("  actions: " + describeActions(rule.actions))
                     }
                 }
@@ -1149,6 +1143,21 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
         // File-write failures must surface so the user sees a meaningful
         // error instead of a "запись начата" status next to an empty file.
         FileWriter(file, false).use { it.write(header) }
+    }
+}
+
+/** One-line summary of a rule's triggers or constraints for the dump: param, operator and value only. */
+internal fun describeRuleTriggers(json: String): String {
+    val triggers = TriggerDef.listFromJson(json)
+    if (triggers.isEmpty()) return if (json.isBlank() || json == "[]") "(none)" else "(unparseable)"
+    // kind + placeId: place_enter / place_exit share value="enter", only the kind
+    // tells them apart, and the id tells which geofence (name is user data, omitted).
+    return triggers.joinToString(" ") {
+        val place = it.placeId?.let { id -> " placeId=$id" } ?: ""
+        val isBt = it.kind == AutomationEngine.TRIGGER_KIND_BT_CONNECTED || it.kind == AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED
+        // The value of a Bluetooth trigger is the MAC address of the user's device.
+        val value = if (isBt && it.value.isNotBlank()) "<redacted>" else it.value
+        "[${it.kind}$place param=${it.param} op=${it.operator} value=$value]"
     }
 }
 

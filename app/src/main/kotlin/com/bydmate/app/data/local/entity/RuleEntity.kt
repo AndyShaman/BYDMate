@@ -22,7 +22,9 @@ data class RuleEntity(
     @ColumnInfo(name = "play_sound", defaultValue = "0") val playSound: Boolean = false,
     @ColumnInfo(name = "last_triggered_at") val lastTriggeredAt: Long? = null,
     @ColumnInfo(name = "trigger_count") val triggerCount: Int = 0,
-    @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis()
+    @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "constraint_logic", defaultValue = "AND") val constraintLogic: String = "AND",
+    @ColumnInfo(name = "constraints", defaultValue = "[]") val constraints: String = "[]", // JSON: [TriggerDef]
 )
 
 data class TriggerDef(
@@ -63,12 +65,15 @@ data class TriggerDef(
             press = if (json.has("press") && !json.isNull("press")) json.getString("press").ifBlank { null } else null,
         )
 
-        fun listFromJson(jsonStr: String): List<TriggerDef> = try {
+        fun listFromJson(jsonStr: String): List<TriggerDef> = parseListOrNull(jsonStr).orEmpty()
+
+        /** Null when [jsonStr] cannot be read, for callers that must not take that for an empty list. */
+        fun parseListOrNull(jsonStr: String): List<TriggerDef>? = try {
             val arr = JSONArray(jsonStr)
             (0 until arr.length()).map { fromJson(arr.getJSONObject(it)) }
         } catch (e: Exception) {
             Log.e("TriggerDef", "Failed to parse: ${e.message}")
-            emptyList()
+            null
         }
 
         fun listToJson(list: List<TriggerDef>): String {

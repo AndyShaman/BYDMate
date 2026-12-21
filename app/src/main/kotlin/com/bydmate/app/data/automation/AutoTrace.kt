@@ -12,6 +12,7 @@ internal enum class EdgeOutcome(val label: String) {
     SKIP_RUNNING("skip:running"),
     SKIP_PARK("skip:park"),
     SKIP_ONCE("skip:once"),
+    SKIP_CONSTRAINT("skip:constraint"),
 
     /** The condition was already true the first time the engine saw the rule: remembered, not
      *  fired (#271, #253 — "the rule did nothing"). */

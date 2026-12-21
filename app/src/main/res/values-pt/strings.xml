@@ -1749,6 +1749,7 @@
     <string name="automation_rule_deleted">Esta regra já foi excluída</string>
     <string name="automation_rule_deleted_save_new">Salvar como nova</string>
     <string name="automation_test_run_unrecognized">comando não reconhecido, ação ignorada</string>
+    <string name="automation_import_bt_missing">O dispositivo Bluetooth precisa ser selecionado novamente</string>
     <string name="automation_import_url_required">O endereço do link precisa ser digitado novamente</string>
     <string name="automation_import_url_params_stripped">Parâmetros parecidos com chaves foram removidos do link, verifique o endereço</string>
     <string name="automation_import_logic_all">Todas as condições</string>
@@ -1924,6 +1925,8 @@
     <string name="auto_log_confirm_timeout">Sem resposta na janela de confirmação, não executado</string>
     <string name="auto_log_park_required">Não executado: a regra é só com o carro estacionado e a marcha não é P</string>
     <string name="auto_log_one_shot_expired">A regra única não disparou em um dia e foi desligada</string>
+    <string name="auto_log_constraint_failed">Condição não atendida: %1$s</string>
+    <string name="auto_log_park_lost">Interrompido: não está mais estacionado (P)</string>
     <string name="auto_err_not_confirmed">O carro não confirmou o comando</string>
     <string name="auto_err_not_supported">Este comando não é suportado</string>
     <string name="auto_err_out_of_range">Valor inválido para o comando</string>

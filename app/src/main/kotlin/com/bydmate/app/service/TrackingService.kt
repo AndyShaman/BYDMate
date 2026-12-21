@@ -896,6 +896,7 @@ class TrackingService : Service(), LocationListener {
         networkAvailableMonitor.start()
         bluetoothTracker.start(this)
         automationEngine.connectedBtAddresses = { bluetoothTracker.addresses() }
+        automationEngine.connectedBtAddressesOrNull = { bluetoothTracker.addressesOrNull() }
         // Telegram reports that met no network go out now and whenever the internet comes back;
         // the edge at 0 is the start value, drained by the first line already.
         serviceScope.launch {
@@ -1397,6 +1398,7 @@ class TrackingService : Service(), LocationListener {
         networkAvailableMonitor.stop()
         bluetoothTracker.stop(this)
         automationEngine.connectedBtAddresses = { emptySet() }
+        automationEngine.connectedBtAddressesOrNull = { null }
         unregisterWifiRestoreCallback()
         unregisterWakeReceivers()
         // AutomationEngine is @Singleton — its scope must outlive the service

@@ -42,6 +42,8 @@ class BluetoothConnectionTracker {
 
     private val connected: MutableSet<String> = ConcurrentHashMap.newKeySet()
     @Volatile private var registered = false
+    // Whether every bonded device answered the seed: until then an empty set proves nothing.
+    @Volatile private var stateKnown = false
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -60,6 +62,9 @@ class BluetoothConnectionTracker {
 
     fun addresses(): Set<String> = connected.toSet()
 
+    /** [addresses], or null while it is not known which devices are connected. */
+    fun addressesOrNull(): Set<String>? = if (stateKnown) connected.toSet() else null
+
     fun start(context: Context) {
         if (registered) return
         connected.clear()
@@ -73,7 +78,8 @@ class BluetoothConnectionTracker {
         }.onFailure { e ->
             Log.w(TAG, "bt receiver register failed: ${e.javaClass.simpleName}")
         }
-        seedConnected()
+        // Without the receiver the seed would go stale: the state stays unknown.
+        if (registered) seedConnected()
     }
 
     fun stop(context: Context) {
@@ -82,20 +88,27 @@ class BluetoothConnectionTracker {
                 .onFailure { e -> Log.w(TAG, "bt receiver unregister failed: ${e.javaClass.simpleName}") }
             registered = false
         }
+        stateKnown = false
         connected.clear()
     }
 
     @SuppressLint("MissingPermission")
     private fun seedConnected() {
+        stateKnown = false
         runCatching {
             val adapter = BluetoothAdapter.getDefaultAdapter() ?: return
             val isConnectedMethod = BluetoothDevice::class.java.getMethod("isConnected")
-            adapter.bondedDevices.orEmpty().forEach { device ->
-                val isConnected = runCatching { isConnectedMethod.invoke(device) as? Boolean }.getOrNull() == true
-                if (isConnected) {
+            // Null is the adapter's error, not «nothing bonded».
+            val bonded = adapter.bondedDevices ?: return
+            var allAnswered = true
+            bonded.forEach { device ->
+                val isConnected = runCatching { isConnectedMethod.invoke(device) as? Boolean }.getOrNull()
+                if (isConnected == null) allAnswered = false
+                if (isConnected == true) {
                     device.address?.takeIf { it.isNotBlank() }?.let { connected.add(it) }
                 }
             }
+            stateKnown = allAnswered
         }.onFailure { e ->
             Log.w(TAG, "bt seed failed, starting empty: ${e.javaClass.simpleName}")
         }

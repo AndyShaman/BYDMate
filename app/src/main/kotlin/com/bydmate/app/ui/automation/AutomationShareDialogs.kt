@@ -182,6 +182,7 @@ internal fun ImportPreviewDialog(
     draft: RuleImportDraft,
     places: List<PlaceEntity>,
     onPickPlace: (index: Int, place: PlaceEntity) -> Unit,
+    onPickConstraintPlace: (index: Int, place: PlaceEntity) -> Unit,
     onPickContact: (index: Int, phone: String, name: String, autoDial: Boolean) -> Unit,
     onEnableNowChange: (Boolean) -> Unit,
     onConfirm: () -> Unit,
@@ -191,6 +192,8 @@ internal fun ImportPreviewDialog(
     val rule = draft.rule
     val preview = draft.preview
     val unresolvedPlaces = rule.unresolvedPlaceIndexes()
+    val unresolvedConstraintPlaces = rule.unresolvedConstraintPlaceIndexes()
+    val unresolvedConstraintBt = rule.unresolvedConstraintBtIndexes()
     val unresolvedCalls = rule.unresolvedCallIndexes()
     val unresolvedUrls = rule.unresolvedUrlIndexes()
     val strippedUrls = rule.strippedUrlIndexes()
@@ -257,6 +260,13 @@ internal fun ImportPreviewDialog(
                                 PlacePickButton(places = places, enabled = idle, onPick = { onPickPlace(index, it) })
                             }
                         }
+                        unresolvedConstraintPlaces.forEach { index ->
+                            UnresolvedRow(
+                                text = stringResource(R.string.automation_import_place_missing, rule.constraints[index].placeName.orEmpty()),
+                            ) {
+                                PlacePickButton(places = places, enabled = idle, onPick = { onPickConstraintPlace(index, it) })
+                            }
+                        }
                         unresolvedCalls.forEach { index ->
                             UnresolvedRow(text = stringResource(R.string.automation_import_contact_missing)) {
                                 OutlinedButton(
@@ -268,6 +278,9 @@ internal fun ImportPreviewDialog(
                                     Text(stringResource(R.string.automation_import_pick_contact) + " ▾", color = colors.textPrimary, fontSize = 14.sp)
                                 }
                             }
+                        }
+                        if (unresolvedConstraintBt.isNotEmpty()) {
+                            Text(stringResource(R.string.automation_import_bt_missing), color = colors.textPrimary, fontSize = 14.sp)
                         }
                         if (unresolvedUrls.isNotEmpty()) {
                             Text(stringResource(R.string.automation_import_url_required), color = colors.textPrimary, fontSize = 14.sp)

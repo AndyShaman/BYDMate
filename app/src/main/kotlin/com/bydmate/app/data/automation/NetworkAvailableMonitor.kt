@@ -10,9 +10,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.InetSocketAddress
@@ -59,6 +60,16 @@ class NetworkAvailableMonitor @Inject constructor(
     /** [lastAvailableAt] as a flow, for work that waits for the internet (the Telegram report outbox). */
     val edges: StateFlow<Long> = _edges
 
+    private val _isOnline = MutableStateFlow(false)
+    /** Whether the default network reaches the internet right now: validated, and the probe got through. */
+    val isOnlineFlow: StateFlow<Boolean> = _isOnline
+    val isOnline: Boolean get() = _isOnline.value
+
+    // Test seams: one reachability probe, and the pauses before a failed one is repeated. The last
+    // pause repeats for as long as the network stays validated.
+    internal var probeRunner: suspend (Network) -> Boolean = { withContext(Dispatchers.IO) { tryProbe(it) } }
+    internal var retryDelaysMs: List<Long> = listOf(5_000L, 15_000L, 30_000L)
+
     private val cm: ConnectivityManager =
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
@@ -68,56 +79,109 @@ class NetworkAvailableMonitor @Inject constructor(
     // probe still running, avoiding stacked socket attempts when the
     // system spams capability changes during a network transition.
     @Volatile private var probeJob: Job? = null
+    // The callback thread and the probe both write the state above. Without the lock a probe that
+    // ends just as its network is lost could publish «online» after the loss.
+    private val stateLock = Any()
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-            val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            val validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            val nid = network.networkHandle
+            handleCapabilities(
+                network,
+                hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+                validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+            )
+        }
+
+        override fun onLost(network: Network) = handleLost(network)
+    }
+
+    internal fun onCapabilitiesChangedForTest(network: Network, hasInternet: Boolean, validated: Boolean) =
+        handleCapabilities(network, hasInternet, validated)
+
+    internal fun onLostForTest(network: Network) = handleLost(network)
+
+    private fun handleCapabilities(network: Network, hasInternet: Boolean, validated: Boolean) {
+        val nid = network.networkHandle
+        synchronized(stateLock) {
             if (hasInternet && validated) {
                 if (validatedNetworkId != nid) {
+                    _isOnline.value = false
                     validatedNetworkId = nid
                     Log.i(TAG, "candidate validated network (nid=$nid), probing reachability")
                     probeReachability(network, nid)
                 }
-            } else if (validatedNetworkId == nid) {
-                validatedNetworkId = -1L
-                Log.i(TAG, "validation lost on tracked network (nid=$nid)")
-            }
-        }
-
-        override fun onLost(network: Network) {
-            if (validatedNetworkId == network.networkHandle) {
-                validatedNetworkId = -1L
-                Log.i(TAG, "tracked network lost (nid=${network.networkHandle})")
+            } else if (validatedNetworkId != -1L) {
+                // Any nid, not only the tracked one: a default-network callback speaks of the
+                // current default only, and gives no onLost for the network it replaced.
+                Log.i(TAG, "validation lost (nid=$nid, tracked=$validatedNetworkId)")
+                dropTrackedNetwork()
             }
         }
     }
 
+    private fun handleLost(network: Network) {
+        synchronized(stateLock) {
+            if (validatedNetworkId == network.networkHandle) {
+                Log.i(TAG, "tracked network lost (nid=${network.networkHandle})")
+                dropTrackedNetwork()
+            }
+        }
+    }
+
+    // Called under stateLock.
+    private fun dropTrackedNetwork() {
+        validatedNetworkId = -1L
+        probeJob?.cancel()
+        probeJob = null
+        _probePending = false
+        _isOnline.value = false
+    }
+
+    // Called under stateLock.
     private fun probeReachability(network: Network, nid: Long) {
         probeJob?.cancel()
         _probePending = true
         probeJob = scope.launch {
-            try {
-                val reached = withContext(Dispatchers.IO) { tryProbe(network) }
-                // Race guard: by the time the probe returns, the user may have
-                // already switched to yet another network. Only publish the edge
-                // if the network we just confirmed is still the tracked one.
-                if (!reached) {
-                    Log.i(TAG, "probe failed for nid=$nid — not publishing edge")
-                    return@launch
-                }
-                if (validatedNetworkId != nid) {
-                    Log.i(TAG, "probe ok for nid=$nid but tracked network changed — dropped")
-                    return@launch
-                }
+            if (probeAndPublish(network, nid)) return@launch
+            var index = 0
+            while (isActive && validatedNetworkId == nid) {
+                val pauseMs = retryDelaysMs.getOrNull(index) ?: retryDelaysMs.lastOrNull() ?: return@launch
+                index++
+                delay(pauseMs)
+                if (!isActive || validatedNetworkId != nid) return@launch
+                if (probeAndPublish(network, nid)) return@launch
+            }
+        }
+    }
+
+    /**
+     * One probe of [network]; when it got through, publishes the edge and [isOnline]. [probePending]
+     * holds only while a probe runs, so the engine does not wait through the pauses between them.
+     */
+    private suspend fun CoroutineScope.probeAndPublish(network: Network, nid: Long): Boolean {
+        synchronized(stateLock) {
+            if (!isActive || validatedNetworkId != nid) return false
+            _probePending = true
+        }
+        val reached = probeRunner(network)
+        synchronized(stateLock) {
+            // Race guard: by the time the probe returns, the user may have already switched to yet
+            // another network or lost this one. Whoever cancelled this job has set the state anew.
+            if (!isActive || validatedNetworkId != nid) {
+                Log.i(TAG, "probe of nid=$nid dropped, tracked network changed")
+                return false
+            }
+            if (reached) {
+                _isOnline.value = true
                 _lastAvailableAt = System.currentTimeMillis()
                 _edges.value = _lastAvailableAt
                 Log.i(TAG, "validated+reachable network edge at $_lastAvailableAt (nid=$nid)")
-            } finally {
-                _probePending = false
+            } else {
+                Log.i(TAG, "probe failed for nid=$nid, not publishing edge")
             }
+            _probePending = false
         }
+        return reached
     }
 
     private fun tryProbe(network: Network): Boolean {
@@ -155,8 +219,7 @@ class NetworkAvailableMonitor @Inject constructor(
         if (!registered) return
         runCatching { cm.unregisterNetworkCallback(callback) }
         registered = false
-        probeJob?.cancel()
-        probeJob = null
+        synchronized(stateLock) { dropTrackedNetwork() }
         Log.i(TAG, "stopped")
     }
 

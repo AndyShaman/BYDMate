@@ -1893,6 +1893,7 @@
     <string name="automation_rule_deleted">Ta reguła została już usunięta</string>
     <string name="automation_rule_deleted_save_new">Zapisz jako nową</string>
     <string name="automation_test_run_unrecognized">nie rozpoznano polecenia, akcja pominięta</string>
+    <string name="automation_import_bt_missing">Urządzenie Bluetooth trzeba wybrać ponownie</string>
     <string name="automation_import_url_required">Adres linku trzeba wpisać ponownie</string>
     <string name="automation_import_url_params_stripped">Z linku usunięto parametry wyglądające na klucze, sprawdź adres</string>
     <string name="automation_import_logic_all">Wszystkie warunki</string>
@@ -2068,6 +2069,8 @@
     <string name="auto_log_confirm_timeout">Brak odpowiedzi w oknie potwierdzenia, nie wykonano</string>
     <string name="auto_log_park_required">Nie wykonano: reguła tylko na postoju, a bieg to nie P</string>
     <string name="auto_log_one_shot_expired">Jednorazowa reguła nie zadziałała w ciągu doby i została wyłączona</string>
+    <string name="auto_log_constraint_failed">Nie spełniono: %1$s</string>
+    <string name="auto_log_park_lost">Przerwano: już nie na postoju (P)</string>
     <string name="auto_err_not_confirmed">Samochód nie potwierdził polecenia</string>
     <string name="auto_err_not_supported">To polecenie nie jest obsługiwane</string>
     <string name="auto_err_out_of_range">Niedozwolona wartość polecenia</string>

@@ -18,6 +18,7 @@ import com.bydmate.app.util.AppStrings
 import com.bydmate.app.util.appLocalizedContext
 import com.bydmate.app.data.automation.AutomationEngine
 import com.bydmate.app.data.automation.PowerStateRuleMigration
+import com.bydmate.app.data.automation.RuleConstraints
 import com.bydmate.app.data.automation.RuleDraftValidator
 import com.bydmate.app.data.automation.RuleInserts
 import com.bydmate.app.data.automation.RuleJournal
@@ -109,7 +110,14 @@ data class EditingRule(
     val enabled: Boolean = true,
     /** A save is in flight: the draft is frozen, [AutomationViewModel.updateEditing] ignores edits. */
     val saving: Boolean = false,
+    val constraintLogic: String = "AND",
+    val constraints: List<TriggerDef> = emptyList(),
+    /** The stored constraints when they cannot be read: saved back as they are until new ones are set. */
+    val rawCorruptConstraints: String? = null,
 ) {
+    /** The unreadable constraints this draft still carries, null when there are none or new ones replaced them. */
+    fun keptCorruptConstraints(): String? = rawCorruptConstraints.takeIf { constraints.isEmpty() }
+
     fun toShared() = SharedRule(
         name = name.trim(),
         triggerLogic = triggerLogic,
@@ -120,6 +128,8 @@ data class EditingRule(
         confirmBeforeExecute = confirmBeforeExecute,
         fireOncePerTrip = fireOncePerTrip,
         playSound = playSound,
+        constraintLogic = constraintLogic,
+        constraints = constraints,
     )
 
     /** [base] with what the editor edits; enabled, counters and creation time stay as in [base]. */
@@ -133,6 +143,8 @@ data class EditingRule(
         confirmBeforeExecute = confirmBeforeExecute,
         fireOncePerTrip = fireOncePerTrip,
         playSound = playSound,
+        constraintLogic = constraintLogic,
+        constraints = keptCorruptConstraints() ?: TriggerDef.listToJson(constraints),
     )
 }
 
@@ -374,6 +386,9 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
                     playSound = rule.playSound,
                     isNew = false,
                     enabled = rule.enabled,
+                    constraintLogic = rule.constraintLogic,
+                    constraints = TriggerDef.listFromJson(rule.constraints),
+                    rawCorruptConstraints = rule.constraints.takeIf { RuleConstraints.areUnreadable(rule) },
                 )
             )
         }
@@ -753,13 +768,19 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
 
     // --- Share ---
 
-    /** «Поделиться» on a rule card: first the note on what the file keeps. */
-    fun shareRule(rule: RuleEntity) = requestShare(SharedRule.fromEntity(rule))
+    /**
+     * «Поделиться» on a rule card: first the note on what the file keeps. A rule whose constraints
+     * cannot be read is not shared: the file would carry it without them.
+     */
+    fun shareRule(rule: RuleEntity) {
+        requestShare(SharedRule.fromEntityOrNull(rule) ?: return)
+    }
 
     /** «Поделиться» in the editor: shares the draft as it is on screen, saved or not. */
     fun shareEditing() {
         val e = _uiState.value.editing
         if (e.name.isBlank() || e.triggers.isEmpty() || e.actions.isEmpty()) return
+        if (e.keptCorruptConstraints() != null) return
         requestShare(e.toShared())
     }
 
@@ -908,16 +929,21 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
     }
 
     /** «Выбрать место» for the place trigger at [index] of the draft [token]. */
-    fun resolveImportPlace(token: Long, index: Int, place: PlaceEntity) {
+    fun resolveImportPlace(token: Long, index: Int, place: PlaceEntity) =
+        updateImportRule(token) { it.copy(triggers = withPlaceAt(it.triggers, index, place)) }
+
+    /** «Выбрать место» for the place constraint at [index] of the draft [token]. */
+    fun resolveImportConstraintPlace(token: Long, index: Int, place: PlaceEntity) =
+        updateImportRule(token) { it.copy(constraints = withPlaceAt(it.constraints, index, place)) }
+
+    private fun withPlaceAt(conditions: List<TriggerDef>, index: Int, place: PlaceEntity): List<TriggerDef> {
         val lc = context.appLocalizedContext()
-        updateImportRule(token) { rule ->
-            val t = rule.triggers.getOrNull(index) ?: return@updateImportRule rule
-            val resolved = RuleShare.withPlace(
+        return conditions.mapIndexed { i, t ->
+            if (i != index) t else RuleShare.withPlace(
                 t, place,
                 lc.getString(R.string.automation_trigger_place_enter_prefix),
                 lc.getString(R.string.automation_trigger_place_exit_prefix),
             )
-            rule.copy(triggers = rule.triggers.toMutableList().apply { set(index, resolved) })
         }
     }
 
@@ -1009,9 +1035,10 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
         }
     }
 
-    /** The [importProblem] of [rule] (logged), then the editor's trigger checks; null when the rule is fine. */
+    /** The [importProblem] of [rule] (logged), then the editor's constraint and trigger checks; null when the rule is fine. */
     private fun importCheckError(rule: SharedRule): String? {
         val problem = importProblem(rule)
+            ?: constraintDraftProblem(rule)
             ?: return validateTriggers(rule.triggers, -1L, rule.triggerLogic, keyPickedLater = true)
                 ?: context.appLocalizedContext().getString(R.string.auto_ui_err_power_off_action)
                     .takeIf { RuleDraftValidator.powerOffActionsInvalid(rule.triggers, rule.actions) }
