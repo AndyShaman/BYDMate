@@ -201,13 +201,8 @@ class Stage2ReviewRegressionsTest {
         val btConnectedLabel = lc.getString(R.string.auto_ui_constraint_type_bt_connected)
         val btDisconnectedLabel = lc.getString(R.string.auto_ui_constraint_type_bt_disconnected)
 
-        assertFalse("place_enter constraint must not say 'Въезд в': ${preview.constraints[0]}", preview.constraints[0].contains("Въезд в"))
-        assertTrue("place_enter constraint must contain 'Дача': ${preview.constraints[0]}", preview.constraints[0].contains("Дача"))
-        assertTrue("place_enter constraint must contain '$placeInLabel': ${preview.constraints[0]}", preview.constraints[0].contains(placeInLabel, ignoreCase = true))
-
-        assertFalse("place_exit constraint must not say 'Выезд из': ${preview.constraints[1]}", preview.constraints[1].contains("Выезд из"))
-        assertTrue("place_exit constraint must contain 'Дача': ${preview.constraints[1]}", preview.constraints[1].contains("Дача"))
-        assertTrue("place_exit constraint must contain '$placeOutLabel': ${preview.constraints[1]}", preview.constraints[1].contains(placeOutLabel, ignoreCase = true))
+        assertEquals("$placeInLabel «Дача»", preview.constraints[0])
+        assertEquals("$placeOutLabel «Дача»", preview.constraints[1])
 
         assertTrue("bt_connected constraint must contain '$btConnectedLabel': ${preview.constraints[2]}", preview.constraints[2].contains(btConnectedLabel))
         assertTrue("bt_connected constraint must contain 'Pixel': ${preview.constraints[2]}", preview.constraints[2].contains("Pixel"))

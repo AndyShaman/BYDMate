@@ -606,7 +606,8 @@ private fun EventTriggerWarning(kind: String, onMoveToConstraints: (() -> Unit)?
             Icon(Icons.Outlined.WarningAmber, null, tint = colors.accentOrange, modifier = Modifier.size(20.dp))
             Column {
                 Text(stringResource(R.string.auto_ui_event_warn, name), fontSize = EDITOR_TEXT, lineHeight = 22.sp, color = colors.textPrimary)
-                Text(stringResource(R.string.auto_ui_event_warn_hint), fontSize = 14.sp, lineHeight = 20.sp, color = colors.textSecondary)
+                val hintRes = if (onMoveToConstraints != null) R.string.auto_ui_smart_move_hint else R.string.auto_ui_event_warn_hint
+                Text(stringResource(hintRes), fontSize = 14.sp, lineHeight = 20.sp, color = colors.textSecondary)
             }
         }
         if (onMoveToConstraints != null) {

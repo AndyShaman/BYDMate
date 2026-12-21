@@ -156,11 +156,7 @@ internal object RuleImportSummary {
     ): String {
         val lc = context.appLocalizedContext()
         return when (constraint.kind) {
-            "place_enter", "place_exit" ->
-                labeledValue(
-                    lc.getString(R.string.auto_ui_constraint_type_place),
-                    placeValue(constraint, lc, inConstraint = true),
-                )
+            "place_enter", "place_exit" -> placeValue(constraint, lc, inConstraint = true)
             AutomationEngine.TRIGGER_KIND_BT_CONNECTED ->
                 labeledValue(
                     lc.getString(R.string.auto_ui_constraint_type_bt_connected),
