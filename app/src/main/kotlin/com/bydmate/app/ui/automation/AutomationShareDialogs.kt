@@ -232,6 +232,28 @@ internal fun ImportPreviewDialog(
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
+                if (preview.constraints.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.auto_ui_section_only_if),
+                        color = colors.accentBlue,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                    if (preview.constraintLogic.isNotBlank()) {
+                        Text(preview.constraintLogic, color = colors.textSecondary, fontSize = 14.sp)
+                    }
+                    preview.constraints.forEach { line ->
+                        Text(
+                            line,
+                            color = colors.accentBlue,
+                            fontSize = 14.sp,
+                            modifier = Modifier
+                                .border(1.dp, colors.accentBlue.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
                 Text(stringResource(R.string.automation_import_actions), color = colors.textPrimary, fontSize = 14.sp,
                     fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
                 preview.actions.forEach { line ->

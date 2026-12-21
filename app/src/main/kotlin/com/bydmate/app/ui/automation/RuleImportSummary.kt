@@ -23,6 +23,8 @@ data class RuleImportPreview(
     val triggers: List<String>,
     val actions: List<String>,
     val flags: String,
+    val constraintLogic: String = "",
+    val constraints: List<String> = emptyList(),
 )
 
 /**
@@ -82,6 +84,7 @@ internal object RuleImportSummary {
         "voice" to R.string.automation_trigger_type_voice,
         AutomationEngine.TRIGGER_KIND_BT_CONNECTED to R.string.automation_trigger_type_bt_connected,
         AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED to R.string.automation_trigger_type_bt_disconnected,
+        AutomationEngine.TRIGGER_KIND_INTERNET_CONNECTED to R.string.auto_ui_constraint_type_internet,
     )
 
     /**
@@ -90,11 +93,21 @@ internal object RuleImportSummary {
      */
     fun preview(rule: SharedRule, context: Context, autoGo: (JSONObject) -> Boolean): RuleImportPreview {
         val lc = context.appLocalizedContext()
+        val constraintLogic = if (rule.constraints.isEmpty()) {
+            ""
+        } else {
+            lc.getString(
+                if (rule.constraintLogic == "OR") R.string.automation_import_constraint_logic_any
+                else R.string.automation_import_constraint_logic_all,
+            )
+        }
         return RuleImportPreview(
             logic = lc.getString(if (rule.triggerLogic == "OR") R.string.automation_import_logic_any else R.string.automation_import_logic_all),
             triggers = rule.triggers.map { trigger(it, context) },
             actions = rule.actions.map { action(it, context, autoGo) },
             flags = flags(rule, context),
+            constraintLogic = constraintLogic,
+            constraints = rule.constraints.map { trigger(it, context) },
         )
     }
 
@@ -161,6 +174,7 @@ internal object RuleImportSummary {
         "voice" -> "«${trigger.value}»"
         AutomationEngine.TRIGGER_KIND_BT_CONNECTED,
         AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED -> trigger.displayName.ifBlank { trigger.value }
+        AutomationEngine.TRIGGER_KIND_INTERNET_CONNECTED -> internetValue(trigger, lc)
         else -> null
     }
 
@@ -267,3 +281,8 @@ private fun callDetail(json: JSONObject, lc: Context): String {
 private fun paramDetail(command: String, lc: Context): String =
     (ACTION_COMMANDS.find { it.command == command }?.let { lc.getString(it.nameRes) } ?: levelActionName(command, lc))
         ?.let { "$it ($command)" } ?: command
+
+private fun internetValue(trigger: TriggerDef, lc: Context): String {
+    val wantOnline = (trigger.value != "0") xor (trigger.operator == "!=")
+    return lc.getString(if (wantOnline) R.string.auto_ui_internet_yes else R.string.auto_ui_internet_no)
+}

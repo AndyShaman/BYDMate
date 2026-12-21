@@ -494,6 +494,11 @@ class TrackingService : Service(), LocationListener {
         // flows out through this companion. Set in onCreate, cleared in onDestroy.
         @Volatile private var instance: TrackingService? = null
 
+        // Live read-only state hooks for the automation editor's condition badges (#551).
+        @Volatile var liveOnlineProvider: () -> Boolean = { false }
+        @Volatile var liveProbePendingProvider: () -> Boolean = { false }
+        @Volatile var liveConnectedBtProvider: () -> Set<String>? = { null }
+
         /**
          * Widget → engine bridge. Runs button N's rules through the live engine on
          * the service scope and reports the matched-rule count (0 ⇒ caller shows the
@@ -897,6 +902,9 @@ class TrackingService : Service(), LocationListener {
         bluetoothTracker.start(this)
         automationEngine.connectedBtAddresses = { bluetoothTracker.addresses() }
         automationEngine.connectedBtAddressesOrNull = { bluetoothTracker.addressesOrNull() }
+        liveOnlineProvider = { networkAvailableMonitor.isOnline }
+        liveProbePendingProvider = { networkAvailableMonitor.probePending }
+        liveConnectedBtProvider = { bluetoothTracker.addressesOrNull() }
         // Telegram reports that met no network go out now and whenever the internet comes back;
         // the edge at 0 is the start value, drained by the first line already.
         serviceScope.launch {
@@ -1399,6 +1407,9 @@ class TrackingService : Service(), LocationListener {
         bluetoothTracker.stop(this)
         automationEngine.connectedBtAddresses = { emptySet() }
         automationEngine.connectedBtAddressesOrNull = { null }
+        liveOnlineProvider = { false }
+        liveProbePendingProvider = { false }
+        liveConnectedBtProvider = { null }
         unregisterWifiRestoreCallback()
         unregisterWakeReceivers()
         // AutomationEngine is @Singleton — its scope must outlive the service

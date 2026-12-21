@@ -217,6 +217,9 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
     private val _uiState = MutableStateFlow(AutomationUiState(viewMode = RuleViewMode.read(RuleViewMode.prefs(context))))
     val uiState: StateFlow<AutomationUiState> = _uiState.asStateFlow()
 
+    private val _editorLiveSnapshot = MutableStateFlow(EditorLiveSnapshot())
+    internal val editorLiveSnapshot: StateFlow<EditorLiveSnapshot> = _editorLiveSnapshot.asStateFlow()
+
     // Test seams: tests point these at a temp dir, a test dispatcher, the telemetry and a
     // recorded share sheet (FileProvider caches its roots per process, so a real one leaks
     // between Robolectric tests).
@@ -365,6 +368,7 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
                 )
             )
         }
+        refreshEditorLiveSnapshot()
         loadRearSeats()
     }
 
@@ -392,7 +396,24 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
                 )
             )
         }
+        refreshEditorLiveSnapshot()
         loadRearSeats()
+    }
+
+    /** Captures live telemetry, GPS, network, Bluetooth and clock state for the editor's live badges. */
+    fun refreshEditorLiveSnapshot() {
+        val (minute, dow) = currentMinuteAndDow()
+        _editorLiveSnapshot.value = EditorLiveSnapshot(
+            data = liveSnapshot(),
+            rangeKm = TrackingService.lastRangeKm.value,
+            location = TrackingService.lastLocation.value,
+            places = _uiState.value.places,
+            online = TrackingService.liveOnlineProvider(),
+            probePending = TrackingService.liveProbePendingProvider(),
+            connectedBt = TrackingService.liveConnectedBtProvider(),
+            nowMinute = minute,
+            nowDow = dow,
+        )
     }
 
     /** Asks the car which rear seats have heat (#327) and steering heat level count (#408), once per editor open. */
@@ -464,7 +485,38 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
 
     /** A no-op while the draft is [EditingRule.saving]: nothing edits a rule mid-insert. */
     fun updateEditing(transform: EditingRule.() -> EditingRule) {
-        _uiState.update { if (it.editing.saving) it else it.copy(editing = it.editing.transform()) }
+        _uiState.update { state ->
+            if (state.editing.saving) state
+            else {
+                val next = state.editing.transform()
+                val cleaned = if (next.constraints.isNotEmpty() && next.rawCorruptConstraints != null) {
+                    next.copy(rawCorruptConstraints = null)
+                } else {
+                    next
+                }
+                state.copy(editing = cleaned)
+            }
+        }
+    }
+
+    /** Moves state triggers that belong in «Только если» out of triggers and into constraints. */
+    fun moveTriggersToConstraints() {
+        val e = _uiState.value.editing
+        if (e.saving) return
+        val movable = movableTriggerIndexes(e.triggers, e.triggerLogic)
+        if (movable.isEmpty() || e.constraints.size + movable.size > RuleConstraints.MAX_CONSTRAINTS) return
+        val movableSet = movable.toSet()
+        val moved = movable.map { e.triggers[it] }
+        val remaining = e.triggers.filterIndexed { idx, _ -> idx !in movableSet }
+        _uiState.update {
+            it.copy(
+                editing = e.copy(
+                    triggers = remaining,
+                    constraints = e.constraints + moved,
+                    rawCorruptConstraints = null,
+                ),
+            )
+        }
     }
 
     private fun validateActions(actions: List<ActionDef>): String? {
@@ -504,38 +556,40 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
         is TriggerValidationError.VoicePhraseTaken -> ctx.getString(R.string.automation_voice_phrase_taken, err.rule)
     }
 
-    fun saveRule() {
-        val e = _uiState.value.editing
+    private fun validateDraft(e: EditingRule): String? {
+        val lc = context.appLocalizedContext()
         if (e.name.isBlank() || e.triggers.isEmpty() || e.actions.isEmpty()) {
-            _uiState.value = _uiState.value.copy(editorError =
-                context.appLocalizedContext().getString(R.string.auto_msg_name_cond_action_required)
-            )
-            return
+            return lc.getString(R.string.auto_msg_name_cond_action_required)
         }
-        val actionError = validateActions(e.actions)
-        if (actionError != null) {
-            _uiState.value = _uiState.value.copy(editorError = actionError)
-            return
-        }
+        validateActions(e.actions)?.let { return it }
         if (RuleDraftValidator.powerOffActionsInvalid(e.triggers, e.actions)) {
             Log.i("AutomationViewModel", "rule not saved: power_off rule has disallowed actions")
-            _uiState.value = _uiState.value.copy(
-                editorError = context.appLocalizedContext().getString(R.string.auto_ui_err_power_off_action)
-            )
-            return
+            return lc.getString(R.string.auto_ui_err_power_off_action)
         }
         // Every save path, «Сохранить изменения?» included: a list condition keeps no hidden operator.
         val noOperator = e.triggers.indexOfFirst { hasListOperatorMissing(it) }
         if (noOperator >= 0) {
             Log.i("AutomationViewModel", "rule not saved: list condition ${noOperator + 1} has operator ${e.triggers[noOperator].operator}")
-            _uiState.value = _uiState.value.copy(
-                editorError = context.appLocalizedContext().getString(R.string.auto_ui_miss_operator, noOperator + 1)
-            )
-            return
+            return lc.getString(R.string.auto_ui_miss_operator, noOperator + 1)
         }
-        val triggerError = validateTriggers(e.triggers, if (e.isNew) -1L else e.id, e.triggerLogic)
-        if (triggerError != null) {
-            _uiState.value = _uiState.value.copy(editorError = triggerError)
+        val noConstraintOp = e.constraints.indexOfFirst { hasListOperatorMissing(it) }
+        if (noConstraintOp >= 0) {
+            Log.i("AutomationViewModel", "rule not saved: list constraint ${noConstraintOp + 1} has operator ${e.constraints[noConstraintOp].operator}")
+            return lc.getString(R.string.auto_ui_miss_constraint_operator, noConstraintOp + 1)
+        }
+        validateTriggers(e.triggers, if (e.isNew) -1L else e.id, e.triggerLogic)?.let { return it }
+        RuleDraftValidator.validateConstraints(e.constraints)?.let { err ->
+            Log.i("AutomationViewModel", "rule not saved: $err")
+            return constraintErrorText(err, e.constraints, lc)
+        }
+        return null
+    }
+
+    fun saveRule() {
+        val e = _uiState.value.editing
+        val error = validateDraft(e)
+        if (error != null) {
+            _uiState.value = _uiState.value.copy(editorError = error)
             return
         }
         // Clear previous error on success path
@@ -544,6 +598,7 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
         // stale text in the card, the confirm window or the journal.
         val named = e.copy(
             triggers = e.triggers.map { withCatalogName(it, context) },
+            constraints = e.constraints.map { withCatalogName(it, context) },
             actions = e.actions.map { withCatalogName(it, context) },
         )
 
