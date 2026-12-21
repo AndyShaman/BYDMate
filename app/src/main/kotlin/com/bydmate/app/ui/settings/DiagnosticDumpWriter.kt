@@ -487,6 +487,9 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                                 "cooldown=${rule.cooldownSeconds}s fired=${rule.triggerCount} last=$last"
                         )
                         appendLine("  triggers: " + describeTriggers(rule.triggers))
+                        if (rule.constraints != "[]") {
+                            appendLine("  constraints (${rule.constraintLogic}): " + describeTriggers(rule.constraints))
+                        }
                         appendLine("  actions: " + describeActions(rule.actions))
                     }
                 }

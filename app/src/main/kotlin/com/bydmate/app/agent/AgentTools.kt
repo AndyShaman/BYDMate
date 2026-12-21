@@ -1270,7 +1270,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         val rule = ruleDao.getEnabled()
             .firstOrNull { it.name.trim().equals(name, ignoreCase = true) }
             ?: return """{"error":"автоматизация не найдена"}"""
-        return when (automationEngine.fireVoiceRule(rule.id, gate.vehicleSnapshot())) {
+        return when (val fired = automationEngine.fireVoiceRule(rule.id, gate.vehicleSnapshot())) {
             VoiceFireResult.Fired -> OK
             VoiceFireResult.Confirming -> JSONObject()
                 .put("ok", true)
@@ -1278,6 +1278,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
                 .toString()
             VoiceFireResult.ParkRequired -> """{"error":"выполняется только на паркинге"}"""
             VoiceFireResult.SpeedUnknown -> """{"error":"скорость неизвестна"}"""
+            is VoiceFireResult.ConstraintNotMet -> JSONObject().put("error", fired.reason).toString()
             VoiceFireResult.NotFound -> """{"error":"автоматизация не найдена"}"""
         }
     }
@@ -1296,6 +1297,8 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
                 put("name", rule.name)
                 put("enabled", rule.enabled)
                 put("triggers", TriggerDef.listFromJson(rule.triggers).joinToString(", ") { it.displayName })
+                val constraints = TriggerDef.listFromJson(rule.constraints)
+                if (constraints.isNotEmpty()) put("constraints", constraints.joinToString(", ") { it.displayName })
                 put("actions", ActionDef.listFromJson(rule.actions).joinToString(", ") { it.displayName })
                 lastLogsByRule[rule.id]?.let { log ->
                     put(

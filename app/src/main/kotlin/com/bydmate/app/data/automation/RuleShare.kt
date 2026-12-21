@@ -24,10 +24,14 @@ data class SharedRule(
     val confirmBeforeExecute: Boolean,
     val fireOncePerTrip: Boolean,
     val playSound: Boolean,
+    val constraintLogic: String = "AND",
+    val constraints: List<TriggerDef> = emptyList(),
 ) {
     /** Place triggers that point at no local place yet. */
-    fun unresolvedPlaceIndexes(): List<Int> =
-        triggers.indices.filter { triggers[it].kind in RuleShare.PLACE_KINDS && triggers[it].placeId == null }
+    fun unresolvedPlaceIndexes(): List<Int> = unresolvedPlaces(triggers)
+
+    /** Place constraints that point at no local place yet. */
+    fun unresolvedConstraintPlaceIndexes(): List<Int> = unresolvedPlaces(constraints)
 
     /** `url` actions whose address could not be cleaned on export: the user enters it again in the editor. */
     fun unresolvedUrlIndexes(): List<Int> = actions.indices.filter { needsUrl(actions[it]) }
@@ -44,7 +48,8 @@ data class SharedRule(
     }
 
     fun hasUnresolved(): Boolean =
-        unresolvedPlaceIndexes().isNotEmpty() || unresolvedCallIndexes().isNotEmpty() || unresolvedUrlIndexes().isNotEmpty()
+        unresolvedPlaceIndexes().isNotEmpty() || unresolvedConstraintPlaceIndexes().isNotEmpty() ||
+            unresolvedCallIndexes().isNotEmpty() || unresolvedUrlIndexes().isNotEmpty()
 
     companion object {
         fun fromEntity(rule: RuleEntity) = SharedRule(
@@ -57,6 +62,8 @@ data class SharedRule(
             confirmBeforeExecute = rule.confirmBeforeExecute,
             fireOncePerTrip = rule.fireOncePerTrip,
             playSound = rule.playSound,
+            constraintLogic = rule.constraintLogic,
+            constraints = TriggerDef.listFromJson(rule.constraints),
         )
     }
 }
@@ -75,7 +82,10 @@ sealed class RuleParseResult {
  */
 object RuleShare {
     const val FORMAT = "bydmate_rule"
-    const val VERSION = 2
+    /** A rule with constraints: an older build must refuse it, not run it without them. */
+    const val VERSION = 3
+    /** A steering key trigger with a press mode. */
+    private const val VERSION_PRESS = 2
     private const val VERSION_BASE = 1
 
     internal val PLACE_KINDS = setOf("place_enter", "place_exit")
@@ -109,7 +119,7 @@ object RuleShare {
     // --- Export ---
 
     /**
-     * The share file body. What is stripped, per kind:
+     * The share file body. What is stripped, per kind (constraints lose the same as triggers):
      * - triggers `place_enter` / `place_exit`: `placeId` (a local row id); `placeName` stays so the
      *   importer can find the place by name.
      * - triggers `bt_connected` / `bt_disconnected`: `value` (the Bluetooth device MAC address);
@@ -132,7 +142,11 @@ object RuleShare {
         }
         val actions = JSONArray()
         rule.actions.forEach { actions.put(stripAction(it).toJson()) }
-        val exportVersion = if (rule.triggers.any { it.press != null }) VERSION else VERSION_BASE
+        val exportVersion = when {
+            rule.constraints.isNotEmpty() -> VERSION
+            rule.triggers.any { it.press != null } -> VERSION_PRESS
+            else -> VERSION_BASE
+        }
         val body = JSONObject().apply {
             put("name", rule.name)
             put("trigger_logic", rule.triggerLogic)
@@ -143,6 +157,10 @@ object RuleShare {
             put("confirm_before_execute", rule.confirmBeforeExecute)
             put("fire_once_per_trip", rule.fireOncePerTrip)
             put("play_sound", rule.playSound)
+            if (rule.constraints.isNotEmpty()) {
+                put("constraint_logic", rule.constraintLogic)
+                put("constraints", JSONArray().apply { rule.constraints.forEach { put(stripTrigger(it).toJson()) } })
+            }
         }
         return JSONObject().apply {
             put("format", FORMAT)
@@ -196,12 +214,9 @@ object RuleShare {
     }
 
     private fun parseBody(body: JSONObject, callLabel: String): RuleParseResult {
-        val triggersJson = body.getJSONArray("triggers")
         val actionsJson = body.getJSONArray("actions")
-        val triggers = (0 until triggersJson.length()).map {
-            // Only names travel for places and Bluetooth devices: local ids and addresses come from the importer.
-            stripTrigger(TriggerDef.fromJson(triggersJson.getJSONObject(it)))
-        }.let(TrunkRuleMigration::fix)  // a file from before 3.19 may still say Trunk "0" for closed
+        val triggers = parseTriggers(body.getJSONArray("triggers"))
+        val constraints = if (body.has("constraints")) parseTriggers(body.getJSONArray("constraints")) else emptyList()
         val actions = (0 until actionsJson.length()).map {
             ActionDef.fromJson(actionsJson.getJSONObject(it)).let { a ->
                 if (a.kind == "call" && a.displayName.isBlank()) a.copy(displayName = callLabel) else a
@@ -210,6 +225,7 @@ object RuleShare {
         if (triggers.any { !isKnownTrigger(it) } || actions.any { !isKnownAction(it) }) {
             return RuleParseResult.NewerVersion
         }
+        constraints.firstNotNullOfOrNull(::constraintProblem)?.let { return it }
         val name = body.getString("name").trim()
         if (name.isEmpty() || triggers.isEmpty() || actions.isEmpty()) return RuleParseResult.Invalid
         return RuleParseResult.Ok(
@@ -223,8 +239,24 @@ object RuleShare {
                 confirmBeforeExecute = body.optBoolean("confirm_before_execute", false),
                 fireOncePerTrip = body.optBoolean("fire_once_per_trip", false),
                 playSound = body.optBoolean("play_sound", false),
+                constraintLogic = if (body.optString("constraint_logic") == "OR") "OR" else "AND",
+                constraints = constraints,
             )
         )
+    }
+
+    private fun parseTriggers(json: JSONArray): List<TriggerDef> =
+        (0 until json.length()).map {
+            // Only names travel for places and Bluetooth devices: local ids and addresses come from the importer.
+            stripTrigger(TriggerDef.fromJson(json.getJSONObject(it)))
+        }.let(TrunkRuleMigration::fix)  // a file from before 3.19 may still say Trunk "0" for closed
+
+    /** An event or an exact minute as a constraint is a broken file; a kind this build does not know, a newer one. */
+    private fun constraintProblem(constraint: TriggerDef): RuleParseResult? = when {
+        constraint.kind !in RuleConstraints.ALLOWED_CONSTRAINT_KINDS ->
+            if (constraint.kind in KNOWN_TRIGGER_KINDS) RuleParseResult.Invalid else RuleParseResult.NewerVersion
+        RuleConstraints.isExactSchedule(constraint) -> RuleParseResult.Invalid
+        else -> null
     }
 
     // A toggle on a target this build cannot name came from a newer version too.
@@ -233,16 +265,18 @@ object RuleShare {
             (action.kind != "toggle" || ActionDispatcher.toggleTargetNameRes(action.payload.orEmpty()) != null)
 
     /**
-     * Links place triggers to local places by name, ignoring case and extra whitespace, but only
+     * Links place triggers and constraints to local places by name, ignoring case and extra whitespace, but only
      * when exactly one place has that name: with none or several the user picks the place.
      */
-    fun resolvePlaces(rule: SharedRule, places: List<PlaceEntity>, enterPrefix: String, exitPrefix: String): SharedRule =
-        rule.copy(triggers = rule.triggers.map { t ->
-            if (t.kind !in PLACE_KINDS || t.placeId != null) return@map t
+    fun resolvePlaces(rule: SharedRule, places: List<PlaceEntity>, enterPrefix: String, exitPrefix: String): SharedRule {
+        fun resolve(t: TriggerDef): TriggerDef {
+            if (t.kind !in PLACE_KINDS || t.placeId != null) return t
             val wanted = normalizedPlaceName(t.placeName.orEmpty())
             val matches = places.filter { normalizedPlaceName(it.name) == wanted }
-            if (matches.size == 1) withPlace(t, matches.single(), enterPrefix, exitPrefix) else t
-        })
+            return if (matches.size == 1) withPlace(t, matches.single(), enterPrefix, exitPrefix) else t
+        }
+        return rule.copy(triggers = rule.triggers.map(::resolve), constraints = rule.constraints.map(::resolve))
+    }
 
     /** [trigger] pointed at [place], with the display name the editor would give it. */
     fun withPlace(trigger: TriggerDef, place: PlaceEntity, enterPrefix: String, exitPrefix: String): TriggerDef {
@@ -275,6 +309,8 @@ object RuleShare {
         confirmBeforeExecute = rule.confirmBeforeExecute,
         fireOncePerTrip = rule.fireOncePerTrip,
         playSound = rule.playSound,
+        constraintLogic = rule.constraintLogic,
+        constraints = TriggerDef.listToJson(rule.constraints),
     )
 }
 
@@ -611,6 +647,9 @@ object RuleShareFiles {
 
 private fun payloadOf(payload: String?): JSONObject =
     runCatching { JSONObject(payload ?: "{}") }.getOrDefault(JSONObject())
+
+private fun unresolvedPlaces(triggers: List<TriggerDef>): List<Int> =
+    triggers.indices.filter { triggers[it].kind in RuleShare.PLACE_KINDS && triggers[it].placeId == null }
 
 private fun needsUrl(action: ActionDef): Boolean =
     action.kind == "url" && payloadOf(action.payload).optBoolean(RuleShare.URL_REQUIRED, false)
