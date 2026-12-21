@@ -26,37 +26,42 @@ class StarterTemplatesTest {
         assertTrue(CommandTranslator.resolve(action.command).isNotEmpty())
     }
 
-    @Test fun `winter start and summer cooling wait for the BYDMate start, only the sunshade for gear D`() {
+    @Test fun `winter start and summer cooling wait for the BYDMate start with temperature constraints, only the sunshade for gear D`() {
         for (lang in listOf("ru", "be", "en", "es", "pl", "pt", "zh")) {
             val triggers = starterTemplates(lang).flatMap { TriggerDef.listFromJson(it.triggers) }
-            assertTrue(lang, triggers.none { it.param == "PowerState" })
+            val constraints = starterTemplates(lang).flatMap { TriggerDef.listFromJson(it.constraints) }
+            assertTrue(lang, (triggers + constraints).none { it.param == "PowerState" })
         }
         val ru = starterTemplates("ru")
-        fun lastTrigger(name: String) = TriggerDef.listFromJson(ru.single { it.name == name }.triggers).last()
         for (name in listOf("Зимний старт", "Летнее охлаждение")) {
-            val start = lastTrigger(name)
+            val start = TriggerDef.listFromJson(ru.single { it.name == name }.triggers).single()
             assertEquals(name, "service_start", start.kind)
             assertEquals(name, "Запуск BYDMate", start.displayName)
         }
-        assertEquals("ExtTemp", TriggerDef.listFromJson(ru.single { it.name == "Зимний старт" }.triggers).first().param)
-        assertEquals("InsideTemp", TriggerDef.listFromJson(ru.single { it.name == "Летнее охлаждение" }.triggers).first().param)
-        val gear = lastTrigger("Шторка при движении")
+        assertEquals("ExtTemp", TriggerDef.listFromJson(ru.single { it.name == "Зимний старт" }.constraints).single().param)
+        assertEquals("InsideTemp", TriggerDef.listFromJson(ru.single { it.name == "Летнее охлаждение" }.constraints).single().param)
+        val climateCharge = ru.single { it.name == "Климат при зарядке" }
+        assertEquals("ChargingStatus", TriggerDef.listFromJson(climateCharge.triggers).single().param)
+        assertEquals("ExtTemp", TriggerDef.listFromJson(climateCharge.constraints).single().param)
+        val gear = TriggerDef.listFromJson(ru.single { it.name == "Шторка при движении" }.triggers).single()
         assertEquals("Gear", gear.param)
         assertEquals("4", gear.value)
         assertEquals("Передача = D", gear.displayName)
         assertTrue(TRIGGER_PARAMS.none { it.param == "PowerState" })
     }
 
-    @Test fun `wipers at power-off ship disabled, raise the wipers on a power-off below 0 C`() {
+    @Test fun `wipers at power-off ship disabled, raise the wipers on a power-off with ExtTemp constraint below 0 C`() {
         for (rules in listOf(starterTemplates("ru"), listOf(powerOffWiperTemplate("ru")))) {
             val rule = rules.single { it.name == "Дворники при выключении" }
             assertFalse(rule.enabled)
             assertEquals("AND", rule.triggerLogic)
             val triggers = TriggerDef.listFromJson(rule.triggers)
+            assertEquals(1, triggers.size)
             assertEquals(com.bydmate.app.data.automation.PowerOffWiperRule.KIND, triggers[0].kind)
-            assertEquals("ExtTemp", triggers[1].param)
-            assertEquals("<", triggers[1].operator)
-            assertEquals("0", triggers[1].value)
+            val constraint = TriggerDef.listFromJson(rule.constraints).single()
+            assertEquals("ExtTemp", constraint.param)
+            assertEquals("<", constraint.operator)
+            assertEquals("0", constraint.value)
             val action = ActionDef.listFromJson(rule.actions).single()
             assertEquals(com.bydmate.app.data.automation.PowerOffWiperRule.ACTION, action.command)
             assertTrue(CommandTranslator.resolve(action.command).isNotEmpty())

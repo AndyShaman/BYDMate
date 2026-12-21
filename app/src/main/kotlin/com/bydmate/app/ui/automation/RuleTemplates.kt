@@ -25,6 +25,8 @@ internal fun powerOffWiperTemplate(lang: String): RuleEntity = RuleEntity(
             displayName = tName(lang, "车辆熄火", "Car switches off", "Машина выключается"),
             kind = PowerOffWiperRule.KIND,
         ),
+    )),
+    constraints = TriggerDef.listToJson(listOf(
         TriggerDef(
             "ExtTemp", "车外温度", "<", "0",
             tName(lang, "车外温度 < 0°C", "Outside Temp < 0°C", "Темп. снаружи < 0°C"),
@@ -62,9 +64,11 @@ internal fun starterTemplates(lang: String): List<RuleEntity> {
             enabled = false,
             triggerLogic = "AND",
             triggers = TriggerDef.listToJson(listOf(
+                serviceStartTrigger(tName(lang, "BYDMate 启动", "BYDMate startup", "Запуск BYDMate"))
+            )),
+            constraints = TriggerDef.listToJson(listOf(
                 TriggerDef("ExtTemp", "车外温度", "<", "0",
                     tName(lang, "车外温度 < 0°C", "Outside Temp < 0°C", "Темп. снаружи < 0°C")),
-                serviceStartTrigger(tName(lang, "BYDMate 启动", "BYDMate startup", "Запуск BYDMate"))
             )),
             actions = ActionDef.listToJson(listOf(
                 ActionDef("主驾座椅加热2档",
@@ -91,9 +95,11 @@ internal fun starterTemplates(lang: String): List<RuleEntity> {
             enabled = false,
             triggerLogic = "AND",
             triggers = TriggerDef.listToJson(listOf(
+                serviceStartTrigger(tName(lang, "BYDMate 启动", "BYDMate startup", "Запуск BYDMate"))
+            )),
+            constraints = TriggerDef.listToJson(listOf(
                 TriggerDef("InsideTemp", "车内温度", ">", "30",
                     tName(lang, "车内温度 > 30°C", "Cabin Temp > 30°C", "Темп. салона > 30°C")),
-                serviceStartTrigger(tName(lang, "BYDMate 启动", "BYDMate startup", "Запуск BYDMate"))
             )),
             actions = ActionDef.listToJson(listOf(
                 ActionDef("主驾座椅通风1档",
@@ -124,6 +130,8 @@ internal fun starterTemplates(lang: String): List<RuleEntity> {
             triggers = TriggerDef.listToJson(listOf(
                 TriggerDef("ChargingStatus", "充电状态", "==", "2",
                     tName(lang, "充电状态 = 充电中", "Charging Status = Charging", "Зарядка = Начата")),
+            )),
+            constraints = TriggerDef.listToJson(listOf(
                 TriggerDef("ExtTemp", "车外温度", "<", "5",
                     tName(lang, "车外温度 < 5°C", "Outside Temp < 5°C", "Темп. снаружи < 5°C"))
             )),

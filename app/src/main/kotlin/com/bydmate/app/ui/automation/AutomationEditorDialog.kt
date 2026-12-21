@@ -86,6 +86,7 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -129,16 +130,20 @@ internal val FIELD_HEIGHT = 40.dp
 internal val FIELD_SHAPE = RoundedCornerShape(8.dp)
 internal val EDITOR_TEXT = 16.sp
 
+private fun conditionAnchor(condition: Int, isConstraint: Boolean): Pair<Boolean, String> =
+    true to "${if (isConstraint) "c" else "t"}${condition - 1}"
+
 /** Where a missing part sits in the editor: left column (conditions) or right (actions), and its key. */
 private fun Missing.anchor(): Pair<Boolean, String> = when (this) {
     Missing.Name -> true to "name"
     Missing.NoConditions -> true to "addTrigger"
-    is Missing.Param -> true to "t${condition - 1}"
-    is Missing.Value -> true to "t${condition - 1}"
-    is Missing.Operator -> true to "t${condition - 1}"
-    is Missing.Number -> true to "t${condition - 1}"
+    is Missing.Param -> conditionAnchor(condition, isConstraint)
+    is Missing.Value -> conditionAnchor(condition, isConstraint)
+    is Missing.Operator -> conditionAnchor(condition, isConstraint)
+    is Missing.Number -> conditionAnchor(condition, isConstraint)
     is Missing.Key -> true to "t${condition - 1}"
-    is Missing.BluetoothDevice -> true to "t${condition - 1}"
+    is Missing.BluetoothDevice -> conditionAnchor(condition, isConstraint)
+    is Missing.ExactSchedule -> true to "c${condition - 1}"
     Missing.NoActions -> false to "addAction"
     is Missing.Action -> false to "a${action - 1}"
 }
@@ -157,6 +162,8 @@ internal fun EditorDialog(
     tgBotConnected: Boolean,
     editorError: String?,
     message: String?,
+    liveSnapshot: EditorLiveSnapshot = EditorLiveSnapshot(),
+    onMoveToConstraints: () -> Unit = {},
     onUpdate: (EditingRule.() -> EditingRule) -> Unit,
     onSave: () -> Unit,
     onShare: () -> Unit,
@@ -188,6 +195,7 @@ internal fun EditorDialog(
             // Content y of every row, so the grey «Сохранить» can scroll to what is missing.
             val leftY = remember { mutableStateMapOf<String, Int>() }
             val rightY = remember { mutableStateMapOf<String, Int>() }
+            var constraintsTopY by remember { mutableIntStateOf(0) }
             val scope = rememberCoroutineScope()
             fun Modifier.anchor(left: Boolean, key: String) = onGloballyPositioned {
                 (if (left) leftY else rightY)[key] = it.positionInParent().y.toInt()
@@ -255,6 +263,7 @@ internal fun EditorDialog(
                                     trigger = trigger,
                                     places = places,
                                     missing = missing,
+                                    liveSnapshot = liveSnapshot,
                                     showArrows = editing.triggers.size > 1,
                                     onUpdate = { newTrigger ->
                                         onUpdate {
@@ -277,8 +286,16 @@ internal fun EditorDialog(
                                 Spacer(Modifier.height(8.dp))
                             }
 
-                            eventTriggerWithOthers(editing.triggers)?.let { kind ->
-                                EventTriggerWarning(kind)
+                            val eventKind = eventTriggerWithOthers(editing.triggers)
+                            val canMove = canMoveTriggersToConstraints(editing)
+                            if (eventKind != null) {
+                                EventTriggerWarning(
+                                    kind = eventKind,
+                                    onMoveToConstraints = if (canMove) onMoveToConstraints else null,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                            } else if (canMove) {
+                                SmartMoveConstraintBanner(onMove = onMoveToConstraints)
                                 Spacer(Modifier.height(8.dp))
                             }
 
@@ -291,12 +308,29 @@ internal fun EditorDialog(
                                         onUpdate {
                                             copy(
                                                 triggers = triggers + t,
-                                                triggerLogic = if (t.kind == OneShotTrigger.KIND) "AND" else triggerLogic,
+                                                triggerLogic = defaultTriggerLogicOnAdd(this, t),
                                             )
                                         }
                                     },
                                 )
                             }
+
+                            Spacer(Modifier.height(14.dp))
+                            ConstraintsSection(
+                                editing = editing,
+                                places = places,
+                                missing = missing,
+                                liveSnapshot = liveSnapshot,
+                                onUpdate = onUpdate,
+                                rowModifier = { idx ->
+                                    Modifier.onGloballyPositioned {
+                                        leftY["c$idx"] = constraintsTopY + it.positionInParent().y.toInt()
+                                    }
+                                },
+                                modifier = Modifier.onGloballyPositioned {
+                                    constraintsTopY = it.positionInParent().y.toInt()
+                                },
+                            )
                         }
 
                         // Divider
@@ -551,7 +585,7 @@ private fun UnsavedChangesDialog(onDiscard: () -> Unit, onCancel: () -> Unit, on
 
 /** A widget button, a steering key or a voice phrase fires the rule at once: the other conditions are not checked. */
 @Composable
-private fun EventTriggerWarning(kind: String) {
+private fun EventTriggerWarning(kind: String, onMoveToConstraints: (() -> Unit)? = null) {
     val colors = BydTheme.colors
     val name = stringResource(
         when (kind) {
@@ -560,18 +594,39 @@ private fun EventTriggerWarning(kind: String) {
             else -> R.string.auto_ui_event_voice
         }
     )
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(colors.accentOrange.copy(alpha = 0.08f), FIELD_SHAPE)
             .border(1.dp, colors.accentOrange, FIELD_SHAPE)
             .padding(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(Icons.Outlined.WarningAmber, null, tint = colors.accentOrange, modifier = Modifier.size(20.dp))
-        Column {
-            Text(stringResource(R.string.auto_ui_event_warn, name), fontSize = EDITOR_TEXT, lineHeight = 22.sp, color = colors.textPrimary)
-            Text(stringResource(R.string.auto_ui_event_warn_hint), fontSize = 14.sp, lineHeight = 20.sp, color = colors.textSecondary)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(Icons.Outlined.WarningAmber, null, tint = colors.accentOrange, modifier = Modifier.size(20.dp))
+            Column {
+                Text(stringResource(R.string.auto_ui_event_warn, name), fontSize = EDITOR_TEXT, lineHeight = 22.sp, color = colors.textPrimary)
+                val hintRes = if (onMoveToConstraints != null) R.string.auto_ui_smart_move_hint else R.string.auto_ui_event_warn_hint
+                Text(stringResource(hintRes), fontSize = 14.sp, lineHeight = 20.sp, color = colors.textSecondary)
+            }
+        }
+        if (onMoveToConstraints != null) {
+            Button(
+                onClick = onMoveToConstraints,
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = colors.accentBlueBg,
+                    contentColor = colors.accentBlue,
+                ),
+                border = androidx.compose.foundation.BorderStroke(1.dp, colors.accentBlue),
+                shape = FIELD_SHAPE,
+                modifier = Modifier.heightIn(min = MIN_TOUCH),
+            ) {
+                Text(
+                    stringResource(R.string.auto_ui_smart_move_button),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
     }
 }
@@ -763,7 +818,7 @@ internal fun RowButtons(showArrows: Boolean, onMoveUp: (() -> Unit)?, onMoveDown
 /** Icons per row in the widget-button icon picker menu. */
 private const val ICON_PICKER_COLUMNS = 6
 
-private fun triggerIcon(kind: String): ImageVector = when (kind) {
+internal fun triggerIcon(kind: String): ImageVector = when (kind) {
     "place_enter", "place_exit" -> Icons.Outlined.Place
     AutomationEngine.TRIGGER_KIND_BT_CONNECTED,
     AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED -> Icons.Outlined.Bluetooth
@@ -809,6 +864,7 @@ private fun TriggerRow(
     trigger: TriggerDef,
     places: List<PlaceEntity>,
     missing: List<Missing>,
+    liveSnapshot: EditorLiveSnapshot,
     showArrows: Boolean,
     onUpdate: (TriggerDef) -> Unit,
     onMoveUp: (() -> Unit)?,
@@ -873,6 +929,13 @@ private fun TriggerRow(
                     )
                 }
             }
+            if (supportsLiveBadge(trigger.kind)) {
+                val liveEval = remember(trigger, liveSnapshot, context) {
+                    evaluateLiveCondition(trigger, liveSnapshot, context)
+                }
+                Spacer(Modifier.height(6.dp))
+                LiveConditionBadge(eval = liveEval)
+            }
         }
     }
 }
@@ -884,7 +947,7 @@ private fun TriggerRow(
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun ParamTriggerControls(
+internal fun ParamTriggerControls(
     trigger: TriggerDef,
     option: TriggerParamOption,
     valueMissing: Boolean,
@@ -1039,7 +1102,7 @@ private fun OneShotTriggerControls(trigger: TriggerDef, onUpdate: (TriggerDef) -
 /** Shared Material 3 24-hour time picker dialog using [TimeInput] so it fits comfortably in landscape at large font scale. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AutomationTimePickerDialog(
+internal fun AutomationTimePickerDialog(
     initialHour: Int,
     initialMinute: Int,
     onConfirm: (Int, Int) -> Unit,
@@ -1193,7 +1256,7 @@ private fun PlaceTriggerControls(
 }
 
 @Composable
-private fun BluetoothTriggerControls(
+internal fun BluetoothTriggerControls(
     trigger: TriggerDef,
     highlight: Boolean,
     onUpdate: (TriggerDef) -> Unit,
@@ -1230,7 +1293,7 @@ private fun BluetoothTriggerControls(
 }
 
 @Composable
-private fun TimeOfDayTriggerControls(
+internal fun TimeOfDayTriggerControls(
     trigger: TriggerDef,
     onUpdate: (TriggerDef) -> Unit
 ) {
@@ -1326,7 +1389,7 @@ private fun ScheduleTriggerControls(
 }
 
 @Composable
-private fun TimeChip(text: String, onClick: () -> Unit) {
+internal fun TimeChip(text: String, onClick: () -> Unit) {
     val colors = BydTheme.colors
     Box(
         modifier = Modifier
@@ -1345,7 +1408,7 @@ private fun TimeChip(text: String, onClick: () -> Unit) {
 
 /** A weekday, 48x48dp. */
 @Composable
-private fun DayChip(label: String, selected: Boolean, onClick: () -> Unit) {
+internal fun DayChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = BydTheme.colors
     Box(
         modifier = Modifier
