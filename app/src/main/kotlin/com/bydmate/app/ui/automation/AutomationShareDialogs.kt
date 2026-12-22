@@ -196,7 +196,7 @@ internal fun ImportPreviewDialog(
     val unresolvedPlaces = rule.unresolvedPlaceIndexes()
     val unresolvedConstraintPlaces = rule.unresolvedConstraintPlaceIndexes()
     val unresolvedWaitPlaces = rule.unresolvedWaitPlaceIndexes()
-    val unresolvedBt = rule.unresolvedConstraintBtIndexes() + rule.unresolvedWaitBtIndexes()
+    val unresolvedBt = rule.unresolvedTriggerBtIndexes() + rule.unresolvedConstraintBtIndexes() + rule.unresolvedWaitBtIndexes()
     val unresolvedCalls = rule.unresolvedCallIndexes()
     val unresolvedUrls = rule.unresolvedUrlIndexes()
     val strippedUrls = rule.strippedUrlIndexes()

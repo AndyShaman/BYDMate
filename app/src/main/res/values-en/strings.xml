@@ -2906,6 +2906,9 @@
     <string name="auto_ui_miss_constraint_operator">Choose \"is\" or \"is not\" in constraint %1$d</string>
     <string name="auto_ui_miss_constraint_number">Enter a number in constraint %1$d</string>
     <string name="auto_ui_miss_constraint_bt_device">Choose a Bluetooth device in constraint %1$d</string>
+    <string name="auto_ui_miss_constraint_place">Choose a place in constraint %1$d</string>
+    <string name="auto_ui_pick_place">Choose place</string>
+    <string name="auto_ui_err_rule_incomplete">Open the rule first and fill in the missing fields</string>
     <string name="auto_ui_miss_constraint_exact_schedule">Set a time window in constraint %1$d</string>
     <string name="auto_ui_err_constraints_too_many">\"Only if\" allows at most %1$d constraints</string>
     <string name="auto_ui_err_constraint_event_not_allowed">Only state conditions can be added to \"Only if\"</string>

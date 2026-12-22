@@ -361,18 +361,31 @@ class Stage3AuditRegressionsTest {
         sendConfirmBroadcast(1L)
         delay(50L)
 
-        // Multi-rule press where rule 1 finishes and cancelAllRuns fires during rule 2 isStillEnabled before confirmThenRun (Codex R2 #2).
+        // Multi-rule press where rule 1 finishes and cancelAllRuns fires during rule 2 isStillEnabled / updateLastTriggered before confirmThenRun (Codex R2 #2).
         val rule1Done = simpleRule(1, listOf(buttonTrigger(1)), actions = listOf(ActionDef("notify", "n", "notification")))
         val rule2Confirm = simpleRule(2, listOf(buttonTrigger(1)), actions = listOf(ActionDef("车窗关闭", "Close"))).copy(confirmBeforeExecute = true)
         val fx2 = createFixture({ listOf(rule1Done, rule2Confirm) })
-        coEvery { fx2.ruleDao.getById(2L) } coAnswers { fx2.engine.cancelAllRuns(); rule2Confirm }
+        val enabledCalls = AtomicInteger(0)
+        coEvery { fx2.ruleDao.getEnabled() } coAnswers {
+            if (enabledCalls.incrementAndGet() == 2) fx2.engine.cancelAllRuns()
+            listOf(rule1Done, rule2Confirm)
+        }
         showOverlay = true
         fx2.engine.onButtonPress(1)
         if (onConfirm.isCaptured) onConfirm.captured.invoke()
         delay(50L)
 
+        // Same race on the notification fallback path when cancelAllRuns fires during updateLastTriggered.
+        val fx3 = createFixture({ listOf(rule1Done, rule2Confirm) })
+        coEvery { fx3.ruleDao.updateLastTriggered(2L, any()) } coAnswers { fx3.engine.cancelAllRuns() }
+        showOverlay = false
+        fx3.engine.onButtonPress(1)
+        sendConfirmBroadcast(2L)
+        delay(50L)
+
         coVerify(exactly = 0) { fx.dispatcher.dispatch(any(), any()) }
         coVerify(exactly = 0) { fx2.dispatcher.dispatch(match { it.command == "车窗关闭" }, any()) }
+        coVerify(exactly = 0) { fx3.dispatcher.dispatch(match { it.command == "车窗关闭" }, any()) }
     }
 
     @Test

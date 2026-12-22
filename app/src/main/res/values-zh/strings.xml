@@ -3003,6 +3003,9 @@
     <string name="auto_ui_miss_constraint_operator">请为限制条件 %1$d 选择「等于」或「不等于」</string>
     <string name="auto_ui_miss_constraint_number">请输入限制条件 %1$d 的数值</string>
     <string name="auto_ui_miss_constraint_bt_device">请为限制条件 %1$d 选择蓝牙设备</string>
+    <string name="auto_ui_miss_constraint_place">请为限制条件 %1$d 选择地点</string>
+    <string name="auto_ui_pick_place">选择地点</string>
+    <string name="auto_ui_err_rule_incomplete">请先打开规则并填写缺少的字段</string>
     <string name="auto_ui_miss_constraint_exact_schedule">请为限制条件 %1$d 设置时间段</string>
     <string name="auto_ui_err_constraints_too_many">「仅当」最多支持 %1$d 个限制条件</string>
     <string name="auto_ui_err_constraint_event_not_allowed">「仅当」仅支持状态条件</string>

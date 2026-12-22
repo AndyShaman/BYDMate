@@ -143,6 +143,7 @@ private fun Missing.anchor(): Pair<Boolean, String> = when (this) {
     is Missing.Number -> conditionAnchor(condition, isConstraint)
     is Missing.Key -> true to "t${condition - 1}"
     is Missing.BluetoothDevice -> conditionAnchor(condition, isConstraint)
+    is Missing.Place -> conditionAnchor(condition, isConstraint)
     is Missing.ExactSchedule -> true to "c${condition - 1}"
     Missing.NoActions -> false to "addAction"
     is Missing.Action -> false to "a${action - 1}"

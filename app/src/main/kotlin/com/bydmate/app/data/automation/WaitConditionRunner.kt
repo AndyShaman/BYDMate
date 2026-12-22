@@ -32,9 +32,14 @@ internal object WaitConditionRunner {
             onTick?.invoke(((remainingMs + 999L) / 1000L).toInt())
             val skipped = pause(minOf(pollMs, remainingMs), skipSignal)
             if (skipped) return WaitOutcome.MET
-            // The pause can last past the deadline (the head unit slept): a state met since then is too late.
+            // The pause can last past the deadline (the head unit slept), and so can the look itself:
+            // a state met since then is too late.
             remainingMs = timeoutMs - (elapsedMs() - start)
-            if (remainingMs > 0L && evaluate() == ConstraintEval.PASS) return WaitOutcome.MET
+            if (remainingMs <= 0L) break
+            val verdict = evaluate()
+            if (skipSignal?.isCompleted == true) return WaitOutcome.MET
+            remainingMs = timeoutMs - (elapsedMs() - start)
+            if (verdict == ConstraintEval.PASS && remainingMs > 0L) return WaitOutcome.MET
         }
         return if (spec.onTimeout == WaitConditionAction.ON_TIMEOUT_CONTINUE) {
             WaitOutcome.TIMED_OUT_CONTINUE

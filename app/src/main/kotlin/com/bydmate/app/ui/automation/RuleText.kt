@@ -543,6 +543,7 @@ internal sealed interface Missing {
     data class Number(val condition: Int, val isConstraint: Boolean = false) : Missing
     data class Key(val condition: Int) : Missing
     data class BluetoothDevice(val condition: Int, val isConstraint: Boolean = false) : Missing
+    data class Place(val condition: Int, val isConstraint: Boolean = false) : Missing
     data class ExactSchedule(val condition: Int) : Missing
     data object NoActions : Missing
     data class Action(val action: Int, val message: String) : Missing
@@ -570,6 +571,7 @@ private fun missingInCondition(n: Int, t: TriggerDef, isConstraint: Boolean, out
         AutomationEngine.TRIGGER_KIND_STEERING_KEY -> if (!isConstraint && (t.value.toIntOrNull() ?: 0) <= 0) out += Missing.Key(n)
         AutomationEngine.TRIGGER_KIND_BT_CONNECTED,
         AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED -> if (t.value.isBlank()) out += Missing.BluetoothDevice(n, isConstraint)
+        "place_enter", "place_exit" -> if (isConstraint && t.placeId == null) out += Missing.Place(n, isConstraint = true)
         "time_range" -> if (isConstraint && RuleConstraints.isExactSchedule(t)) out += Missing.ExactSchedule(n)
     }
 }
@@ -611,6 +613,7 @@ internal fun Missing.text(lc: Context): String = when (this) {
         if (isConstraint) R.string.auto_ui_miss_constraint_bt_device else R.string.auto_ui_miss_bt_device,
         condition,
     )
+    is Missing.Place -> lc.getString(R.string.auto_ui_miss_constraint_place, condition)
     is Missing.ExactSchedule -> lc.getString(R.string.auto_ui_miss_constraint_exact_schedule, condition)
     Missing.NoActions -> lc.getString(R.string.auto_ui_miss_actions)
     is Missing.Action -> message

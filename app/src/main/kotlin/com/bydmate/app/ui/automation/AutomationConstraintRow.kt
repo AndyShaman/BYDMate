@@ -170,7 +170,12 @@ internal fun StateConditionControls(
                 onUpdate = onUpdate,
             )
         "place_enter", "place_exit" ->
-            PlaceConstraintControls(condition, places, onUpdate)
+            PlaceConstraintControls(
+                constraint = condition,
+                places = places,
+                highlight = Missing.Place(number, isConstraint = true) in missing,
+                onUpdate = onUpdate,
+            )
         "time_of_day" ->
             TimeOfDayTriggerControls(condition, onUpdate)
         "time_range" ->
@@ -251,11 +256,16 @@ private fun BluetoothConstraintControls(
 private fun PlaceConstraintControls(
     constraint: TriggerDef,
     places: List<PlaceEntity>,
+    highlight: Boolean,
     onUpdate: (TriggerDef) -> Unit,
 ) {
     val colors = BydTheme.colors
-    val placeExists = places.any { it.id == constraint.placeId }
-    val isStale = constraint.placeId != null && !placeExists
+    val notPicked = constraint.placeId == null
+    val problem = when {
+        notPicked && places.isEmpty() -> R.string.automation_trigger_type_place_empty_hint
+        !notPicked && places.none { it.id == constraint.placeId } -> R.string.automation_trigger_place_deleted
+        else -> null
+    }
     val inLabel = stringResource(R.string.auto_ui_constraint_place_in)
     val outLabel = stringResource(R.string.auto_ui_constraint_place_out)
 
@@ -269,10 +279,10 @@ private fun PlaceConstraintControls(
         BlueChoiceChip(outLabel, constraint.kind == "place_exit") {
             onUpdate(constraint.copy(kind = "place_exit", displayName = "$outLabel «${constraint.placeName ?: "?"}»"))
         }
-        if (isStale || (constraint.placeId == null && places.isEmpty())) {
+        if (problem != null) {
             Box(Modifier.heightIn(min = MIN_TOUCH), contentAlignment = Alignment.Center) {
                 Text(
-                    stringResource(R.string.automation_trigger_place_deleted),
+                    stringResource(problem),
                     fontSize = EDITOR_TEXT,
                     color = colors.socRed,
                     modifier = Modifier
@@ -283,7 +293,12 @@ private fun PlaceConstraintControls(
             }
         } else {
             DropdownField(
-                text = constraint.placeName ?: stringResource(R.string.automation_trigger_place_deleted_placeholder),
+                text = if (notPicked) {
+                    stringResource(R.string.auto_ui_pick_place)
+                } else {
+                    constraint.placeName ?: stringResource(R.string.automation_trigger_place_deleted_placeholder)
+                },
+                highlight = highlight,
                 items = places.map { it.name },
                 onSelect = { i ->
                     val place = places[i]

@@ -18,9 +18,9 @@ import java.util.Locale
  * The rule journal entries that are not a run of the actions: a confirmation cancelled or left
  * unanswered, a manual start refused by «Только на парковке», any start refused by «Только
  * если», a one-shot rule that expired. Each carries a `reason` in the app language (the journal shows the first one). Every attempt gets
- * its journal row; the log line goes through [skipLog], one per rule and reason per minute, the
- * same throttle as the engine's other «skipped» lines. Also keeps the journal bounded and prints
- * it for the diagnostic dump.
+ * its journal row, except the repeats of an automatic start refused by «Только если»; the log line
+ * goes through [skipLog], one per rule and reason per minute, the same throttle as the engine's
+ * other «skipped» lines. Also keeps the journal bounded and prints it for the diagnostic dump.
  */
 internal class RuleJournal(
     private val ruleLogDao: RuleLogDao,
@@ -44,9 +44,22 @@ internal class RuleJournal(
         insert(rule, snapshot, System.currentTimeMillis(), "skipped", R.string.auto_log_park_required)
     }
 
-    /** [reasonText] is already in the app language; [detail] is for the log line only. */
-    suspend fun constraintFailed(rule: RuleEntity, snapshot: String, reasonText: String, detail: String = "") {
+    // A condition swinging around its threshold would fill the journal with the same refusal.
+    private val pollSkipRowThrottle = LogThrottle(windowMs = POLL_SKIP_ROW_INTERVAL_MS)
+
+    /**
+     * [reasonText] is already in the app language; [detail] is for the log line only. With
+     * [throttleRow] the same refusal of the same rule gets one row per [POLL_SKIP_ROW_INTERVAL_MS].
+     */
+    suspend fun constraintFailed(
+        rule: RuleEntity,
+        snapshot: String,
+        reasonText: String,
+        detail: String = "",
+        throttleRow: Boolean = false,
+    ) {
         logSkip(rule, "constraint", detail)
+        if (throttleRow && !pollSkipRowThrottle.shouldLog("${rule.id}:$reasonText", nowMs())) return
         insert(rule, snapshot, nowMs(), "skipped", reasonText)
     }
 
@@ -109,6 +122,7 @@ internal class RuleJournal(
         const val MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
         const val MAX_ROWS = 2000
         const val DUMP_ENTRIES = 50
+        private const val POLL_SKIP_ROW_INTERVAL_MS = 5L * 60_000L
 
         /** [text] with every URI-like run replaced by `<uri>`: older builds put the exception
          *  message, the whole intent with its token, number or coordinates, in the reason. */

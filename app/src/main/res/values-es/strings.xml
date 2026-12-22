@@ -2891,6 +2891,9 @@
     <string name="auto_ui_miss_constraint_operator">Elige «es» o «no es» en la restricción %1$d</string>
     <string name="auto_ui_miss_constraint_number">Introduce un número en la restricción %1$d</string>
     <string name="auto_ui_miss_constraint_bt_device">Elige un dispositivo Bluetooth en la restricción %1$d</string>
+    <string name="auto_ui_miss_constraint_place">Elige un lugar en la restricción %1$d</string>
+    <string name="auto_ui_pick_place">Elegir lugar</string>
+    <string name="auto_ui_err_rule_incomplete">Abre la regla primero y completa los campos faltantes</string>
     <string name="auto_ui_miss_constraint_exact_schedule">Define una franja horaria en la restricción %1$d</string>
     <string name="auto_ui_err_constraints_too_many">«Solo si» admite como máximo %1$d restricciones</string>
     <string name="auto_ui_err_constraint_event_not_allowed">Solo se pueden añadir condiciones de estado en «Solo si»</string>

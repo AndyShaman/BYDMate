@@ -325,7 +325,13 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
         viewModelScope.launch { settingsRepository.setAutomationRuleOrder(RuleOrder.serialize(next)) }
     }
 
+    /** Switching off always works; a rule with something left to pick or unreadable constraints is not switched on. */
     fun toggleEnabled(rule: RuleEntity) {
+        if (!rule.enabled && (RuleConstraints.areUnreadable(rule) || SharedRule.fromEntity(rule).hasUnresolved())) {
+            Log.i("AutomationViewModel", "rule ${rule.id} not switched on: incomplete")
+            _uiState.update { it.copy(message = context.appLocalizedContext().getString(R.string.auto_ui_err_rule_incomplete)) }
+            return
+        }
         viewModelScope.launch { ruleDao.setEnabled(rule.id, !rule.enabled) }
     }
 
@@ -534,8 +540,8 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
         if (e.saving || !canMoveTriggersToConstraints(e)) return
         val movable = movableTriggerIndexes(e.triggers, e.triggerLogic)
         val movableSet = movable.toSet()
-        // «Только если» looks at the moment itself: there is nothing to hold.
-        val moved = movable.map { e.triggers[it].copy(holdSeconds = 0) }
+        val lc = context.appLocalizedContext()
+        val moved = movable.map { triggerAsConstraint(e.triggers[it], lc) }
         val remaining = e.triggers.filterIndexed { idx, _ -> idx !in movableSet }
         _uiState.update {
             it.copy(
@@ -1065,34 +1071,39 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
             rule, places,
             lc.getString(R.string.automation_trigger_place_enter_prefix),
             lc.getString(R.string.automation_trigger_place_exit_prefix),
+            inPrefix = lc.getString(R.string.auto_ui_constraint_place_in),
+            outPrefix = lc.getString(R.string.auto_ui_constraint_place_out),
         )
         return RuleImportDraft(linked, RuleImportSummary.preview(linked, context, actionDispatcher::autoGoWillRun))
     }
 
     /** «Выбрать место» for the place trigger at [index] of the draft [token]. */
     fun resolveImportPlace(token: Long, index: Int, place: PlaceEntity) =
-        updateImportRule(token) { it.copy(triggers = withPlaceAt(it.triggers, index, place)) }
+        updateImportRule(token) { it.copy(triggers = withPlaceAt(it.triggers, index, place, isState = false)) }
 
     /** «Выбрать место» for the place constraint at [index] of the draft [token]. */
     fun resolveImportConstraintPlace(token: Long, index: Int, place: PlaceEntity) =
-        updateImportRule(token) { it.copy(constraints = withPlaceAt(it.constraints, index, place)) }
+        updateImportRule(token) { it.copy(constraints = withPlaceAt(it.constraints, index, place, isState = true)) }
 
     /** «Выбрать место» for the «Ждать условие» action at [index] of the draft [token]. */
     fun resolveImportWaitPlace(token: Long, index: Int, place: PlaceEntity) = updateImportRule(token) { rule ->
         rule.copy(
-            actions = rule.actions.mapIndexed { i, a -> if (i == index) a.mapWaitCondition { withPlace(it, place) } else a },
+            actions = rule.actions.mapIndexed { i, a ->
+                if (i == index) a.mapWaitCondition { withPlace(it, place, isState = true) } else a
+            },
         )
     }
 
-    private fun withPlaceAt(conditions: List<TriggerDef>, index: Int, place: PlaceEntity): List<TriggerDef> =
-        conditions.mapIndexed { i, t -> if (i == index) withPlace(t, place) else t }
+    private fun withPlaceAt(conditions: List<TriggerDef>, index: Int, place: PlaceEntity, isState: Boolean): List<TriggerDef> =
+        conditions.mapIndexed { i, t -> if (i == index) withPlace(t, place, isState) else t }
 
-    private fun withPlace(condition: TriggerDef, place: PlaceEntity): TriggerDef {
+    /** [isState]: a constraint or a wait, named as being in [place], not as entering it. */
+    private fun withPlace(condition: TriggerDef, place: PlaceEntity, isState: Boolean): TriggerDef {
         val lc = context.appLocalizedContext()
         return RuleShare.withPlace(
             condition, place,
-            lc.getString(R.string.automation_trigger_place_enter_prefix),
-            lc.getString(R.string.automation_trigger_place_exit_prefix),
+            lc.getString(if (isState) R.string.auto_ui_constraint_place_in else R.string.automation_trigger_place_enter_prefix),
+            lc.getString(if (isState) R.string.auto_ui_constraint_place_out else R.string.automation_trigger_place_exit_prefix),
         )
     }
 
@@ -1188,7 +1199,7 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
     private fun importCheckError(rule: SharedRule): String? {
         val problem = importProblem(rule)
             ?: constraintDraftProblem(rule)
-            ?: return validateTriggers(rule.triggers, -1L, rule.triggerLogic, keyPickedLater = true)
+            ?: return validateTriggers(triggersForValidation(rule), -1L, rule.triggerLogic, keyPickedLater = true)
                 ?: context.appLocalizedContext().getString(R.string.auto_ui_err_power_off_action)
                     .takeIf { RuleDraftValidator.powerOffActionsInvalid(rule.triggers, rule.actions) }
         Log.i("AutomationViewModel", "import refused: $problem")

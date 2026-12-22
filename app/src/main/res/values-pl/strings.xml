@@ -3068,6 +3068,9 @@
     <string name="auto_ui_miss_constraint_operator">Wybierz „równe” lub „nierówne” w ograniczeniu %1$d</string>
     <string name="auto_ui_miss_constraint_number">Wpisz liczbę w ograniczeniu %1$d</string>
     <string name="auto_ui_miss_constraint_bt_device">Wybierz urządzenie Bluetooth w ograniczeniu %1$d</string>
+    <string name="auto_ui_miss_constraint_place">Wybierz miejsce w ograniczeniu %1$d</string>
+    <string name="auto_ui_pick_place">Wybierz miejsce</string>
+    <string name="auto_ui_err_rule_incomplete">Najpierw otwórz regułę i uzupełnij brakujące pola</string>
     <string name="auto_ui_miss_constraint_exact_schedule">Ustaw przedział czasu w ograniczeniu %1$d</string>
     <string name="auto_ui_err_constraints_too_many">W „Tylko jeśli” może być maksymalnie %1$d ograniczeń</string>
     <string name="auto_ui_err_constraint_event_not_allowed">Do „Tylko jeśli” można dodawać tylko warunki stanu</string>

@@ -3067,6 +3067,9 @@
     <string name="auto_ui_miss_constraint_operator">Выберыце «роўна» або «не роўна» ў абмежаванні %1$d</string>
     <string name="auto_ui_miss_constraint_number">Увядзіце лік у абмежаванні %1$d</string>
     <string name="auto_ui_miss_constraint_bt_device">Выберыце прыладу Bluetooth у абмежаванні %1$d</string>
+    <string name="auto_ui_miss_constraint_place">Выберыце месца ў абмежаванні %1$d</string>
+    <string name="auto_ui_pick_place">Выберыце месца</string>
+    <string name="auto_ui_err_rule_incomplete">Спачатку адкрыйце правіла і запоўніце адсутныя палі</string>
     <string name="auto_ui_miss_constraint_exact_schedule">Задайце інтэрвал часу ў абмежаванні %1$d</string>
     <string name="auto_ui_err_constraints_too_many">У «Толькі калі» можа быць не больш за %1$d абмежаванняў</string>
     <string name="auto_ui_err_constraint_event_not_allowed">У «Толькі калі» можна дадаваць толькі ўмовы стану</string>

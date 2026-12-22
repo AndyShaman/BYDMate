@@ -74,6 +74,8 @@ sealed class ConstraintValidationError {
     data class ValueNotNumber(val param: String) : ConstraintValidationError()
     /** A Bluetooth constraint with no device selected yet. */
     object BluetoothDeviceMissing : ConstraintValidationError()
+    /** A place constraint with no place selected yet. */
+    object PlaceMissing : ConstraintValidationError()
     /** A schedule of one exact minute, or one that cannot be read. */
     object ScheduleExactNotAllowed : ConstraintValidationError()
 }
@@ -226,6 +228,7 @@ object RuleDraftValidator {
                 c.kind !in RuleConstraints.ALLOWED_CONSTRAINT_KINDS -> ConstraintValidationError.EventNotAllowed(c.kind)
                 c.kind == "param" && TriggerNumber.parse(c.value) == null -> ConstraintValidationError.ValueNotNumber(c.param)
                 bluetoothDeviceMissing(c) -> ConstraintValidationError.BluetoothDeviceMissing
+                c.kind in RuleShare.PLACE_KINDS && c.placeId == null -> ConstraintValidationError.PlaceMissing
                 RuleConstraints.isExactSchedule(c) -> ConstraintValidationError.ScheduleExactNotAllowed
                 else -> null
             }

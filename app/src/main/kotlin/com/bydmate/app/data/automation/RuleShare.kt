@@ -37,6 +37,10 @@ data class SharedRule(
     fun unresolvedConstraintBtIndexes(): List<Int> =
         constraints.indices.filter { constraints[it].kind in BT_TRIGGER_KINDS && constraints[it].value.isBlank() }
 
+    /** Bluetooth triggers without a device: its address was removed on export, the user picks it again. */
+    fun unresolvedTriggerBtIndexes(): List<Int> =
+        triggers.indices.filter { triggers[it].kind in BT_TRIGGER_KINDS && triggers[it].value.isBlank() }
+
     /** «Ждать условие» actions whose place is no local place yet. */
     fun unresolvedWaitPlaceIndexes(): List<Int> =
         actions.indices.filter { i -> unresolvedPlaces(listOfNotNull(actions[i].waitCondition())).isNotEmpty() }
@@ -63,7 +67,7 @@ data class SharedRule(
 
     fun hasUnresolved(): Boolean =
         unresolvedPlaceIndexes().isNotEmpty() || unresolvedConstraintPlaceIndexes().isNotEmpty() ||
-            unresolvedConstraintBtIndexes().isNotEmpty() ||
+            unresolvedTriggerBtIndexes().isNotEmpty() || unresolvedConstraintBtIndexes().isNotEmpty() ||
             unresolvedWaitPlaceIndexes().isNotEmpty() || unresolvedWaitBtIndexes().isNotEmpty() ||
             unresolvedCallIndexes().isNotEmpty() || unresolvedUrlIndexes().isNotEmpty()
 
@@ -281,18 +285,27 @@ object RuleShare {
     /**
      * Links place triggers, constraints and waits to local places by name, ignoring case and extra whitespace, but
      * only when exactly one place has that name: with none or several the user picks the place.
+     * [inPrefix] and [outPrefix] name the constraints and waits, which are states, not events.
      */
-    fun resolvePlaces(rule: SharedRule, places: List<PlaceEntity>, enterPrefix: String, exitPrefix: String): SharedRule {
-        fun resolve(t: TriggerDef): TriggerDef {
+    @Suppress("LongParameterList") // the rule, the places and the wording of an event and of a state
+    fun resolvePlaces(
+        rule: SharedRule,
+        places: List<PlaceEntity>,
+        enterPrefix: String,
+        exitPrefix: String,
+        inPrefix: String = enterPrefix,
+        outPrefix: String = exitPrefix,
+    ): SharedRule {
+        fun resolve(t: TriggerDef, enter: String, exit: String): TriggerDef {
             if (t.kind !in PLACE_KINDS || t.placeId != null) return t
             val wanted = normalizedPlaceName(t.placeName.orEmpty())
             val matches = places.filter { normalizedPlaceName(it.name) == wanted }
-            return if (matches.size == 1) withPlace(t, matches.single(), enterPrefix, exitPrefix) else t
+            return if (matches.size == 1) withPlace(t, matches.single(), enter, exit) else t
         }
         return rule.copy(
-            triggers = rule.triggers.map(::resolve),
-            constraints = rule.constraints.map(::resolve),
-            actions = rule.actions.map { it.mapWaitCondition(::resolve) },
+            triggers = rule.triggers.map { resolve(it, enterPrefix, exitPrefix) },
+            constraints = rule.constraints.map { resolve(it, inPrefix, outPrefix) },
+            actions = rule.actions.map { a -> a.mapWaitCondition { resolve(it, inPrefix, outPrefix) } },
         )
     }
 

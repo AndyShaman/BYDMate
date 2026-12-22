@@ -161,11 +161,7 @@ internal fun ConstraintsSection(
                     onMoveDown = if (idx < editing.constraints.lastIndex) {
                         { onUpdate { copy(constraints = constraints.moveItem(idx, up = false)) } }
                     } else null,
-                    onDelete = {
-                        onUpdate {
-                            copy(constraints = constraints.toMutableList().apply { removeAt(idx) })
-                        }
-                    },
+                    onDelete = { onUpdate { removeConstraintAt(idx) } },
                     modifier = rowModifier(idx),
                 )
                 Spacer(Modifier.height(8.dp))
