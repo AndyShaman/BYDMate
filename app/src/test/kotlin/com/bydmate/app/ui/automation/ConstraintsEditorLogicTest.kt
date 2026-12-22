@@ -118,8 +118,8 @@ class ConstraintsEditorLogicTest {
         val speed = param("Speed", ">", "10")
 
         assertEquals(listOf(1), movableTriggerIndexes(listOf(button, extTemp), "AND"))
-        assertEquals(listOf(1), movableTriggerIndexes(listOf(btConnected, extTemp), "AND"))
-        assertEquals(listOf(1, 2), movableTriggerIndexes(listOf(serviceStart, extTemp, timeOfDay), "AND"))
+        assertEquals(emptyList<Int>(), movableTriggerIndexes(listOf(btConnected, extTemp), "AND"))
+        assertEquals(emptyList<Int>(), movableTriggerIndexes(listOf(serviceStart, extTemp, timeOfDay), "AND"))
         assertEquals(emptyList<Int>(), movableTriggerIndexes(listOf(extTemp, speed), "AND"))
         assertEquals(emptyList<Int>(), movableTriggerIndexes(listOf(button, exactSchedule), "AND"))
     }

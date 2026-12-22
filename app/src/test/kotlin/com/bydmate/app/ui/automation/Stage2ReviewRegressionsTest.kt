@@ -103,11 +103,12 @@ class Stage2ReviewRegressionsTest {
     // S2-F1 (P1)
     @Test
     fun `canMoveTriggersToConstraints and moveTriggersToConstraints refuse move when existing constraints use OR`() {
+        val button = newButtonPressTrigger(1)
         val extTemp = param("ExtTemp", "<", "0")
         val editing = EditingRule(
             name = "OR constraints rule",
             triggerLogic = "AND",
-            triggers = listOf(serviceStart, extTemp),
+            triggers = listOf(button, extTemp),
             actions = listOf(closeWindows),
             constraintLogic = "OR",
             constraints = listOf(internet),
@@ -122,7 +123,7 @@ class Stage2ReviewRegressionsTest {
         vm.moveTriggersToConstraints()
 
         val after = vm.uiState.value.editing
-        assertEquals(listOf(serviceStart, extTemp), after.triggers)
+        assertEquals(listOf(button, extTemp), after.triggers)
         assertEquals(listOf(internet), after.constraints)
         assertEquals("OR", after.constraintLogic)
     }
@@ -130,11 +131,12 @@ class Stage2ReviewRegressionsTest {
     // S2-F1 (P1)
     @Test
     fun `canMoveTriggersToConstraints allows move and resets constraintLogic to AND when constraints are empty`() {
+        val button = newButtonPressTrigger(1)
         val extTemp = param("ExtTemp", "<", "0")
         val editing = EditingRule(
             name = "Leftover OR logic",
             triggerLogic = "AND",
-            triggers = listOf(serviceStart, extTemp),
+            triggers = listOf(button, extTemp),
             actions = listOf(closeWindows),
             constraintLogic = "OR",
             constraints = emptyList(),
@@ -149,7 +151,7 @@ class Stage2ReviewRegressionsTest {
         vm.moveTriggersToConstraints()
 
         val after = vm.uiState.value.editing
-        assertEquals(listOf(serviceStart), after.triggers)
+        assertEquals(listOf(button), after.triggers)
         assertEquals(listOf(extTemp), after.constraints)
         assertEquals("AND", after.constraintLogic)
     }
