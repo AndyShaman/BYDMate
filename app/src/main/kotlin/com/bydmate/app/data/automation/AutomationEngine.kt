@@ -539,8 +539,9 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
                 val judged = evaluateConstraints(rule, data, location, placesById)
                 val outcome = when {
                     oneShot != null -> oneShotOutcome(rule.id, oneShot.value, judged)
-                    isServiceStart && !settlingServiceStart ->
-                        serviceStartOutcome(rule, data, location, placesById)
+                    isServiceStart && settlingServiceStart ->
+                        settledServiceStartOutcome(rule, data, location, placesById)
+                    isServiceStart -> serviceStartOutcome(rule, data, location, placesById)
                     else -> judged
                 } ?: continue // still waiting for the sensor
                 if (outcome.eval != ConstraintEval.PASS) {
@@ -874,6 +875,20 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         }
         serviceStartSensorWait.remove(rule.id)
         return provisional
+    }
+
+    /**
+     * The last check of a rule started by service_start, at the window end. Under OR only an absent
+     * link may pass it: any other constraint that held during the window has already fired the rule,
+     * so one that holds only now is late.
+     */
+    private fun settledServiceStartOutcome(
+        rule: RuleEntity,
+        data: DiParsData,
+        location: Location?,
+        placesById: Map<Long, PlaceEntity>,
+    ): ConstraintsOutcome = evaluateConstraints(rule, data, location, placesById) { c, raw ->
+        if (rule.constraintLogic != "OR" || RuleConstraints.wantsBootLinkAbsent(c)) raw else ConstraintEval.FAIL
     }
 
     /**
