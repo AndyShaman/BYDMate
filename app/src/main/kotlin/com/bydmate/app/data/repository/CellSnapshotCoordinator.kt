@@ -270,7 +270,7 @@ class CellSnapshotCoordinator @Suppress("LongParameterList") internal constructo
             val fresh = snap.voltageFrames > prevVoltageFrames && snap.voltageUpdatedAtElapsedMs > prevVoltageUpdatedAt
             prevVoltageFrames = maxOf(prevVoltageFrames, snap.voltageFrames)
             prevVoltageUpdatedAt = maxOf(prevVoltageUpdatedAt, snap.voltageUpdatedAtElapsedMs)
-            if (fresh && isComplete(snap.cellsMv) && isWholePack(snap.cellsMv, lastSample?.hvVoltage, cells)) {
+            if (fresh && CellPackValidator.isPackSumValid(snap.cellsMv, lastSample?.hvVoltage?.toDouble(), cells)) {
                 rounds += snap.cellsMv
                 tempsC = snap.tempsC
                 if (passPolls == 0) {
