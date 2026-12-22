@@ -45,6 +45,7 @@ import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import java.time.LocalDateTime
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -119,6 +120,7 @@ class Stage3AuditRegressionsTest {
         val ruleLogDao: RuleLogDao,
         val dispatcher: ActionDispatcher,
         val logs: MutableList<RuleLogEntity>,
+        val probePending: AtomicBoolean = AtomicBoolean(false),
     )
 
     private fun createFixture(
@@ -129,6 +131,7 @@ class Stage3AuditRegressionsTest {
         places: List<PlaceEntity> = emptyList(),
     ): Fixture {
         val logs = Collections.synchronizedList(mutableListOf<RuleLogEntity>())
+        val probePendingState = AtomicBoolean(false)
         val ruleDao = mockk<RuleDao>(relaxed = true) {
             coEvery { getEnabled() } answers { rulesProvider() }
             coEvery { getById(any()) } answers { byIdProvider(firstArg()) }
@@ -141,7 +144,7 @@ class Stage3AuditRegressionsTest {
         }
         val netMon = mockk<NetworkAvailableMonitor> {
             every { lastAvailableAt } returns 0L
-            every { probePending } returns false
+            every { probePending } answers { probePendingState.get() }
             every { isOnline } answers { onlineProvider() }
         }
         val engine = AutomationEngine(
@@ -157,7 +160,7 @@ class Stage3AuditRegressionsTest {
             connectedBtAddressesOrNull = btProvider
             connectedBtAddresses = { btProvider().orEmpty() }
         }
-        return Fixture(engine, ruleDao, ruleLogDao, dispatcher, logs)
+        return Fixture(engine, ruleDao, ruleLogDao, dispatcher, logs, probePendingState)
     }
 
     private fun sendConfirmBroadcast(ruleId: Long) {
@@ -272,6 +275,64 @@ class Stage3AuditRegressionsTest {
         fxC.engine.evaluate(diParsData(), null)
         coVerify(exactly = 0) { fxC.ruleDao.updateLastTriggered(any(), any()) }
         coVerify(timeout = 2_000, exactly = 1) { fxC.ruleLogDao.insert(any()) }
+    }
+
+    @Test
+    fun `service_start negative boot connectivity settles on fresh state at window close without firing late sensors`() = runBlocking {
+        val mac = "AA:BB:CC:DD:EE:FF"
+        // Subcase A: bt_disconnected starts unknown (null) and settles to emptySet on closing poll -> fires once.
+        var btA: Set<String>? = null
+        var elapsedA = 1_000L
+        val ruleA = simpleRule(1, listOf(serviceStartTrigger()), listOf(btTrigger(AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED, mac, "Phone")))
+        val fxA = createFixture({ listOf(ruleA) }, btProvider = { btA }).also { it.engine.elapsedMs = { elapsedA } }
+        fxA.engine.evaluate(diParsData(), null)
+        elapsedA = 20_000L
+        fxA.engine.evaluate(diParsData(), null)
+        coVerify(exactly = 0) { fxA.ruleDao.updateLastTriggered(any(), any()) }
+        assertEquals(0, fxA.logs.size)
+        elapsedA = 32_000L
+        btA = emptySet()
+        fxA.engine.evaluate(diParsData(), null)
+        coVerify(exactly = 1) { fxA.ruleDao.updateLastTriggered(1, any()) }
+        assertEquals(0, fxA.logs.size)
+
+        // Subcase B: AND(bt_disconnected, ExtTemp < 0) must not fire when ExtTemp only arrives at window close.
+        var btB: Set<String>? = null
+        var elapsedB = 1_000L
+        val ruleB = simpleRule(
+            2,
+            listOf(serviceStartTrigger()),
+            listOf(btTrigger(AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED, mac, "Phone"), paramTrigger("ExtTemp", "<", "0")),
+        ).copy(constraintLogic = "AND")
+        val fxB = createFixture({ listOf(ruleB) }, btProvider = { btB }).also { it.engine.elapsedMs = { elapsedB } }
+        fxB.engine.evaluate(diParsData(exteriorTemp = null), null)
+        assertEquals(0, fxB.logs.size)
+        elapsedB = 32_000L
+        btB = emptySet()
+        fxB.engine.evaluate(diParsData(exteriorTemp = -5), null)
+        coVerify(exactly = 0) { fxB.ruleDao.updateLastTriggered(any(), any()) }
+        coVerify(timeout = 2_000, exactly = 1) { fxB.ruleLogDao.insert(any()) }
+
+        // Subcase C: internet_connected="0" with probePending=true during window settles to offline at close -> fires once.
+        var elapsedC = 1_000L
+        val ruleC = simpleRule(3, listOf(serviceStartTrigger()), listOf(internetTrigger("0")))
+        val fxC = createFixture(
+            { listOf(ruleC) },
+            onlineProvider = { false },
+        ).also {
+            it.probePending.set(true)
+            it.engine.elapsedMs = { elapsedC }
+        }
+        fxC.engine.evaluate(diParsData(), null)
+        elapsedC = 20_000L
+        fxC.engine.evaluate(diParsData(), null)
+        coVerify(exactly = 0) { fxC.ruleDao.updateLastTriggered(any(), any()) }
+        assertEquals(0, fxC.logs.size)
+        elapsedC = 32_000L
+        fxC.probePending.set(false)
+        fxC.engine.evaluate(diParsData(), null)
+        coVerify(exactly = 1) { fxC.ruleDao.updateLastTriggered(3, any()) }
+        assertEquals(0, fxC.logs.size)
     }
 
     @Test

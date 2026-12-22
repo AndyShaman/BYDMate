@@ -176,6 +176,18 @@ class Stage3AuditUiRegressionsTest {
         }
     }
 
+    @Test
+    fun `movableTriggerIndexes excludes param triggers with positive holdSeconds under instant events`() {
+        val heldRain = param("Rain", ">", "0").copy(holdSeconds = 30)
+        val plainTemp = param("ExtTemp", "<", "0")
+        val networkAvailable = TriggerDef("NetworkAvailable", "", "==", "true", "", kind = "network_available")
+        val powerOff = TriggerDef("PowerOff", "", "==", "true", "", kind = PowerOffWiperRule.KIND)
+
+        assertEquals(emptyList<Int>(), movableTriggerIndexes(listOf(networkAvailable, heldRain), "AND"))
+        assertEquals(emptyList<Int>(), movableTriggerIndexes(listOf(powerOff, heldRain), "AND"))
+        assertEquals(listOf(2), movableTriggerIndexes(listOf(button, heldRain, plainTemp), "AND"))
+    }
+
     // --- F-04: Unselected place placeId == null ---
 
     @Test
