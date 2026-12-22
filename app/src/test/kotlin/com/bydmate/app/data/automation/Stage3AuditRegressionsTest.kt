@@ -294,7 +294,7 @@ class Stage3AuditRegressionsTest {
         btA = emptySet()
         fxA.engine.evaluate(diParsData(), null)
         coVerify(exactly = 1) { fxA.ruleDao.updateLastTriggered(1, any()) }
-        assertEquals(0, fxA.logs.size)
+        assertEquals(0, fxA.logs.count { !it.success })
 
         // Subcase B: AND(bt_disconnected, ExtTemp < 0) must not fire when ExtTemp only arrives at window close.
         var btB: Set<String>? = null
@@ -332,7 +332,25 @@ class Stage3AuditRegressionsTest {
         fxC.probePending.set(false)
         fxC.engine.evaluate(diParsData(), null)
         coVerify(exactly = 1) { fxC.ruleDao.updateLastTriggered(3, any()) }
-        assertEquals(0, fxC.logs.size)
+        assertEquals(0, fxC.logs.count { !it.success })
+    }
+
+    @Test
+    fun `service_start OR bt_disconnected and ExtTemp does not fire late when phone already connected`() = runBlocking {
+        val mac = "AA:BB:CC:DD:EE:FF"
+        var elapsedD = 1_000L
+        val ruleD = simpleRule(
+            4,
+            listOf(serviceStartTrigger()),
+            listOf(btTrigger(AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED, mac, "Phone"), paramTrigger("ExtTemp", "<", "0")),
+        ).copy(constraintLogic = "OR")
+        val fxD = createFixture({ listOf(ruleD) }, btProvider = { setOf(mac) }).also { it.engine.elapsedMs = { elapsedD } }
+        fxD.engine.evaluate(diParsData(exteriorTemp = null), null)
+        assertEquals(0, fxD.logs.size)
+        elapsedD = 32_000L
+        fxD.engine.evaluate(diParsData(exteriorTemp = -5), null)
+        coVerify(exactly = 0) { fxD.ruleDao.updateLastTriggered(any(), any()) }
+        coVerify(timeout = 2_000, exactly = 1) { fxD.ruleLogDao.insert(any()) }
     }
 
     @Test

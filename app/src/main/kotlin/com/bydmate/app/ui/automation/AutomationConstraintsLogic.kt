@@ -26,7 +26,8 @@ private val INSTANT_EVENT_KINDS = setOf(
 private val AND_ONLY_KINDS = setOf(OneShotTrigger.KIND, PowerOffWiperRule.KIND)
 
 private fun isStateEligible(trigger: TriggerDef): Boolean =
-    trigger.kind in RuleConstraints.ALLOWED_CONSTRAINT_KINDS && !RuleConstraints.isExactSchedule(trigger)
+    trigger.kind in RuleConstraints.ALLOWED_CONSTRAINT_KINDS && !RuleConstraints.isExactSchedule(trigger) &&
+        trigger.holdSeconds == 0
 
 /**
  * Returns indexes of state triggers that belong in «Только если» when combined with an instant

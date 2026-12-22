@@ -327,7 +327,7 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
 
     /** Switching off always works; a rule with something left to pick or unreadable constraints is not switched on. */
     fun toggleEnabled(rule: RuleEntity) {
-        if (!rule.enabled && (RuleConstraints.areUnreadable(rule) || SharedRule.fromEntity(rule).hasUnresolved())) {
+        if (!rule.enabled && !RuleConstraints.canEnable(rule)) {
             Log.i("AutomationViewModel", "rule ${rule.id} not switched on: incomplete")
             _uiState.update { it.copy(message = context.appLocalizedContext().getString(R.string.auto_ui_err_rule_incomplete)) }
             return

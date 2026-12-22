@@ -58,6 +58,10 @@ object RuleConstraints {
     fun areUnreadable(rule: RuleEntity): Boolean =
         hasRawConstraints(rule) && TriggerDef.parseListOrNull(rule.constraints) == null
 
+    /** Whether [rule] has no unreadable constraints and no unresolved place/Bluetooth/call/URL references. */
+    fun canEnable(rule: RuleEntity): Boolean =
+        !areUnreadable(rule) && !SharedRule.fromEntity(rule).hasUnresolved()
+
     /** Whether an `internet_connected` [constraint] wants the car online: value "0" wants it offline. */
     internal fun wantsOnline(constraint: TriggerDef): Boolean =
         (constraint.value != "0") xor (constraint.operator == "!=")
@@ -77,6 +81,13 @@ object RuleConstraints {
     fun isBootConnectivity(constraint: TriggerDef): Boolean = when (constraint.kind) {
         AutomationEngine.TRIGGER_KIND_INTERNET_CONNECTED,
         AutomationEngine.TRIGGER_KIND_BT_CONNECTED, AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED -> true
+        else -> false
+    }
+
+    /** Whether [constraint] wants a boot link to be absent (confirmed only once the boot window ends). */
+    internal fun wantsBootLinkAbsent(constraint: TriggerDef): Boolean = when (constraint.kind) {
+        AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED -> true
+        AutomationEngine.TRIGGER_KIND_INTERNET_CONNECTED -> !wantsOnline(constraint)
         else -> false
     }
 

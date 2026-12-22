@@ -540,7 +540,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
                 val outcome = when {
                     oneShot != null -> oneShotOutcome(rule.id, oneShot.value, judged)
                     isServiceStart && !settlingServiceStart ->
-                        serviceStartOutcome(rule, judged, data, location, placesById)
+                        serviceStartOutcome(rule, data, location, placesById)
                     else -> judged
                 } ?: continue // still waiting for the sensor
                 if (outcome.eval != ConstraintEval.PASS) {
@@ -824,14 +824,13 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         data: DiParsData?,
         location: Location?,
         placesById: Map<Long, PlaceEntity>,
-        deferBootConnectivity: Boolean = false,
+        adjust: (TriggerDef, ConstraintEval) -> ConstraintEval = { _, raw -> raw },
     ): ConstraintsOutcome {
         if (!RuleConstraints.hasRawConstraints(rule)) return ConstraintsOutcome(ConstraintEval.PASS)
         // Constraints that cannot be read refuse the rule: it must not run as if it had none.
         val parsed = TriggerDef.parseListOrNull(rule.constraints) ?: return ConstraintsOutcome(ConstraintEval.FAIL)
         return RuleConstraints.evaluate(parsed, rule.constraintLogic) { c ->
-            val raw = judgeConstraint(c, data, location, placesById)
-            if (deferBootConnectivity) RuleConstraints.deferBootConnectivity(c, raw) else raw
+            adjust(c, judgeConstraint(c, data, location, placesById))
         }
     }
 
@@ -855,19 +854,22 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
 
     /**
      * The outcome for a rule started by service_start, or null while it waits for a sensor or for a
-     * link that may still be coming up. [settled] is the same check with the links taken as they are.
+     * link that may still be coming up. It gets the check at the window end only if absent links are
+     * all it lacks now; a link already up counts as up, or a late sensor could fire an OR rule.
      */
     private fun serviceStartOutcome(
         rule: RuleEntity,
-        settled: ConstraintsOutcome,
         data: DiParsData,
         location: Location?,
         placesById: Map<Long, PlaceEntity>,
     ): ConstraintsOutcome? {
-        val provisional = evaluateConstraints(rule, data, location, placesById, deferBootConnectivity = true)
+        val provisional = evaluateConstraints(rule, data, location, placesById, RuleConstraints::deferBootConnectivity)
         if (provisional.eval == ConstraintEval.SENSOR_MISSING) {
+            val ifAbsent = evaluateConstraints(rule, data, location, placesById) { c, raw ->
+                if (raw == ConstraintEval.SENSOR_MISSING && RuleConstraints.wantsBootLinkAbsent(c)) ConstraintEval.PASS else raw
+            }
             serviceStartSensorWait[rule.id] =
-                WaitedConstraint(provisional.failedConstraint, settleAtWindowEnd = settled.eval == ConstraintEval.PASS)
+                WaitedConstraint(provisional.failedConstraint, settleAtWindowEnd = ifAbsent.eval == ConstraintEval.PASS)
             return null
         }
         serviceStartSensorWait.remove(rule.id)

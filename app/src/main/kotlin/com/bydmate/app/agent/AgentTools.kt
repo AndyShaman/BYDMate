@@ -19,6 +19,7 @@ import com.bydmate.app.data.automation.DispatchResult
 import com.bydmate.app.data.automation.PlaceGeometry
 import com.bydmate.app.data.automation.PowerStateRuleMigration
 import com.bydmate.app.data.automation.RouteNavigatorUris
+import com.bydmate.app.data.automation.RuleConstraints
 import com.bydmate.app.data.automation.RuleDraftValidator
 import com.bydmate.app.data.automation.RuleInserts
 import com.bydmate.app.data.automation.TriggerValidationError
@@ -2417,6 +2418,9 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             matches.isEmpty() -> JSONObject().put("error", "автоматизация не найдена: $name").toString()
             matches.size > 1 ->
                 JSONObject().put("error", "несколько автоматизаций с именем $name, переименуйте").toString()
+            enabled && !RuleConstraints.canEnable(matches.first()) ->
+                JSONObject().put("error", "правило не заполнено: откройте его в приложении и выберите недостающие поля")
+                    .toString()
             else -> {
                 runCatchingCancellable { ruleDao.setEnabled(matches.first().id, enabled) }
                     .getOrElse { return """{"error":"не удалось изменить автоматизацию"}""" }
