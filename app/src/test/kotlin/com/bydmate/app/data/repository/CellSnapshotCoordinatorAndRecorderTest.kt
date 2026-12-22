@@ -436,6 +436,107 @@ class CellSnapshotCoordinatorAndRecorderTest {
     }
 
     @Test
+    fun `auto capture waits for a slow stream to pass the whole pack before each reading`() = runTest {
+        val helperClient = mockk<HelperClient>(relaxed = true)
+        var poll = 0
+        coEvery { helperClient.cellStreamListen(any()) } returns CellListenResult(CellListenResult.STATUS_OK)
+        coEvery { helperClient.read(CellStreamProtocol.GB_DEVICE, CellStreamProtocol.FID_CELL_COUNT, 5) } returns 178L
+        coEvery { helperClient.read(CellStreamProtocol.GB_DEVICE, CellStreamProtocol.FID_TEMP_COUNT, 5) } returns 12L
+        coEvery { helperClient.cellStreamSnapshot(any(), any()) } answers {
+            poll++
+            val filled = (poll * 36).coerceAtMost(178)
+            CellStreamSnapshot(
+                framesReceived = poll * 14,
+                updatedAtElapsedMs = poll * 100L,
+                cellsMv = IntArray(178) { if (it < filled) 3327 else 0 },
+                tempsC = IntArray(12) { 16 },
+                voltageFrames = poll * 12,
+                voltageUpdatedAtElapsedMs = poll * 100L,
+            )
+        }
+
+        val parked = parkedData(hvVoltage = 592)
+        val dao = FakeCellSnapshotDao()
+        val coordinator = newCoordinator(helperClient, dao, freshConditionReader = { parked })
+
+        coordinator.onLiveSample(parked)
+        advanceUntilIdle()
+        coordinator.onLiveSample(parked)
+        advanceUntilIdle()
+
+        assertEquals(1, dao.inserted.size)
+        assertEquals(15, poll)
+        coVerify(atLeast = 1) { helperClient.cellStreamListen(false) }
+    }
+
+    @Test
+    fun `auto capture gives up when the pack never completes`() = runTest {
+        val helperClient = mockk<HelperClient>(relaxed = true)
+        var poll = 0
+        coEvery { helperClient.cellStreamListen(any()) } returns CellListenResult(CellListenResult.STATUS_OK)
+        coEvery { helperClient.read(CellStreamProtocol.GB_DEVICE, CellStreamProtocol.FID_CELL_COUNT, 5) } returns 178L
+        coEvery { helperClient.read(CellStreamProtocol.GB_DEVICE, CellStreamProtocol.FID_TEMP_COUNT, 5) } returns 12L
+        coEvery { helperClient.cellStreamSnapshot(any(), any()) } answers {
+            poll++
+            CellStreamSnapshot(
+                framesReceived = poll * 14,
+                updatedAtElapsedMs = poll * 100L,
+                cellsMv = IntArray(178) { if (it < 36) 3327 else 0 },
+                tempsC = IntArray(12) { 16 },
+                voltageFrames = poll * 12,
+                voltageUpdatedAtElapsedMs = poll * 100L,
+            )
+        }
+
+        val parked = parkedData(hvVoltage = 592)
+        val dao = FakeCellSnapshotDao()
+        val coordinator = newCoordinator(helperClient, dao, freshConditionReader = { parked })
+
+        coordinator.onLiveSample(parked)
+        advanceUntilIdle()
+        coordinator.onLiveSample(parked)
+        advanceUntilIdle()
+
+        assertEquals(0, dao.inserted.size)
+        assertEquals(12, poll)
+        coVerify(atLeast = 1) { helperClient.cellStreamListen(false) }
+    }
+
+    @Test
+    fun `auto capture with unknown declared count waits for whole pack sum before first reading`() = runTest {
+        val helperClient = mockk<HelperClient>(relaxed = true)
+        var poll = 0
+        coEvery { helperClient.cellStreamListen(any()) } returns CellListenResult(CellListenResult.STATUS_OK)
+        coEvery { helperClient.read(CellStreamProtocol.GB_DEVICE, CellStreamProtocol.FID_CELL_COUNT, 5) } returns null
+        coEvery { helperClient.read(CellStreamProtocol.GB_DEVICE, CellStreamProtocol.FID_TEMP_COUNT, 5) } returns 12L
+        coEvery { helperClient.cellStreamSnapshot(any(), any()) } answers {
+            poll++
+            val count = if (poll == 1) 36 else 178
+            CellStreamSnapshot(
+                framesReceived = poll * 14,
+                updatedAtElapsedMs = poll * 100L,
+                cellsMv = IntArray(count) { 3327 },
+                tempsC = IntArray(12) { 16 },
+                voltageFrames = poll * 12,
+                voltageUpdatedAtElapsedMs = poll * 100L,
+            )
+        }
+
+        val parked = parkedData(hvVoltage = 592)
+        val dao = FakeCellSnapshotDao()
+        val coordinator = newCoordinator(helperClient, dao, freshConditionReader = { parked })
+
+        coordinator.onLiveSample(parked)
+        advanceUntilIdle()
+        coordinator.onLiveSample(parked)
+        advanceUntilIdle()
+
+        assertEquals(1, dao.inserted.size)
+        assertEquals(178, dao.inserted.single().cellCount)
+        assertEquals(6, poll)
+    }
+
+    @Test
     fun `I4 honestSinceMs resets while window is open so WARM does not trigger immediately on park`() = runTest {
         var elapsedMs = 1_000L
         var poll = 0

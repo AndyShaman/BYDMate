@@ -13,6 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
@@ -48,6 +49,7 @@ class CellStreamParserAndTapTest {
         assertEquals(1134559240, CellStreamProtocol.FID_CELL_COUNT)
         assertEquals(1134559248, CellStreamProtocol.FID_TEMP_COUNT)
         assertEquals(18, CellStreamProtocol.FRAME_LEN)
+        assertEquals(14, CellStreamProtocol.SHORT_FRAME_LEN)
         assertEquals(0x3D, CellStreamProtocol.TYPE_VOLTAGES)
         assertEquals(0x3C, CellStreamProtocol.TYPE_TEMPS)
         assertEquals(0xFD, CellStreamProtocol.INDEX_SUMMARY_SKIP)
@@ -131,6 +133,77 @@ class CellStreamParserAndTapTest {
         assertEquals(0, snap.framesReceived)
         assertEquals(0, snap.cellsMv.size)
         assertEquals(0, snap.tempsC.size)
+    }
+
+    @Test
+    fun `assembler reads the 14-byte frames of DiLink 3 and 4`() {
+        val assembler = CellStreamAssembler { 7_000L }
+        val v90 = hex("0000043D00001EFF0CFF0CFF0CC0") // cells 90..92 = 3327, 3327, 3327
+        val v96 = hex("0000043D000020000DFF0CFF0CBC") // cells 96..98 = 3328, 3327, 3327
+        val t6 = hex("0000043C000001383838383838AE") // temps 6..11 = 16 C
+
+        assertTrue(assembler.onFrame(v90))
+        assertTrue(assembler.onFrame(v96))
+        assertTrue(assembler.onFrame(t6))
+
+        val snap = assembler.snapshot(declaredCellCount = 99, declaredTempCount = 12)
+        assertEquals(3, snap.framesReceived)
+        assertEquals(2, snap.voltageFrames)
+        assertEquals(3327, snap.cellsMv[90])
+        assertEquals(3327, snap.cellsMv[91])
+        assertEquals(3327, snap.cellsMv[92])
+        assertEquals(3328, snap.cellsMv[96])
+        assertEquals(3327, snap.cellsMv[97])
+        assertEquals(3327, snap.cellsMv[98])
+        assertArrayEquals(IntArray(6) { 16 }, snap.tempsC.copyOfRange(6, 12))
+
+        // 14-byte 0x43D on channel 0x02 is accepted; non-cell and wrong-channel frames are rejected.
+        assertTrue(assembler.onFrame(v90.copyOf().apply { this[5] = 0x02 }))
+        assertFalse(assembler.onFrame(hex("0000043A0002B20CEB0C570000F3")))
+        assertFalse(assembler.onFrame(hex("0000043B000003390138FF6464C3")))
+        assertFalse(assembler.onFrame(hex("0000031600010000000000000000")))
+        assertFalse(assembler.onFrame(v90.copyOf().apply { this[5] = 0x01 }))
+        assertFalse(assembler.onFrame(v90.copyOf().apply { this[6] = CellStreamProtocol.INDEX_SUMMARY_SKIP.toByte() }))
+        assertFalse(assembler.onFrame(voltageFrame(0, 3300, 3300, 3300).apply { this[5] = 0x00 }))
+
+        val afterRejects = assembler.snapshot(declaredCellCount = 99, declaredTempCount = 12)
+        assertEquals(4, afterRejects.framesReceived)
+        assertEquals(3, afterRejects.voltageFrames)
+    }
+
+    @Test
+    fun `tap logs first frame header once per length up to four and resets between sessions`() {
+        val device = FakeGbDevice(setOf(CellStreamProtocol.GB_STREAM_FID))
+        CellStreamTap.deviceFactory = { device }
+        ShadowLog.clear()
+
+        assertEquals(CellListenResult.STATUS_OK, CellStreamTap.listen(true).status)
+        device.fireStreamFrame(hex("0000043D00001EFF0CFF0CFF0CC0"))
+        device.fireStreamFrame(hex("0000043D000020000DFF0CFF0CBC"))
+        device.fireStreamFrame(hex("0000011F00010000000000"))
+        device.fireStreamFrame(voltageFrame(idx = 0, c0 = 3305, c1 = 3308, c2 = 3311))
+        device.fireStreamFrame(ByteArray(12))
+        device.fireStreamFrame(ByteArray(15))
+
+        val logs = ShadowLog.getLogsForTag("CellStream").map { it.msg }
+        val first14 = logs.filter { it.contains("first frame of 14 bytes, head=0000043D0000") }
+        assertEquals(1, first14.size)
+        assertFalse(first14.single().contains("1EFF0C", ignoreCase = true))
+        assertTrue(logs.any { it.contains("first frame of 11 bytes, head=0000011F0001") })
+        val firstFrameLogs = logs.filter { it.contains("first frame of ") }
+        assertTrue("expected at most 4 first-frame logs: $firstFrameLogs", firstFrameLogs.size <= 4)
+        assertFalse(firstFrameLogs.any { it.contains("first frame of 15 bytes") })
+
+        val snap = CellStreamTap.snapshot(declaredCellCount = 99, declaredTempCount = 0)
+        assertEquals(3327, snap.cellsMv[90])
+        assertEquals(3328, snap.cellsMv[96])
+
+        assertEquals(CellListenResult.STATUS_OK, CellStreamTap.listen(false).status)
+        assertEquals(CellListenResult.STATUS_OK, CellStreamTap.listen(true).status)
+        ShadowLog.clear()
+        device.fireStreamFrame(hex("0000043D00001EFF0CFF0CFF0CC0"))
+        val restartedLogs = ShadowLog.getLogsForTag("CellStream").map { it.msg }
+        assertTrue(restartedLogs.any { it.contains("first frame of 14 bytes") })
     }
 
     @Test
@@ -373,6 +446,13 @@ class CellStreamParserAndTapTest {
     private fun putLe16(buf: ByteArray, offset: Int, value: Int) {
         buf[offset] = (value and 0xFF).toByte()
         buf[offset + 1] = ((value ushr 8) and 0xFF).toByte()
+    }
+
+    private fun hex(text: String): ByteArray {
+        require(text.length % 2 == 0) { "hex length must be even" }
+        return ByteArray(text.length / 2) { i ->
+            text.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+        }
     }
 
     private fun lockIsFree(): Boolean {
