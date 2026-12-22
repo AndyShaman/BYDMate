@@ -7,6 +7,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -131,6 +132,38 @@ class CellStreamParserAndTapTest {
         assertEquals(0, snap.framesReceived)
         assertEquals(0, snap.cellsMv.size)
         assertEquals(0, snap.tempsC.size)
+    }
+
+    /** Frames of a Han EV on DiLink 4, from the recording in bolatbekb/BYDMate#36. */
+    @Test
+    fun `assembler reads the 14-byte frames of DiLink 3 and 4`() {
+        val assembler = CellStreamAssembler { 1_000L }
+        assertTrue(assembler.onFrame(hex("0000043D00001EFF0CFF0CFF0CC0")))
+        assertTrue(assembler.onFrame(hex("0000043D000020000DFF0CFF0CBC")))
+        assertTrue(assembler.onFrame(hex("0000043C000001383838383838AE")))
+        // Other pages of the same stream are not cells.
+        assertFalse(assembler.onFrame(hex("0000043A0002B20CEB0C570000F3")))
+        assertFalse(assembler.onFrame(hex("0000043B000003390138FF6464C3")))
+
+        val snap = assembler.snapshot()
+        assertEquals(3, snap.framesReceived)
+        assertEquals(2, snap.voltageFrames)
+        assertEquals(99, snap.cellsMv.size)
+        assertArrayEquals(intArrayOf(3327, 3327, 3327), snap.cellsMv.copyOfRange(90, 93))
+        assertArrayEquals(intArrayOf(3328, 3327, 3327), snap.cellsMv.copyOfRange(96, 99))
+        assertArrayEquals(IntArray(6) { 16 }, snap.tempsC.copyOfRange(6, 12))
+    }
+
+    @Test
+    fun `a short frame is widened and any other frame is left as it is`() {
+        assertArrayEquals(
+            hex("0000043D0002000000001EFF0CFF0CFF0CC0"),
+            widenShortFrame(hex("0000043D00001EFF0CFF0CFF0CC0")),
+        )
+        val long = voltageFrame(idx = 1, c0 = 3300, c1 = 3301, c2 = 3302)
+        assertSame(long, widenShortFrame(long))
+        // Channel 0 in a long frame is still not the cells.
+        assertFalse(CellStreamAssembler { 1_000L }.onFrame(long.copyOf().apply { this[5] = 0x00 }))
     }
 
     @Test
@@ -343,6 +376,8 @@ class CellStreamParserAndTapTest {
         assertEquals(1, snap.framesReceived)
         assertArrayEquals(intArrayOf(3320, 3321, 3322), snap.cellsMv)
     }
+
+    private fun hex(text: String): ByteArray = text.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
     private fun voltageFrame(idx: Int, c0: Int, c1: Int, c2: Int): ByteArray = ByteArray(18).apply {
         this[0] = 0x00

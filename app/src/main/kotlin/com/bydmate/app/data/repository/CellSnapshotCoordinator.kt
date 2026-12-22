@@ -241,28 +241,46 @@ class CellSnapshotCoordinator @Suppress("LongParameterList") internal constructo
         }
     }
 
-    /** The capture's polls with their last temperatures; null when the conditions changed midway. */
+    /**
+     * The capture's readings with their last temperatures; null when the conditions changed midway.
+     *
+     * The first reading waits until the stream has gone through the whole pack. The same number of
+     * polls then separates the readings, so each one carries a new pass: 1.2 s where the frames are
+     * quick, about 6 s on DiLink 3/4.
+     */
     private suspend fun collectRounds(slot: AutoSnapshotSlot, day: String): Pair<List<IntArray>, IntArray>? {
         val (cells, temps) = declared()
         val rounds = mutableListOf<IntArray>()
         var tempsC = IntArray(0)
         var prevVoltageFrames = 0
         var prevVoltageUpdatedAt = 0L
-        repeat(CAPTURE_ROUNDS) {
+        var passPolls = 0
+        var sinceReading = 0
+        var left = MAX_PASS_POLLS
+        while (rounds.size < CAPTURE_ROUNDS && left > 0) {
             delay(roundDelayMs)
             if (conditionsChanged(lastSample, day)) {
                 Log.i(TAG, "capture $slot aborted: conditions changed")
                 return null
             }
-            val snap = helperClient.cellStreamSnapshot(cells, temps) ?: return@repeat
+            left--
+            sinceReading++
+            // Polled even between the readings: the daemon drops a listener nobody asks about.
+            val snap = helperClient.cellStreamSnapshot(cells, temps)
+            if (snap == null || sinceReading < passPolls) continue
             // A round counts only when new voltage frames came in: a frozen stream is one reading,
             // not three, however many temperature frames arrive meanwhile.
             val fresh = snap.voltageFrames > prevVoltageFrames && snap.voltageUpdatedAtElapsedMs > prevVoltageUpdatedAt
             prevVoltageFrames = maxOf(prevVoltageFrames, snap.voltageFrames)
             prevVoltageUpdatedAt = maxOf(prevVoltageUpdatedAt, snap.voltageUpdatedAtElapsedMs)
-            if (fresh && isComplete(snap.cellsMv)) {
+            if (fresh && isComplete(snap.cellsMv) && isWholePack(snap.cellsMv, lastSample?.hvVoltage, cells)) {
                 rounds += snap.cellsMv
                 tempsC = snap.tempsC
+                if (passPolls == 0) {
+                    passPolls = sinceReading
+                    left = passPolls * CAPTURE_ROUNDS
+                }
+                sinceReading = 0
             }
         }
         return rounds to tempsC
@@ -378,6 +396,8 @@ class CellSnapshotCoordinator @Suppress("LongParameterList") internal constructo
         private const val NO_FRAMES_GIVE_UP_MS = 8_000L
         private const val CAPTURE_ROUNDS = 3
         private const val CAPTURE_ROUND_MS = 1_200L
+        /** How many polls the first whole pass may take: 14 s, twice what a DiLink 3 Han needs. */
+        private const val MAX_PASS_POLLS = 12
         private const val MIN_ROUNDS = 2
         private const val RETRY_MS = 10 * 60_000L
 

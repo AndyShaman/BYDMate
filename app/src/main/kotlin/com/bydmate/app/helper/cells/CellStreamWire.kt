@@ -12,6 +12,9 @@ import kotlin.math.abs
  * The stream is read-only: one listener on dev 1039 for [CellStreamProtocol.GB_STREAM_FID]. The
  * BMS pushes 18-byte frames, ~135 a second (Leopard 3, 2026-10-28): voltage frames carry three
  * cells each, temperature frames six sensors each.
+ *
+ * DiLink 3/4 (Android 10) pushes the same pages in a shorter frame, see [widenShortFrame], and
+ * slower: about ten voltage frames a second, so one pass over 178 cells takes 6 seconds.
  */
 object CellStreamProtocol {
     const val GB_DEVICE = 1039
@@ -22,6 +25,9 @@ object CellStreamProtocol {
     const val FID_TEMP_COUNT = 1134559248
 
     const val FRAME_LEN = 18
+
+    /** The DiLink 3/4 frame: no 4-byte counter between the header and the index. */
+    const val SHORT_FRAME_LEN = 14
     const val TYPE_VOLTAGES = 0x3D
     const val TYPE_TEMPS = 0x3C
 
@@ -35,6 +41,9 @@ object CellStreamProtocol {
     const val TEMP_MISSING = Int.MIN_VALUE
 
     internal const val OFFSET_TYPE = 3
+    internal const val OFFSET_CHANNEL = 5
+    internal const val HEADER_LEN = 6
+    internal const val CELL_CHANNEL: Byte = 2
     internal const val OFFSET_INDEX = 10
     internal const val OFFSET_PAYLOAD = 11
     internal const val CELLS_PER_FRAME = 3
@@ -99,6 +108,24 @@ class CellStreamSnapshot(
 }
 
 /**
+ * A 14-byte DiLink 3/4 frame in the 18-byte layout: zeroes for the missing counter, and the cell
+ * and temperature pages moved from channel 0 to the channel 2 they come on elsewhere. The payload
+ * is the same. Any other frame comes back as it is.
+ *
+ * The short layout was worked out by bolatbekb (bolatbekb/BYDMate#36) on a Han EV recording.
+ */
+internal fun widenShortFrame(frame: ByteArray): ByteArray {
+    if (frame.size != CellStreamProtocol.SHORT_FRAME_LEN) return frame
+    val wide = ByteArray(CellStreamProtocol.FRAME_LEN)
+    frame.copyInto(wide, 0, 0, CellStreamProtocol.HEADER_LEN)
+    frame.copyInto(wide, CellStreamProtocol.OFFSET_INDEX, CellStreamProtocol.HEADER_LEN)
+    if (wide[CellStreamProtocol.OFFSET_CHANNEL].toInt() == 0) {
+        wide[CellStreamProtocol.OFFSET_CHANNEL] = CellStreamProtocol.CELL_CHANNEL
+    }
+    return wide
+}
+
+/**
  * Folds stream frames into the latest value per cell and per sensor. Not thread-safe: the daemon
  * calls it under its own lock.
  */
@@ -114,7 +141,8 @@ class CellStreamAssembler(private val clock: () -> Long = { SystemClock.elapsedR
     private var voltageUpdatedAt = 0L
 
     /** True when the frame was a cell or temperature frame and was taken in. */
-    fun onFrame(frame: ByteArray): Boolean {
+    fun onFrame(raw: ByteArray): Boolean {
+        val frame = widenShortFrame(raw)
         if (!hasValidHeader(frame)) return false
         val index = frame[CellStreamProtocol.OFFSET_INDEX].toInt() and 0xFF
         if (index == CellStreamProtocol.INDEX_SUMMARY_SKIP) return false
@@ -190,7 +218,7 @@ class CellStreamAssembler(private val clock: () -> Long = { SystemClock.elapsedR
             frame[1].toInt() == 0x00 &&
             frame[2].toInt() == 0x04 &&
             frame[4].toInt() == 0x00 &&
-            frame[5].toInt() == 0x02
+            frame[CellStreamProtocol.OFFSET_CHANNEL] == CellStreamProtocol.CELL_CHANNEL
 
     /** A declared count below the saturated byte is the pack size; otherwise the frames decide. */
     private fun sizeFor(declared: Int, highest: Int, cap: Int): Int =

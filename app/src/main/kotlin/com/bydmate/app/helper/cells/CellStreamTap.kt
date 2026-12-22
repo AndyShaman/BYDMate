@@ -30,6 +30,7 @@ internal object CellStreamTap {
 
     const val WATCHDOG_TIMEOUT_MS = 30_000L
     private const val WATCHDOG_TICK_MS = 5_000L
+    private const val MAX_LOGGED_LENGTHS = 4
     private const val TAG = "CellStream"
 
     private class Registration(val device: Any, val listener: Any, val unregister: Method)
@@ -49,6 +50,8 @@ internal object CellStreamTap {
     /** Listeners whose unregisterListener threw: retried by the next call or watchdog tick. */
     private val pendingUnregister = mutableListOf<Registration>()
     private var lastContactMs = 0L
+    /** Frame lengths already logged in this listening period. */
+    private val seenLengths = mutableSetOf<Int>()
     private var watchdog: Thread? = null
 
     fun listen(enable: Boolean): CellListenResult {
@@ -77,6 +80,7 @@ internal object CellStreamTap {
             } else {
                 registration = made
                 assembler.reset()
+                seenLengths.clear()
                 lastContactMs = clock()
                 true
             }
@@ -164,9 +168,19 @@ internal object CellStreamTap {
     /** Vendor binder thread: never lets a throwable escape into the vendor stack. */
     private fun onFrame(source: Any?, frame: ByteArray) {
         runCatching {
-            synchronized(lock) { if (source != null && registration?.listener === source) assembler.onFrame(frame) }
+            val newLength = synchronized(lock) {
+                if (source == null || registration?.listener !== source) return
+                assembler.onFrame(frame)
+                seenLengths.size < MAX_LOGGED_LENGTHS && seenLengths.add(frame.size)
+            }
+            // Tells a firmware with yet another frame layout from one that sends nothing at all.
+            if (newLength) Log.i(TAG, "first frame of ${frame.size} bytes, head=${frameHead(frame)}")
         }.onFailure { Log.w(TAG, "frame failed: $it") }
     }
+
+    /** The header only: which page on which channel, never the payload. */
+    private fun frameHead(frame: ByteArray): String =
+        frame.take(CellStreamProtocol.HEADER_LEN).joinToString("") { "%02X".format(it) }
 
     private fun detachLocked(): Registration? {
         val taken = registration

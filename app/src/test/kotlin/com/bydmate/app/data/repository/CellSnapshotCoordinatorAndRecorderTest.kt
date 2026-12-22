@@ -401,6 +401,69 @@ class CellSnapshotCoordinatorAndRecorderTest {
     }
 
     @Test
+    fun `auto capture waits for a slow stream to pass the whole pack before each reading`() = runTest {
+        val helperClient = mockk<HelperClient>(relaxed = true)
+        var poll = 0
+        coEvery { helperClient.cellStreamListen(any()) } returns CellListenResult(CellListenResult.STATUS_OK)
+        coEvery { helperClient.read(CellStreamProtocol.GB_DEVICE, CellStreamProtocol.FID_CELL_COUNT, 5) } returns 178L
+        coEvery { helperClient.read(CellStreamProtocol.GB_DEVICE, CellStreamProtocol.FID_TEMP_COUNT, 5) } returns 12L
+        coEvery { helperClient.cellStreamSnapshot(any(), any()) } answers {
+            poll++
+            // DiLink 3/4: 12 frames, 36 cells, between two polls.
+            CellStreamSnapshot(
+                framesReceived = poll * 24,
+                updatedAtElapsedMs = poll * 10L,
+                cellsMv = IntArray(178) { if (it < poll * 36) 3327 else 0 },
+                tempsC = IntArray(12) { 16 },
+                voltageFrames = poll * 12,
+                voltageUpdatedAtElapsedMs = poll * 10L,
+            )
+        }
+
+        val parked = parkedData(hvVoltage = 592)
+        val dao = FakeCellSnapshotDao()
+        val coordinator = newCoordinator(helperClient, dao, freshConditionReader = { parked })
+        coordinator.onLiveSample(parked)
+        advanceUntilIdle()
+        coordinator.onLiveSample(parked)
+        advanceUntilIdle()
+
+        assertEquals(1, dao.inserted.size)
+        assertEquals("three readings, five polls each", 15, poll)
+        coVerify(atLeast = 1) { helperClient.cellStreamListen(false) }
+    }
+
+    @Test
+    fun `auto capture gives up when the pack never completes`() = runTest {
+        val helperClient = mockk<HelperClient>(relaxed = true)
+        var poll = 0
+        coEvery { helperClient.cellStreamListen(any()) } returns CellListenResult(CellListenResult.STATUS_OK)
+        coEvery { helperClient.read(CellStreamProtocol.GB_DEVICE, CellStreamProtocol.FID_CELL_COUNT, 5) } returns 178L
+        coEvery { helperClient.cellStreamSnapshot(any(), any()) } answers {
+            poll++
+            CellStreamSnapshot(
+                framesReceived = poll,
+                updatedAtElapsedMs = poll * 10L,
+                cellsMv = IntArray(178) { if (it < 36) 3327 else 0 },
+                tempsC = IntArray(0),
+                voltageFrames = poll,
+                voltageUpdatedAtElapsedMs = poll * 10L,
+            )
+        }
+
+        val dao = FakeCellSnapshotDao()
+        val coordinator = newCoordinator(helperClient, dao)
+        coordinator.onLiveSample(parkedData())
+        advanceUntilIdle()
+        coordinator.onLiveSample(parkedData())
+        advanceUntilIdle()
+
+        assertEquals(0, dao.inserted.size)
+        assertEquals(12, poll)
+        coVerify(atLeast = 1) { helperClient.cellStreamListen(false) }
+    }
+
+    @Test
     fun `R3-1 auto capture rejects 252 cells when FID_CELL_COUNT is 255 and FID_TEMP_COUNT is null`() = runTest {
         val helperClient = mockk<HelperClient>(relaxed = true)
         var poll = 0
