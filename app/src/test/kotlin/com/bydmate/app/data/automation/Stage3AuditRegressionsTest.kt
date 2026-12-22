@@ -354,6 +354,75 @@ class Stage3AuditRegressionsTest {
     }
 
     @Test
+    fun `service_start OR bt_disconnected and ExtTemp does not fire on late temp when phone connects at window close`() = runBlocking {
+        val mac = "AA:BB:CC:DD:EE:FF"
+        var btState: Set<String>? = null
+        var elapsed = 1_000L
+        val rule = simpleRule(
+            5,
+            listOf(serviceStartTrigger()),
+            listOf(btTrigger(AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED, mac, "Phone"), paramTrigger("ExtTemp", "<", "0")),
+        ).copy(constraintLogic = "OR")
+        val fx = createFixture({ listOf(rule) }, btProvider = { btState }).also { it.engine.elapsedMs = { elapsed } }
+
+        fx.engine.evaluate(diParsData(exteriorTemp = null), null)
+        coVerify(exactly = 0) { fx.ruleDao.updateLastTriggered(any(), any()) }
+        assertEquals(0, fx.logs.size)
+
+        elapsed = 32_000L
+        btState = setOf(mac)
+        fx.engine.evaluate(diParsData(exteriorTemp = -5), null)
+        coVerify(exactly = 0) { fx.ruleDao.updateLastTriggered(any(), any()) }
+        coVerify(timeout = 2_000, exactly = 1) { fx.ruleLogDao.insert(any()) }
+    }
+
+    @Test
+    fun `service_start OR bt_disconnected and internet online does not fire on late online at window close`() = runBlocking {
+        val mac = "AA:BB:CC:DD:EE:FF"
+        // Part A: late positive connectivity at window close while phone connects must not fire.
+        var btA: Set<String>? = emptySet()
+        var onlineA = false
+        var elapsedA = 1_000L
+        val ruleA = simpleRule(
+            6,
+            listOf(serviceStartTrigger()),
+            listOf(
+                btTrigger(AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED, mac, "Phone"),
+                TriggerDef("internet_connected", "", "==", "1", "net", kind = AutomationEngine.TRIGGER_KIND_INTERNET_CONNECTED),
+            ),
+        ).copy(constraintLogic = "OR")
+        val fxA = createFixture({ listOf(ruleA) }, onlineProvider = { onlineA }, btProvider = { btA })
+            .also { it.engine.elapsedMs = { elapsedA } }
+
+        fxA.engine.evaluate(diParsData(), null)
+        coVerify(exactly = 0) { fxA.ruleDao.updateLastTriggered(any(), any()) }
+        assertEquals(0, fxA.logs.size)
+
+        elapsedA = 32_000L
+        btA = setOf(mac)
+        onlineA = true
+        fxA.engine.evaluate(diParsData(), null)
+        coVerify(exactly = 0) { fxA.ruleDao.updateLastTriggered(any(), any()) }
+        coVerify(timeout = 2_000, exactly = 1) { fxA.ruleLogDao.insert(any()) }
+
+        // Part B: confirmed absent link at window close still fires the rule once.
+        var btB: Set<String>? = null
+        var elapsedB = 1_000L
+        val ruleB = simpleRule(
+            7,
+            listOf(serviceStartTrigger()),
+            listOf(btTrigger(AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED, mac, "Phone"), paramTrigger("ExtTemp", "<", "0")),
+        ).copy(constraintLogic = "OR")
+        val fxB = createFixture({ listOf(ruleB) }, btProvider = { btB }).also { it.engine.elapsedMs = { elapsedB } }
+
+        fxB.engine.evaluate(diParsData(exteriorTemp = null), null)
+        elapsedB = 32_000L
+        btB = emptySet()
+        fxB.engine.evaluate(diParsData(exteriorTemp = null), null)
+        coVerify(exactly = 1) { fxB.ruleDao.updateLastTriggered(7, any()) }
+    }
+
+    @Test
     fun `service_start with AND bt_connected and ExtTemp lt 0 refuses immediately when ExtTemp already fails`() = runBlocking {
         val mac = "AA:BB:CC:DD:EE:FF"
         var btState: Set<String> = emptySet()
