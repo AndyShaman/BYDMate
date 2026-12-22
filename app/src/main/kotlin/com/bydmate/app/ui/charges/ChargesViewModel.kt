@@ -488,6 +488,10 @@ class ChargesViewModel @Inject constructor(
         viewModelScope.launch {
             val charge = _uiState.value.deleteConfirmCharge ?: return@launch
             chargeRepository.deleteCharge(charge)
+            // The `charges` rule prices trips from the weighted average of the sessions before
+            // them, so removing a session changes the price of every later trip — the same
+            // re-pricing the edit path does.
+            costCalculator.recalculate(charge.startTs, Long.MAX_VALUE)
             _uiState.update { it.copy(deleteConfirmCharge = null) }
             loadAll()
             loadLifetimeStats()
