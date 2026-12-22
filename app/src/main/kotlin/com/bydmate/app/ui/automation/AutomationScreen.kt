@@ -243,6 +243,9 @@ fun AutomationScreen(
                 shareEnabled = !state.shareInProgress,
                 onTestRun = { viewModel.testRun() },
                 testRunning = state.testRunning,
+                testWaitBanner = state.testWaitBanner,
+                onSkipTestWait = { viewModel.skipTestWait() },
+                onCancelTestRun = { viewModel.cancelTestRun() },
                 onTestAction = { viewModel.executeNow(it) },
                 onDismiss = { viewModel.closeEditor() }
             )
@@ -270,6 +273,7 @@ fun AutomationScreen(
                 places = state.places,
                 onPickPlace = { index, place -> viewModel.resolveImportPlace(draft.token, index, place) },
                 onPickConstraintPlace = { index, place -> viewModel.resolveImportConstraintPlace(draft.token, index, place) },
+                onPickWaitPlace = { index, place -> viewModel.resolveImportWaitPlace(draft.token, index, place) },
                 onPickContact = { index, phone, name, autoDial ->
                     viewModel.resolveImportContact(draft.token, index, phone, name, autoDial)
                 },

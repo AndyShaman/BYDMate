@@ -3003,9 +3003,35 @@
     <string name="auto_ui_miss_constraint_operator">请为限制条件 %1$d 选择「等于」或「不等于」</string>
     <string name="auto_ui_miss_constraint_number">请输入限制条件 %1$d 的数值</string>
     <string name="auto_ui_miss_constraint_bt_device">请为限制条件 %1$d 选择蓝牙设备</string>
+    <string name="auto_ui_miss_constraint_place">请为限制条件 %1$d 选择地点</string>
+    <string name="auto_ui_pick_place">选择地点</string>
+    <string name="auto_ui_err_rule_incomplete">请先打开规则并填写缺少的字段</string>
     <string name="auto_ui_miss_constraint_exact_schedule">请为限制条件 %1$d 设置时间段</string>
     <string name="auto_ui_err_constraints_too_many">「仅当」最多支持 %1$d 个限制条件</string>
     <string name="auto_ui_err_constraint_event_not_allowed">「仅当」仅支持状态条件</string>
     <string name="automation_import_constraint_logic_all">全部限制条件</string>
     <string name="automation_import_constraint_logic_any">任意限制条件</string>
+
+    <!-- Automations Stage 3: wait for condition, hold time (#551) -->
+    <string name="auto_log_wait_invalid">等待条件未设置，规则已停止</string>
+    <string name="auto_log_wait_timeout_continue">%1$d 秒内条件未满足，规则已继续</string>
+    <string name="auto_log_wait_timeout_stop">%1$d 秒内条件未满足，规则已停止</string>
+    <string name="auto_ui_action_wait_condition">等待条件</string>
+    <string name="auto_ui_act_wait_condition">等待%1$s（最长 %2$s）</string>
+    <string name="auto_ui_wait_up_to">最长</string>
+    <string name="auto_ui_wait_otherwise">秒，否则</string>
+    <string name="auto_ui_wait_stop">停止</string>
+    <string name="auto_ui_wait_continue">继续</string>
+    <string name="auto_ui_wait_hint">若条件已满足，则立即继续</string>
+    <string name="auto_ui_wait_exact_schedule">请设置时间段，而不是精确时刻</string>
+    <string name="auto_ui_hold_for">持续 %1$s</string>
+    <string name="auto_ui_phrase_hold">%1$s，%2$s</string>
+    <string name="auto_ui_hold_now">立即</string>
+    <string name="auto_ui_hold_label">条件需持续多久</string>
+    <string name="auto_ui_test_wait">测试 · 第 %1$d/%2$d 步：等待「%3$s」</string>
+    <string name="auto_ui_test_wait_left">剩余 %1$d 秒</string>
+    <string name="auto_ui_test_wait_park">P 挡保护已启用</string>
+    <string name="auto_ui_test_wait_skip">跳过等待</string>
+    <string name="auto_msg_wait_invalid">操作 #%1$d：请填写条件，等待时间为 5 到 300 秒</string>
+    <string name="auto_ui_err_hold_invalid">条件 %1$d：只有车辆参数可以设置持续时间，最长 10 分钟</string>
 </resources>

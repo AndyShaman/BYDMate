@@ -3067,9 +3067,35 @@
     <string name="auto_ui_miss_constraint_operator">Выберыце «роўна» або «не роўна» ў абмежаванні %1$d</string>
     <string name="auto_ui_miss_constraint_number">Увядзіце лік у абмежаванні %1$d</string>
     <string name="auto_ui_miss_constraint_bt_device">Выберыце прыладу Bluetooth у абмежаванні %1$d</string>
+    <string name="auto_ui_miss_constraint_place">Выберыце месца ў абмежаванні %1$d</string>
+    <string name="auto_ui_pick_place">Выберыце месца</string>
+    <string name="auto_ui_err_rule_incomplete">Спачатку адкрыйце правіла і запоўніце адсутныя палі</string>
     <string name="auto_ui_miss_constraint_exact_schedule">Задайце інтэрвал часу ў абмежаванні %1$d</string>
     <string name="auto_ui_err_constraints_too_many">У «Толькі калі» можа быць не больш за %1$d абмежаванняў</string>
     <string name="auto_ui_err_constraint_event_not_allowed">У «Толькі калі» можна дадаваць толькі ўмовы стану</string>
     <string name="automation_import_constraint_logic_all">Усе абмежаванні</string>
     <string name="automation_import_constraint_logic_any">Любое абмежаванне</string>
+
+    <!-- Automations Stage 3: wait for condition, hold time (#551) -->
+    <string name="auto_log_wait_invalid">Чаканне ўмовы не наладжана, правіла спынена</string>
+    <string name="auto_log_wait_timeout_continue">Умова не выканалася за %1$d с, правіла працягнута</string>
+    <string name="auto_log_wait_timeout_stop">Умова не выканалася за %1$d с, правіла спынена</string>
+    <string name="auto_ui_action_wait_condition">Чакаць умову</string>
+    <string name="auto_ui_act_wait_condition">Чакаць %1$s (да %2$s)</string>
+    <string name="auto_ui_wait_up_to">да</string>
+    <string name="auto_ui_wait_otherwise">с, інакш</string>
+    <string name="auto_ui_wait_stop">Спыніць</string>
+    <string name="auto_ui_wait_continue">Працягнуць</string>
+    <string name="auto_ui_wait_hint">Калі ўжо выканана, працягне адразу</string>
+    <string name="auto_ui_wait_exact_schedule">Укажыце інтэрвал часу, а не дакладную хвіліну</string>
+    <string name="auto_ui_hold_for">трымаецца %1$s</string>
+    <string name="auto_ui_phrase_hold">%1$s, %2$s</string>
+    <string name="auto_ui_hold_now">Адразу</string>
+    <string name="auto_ui_hold_label">Колькі ўмова павінна трымацца</string>
+    <string name="auto_ui_test_wait">Тэст · крок %1$d/%2$d: чакаю «%3$s»</string>
+    <string name="auto_ui_test_wait_left">засталося %1$d с</string>
+    <string name="auto_ui_test_wait_park">абарона P актыўная</string>
+    <string name="auto_ui_test_wait_skip">Прапусціць чаканне</string>
+    <string name="auto_msg_wait_invalid">Дзеянне #%1$d: запоўніце ўмову і час чакання ад 5 да 300 с</string>
+    <string name="auto_ui_err_hold_invalid">Умова %1$d: трымацца можа толькі параметр машыны, не даўжэй за 10 хв</string>
 </resources>

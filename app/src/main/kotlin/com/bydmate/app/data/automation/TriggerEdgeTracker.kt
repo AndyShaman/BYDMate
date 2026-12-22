@@ -65,6 +65,11 @@ internal class TriggerEdgeTracker {
         states.keys.retainAll(activeIds)
     }
 
+    /** Forgets [ruleIds]: their next check is a first one again. */
+    fun forget(ruleIds: Set<Long>) {
+        states.keys.removeAll(ruleIds)
+    }
+
     /** Whether [check] fires the rule. The check is remembered whatever the answer. */
     fun onCheck(ruleId: Long, triggersHash: Int, check: Check): Edge {
         val state = stateOf(ruleId, triggersHash)

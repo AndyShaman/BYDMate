@@ -37,6 +37,20 @@ data class SharedRule(
     fun unresolvedConstraintBtIndexes(): List<Int> =
         constraints.indices.filter { constraints[it].kind in BT_TRIGGER_KINDS && constraints[it].value.isBlank() }
 
+    /** Bluetooth triggers without a device: its address was removed on export, the user picks it again. */
+    fun unresolvedTriggerBtIndexes(): List<Int> =
+        triggers.indices.filter { triggers[it].kind in BT_TRIGGER_KINDS && triggers[it].value.isBlank() }
+
+    /** «Ждать условие» actions whose place is no local place yet. */
+    fun unresolvedWaitPlaceIndexes(): List<Int> =
+        actions.indices.filter { i -> unresolvedPlaces(listOfNotNull(actions[i].waitCondition())).isNotEmpty() }
+
+    /** «Ждать условие» actions whose Bluetooth device was removed on export: the user picks it again. */
+    fun unresolvedWaitBtIndexes(): List<Int> = actions.indices.filter { i ->
+        val condition = actions[i].waitCondition()
+        condition != null && condition.kind in BT_TRIGGER_KINDS && condition.value.isBlank()
+    }
+
     /** `url` actions whose address could not be cleaned on export: the user enters it again in the editor. */
     fun unresolvedUrlIndexes(): List<Int> = actions.indices.filter { needsUrl(actions[it]) }
 
@@ -53,7 +67,8 @@ data class SharedRule(
 
     fun hasUnresolved(): Boolean =
         unresolvedPlaceIndexes().isNotEmpty() || unresolvedConstraintPlaceIndexes().isNotEmpty() ||
-            unresolvedConstraintBtIndexes().isNotEmpty() ||
+            unresolvedTriggerBtIndexes().isNotEmpty() || unresolvedConstraintBtIndexes().isNotEmpty() ||
+            unresolvedWaitPlaceIndexes().isNotEmpty() || unresolvedWaitBtIndexes().isNotEmpty() ||
             unresolvedCallIndexes().isNotEmpty() || unresolvedUrlIndexes().isNotEmpty()
 
     companion object {
@@ -91,7 +106,7 @@ sealed class RuleParseResult {
  */
 object RuleShare {
     const val FORMAT = "bydmate_rule"
-    /** A rule with constraints: an older build must refuse it, not run it without them. */
+    /** A rule with constraints, a wait or a hold: an older build must refuse it, not run it without them. */
     const val VERSION = 3
     /** A steering key trigger with a press mode. */
     private const val VERSION_PRESS = 2
@@ -113,7 +128,7 @@ object RuleShare {
         "navigate", "url", "yandex_music", "youtube", "go_home", "delay", "media_volume", "sentry",
         "hotspot", "cluster_projection", "toggle", "speak", "agent_query", "split_screen",
         "split_screen_close", "split_screen_toggle", "telegram_report", "app_close",
-        "media_key", "screen", "go_back",
+        "media_key", "screen", "go_back", WaitConditionAction.KIND,
     )
 
     /** Marker left in a stripped call or tel/sms url payload: the importer has to ask for a number. */
@@ -137,6 +152,7 @@ object RuleShare {
      *   stores the contact name there); `autoDial` stays, plus a `contactRequired` marker.
      * - action `url`: what [RuleShareUrl.strip] removes, and the display name is rebuilt from the
      *   stripped address (the voice agent stores the original address there).
+     * - action `wait_condition`: its condition loses the same as a trigger, the display name any address in it.
      * - every other kind (`param`, `notification*`, `app_launch`, `navigate`, `yandex_music`,
      *   `youtube`, `go_home`, `go_back`, `delay`, `media_volume`, `sentry`, `hotspot`, `screen`, `cluster_projection`,
      *   `toggle`, `speak`, `agent_query`, `split_screen*`, `telegram_report`): copied as is. Free texts (notification
@@ -152,7 +168,7 @@ object RuleShare {
         val actions = JSONArray()
         rule.actions.forEach { actions.put(stripAction(it).toJson()) }
         val exportVersion = when {
-            rule.constraints.isNotEmpty() -> VERSION
+            rule.constraints.isNotEmpty() || RuleShareWait.isUsedIn(rule) -> VERSION
             rule.triggers.any { it.press != null } -> VERSION_PRESS
             else -> VERSION_BASE
         }
@@ -202,7 +218,7 @@ object RuleShare {
             if (stripped.paramsStripped || strippedBefore) json.put(PARAMS_STRIPPED, true)
             action.copy(displayName = stripped.url, payload = json.toString())
         }
-        else -> action
+        else -> RuleShareWait.strip(action)
     }
 
     // --- Import ---
@@ -224,7 +240,8 @@ object RuleShare {
 
     private fun parseBody(body: JSONObject, callLabel: String): RuleParseResult {
         val actionsJson = body.getJSONArray("actions")
-        val triggers = parseTriggers(body.getJSONArray("triggers"))
+        val triggersJson = body.getJSONArray("triggers")
+        val triggers = parseTriggers(triggersJson)
         val constraints = if (body.has("constraints")) parseTriggers(body.getJSONArray("constraints")) else emptyList()
         val actions = (0 until actionsJson.length()).map {
             ActionDef.fromJson(actionsJson.getJSONObject(it)).let { a ->
@@ -234,8 +251,7 @@ object RuleShare {
         if (triggers.any { !isKnownTrigger(it) } || actions.any { !isKnownAction(it) }) {
             return RuleParseResult.NewerVersion
         }
-        constraints.firstNotNullOfOrNull(::constraintProblem)?.let { return it }
-        if (constraints.size > RuleConstraints.MAX_CONSTRAINTS) return RuleParseResult.Invalid
+        stateProblem(constraints, actions, triggersJson)?.let { return it }
         val name = body.getString("name").trim()
         if (name.isEmpty() || triggers.isEmpty() || actions.isEmpty()) return RuleParseResult.Invalid
         return RuleParseResult.Ok(
@@ -243,14 +259,14 @@ object RuleShare {
                 name = name,
                 triggerLogic = if (body.optString("trigger_logic") == "OR") "OR" else "AND",
                 triggers = triggers,
-                actions = actions,
+                actions = actions.map(RuleShareWait::strip),
                 cooldownSeconds = body.optInt("cooldown_seconds", 60),
                 requirePark = body.optBoolean("require_park", false),
                 confirmBeforeExecute = body.optBoolean("confirm_before_execute", false),
                 fireOncePerTrip = body.optBoolean("fire_once_per_trip", false),
                 playSound = body.optBoolean("play_sound", false),
                 constraintLogic = if (body.optString("constraint_logic") == "OR") "OR" else "AND",
-                constraints = constraints,
+                constraints = constraints.map { it.copy(holdSeconds = 0) },
             )
         )
     }
@@ -267,17 +283,30 @@ object RuleShare {
             (action.kind != "toggle" || ActionDispatcher.toggleTargetNameRes(action.payload.orEmpty()) != null)
 
     /**
-     * Links place triggers and constraints to local places by name, ignoring case and extra whitespace, but only
-     * when exactly one place has that name: with none or several the user picks the place.
+     * Links place triggers, constraints and waits to local places by name, ignoring case and extra whitespace, but
+     * only when exactly one place has that name: with none or several the user picks the place.
+     * [inPrefix] and [outPrefix] name the constraints and waits, which are states, not events.
      */
-    fun resolvePlaces(rule: SharedRule, places: List<PlaceEntity>, enterPrefix: String, exitPrefix: String): SharedRule {
-        fun resolve(t: TriggerDef): TriggerDef {
+    @Suppress("LongParameterList") // the rule, the places and the wording of an event and of a state
+    fun resolvePlaces(
+        rule: SharedRule,
+        places: List<PlaceEntity>,
+        enterPrefix: String,
+        exitPrefix: String,
+        inPrefix: String = enterPrefix,
+        outPrefix: String = exitPrefix,
+    ): SharedRule {
+        fun resolve(t: TriggerDef, enter: String, exit: String): TriggerDef {
             if (t.kind !in PLACE_KINDS || t.placeId != null) return t
             val wanted = normalizedPlaceName(t.placeName.orEmpty())
             val matches = places.filter { normalizedPlaceName(it.name) == wanted }
-            return if (matches.size == 1) withPlace(t, matches.single(), enterPrefix, exitPrefix) else t
+            return if (matches.size == 1) withPlace(t, matches.single(), enter, exit) else t
         }
-        return rule.copy(triggers = rule.triggers.map(::resolve), constraints = rule.constraints.map(::resolve))
+        return rule.copy(
+            triggers = rule.triggers.map { resolve(it, enterPrefix, exitPrefix) },
+            constraints = rule.constraints.map { resolve(it, inPrefix, outPrefix) },
+            actions = rule.actions.map { a -> a.mapWaitCondition { resolve(it, inPrefix, outPrefix) } },
+        )
     }
 
     /** [trigger] pointed at [place], with the display name the editor would give it. */
@@ -667,7 +696,7 @@ private val BT_TRIGGER_KINDS = setOf(
     AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED,
 )
 
-private fun stripTrigger(trigger: TriggerDef): TriggerDef = when (trigger.kind) {
+internal fun stripTrigger(trigger: TriggerDef): TriggerDef = when (trigger.kind) {
     in RuleShare.PLACE_KINDS -> trigger.copy(placeId = null)
     in BT_TRIGGER_KINDS -> trigger.copy(value = "", displayName = btNameWithoutMac(trigger))
     else -> trigger
@@ -690,8 +719,16 @@ private fun isKnownTrigger(trigger: TriggerDef): Boolean {
     return true
 }
 
+/** What is wrong with the constraints, the waits and the holds of a file; null when nothing is. */
+private fun stateProblem(constraints: List<TriggerDef>, actions: List<ActionDef>, triggersJson: JSONArray): RuleParseResult? =
+    constraints.firstNotNullOfOrNull(::constraintProblem)
+        ?: actions.firstNotNullOfOrNull(RuleShareWait::problem)
+        ?: RuleParseResult.Invalid.takeIf {
+            constraints.size > RuleConstraints.MAX_CONSTRAINTS || RuleShareWait.hasBadHold(triggersJson)
+        }
+
 /** An event or an exact minute as a constraint is a broken file; a kind this build does not know, a newer one. */
-private fun constraintProblem(constraint: TriggerDef): RuleParseResult? = when {
+internal fun constraintProblem(constraint: TriggerDef): RuleParseResult? = when {
     constraint.kind !in RuleConstraints.ALLOWED_CONSTRAINT_KINDS ->
         if (constraint.kind in RuleShare.KNOWN_TRIGGER_KINDS) RuleParseResult.Invalid else RuleParseResult.NewerVersion
     RuleConstraints.isExactSchedule(constraint) -> RuleParseResult.Invalid

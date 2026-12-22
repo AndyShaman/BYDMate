@@ -1,6 +1,9 @@
 package com.bydmate.app.ui.automation
 
+import com.bydmate.app.data.automation.AutomationEngine
 import com.bydmate.app.data.automation.PowerOffWiperRule
+import com.bydmate.app.data.automation.WaitConditionAction
+import com.bydmate.app.data.automation.WaitConditionSpec
 import com.bydmate.app.data.automation.serviceStartTrigger
 import com.bydmate.app.data.local.entity.ActionDef
 import com.bydmate.app.data.local.entity.RuleEntity
@@ -146,6 +149,16 @@ internal fun starterTemplates(lang: String): List<RuleEntity> {
     ) + telegramReportTemplates(lang) + powerOffWiperTemplate(lang)
 }
 
+/** «Ждать условие» for the internet, with the editor's own defaults. */
+private fun internetWait(name: String): ActionDef = ActionDef(
+    command = "",
+    displayName = name,
+    kind = WaitConditionAction.KIND,
+    payload = WaitConditionSpec(
+        TriggerDef("", "", "==", "1", name, kind = AutomationEngine.TRIGGER_KIND_INTERNET_CONNECTED),
+    ).toJson(),
+)
+
 /** The two Telegram report rules of 3.19, disabled: also added once to installs made before it. */
 internal fun telegramReportTemplates(lang: String): List<RuleEntity> {
     // A local six-language helper: the shared tName above only knows zh/en/ru and falls back to
@@ -198,7 +211,14 @@ internal fun telegramReportTemplates(lang: String): List<RuleEntity> {
                     "Запуск BYDMate", "Uruchomienie BYDMate", "Inicialização do BYDMate", "Inicio de BYDMate",
                 ))
             )),
-            actions = ActionDef.listToJson(listOf(report(ReportField.SOC, ReportField.RANGE, ReportField.TRIP))),
+            // The network comes up some seconds after the app does.
+            actions = ActionDef.listToJson(listOf(
+                internetWait(tName(
+                    "等待联网", "Wait for internet", "Ждать интернет",
+                    "Чакаць інтэрнэт", "Czekaj na internet", "Esperar internet", "Esperar internet",
+                )),
+                report(ReportField.SOC, ReportField.RANGE, ReportField.TRIP),
+            )),
             cooldownSeconds = 60
         ),
     )

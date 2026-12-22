@@ -1422,6 +1422,8 @@ class TrackingService : Service(), LocationListener {
         fidCatalogManager.onAddressesUpdated = null
         HelperBinderHolder.installOnAccepted(null)
         serviceScope.cancel()
+        // The runs do not outlive the car: a rule left waiting must not go on after the next start.
+        automationEngine.cancelAllRuns()
 
         // Remove GPS listener to prevent leak
         try {

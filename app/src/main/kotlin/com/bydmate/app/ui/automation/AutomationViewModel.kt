@@ -28,7 +28,14 @@ import com.bydmate.app.data.automation.RuleShareFiles
 import com.bydmate.app.data.automation.RuleShareUrl
 import com.bydmate.app.data.automation.RuleStepPacing
 import com.bydmate.app.data.automation.SharedRule
+import com.bydmate.app.data.automation.ConstraintEval
+import com.bydmate.app.data.automation.PAUSE_KINDS
 import com.bydmate.app.data.automation.TriggerValidationError
+import com.bydmate.app.data.automation.WaitConditionAction
+import com.bydmate.app.data.automation.WaitConditionRunner
+import com.bydmate.app.data.automation.WaitConditionSpec
+import com.bydmate.app.data.automation.WaitOutcome
+import com.bydmate.app.data.automation.mapWaitCondition
 import com.bydmate.app.data.local.dao.RuleDao
 import com.bydmate.app.data.local.dao.RuleLogDao
 import com.bydmate.app.data.local.entity.ActionDef
@@ -49,6 +56,7 @@ import com.bydmate.app.ui.overlay.OverlayNotificationManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -163,6 +171,16 @@ data class RuleImportDraft(
     val saving: Boolean = false,
 )
 
+/** A test run waiting at step [step] of [totalSteps] (1-based). */
+data class TestWaitBanner(
+    val step: Int,
+    val totalSteps: Int,
+    val conditionText: String,
+    val remainingSeconds: Int,
+    /** «Только на парковке» is on: P is checked again once the wait is over. */
+    val requirePark: Boolean,
+)
+
 data class AutomationUiState(
     val rules: List<RuleEntity> = emptyList(),
     val filter: RuleFilter = RuleFilter.ALL,
@@ -185,6 +203,8 @@ data class AutomationUiState(
     /** Import step 2: non-null shows the preview. */
     val importDraft: RuleImportDraft? = null,
     val testRunning: Boolean = false,
+    /** The test run stands at «Ждать условие»: what it waits for and the seconds left. */
+    val testWaitBanner: TestWaitBanner? = null,
     /** A share file is being written: the «Поделиться» buttons wait for it. */
     val shareInProgress: Boolean = false,
     /** The Telegram bot is connected in Settings: the report dialog warns when it is not. */
@@ -233,7 +253,11 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
     internal var elapsedNow: () -> Long = { SystemClock.elapsedRealtime() }
     internal var shareSheet: (File) -> Unit = { startShareSheet(it) }
 
+    /** How often a test run looks at the condition it waits for. */
+    internal var waitPollMs: Long = 500L
+
     private var testRunJob: Job? = null
+    private var testWaitSkipSignal: CompletableDeferred<Unit>? = null
     private var ruleJournalJob: Job? = null
     private var importJob: Job? = null
     private var draftToken = 0L
@@ -301,7 +325,13 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
         viewModelScope.launch { settingsRepository.setAutomationRuleOrder(RuleOrder.serialize(next)) }
     }
 
+    /** Switching off always works; a rule with something left to pick or unreadable constraints is not switched on. */
     fun toggleEnabled(rule: RuleEntity) {
+        if (!rule.enabled && !RuleConstraints.canEnable(rule)) {
+            Log.i("AutomationViewModel", "rule ${rule.id} not switched on: incomplete")
+            _uiState.update { it.copy(message = context.appLocalizedContext().getString(R.string.auto_ui_err_rule_incomplete)) }
+            return
+        }
         viewModelScope.launch { ruleDao.setEnabled(rule.id, !rule.enabled) }
     }
 
@@ -402,8 +432,12 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
 
     /** Captures live telemetry, GPS, network, Bluetooth and clock state for the editor's live badges. */
     fun refreshEditorLiveSnapshot() {
+        _editorLiveSnapshot.value = currentEditorLiveSnapshot()
+    }
+
+    private fun currentEditorLiveSnapshot(): EditorLiveSnapshot {
         val (minute, dow) = currentMinuteAndDow()
-        _editorLiveSnapshot.value = EditorLiveSnapshot(
+        return EditorLiveSnapshot(
             data = liveSnapshot(),
             rangeKm = TrackingService.lastRangeKm.value,
             location = TrackingService.lastLocation.value,
@@ -506,7 +540,8 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
         if (e.saving || !canMoveTriggersToConstraints(e)) return
         val movable = movableTriggerIndexes(e.triggers, e.triggerLogic)
         val movableSet = movable.toSet()
-        val moved = movable.map { e.triggers[it] }
+        val lc = context.appLocalizedContext()
+        val moved = movable.map { triggerAsConstraint(e.triggers[it], lc) }
         val remaining = e.triggers.filterIndexed { idx, _ -> idx !in movableSet }
         _uiState.update {
             it.copy(
@@ -547,6 +582,8 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
         TriggerValidationError.BluetoothDeviceMissing -> ctx.getString(R.string.automation_trigger_bt_device_missing)
         is TriggerValidationError.ValueNotNumber ->
             ctx.getString(R.string.auto_ui_miss_number, triggers.indexOfFirst { it.kind == "param" && it.param == err.param } + 1)
+        is TriggerValidationError.HoldInvalid ->
+            ctx.getString(R.string.auto_ui_err_hold_invalid, triggers.indexOfFirst { it.param == err.param } + 1)
         TriggerValidationError.OneShotInvalid -> ctx.getString(R.string.auto_ui_err_one_shot_invalid)
         TriggerValidationError.OneShotWithOr -> ctx.getString(R.string.auto_ui_err_one_shot_or)
         TriggerValidationError.OneShotWithEvent -> ctx.getString(R.string.auto_ui_err_one_shot_event)
@@ -724,7 +761,7 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
      * passes every gate. Without one the action is skipped and counted as not done; so is an
      * action the pre-check cannot classify. Closing the editor stops the run.
      * «Только на парковке» holds as when the rule fires: off P, or with no fresh P, the run is refused with a note,
-     * and a saved rule gets the refusal in its journal. The trigger conditions, cooldown, «Раз за
+     * and a saved rule gets the refusal in its journal; after a pause or a wait P is checked again. The trigger conditions, cooldown, «Раз за
      * поездку» and «Спрашивать подтверждение» are skipped: the button press is the confirmation.
      * Otherwise a run writes no lastTriggeredAt / triggerCount update and no journal entry.
      */
@@ -753,7 +790,7 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
             val lc = context.appLocalizedContext()
             try {
                 if (e.playSound) OverlayNotificationManager.playNotificationSound(context)
-                val (failed, firstReason) = runTestActions(e.actions)
+                val (failed, firstReason) = runTestActions(e.actions, e.requirePark)
                 val msg = if (failed == 0) {
                     lc.getString(R.string.automation_test_run_done)
                 } else {
@@ -781,21 +818,75 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
         return false
     }
 
-    private suspend fun runTestActions(actions: List<ActionDef>): Pair<Int, String?> {
-        var failed = 0
-        var firstReason: String? = null
+    /** How many of [actions] were not done and why the first of them; stops where a fired rule would stop too. */
+    private suspend fun runTestActions(actions: List<ActionDef>, requirePark: Boolean): Pair<Int, String?> {
+        val reasons = mutableListOf<String>()
         var prevAction: ActionDef? = null
-        for (action in actions) {
+        var passedDelay = false
+        var skippedTail = 0
+        for ((i, action) in actions.withIndex()) {
             val gapMs = RuleStepPacing.gapBefore(prevAction, action)
             if (gapMs > 0L) delay(gapMs)
             prevAction = action
-            val reason = runTestAction(action)
-            if (reason != null) {
-                failed++
-                if (firstReason == null) firstReason = reason
+            val isWait = action.kind == WaitConditionAction.KIND
+            // The car may have driven off while the run was waiting.
+            val parkLost = requirePark && passedDelay && !inFreshPark(liveSnapshot()?.gear)
+            val reason = when {
+                parkLost -> context.appLocalizedContext().getString(R.string.auto_log_park_lost)
+                isWait -> runTestWait(action) { spec, left ->
+                    TestWaitBanner(i + 1, actions.size, stateText(spec.condition, context.appLocalizedContext()), left, requirePark)
+                }
+                else -> runTestAction(action)
             }
+            if (reason != null) reasons += reason
+            if (parkLost || (isWait && reason != null)) {
+                skippedTail = actions.size - 1 - i
+                break
+            }
+            if (action.kind in PAUSE_KINDS) passedDelay = true
         }
-        return failed to firstReason
+        return (reasons.size + skippedTail) to reasons.firstOrNull()
+    }
+
+    /**
+     * «Ждать условие» of a test run, with [banner] on screen for the seconds left: null when the
+     * run goes on (met, skipped by the driver, or its time ran out and it is set to go on).
+     */
+    private suspend fun runTestWait(action: ActionDef, banner: (WaitConditionSpec, Int) -> TestWaitBanner): String? {
+        val lc = context.appLocalizedContext()
+        val spec = WaitConditionSpec.fromJson(action.payload) ?: return lc.getString(R.string.auto_log_wait_invalid)
+        val skip = CompletableDeferred<Unit>()
+        testWaitSkipSignal = skip
+        try {
+            val outcome = WaitConditionRunner.await(
+                spec = spec,
+                pollMs = waitPollMs,
+                elapsedMs = elapsedNow,
+                onTick = { left -> _uiState.update { it.copy(testWaitBanner = banner(spec, left)) } },
+                skipSignal = skip,
+            ) {
+                val live = evaluateLiveCondition(spec.condition, currentEditorLiveSnapshot(), context)
+                if (live.match == LiveMatch.YES) ConstraintEval.PASS else ConstraintEval.FAIL
+            }
+            return if (outcome == WaitOutcome.TIMED_OUT_STOP) {
+                lc.getString(R.string.auto_log_wait_timeout_stop, spec.timeoutSeconds)
+            } else {
+                null
+            }
+        } finally {
+            testWaitSkipSignal = null
+            _uiState.update { it.copy(testWaitBanner = null) }
+        }
+    }
+
+    /** «Пропустить ожидание»: the test run goes on as if the condition held. */
+    fun skipTestWait() {
+        testWaitSkipSignal?.complete(Unit)
+    }
+
+    /** «Отмена» on the test run banner: the remaining actions are not run. */
+    fun cancelTestRun() {
+        testRunJob?.cancel()
     }
 
     /**
@@ -980,27 +1071,40 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
             rule, places,
             lc.getString(R.string.automation_trigger_place_enter_prefix),
             lc.getString(R.string.automation_trigger_place_exit_prefix),
+            inPrefix = lc.getString(R.string.auto_ui_constraint_place_in),
+            outPrefix = lc.getString(R.string.auto_ui_constraint_place_out),
         )
         return RuleImportDraft(linked, RuleImportSummary.preview(linked, context, actionDispatcher::autoGoWillRun))
     }
 
     /** «Выбрать место» for the place trigger at [index] of the draft [token]. */
     fun resolveImportPlace(token: Long, index: Int, place: PlaceEntity) =
-        updateImportRule(token) { it.copy(triggers = withPlaceAt(it.triggers, index, place)) }
+        updateImportRule(token) { it.copy(triggers = withPlaceAt(it.triggers, index, place, isState = false)) }
 
     /** «Выбрать место» for the place constraint at [index] of the draft [token]. */
     fun resolveImportConstraintPlace(token: Long, index: Int, place: PlaceEntity) =
-        updateImportRule(token) { it.copy(constraints = withPlaceAt(it.constraints, index, place)) }
+        updateImportRule(token) { it.copy(constraints = withPlaceAt(it.constraints, index, place, isState = true)) }
 
-    private fun withPlaceAt(conditions: List<TriggerDef>, index: Int, place: PlaceEntity): List<TriggerDef> {
+    /** «Выбрать место» for the «Ждать условие» action at [index] of the draft [token]. */
+    fun resolveImportWaitPlace(token: Long, index: Int, place: PlaceEntity) = updateImportRule(token) { rule ->
+        rule.copy(
+            actions = rule.actions.mapIndexed { i, a ->
+                if (i == index) a.mapWaitCondition { withPlace(it, place, isState = true) } else a
+            },
+        )
+    }
+
+    private fun withPlaceAt(conditions: List<TriggerDef>, index: Int, place: PlaceEntity, isState: Boolean): List<TriggerDef> =
+        conditions.mapIndexed { i, t -> if (i == index) withPlace(t, place, isState) else t }
+
+    /** [isState]: a constraint or a wait, named as being in [place], not as entering it. */
+    private fun withPlace(condition: TriggerDef, place: PlaceEntity, isState: Boolean): TriggerDef {
         val lc = context.appLocalizedContext()
-        return conditions.mapIndexed { i, t ->
-            if (i != index) t else RuleShare.withPlace(
-                t, place,
-                lc.getString(R.string.automation_trigger_place_enter_prefix),
-                lc.getString(R.string.automation_trigger_place_exit_prefix),
-            )
-        }
+        return RuleShare.withPlace(
+            condition, place,
+            lc.getString(if (isState) R.string.auto_ui_constraint_place_in else R.string.automation_trigger_place_enter_prefix),
+            lc.getString(if (isState) R.string.auto_ui_constraint_place_out else R.string.automation_trigger_place_exit_prefix),
+        )
     }
 
     /**
@@ -1051,7 +1155,7 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
         // An unresolved number or address is missing by design: validate the rest of the rule around it.
         val unresolvedCalls = rule.unresolvedCallIndexes().toSet()
         val unresolvedUrls = rule.unresolvedUrlIndexes().toSet()
-        val forValidation = rule.actions.mapIndexed { i, a ->
+        val forValidation = actionsForValidation(rule).mapIndexed { i, a ->
             when {
                 i in unresolvedUrls -> a.withUrl(VALIDATION_URL, false)
                 i !in unresolvedCalls -> a
@@ -1095,7 +1199,7 @@ class AutomationViewModel @Inject @Suppress("LongParameterList") constructor( //
     private fun importCheckError(rule: SharedRule): String? {
         val problem = importProblem(rule)
             ?: constraintDraftProblem(rule)
-            ?: return validateTriggers(rule.triggers, -1L, rule.triggerLogic, keyPickedLater = true)
+            ?: return validateTriggers(triggersForValidation(rule), -1L, rule.triggerLogic, keyPickedLater = true)
                 ?: context.appLocalizedContext().getString(R.string.auto_ui_err_power_off_action)
                     .takeIf { RuleDraftValidator.powerOffActionsInvalid(rule.triggers, rule.actions) }
         Log.i("AutomationViewModel", "import refused: $problem")

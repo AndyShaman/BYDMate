@@ -413,6 +413,11 @@ class Stage1Round2RegressionsTest {
         elapsed = 6_000L
         btState = emptySet()
         fx.engine.evaluate(diParsData(), null)
+        coVerify(exactly = 0) { fx.ruleDao.updateLastTriggered(any(), any()) }
+        assertEquals(0, fx.logs.size)
+
+        elapsed = 32_000L
+        fx.engine.evaluate(diParsData(), null)
         coVerify(exactly = 1) { fx.ruleDao.updateLastTriggered(1, any()) }
     }
 }

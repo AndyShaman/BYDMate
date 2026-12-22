@@ -9,6 +9,8 @@ import com.bydmate.app.data.automation.PowerOffWiperRule
 import com.bydmate.app.data.automation.RouteNavigatorUris
 import com.bydmate.app.data.automation.ScheduleSpec
 import com.bydmate.app.data.automation.SharedRule
+import com.bydmate.app.data.automation.WaitConditionAction
+import com.bydmate.app.data.automation.WaitConditionSpec
 import com.bydmate.app.data.local.entity.ActionDef
 import com.bydmate.app.data.local.entity.TriggerDef
 import com.bydmate.app.data.telegram.TELEGRAM_REPORT_KIND
@@ -48,6 +50,7 @@ internal object RuleImportSummary {
         "go_home" to R.string.widget_button_icon_home,
         "go_back" to R.string.automation_action_go_back,
         "delay" to R.string.automation_action_delay,
+        WaitConditionAction.KIND to R.string.auto_ui_action_wait_condition,
         "media_volume" to R.string.automation_action_media_volume,
         "sentry" to R.string.automation_action_sentry,
         "hotspot" to R.string.automation_action_hotspot,
@@ -138,6 +141,7 @@ internal object RuleImportSummary {
             "app_launch", "app_close" -> json.optString("packageName")
             "call" -> callDetail(json, lc)
             "delay" -> action.payload?.toLongOrNull()?.let { durationText(it, lc) } ?: action.payload
+            WaitConditionAction.KIND -> WaitConditionSpec.fromJson(action.payload)?.let { waitDetail(it, lc) }
             "media_volume" -> action.payload
             "sentry", "hotspot", "cluster_projection" ->
                 lc.getString(if (action.payload == "1") R.string.auto_enum_on else R.string.auto_enum_off)
@@ -189,7 +193,8 @@ internal object RuleImportSummary {
             val at = OneShotTrigger.momentMs(trigger.value, zone) ?: return trigger.value
             return lc.getString(R.string.auto_ui_phrase_once, whenText(at, lc, now, zone))
         }
-        val typeRes = TRIGGER_TYPE_LABELS[trigger.kind] ?: return paramTrigger(trigger, lc)
+        val typeRes = TRIGGER_TYPE_LABELS[trigger.kind]
+            ?: return paramTrigger(trigger, lc) + if (trigger.holdSeconds > 0) " (${holdDurationText(trigger.holdSeconds, lc)})" else ""
         val value = triggerValue(trigger, lc)
         return if (value.isNullOrBlank()) lc.getString(typeRes) else "${lc.getString(typeRes)}: $value"
     }
@@ -284,6 +289,14 @@ private fun musicDetail(json: JSONObject): String {
     val mode = json.optString("mode").ifBlank { "mybeat" }
     val query = json.optString("query")
     return if (mode in MUSIC_QUERY_MODES && query.isNotBlank()) "$mode «$query»" else mode
+}
+
+/** «Интернет сейчас: Есть (30 с, остановить)»: what is awaited, how long, and what happens then. */
+private fun waitDetail(spec: WaitConditionSpec, lc: Context): String {
+    val onTimeout = if (spec.onTimeout == WaitConditionAction.ON_TIMEOUT_CONTINUE) R.string.auto_ui_wait_continue
+        else R.string.auto_ui_wait_stop
+    val limit = durationText(spec.timeoutSeconds * 1000L, lc)
+    return "${RuleImportSummary.constraint(spec.condition, lc)} ($limit, ${decapitalize(lc.getString(onTimeout), lc)})"
 }
 
 private fun splitSide(json: JSONObject, lc: Context): String = when (val side = json.optString("side")) {

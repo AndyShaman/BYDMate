@@ -6,9 +6,12 @@ import android.os.Build
 import com.bydmate.app.agent.LlmConnectionResolver
 import com.bydmate.app.data.automation.AutomationEngine
 import com.bydmate.app.data.automation.RuleConstraints
+import com.bydmate.app.data.automation.WaitConditionAction
+import com.bydmate.app.data.automation.WaitConditionSpec
 import com.bydmate.app.data.backup.BackupPart
 import com.bydmate.app.data.local.HistoryImporter
 import com.bydmate.app.data.local.LocalePreferences
+import com.bydmate.app.data.local.entity.ActionDef
 import com.bydmate.app.data.local.entity.TriggerDef
 import com.bydmate.app.data.vehicle.DumpDiagExtras
 import com.bydmate.app.diagnostics.DumpDiagnostics
@@ -235,25 +238,7 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
         )
     }
 
-    /**
-     * One-line action summary for the dump. The command string is printed only for
-     * kind="param" (a fixed vehicle command); every other kind carries user data in
-     * its payload/command (phone number, address, notification text), so only the
-     * kind is printed.
-     */
-    private fun describeActions(json: String): String {
-        val actions = com.bydmate.app.data.local.entity.ActionDef.listFromJson(json)
-        if (actions.isEmpty()) return if (json.isBlank() || json == "[]") "(none)" else "(unparseable)"
-        return actions.joinToString(" ") {
-            when (it.kind) {
-                "param" -> "[param ${it.command}]"
-                // Toggle payload is a fixed target id, not user data — and the whole
-                // point of a toggle report is which target failed to flip.
-                "toggle" -> "[toggle ${it.payload}]"
-                else -> "[${it.kind}]"
-            }
-        }
-    }
+    private fun describeActions(json: String): String = describeRuleActions(json)
 
     /**
      * Writes a diagnostic header to the recording file before piping logcat.
@@ -1150,15 +1135,44 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
 internal fun describeRuleTriggers(json: String): String {
     val triggers = TriggerDef.listFromJson(json)
     if (triggers.isEmpty()) return if (json.isBlank() || json == "[]") "(none)" else "(unparseable)"
+    return triggers.joinToString(" ", transform = ::describeRuleTrigger)
+}
+
+private fun describeRuleTrigger(t: TriggerDef): String {
     // kind + placeId: place_enter / place_exit share value="enter", only the kind
     // tells them apart, and the id tells which geofence (name is user data, omitted).
-    return triggers.joinToString(" ") {
-        val place = it.placeId?.let { id -> " placeId=$id" } ?: ""
-        val isBt = it.kind == AutomationEngine.TRIGGER_KIND_BT_CONNECTED || it.kind == AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED
-        // The value of a Bluetooth trigger is the MAC address of the user's device.
-        val value = if (isBt && it.value.isNotBlank()) "<redacted>" else it.value
-        "[${it.kind}$place param=${it.param} op=${it.operator} value=$value]"
+    val place = t.placeId?.let { id -> " placeId=$id" } ?: ""
+    val isBt = t.kind == AutomationEngine.TRIGGER_KIND_BT_CONNECTED || t.kind == AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED
+    // The value of a Bluetooth trigger is the MAC address of the user's device.
+    val value = if (isBt && t.value.isNotBlank()) "<redacted>" else t.value
+    val hold = if (t.holdSeconds > 0) " hold=${t.holdSeconds}s" else ""
+    return "[${t.kind}$place param=${t.param} op=${t.operator} value=$value$hold]"
+}
+
+/**
+ * One-line action summary for the dump. The command string is printed only for
+ * kind="param" (a fixed vehicle command); every other kind carries user data in
+ * its payload/command (phone number, address, notification text), so only the
+ * kind is printed. A wait prints its state the way a trigger is printed.
+ */
+internal fun describeRuleActions(json: String): String {
+    val actions = ActionDef.listFromJson(json)
+    if (actions.isEmpty()) return if (json.isBlank() || json == "[]") "(none)" else "(unparseable)"
+    return actions.joinToString(" ") {
+        when (it.kind) {
+            "param" -> "[param ${it.command}]"
+            // Toggle payload is a fixed target id, not user data — and the whole
+            // point of a toggle report is which target failed to flip.
+            "toggle" -> "[toggle ${it.payload}]"
+            WaitConditionAction.KIND -> describeWait(it)
+            else -> "[${it.kind}]"
+        }
     }
+}
+
+private fun describeWait(action: ActionDef): String {
+    val spec = WaitConditionSpec.fromJson(action.payload) ?: return "[wait_condition invalid]"
+    return "[wait_condition cond=${describeRuleTrigger(spec.condition)} timeout=${spec.timeoutSeconds}s onTimeout=${spec.onTimeout}]"
 }
 
 internal fun enabledSettingName(state: Int): String = when (state) {

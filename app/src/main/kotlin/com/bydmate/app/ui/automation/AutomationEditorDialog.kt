@@ -143,6 +143,7 @@ private fun Missing.anchor(): Pair<Boolean, String> = when (this) {
     is Missing.Number -> conditionAnchor(condition, isConstraint)
     is Missing.Key -> true to "t${condition - 1}"
     is Missing.BluetoothDevice -> conditionAnchor(condition, isConstraint)
+    is Missing.Place -> conditionAnchor(condition, isConstraint)
     is Missing.ExactSchedule -> true to "c${condition - 1}"
     Missing.NoActions -> false to "addAction"
     is Missing.Action -> false to "a${action - 1}"
@@ -170,6 +171,9 @@ internal fun EditorDialog(
     shareEnabled: Boolean,
     onTestRun: () -> Unit,
     testRunning: Boolean,
+    testWaitBanner: TestWaitBanner? = null,
+    onSkipTestWait: () -> Unit = {},
+    onCancelTestRun: () -> Unit = {},
     onTestAction: (ActionDef) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -357,6 +361,7 @@ internal fun EditorDialog(
                                     action = action,
                                     places = places,
                                     tgBotConnected = tgBotConnected,
+                                    liveSnapshot = liveSnapshot,
                                     highlight = missing.any { it is Missing.Action && it.action == idx + 1 },
                                     showArrows = editing.actions.size > 1,
                                     onUpdate = { newAction ->
@@ -456,6 +461,8 @@ internal fun EditorDialog(
                             }
                         }
                     }
+
+                    testWaitBanner?.let { TestWaitBannerBar(it, onSkip = onSkipTestWait, onCancel = onCancelTestRun) }
 
                     // Footer
                     HorizontalDivider(color = colors.cardBorder)
@@ -632,17 +639,18 @@ private fun EventTriggerWarning(kind: String, onMoveToConstraints: (() -> Unit)?
 }
 
 @Composable
-private fun OutlinedEditorButton(
+internal fun OutlinedEditorButton(
     label: String,
     enabled: Boolean = true,
     leadingIcon: ImageVector? = null,
+    contentColor: Color = BydTheme.colors.textPrimary,
     onClick: () -> Unit,
 ) {
     val colors = BydTheme.colors
     Button(
         onClick = onClick,
         enabled = enabled,
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.textPrimary, disabledContentColor = colors.textMuted),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = contentColor,disabledContentColor = colors.textMuted),
         shape = FIELD_SHAPE,
         border = androidx.compose.foundation.BorderStroke(1.5.dp, colors.cardBorder),
         modifier = Modifier.heightIn(min = MIN_TOUCH),
@@ -715,7 +723,13 @@ internal fun EditorField(
 
 /** A selectable chip: green filled when selected, 40dp to see, 48dp to touch. */
 @Composable
-private fun ChoiceChip(label: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun ChoiceChip(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean = true,
+    monospace: Boolean = false,
+    onClick: () -> Unit,
+) {
     val colors = BydTheme.colors
     Box(
         modifier = Modifier
@@ -730,6 +744,7 @@ private fun ChoiceChip(label: String, selected: Boolean, enabled: Boolean = true
     ) {
         Text(
             label, fontSize = EDITOR_TEXT, fontWeight = FontWeight.SemiBold,
+            fontFamily = if (monospace) FontFamily.Monospace else null,
             color = when {
                 selected -> colors.onAccent
                 enabled -> colors.textSecondary
@@ -933,8 +948,14 @@ private fun TriggerRow(
                 val liveEval = remember(trigger, liveSnapshot, context) {
                     evaluateLiveCondition(trigger, liveSnapshot, context)
                 }
-                Spacer(Modifier.height(6.dp))
-                LiveConditionBadge(eval = liveEval)
+                if (trigger.kind == "param") {
+                    HoldDurationControl(trigger.holdSeconds, onChange = { onUpdate(trigger.copy(holdSeconds = it)) }) {
+                        LiveConditionBadge(eval = liveEval)
+                    }
+                } else {
+                    Spacer(Modifier.height(6.dp))
+                    LiveConditionBadge(eval = liveEval)
+                }
             }
         }
     }

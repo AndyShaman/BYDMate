@@ -19,6 +19,7 @@ import com.bydmate.app.data.automation.DispatchResult
 import com.bydmate.app.data.automation.PlaceGeometry
 import com.bydmate.app.data.automation.PowerStateRuleMigration
 import com.bydmate.app.data.automation.RouteNavigatorUris
+import com.bydmate.app.data.automation.RuleConstraints
 import com.bydmate.app.data.automation.RuleDraftValidator
 import com.bydmate.app.data.automation.RuleInserts
 import com.bydmate.app.data.automation.TriggerValidationError
@@ -2417,6 +2418,9 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             matches.isEmpty() -> JSONObject().put("error", "автоматизация не найдена: $name").toString()
             matches.size > 1 ->
                 JSONObject().put("error", "несколько автоматизаций с именем $name, переименуйте").toString()
+            enabled && !RuleConstraints.canEnable(matches.first()) ->
+                JSONObject().put("error", "правило не заполнено: откройте его в приложении и выберите недостающие поля")
+                    .toString()
             else -> {
                 runCatchingCancellable { ruleDao.setEnabled(matches.first().id, enabled) }
                     .getOrElse { return """{"error":"не удалось изменить автоматизацию"}""" }
@@ -2862,6 +2866,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
 
     private fun triggerErrorText(err: TriggerValidationError): String = when (err) {
         is TriggerValidationError.ValueNotNumber -> "значение для «${err.param}» должно быть числом"
+        is TriggerValidationError.HoldInvalid -> "недопустимое время «держится» для «${err.param}»"
         TriggerValidationError.SteeringKeyUnassigned -> "не назначена клавиша руля"
         TriggerValidationError.BluetoothDeviceMissing -> "не выбрано Bluetooth-устройство"
         TriggerValidationError.OneShotInvalid,
@@ -2910,6 +2915,8 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
                 "в отчёте в Telegram не выбран ни один пункт (действие ${err.index})"
             is ActionValidationError.DelayInvalid ->
                 "длительность паузы вне 0..${ActionDispatcher.MAX_DELAY_MS} мс (действие ${err.index})"
+            is ActionValidationError.WaitConditionInvalid ->
+                "не заполнено ожидание условия (действие ${err.index})"
         }
         return JSONObject().put("error", msg).toString()
     }

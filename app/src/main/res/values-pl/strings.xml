@@ -3068,9 +3068,35 @@
     <string name="auto_ui_miss_constraint_operator">Wybierz „równe” lub „nierówne” w ograniczeniu %1$d</string>
     <string name="auto_ui_miss_constraint_number">Wpisz liczbę w ograniczeniu %1$d</string>
     <string name="auto_ui_miss_constraint_bt_device">Wybierz urządzenie Bluetooth w ograniczeniu %1$d</string>
+    <string name="auto_ui_miss_constraint_place">Wybierz miejsce w ograniczeniu %1$d</string>
+    <string name="auto_ui_pick_place">Wybierz miejsce</string>
+    <string name="auto_ui_err_rule_incomplete">Najpierw otwórz regułę i uzupełnij brakujące pola</string>
     <string name="auto_ui_miss_constraint_exact_schedule">Ustaw przedział czasu w ograniczeniu %1$d</string>
     <string name="auto_ui_err_constraints_too_many">W „Tylko jeśli” może być maksymalnie %1$d ograniczeń</string>
     <string name="auto_ui_err_constraint_event_not_allowed">Do „Tylko jeśli” można dodawać tylko warunki stanu</string>
     <string name="automation_import_constraint_logic_all">Wszystkie ograniczenia</string>
     <string name="automation_import_constraint_logic_any">Dowolne ograniczenie</string>
+
+    <!-- Automations Stage 3: wait for condition, hold time (#551) -->
+    <string name="auto_log_wait_invalid">Oczekiwanie na warunek nie jest ustawione, reguła zatrzymana</string>
+    <string name="auto_log_wait_timeout_continue">Warunek nie został spełniony w %1$d s, reguła kontynuowana</string>
+    <string name="auto_log_wait_timeout_stop">Warunek nie został spełniony w %1$d s, reguła zatrzymana</string>
+    <string name="auto_ui_action_wait_condition">Czekaj na warunek</string>
+    <string name="auto_ui_act_wait_condition">Czekaj, aż %1$s (do %2$s)</string>
+    <string name="auto_ui_wait_up_to">do</string>
+    <string name="auto_ui_wait_otherwise">s, inaczej</string>
+    <string name="auto_ui_wait_stop">Zatrzymaj</string>
+    <string name="auto_ui_wait_continue">Kontynuuj</string>
+    <string name="auto_ui_wait_hint">Jeśli już spełniony, przejdzie dalej od razu</string>
+    <string name="auto_ui_wait_exact_schedule">Podaj przedział czasu, a nie dokładną minutę</string>
+    <string name="auto_ui_hold_for">przez %1$s</string>
+    <string name="auto_ui_phrase_hold">%1$s %2$s</string>
+    <string name="auto_ui_hold_now">Od razu</string>
+    <string name="auto_ui_hold_label">Jak długo warunek ma trwać</string>
+    <string name="auto_ui_test_wait">Test · krok %1$d/%2$d: czekam na „%3$s”</string>
+    <string name="auto_ui_test_wait_left">zostało %1$d s</string>
+    <string name="auto_ui_test_wait_park">ochrona P aktywna</string>
+    <string name="auto_ui_test_wait_skip">Pomiń oczekiwanie</string>
+    <string name="auto_msg_wait_invalid">Akcja #%1$d: uzupełnij warunek i czas oczekiwania od 5 do 300 s</string>
+    <string name="auto_ui_err_hold_invalid">Warunek %1$d: czas trwania może mieć tylko parametr samochodu, najwyżej 10 min</string>
 </resources>

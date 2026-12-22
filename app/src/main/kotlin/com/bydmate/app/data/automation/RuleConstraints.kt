@@ -58,15 +58,52 @@ object RuleConstraints {
     fun areUnreadable(rule: RuleEntity): Boolean =
         hasRawConstraints(rule) && TriggerDef.parseListOrNull(rule.constraints) == null
 
-    /** `internet_connected`: value "0" wants the car offline. While a probe runs, neither answer is known yet. */
+    /** Whether [rule] has no unreadable constraints and no unresolved place/Bluetooth/call/URL references. */
+    fun canEnable(rule: RuleEntity): Boolean =
+        !areUnreadable(rule) && !SharedRule.fromEntity(rule).hasUnresolved()
+
+    /** Whether an `internet_connected` [constraint] wants the car online: value "0" wants it offline. */
+    internal fun wantsOnline(constraint: TriggerDef): Boolean =
+        (constraint.value != "0") xor (constraint.operator == "!=")
+
+    /** `internet_connected`, judged now. While a probe runs, neither answer is known yet. */
     fun internet(constraint: TriggerDef, monitor: NetworkAvailableMonitor): ConstraintEval {
-        val wantOnline = (constraint.value != "0") xor (constraint.operator == "!=")
+        val wantOnline = wantsOnline(constraint)
         val online = monitor.isOnline
         return when {
             !online && monitor.probePending -> ConstraintEval.SENSOR_MISSING
             online == wantOnline -> ConstraintEval.PASS
             else -> ConstraintEval.FAIL
         }
+    }
+
+    /** Whether [constraint] is about a link that comes up only some seconds after the car starts. */
+    fun isBootConnectivity(constraint: TriggerDef): Boolean = when (constraint.kind) {
+        AutomationEngine.TRIGGER_KIND_INTERNET_CONNECTED,
+        AutomationEngine.TRIGGER_KIND_BT_CONNECTED, AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED -> true
+        else -> false
+    }
+
+    /** Whether [constraint] wants a boot link to be absent (confirmed only once the boot window ends). */
+    internal fun wantsBootLinkAbsent(constraint: TriggerDef): Boolean = when (constraint.kind) {
+        AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED -> true
+        AutomationEngine.TRIGGER_KIND_INTERNET_CONNECTED -> !wantsOnline(constraint)
+        else -> false
+    }
+
+    /**
+     * The answer [raw] of [constraint] while the car is still starting: a link that is up has
+     * answered, one that is down may still be coming up, whichever of the two is wanted.
+     */
+    fun deferBootConnectivity(constraint: TriggerDef, raw: ConstraintEval): ConstraintEval {
+        if (!isBootConnectivity(constraint)) return raw
+        val wantConnected = when (constraint.kind) {
+            AutomationEngine.TRIGGER_KIND_BT_CONNECTED -> true
+            AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED -> false
+            else -> wantsOnline(constraint)
+        }
+        val linkIsUp = if (wantConnected) ConstraintEval.PASS else ConstraintEval.FAIL
+        return if (raw == linkIsUp) raw else ConstraintEval.SENSOR_MISSING
     }
 
     /** An exact minute («в 08:00») is a moment, not a state; so is a schedule that cannot be read. */

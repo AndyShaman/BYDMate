@@ -11,6 +11,9 @@ import com.bydmate.app.data.automation.RuleDraftValidator
 import com.bydmate.app.data.automation.ScheduleSpec
 import com.bydmate.app.data.automation.SharedRule
 import com.bydmate.app.data.automation.TimeOfDay
+import com.bydmate.app.data.automation.WaitConditionAction
+import com.bydmate.app.data.automation.mapWaitCondition
+import com.bydmate.app.data.automation.waitCondition
 import com.bydmate.app.data.local.entity.ActionDef
 import com.bydmate.app.data.local.entity.TriggerDef
 import com.bydmate.app.data.vehicle.CommandTranslator
@@ -26,8 +29,11 @@ internal sealed interface ImportProblem {
 // matches the pressed button by its text, so "01" or "+1" would never fire.
 private val WIDGET_BUTTONS = (1..4).map { it.toString() }
 
-/** Stand-in device for validating an imported Bluetooth constraint whose address was removed on export. */
+/** Stand-in device for validating an imported Bluetooth condition whose address was removed on export. */
 private const val VALIDATION_BT = "00:00:00:00:00:00"
+
+/** Stand-in place for validating an imported place condition that points at no local place yet. */
+private const val VALIDATION_PLACE_ID = 1L
 
 /**
  * The editor's checks on a rule read from a share file: the action limit, then each condition,
@@ -44,15 +50,35 @@ internal fun importProblem(rule: SharedRule): ImportProblem? {
 }
 
 /**
- * The editor's own validation of the constraints, run on «Добавить». A Bluetooth constraint whose
- * device was removed on export has none by design: the rest is validated around it.
+ * The editor's own validation of the constraints, run on «Добавить». A constraint whose Bluetooth
+ * device or place did not travel with the file has none by design: the rest is validated around it.
  */
 internal fun constraintDraftProblem(rule: SharedRule): ImportProblem? {
-    val stripped = rule.unresolvedConstraintBtIndexes().toSet()
-    val forValidation = rule.constraints.mapIndexed { i, c -> if (i in stripped) c.copy(value = VALIDATION_BT) else c }
+    val noDevice = rule.unresolvedConstraintBtIndexes().toSet()
+    val noPlace = rule.unresolvedConstraintPlaceIndexes().toSet()
+    val forValidation = rule.constraints.mapIndexed { i, c -> withStandIn(c, i in noDevice, i in noPlace) }
     if (RuleDraftValidator.validateConstraints(forValidation) == null) return null
     val index = forValidation.indexOfFirst { RuleDraftValidator.validateConstraints(listOf(it)) != null }
     return ImportProblem.Condition(rule.triggers.size + index + 1)
+}
+
+/** The triggers of [rule] for the editor's validation: one whose Bluetooth device was removed on export gets a stand-in. */
+internal fun triggersForValidation(rule: SharedRule): List<TriggerDef> {
+    val noDevice = rule.unresolvedTriggerBtIndexes().toSet()
+    return rule.triggers.mapIndexed { i, t -> withStandIn(t, i in noDevice, noPlace = false) }
+}
+
+/** The actions of [rule] for the editor's validation: a wait whose Bluetooth device or place did not travel gets a stand-in. */
+internal fun actionsForValidation(rule: SharedRule): List<ActionDef> {
+    val noDevice = rule.unresolvedWaitBtIndexes().toSet()
+    val noPlace = rule.unresolvedWaitPlaceIndexes().toSet()
+    return rule.actions.mapIndexed { i, a -> a.mapWaitCondition { withStandIn(it, i in noDevice, i in noPlace) } }
+}
+
+private fun withStandIn(condition: TriggerDef, noDevice: Boolean, noPlace: Boolean): TriggerDef = when {
+    noDevice -> condition.copy(value = VALIDATION_BT)
+    noPlace -> condition.copy(placeId = VALIDATION_PLACE_ID)
+    else -> condition
 }
 
 internal fun ImportProblem.text(lc: Context): String = when (this) {
@@ -93,5 +119,6 @@ private fun actionOk(a: ActionDef): Boolean = when (a.kind) {
             CommandTranslator.resolve(a.command).isNotEmpty()
     }.getOrDefault(false)
     "delay" -> a.payload?.toLongOrNull()?.let { it in 0..ActionDispatcher.MAX_DELAY_MS } == true
+    WaitConditionAction.KIND -> a.waitCondition()?.let(::constraintOk) == true
     else -> true
 }

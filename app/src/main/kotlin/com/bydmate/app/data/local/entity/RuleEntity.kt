@@ -37,6 +37,7 @@ data class TriggerDef(
     val placeId: Long? = null,             // only when kind is a place_* kind
     val placeName: String? = null,         // cached for display
     val press: String? = null,             // "double" for steering_key double press; null = single
+    val holdSeconds: Int = 0,              // "param" only: how long it must stay true; 0 = fires at once
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("param", param)
@@ -48,6 +49,7 @@ data class TriggerDef(
         if (placeId != null) put("placeId", placeId)
         if (placeName != null) put("placeName", placeName)
         if (press != null) put("press", press)
+        if (holdSeconds > 0) put("holdSeconds", holdSeconds)
     }
 
     companion object {
@@ -63,6 +65,7 @@ data class TriggerDef(
             placeId = if (json.has("placeId") && !json.isNull("placeId")) json.getLong("placeId") else null,
             placeName = if (json.has("placeName") && !json.isNull("placeName")) json.getString("placeName") else null,
             press = if (json.has("press") && !json.isNull("press")) json.getString("press").ifBlank { null } else null,
+            holdSeconds = json.optInt("holdSeconds", 0).coerceAtLeast(0),
         )
 
         fun listFromJson(jsonStr: String): List<TriggerDef> = parseListOrNull(jsonStr).orEmpty()
@@ -87,7 +90,7 @@ data class TriggerDef(
 data class ActionDef(
     val command: String,
     val displayName: String,
-    val kind: String = "param",    // "param" | "notification" (legacy aliases "notification_silent"/"notification_sound" still dispatch) | "app_launch" | "app_close" | "call" | "navigate" | "url" | "yandex_music" | "youtube" | "go_home" | "go_back" | "delay" | "media_volume" | "media_key" | "sentry" | "screen" | "speak" | "agent_query"
+    val kind: String = "param",    // "param" | "notification" (legacy aliases "notification_silent"/"notification_sound" still dispatch) | "app_launch" | "app_close" | "call" | "navigate" | "url" | "yandex_music" | "youtube" | "go_home" | "go_back" | "delay" | "wait_condition" | "media_volume" | "media_key" | "sentry" | "screen" | "speak" | "agent_query"
     val payload: String? = null    // JSON string with kind-specific params (null for kind="param")
 ) {
     fun toJson(): JSONObject = JSONObject().apply {

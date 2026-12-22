@@ -397,8 +397,8 @@ class Stage1ReviewRegressionsTest {
         coVerify(exactly = 0) { fx.ruleDao.setEnabled(any(), any()) }
         assertEquals(0, fx.logs.size)
 
-        now = momentMs + 32_000L
-        elapsed = 32_000L
+        now = momentMs + 60_000L
+        elapsed = 60_000L
         fx.engine.evaluate(diParsData(exteriorTemp = -5), null)
 
         coVerify(exactly = 0) { fx.ruleDao.updateLastTriggered(any(), any()) }

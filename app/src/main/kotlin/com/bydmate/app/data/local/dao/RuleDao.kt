@@ -40,15 +40,21 @@ interface RuleDao {
     @Query("SELECT COUNT(*) FROM automation_rules")
     suspend fun getCount(): Int
 
-    // Count rules whose triggers or constraints JSON contains a reference to the given placeId.
+    // Count rules whose triggers, constraints or actions JSON contains a reference to the given placeId.
     // JSON format: ..., "placeId":123, ... (followed by ',' or '}') — ensures exact numeric match.
     // Two LIKE variants cover both cases: value is followed by another field (',') or closes the object ('}').
+    // A «wait for condition» action keeps its place inside the payload, a JSON string of its own, so
+    // there the quotes are escaped.
     @Query("""
         SELECT COUNT(*) FROM automation_rules
         WHERE triggers LIKE '%"placeId":' || :placeId || ',%'
            OR triggers LIKE '%"placeId":' || :placeId || '}%'
            OR constraints LIKE '%"placeId":' || :placeId || ',%'
            OR constraints LIKE '%"placeId":' || :placeId || '}%'
+           OR actions LIKE '%"placeId":' || :placeId || ',%'
+           OR actions LIKE '%"placeId":' || :placeId || '}%'
+           OR actions LIKE '%\"placeId\":' || :placeId || ',%'
+           OR actions LIKE '%\"placeId\":' || :placeId || '}%'
     """)
     suspend fun countRulesUsingPlace(placeId: Long): Int
 }
