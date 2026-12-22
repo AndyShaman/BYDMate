@@ -11,7 +11,11 @@ import kotlin.math.abs
  *
  * The stream is read-only: one listener on dev 1039 for [CellStreamProtocol.GB_STREAM_FID]. The
  * BMS pushes 18-byte frames, ~135 a second (Leopard 3, 2026-10-28): voltage frames carry three
- * cells each, temperature frames six sensors each.
+ * cells each, temperature frames six sensors each. An 18-byte frame is the header
+ * `00 00 04 <type> 00 02`, the index at 10 and the values at 11..16.
+ *
+ * DiLink 3 and 4 push the same values in 14-byte frames: the header `00 00 04 <type> 00 <00 or 02>`,
+ * the index at 6 and the values at 7..12. Short frame format by bolatbekb (bolatbekb/BYDMate#36).
  */
 object CellStreamProtocol {
     const val GB_DEVICE = 1039
@@ -22,6 +26,7 @@ object CellStreamProtocol {
     const val FID_TEMP_COUNT = 1134559248
 
     const val FRAME_LEN = 18
+    const val SHORT_FRAME_LEN = 14
     const val TYPE_VOLTAGES = 0x3D
     const val TYPE_TEMPS = 0x3C
 
@@ -35,8 +40,12 @@ object CellStreamProtocol {
     const val TEMP_MISSING = Int.MIN_VALUE
 
     internal const val OFFSET_TYPE = 3
+    internal const val OFFSET_CHANNEL = 5
+    internal const val HEADER_LEN = 6
+    internal const val CHANNEL_LONG = 0x02
+    internal const val CHANNEL_SHORT = 0x00
     internal const val OFFSET_INDEX = 10
-    internal const val OFFSET_PAYLOAD = 11
+    internal const val SHORT_OFFSET_INDEX = 6
     internal const val CELLS_PER_FRAME = 3
     internal const val TEMPS_PER_FRAME = 6
     const val TEMP_OFFSET_C = 40
@@ -115,19 +124,21 @@ class CellStreamAssembler(private val clock: () -> Long = { SystemClock.elapsedR
 
     /** True when the frame was a cell or temperature frame and was taken in. */
     fun onFrame(frame: ByteArray): Boolean {
-        if (!hasValidHeader(frame)) return false
-        val index = frame[CellStreamProtocol.OFFSET_INDEX].toInt() and 0xFF
+        val indexOffset = indexOffsetOf(frame)
+        if (indexOffset < 0) return false
+        val index = frame[indexOffset].toInt() and 0xFF
         if (index == CellStreamProtocol.INDEX_SUMMARY_SKIP) return false
+        val payloadOffset = indexOffset + 1
         val now = clock()
         when (frame[CellStreamProtocol.OFFSET_TYPE].toInt() and 0xFF) {
             CellStreamProtocol.TYPE_VOLTAGES -> {
                 // A frame of only empty slots is no fresh voltage reading.
-                if (takeVoltages(frame, index)) {
+                if (takeVoltages(frame, payloadOffset, index)) {
                     voltageFrames++
                     voltageUpdatedAt = now
                 }
             }
-            CellStreamProtocol.TYPE_TEMPS -> takeTemps(frame, index)
+            CellStreamProtocol.TYPE_TEMPS -> takeTemps(frame, payloadOffset, index)
             else -> return false
         }
         frames++
@@ -160,10 +171,10 @@ class CellStreamAssembler(private val clock: () -> Long = { SystemClock.elapsedR
     }
 
     /** True when at least one slot carried a real voltage. */
-    private fun takeVoltages(frame: ByteArray, index: Int): Boolean {
+    private fun takeVoltages(frame: ByteArray, payloadOffset: Int, index: Int): Boolean {
         var taken = false
         for (k in 0 until CellStreamProtocol.CELLS_PER_FRAME) {
-            val at = CellStreamProtocol.OFFSET_PAYLOAD + k * 2
+            val at = payloadOffset + k * 2
             val mv = (frame[at].toInt() and 0xFF) or ((frame[at + 1].toInt() and 0xFF) shl 8)
             if (mv == 0 || mv == CellStreamProtocol.MV_SENTINEL) continue
             val position = index * CellStreamProtocol.CELLS_PER_FRAME + k
@@ -174,9 +185,9 @@ class CellStreamAssembler(private val clock: () -> Long = { SystemClock.elapsedR
         return taken
     }
 
-    private fun takeTemps(frame: ByteArray, index: Int) {
+    private fun takeTemps(frame: ByteArray, payloadOffset: Int, index: Int) {
         for (k in 0 until CellStreamProtocol.TEMPS_PER_FRAME) {
-            val raw = frame[CellStreamProtocol.OFFSET_PAYLOAD + k].toInt() and 0xFF
+            val raw = frame[payloadOffset + k].toInt() and 0xFF
             if (raw == CellStreamProtocol.TEMP_SENTINEL) continue
             val position = index * CellStreamProtocol.TEMPS_PER_FRAME + k
             temps[position] = raw - CellStreamProtocol.TEMP_OFFSET_C
@@ -184,13 +195,23 @@ class CellStreamAssembler(private val clock: () -> Long = { SystemClock.elapsedR
         }
     }
 
-    private fun hasValidHeader(frame: ByteArray): Boolean =
-        frame.size == CellStreamProtocol.FRAME_LEN &&
+    /** Where a cell frame keeps its index, the values right after it; -1 when it is no cell frame. */
+    private fun indexOffsetOf(frame: ByteArray): Int {
+        val prefixed = frame.size >= CellStreamProtocol.SHORT_FRAME_LEN &&
             frame[0].toInt() == 0x00 &&
             frame[1].toInt() == 0x00 &&
             frame[2].toInt() == 0x04 &&
-            frame[4].toInt() == 0x00 &&
-            frame[5].toInt() == 0x02
+            frame[4].toInt() == 0x00
+        if (!prefixed) return -1
+        val channel = frame[CellStreamProtocol.OFFSET_CHANNEL].toInt() and 0xFF
+        val onLongChannel = channel == CellStreamProtocol.CHANNEL_LONG
+        val onShortChannel = onLongChannel || channel == CellStreamProtocol.CHANNEL_SHORT
+        return when {
+            frame.size == CellStreamProtocol.FRAME_LEN && onLongChannel -> CellStreamProtocol.OFFSET_INDEX
+            frame.size == CellStreamProtocol.SHORT_FRAME_LEN && onShortChannel -> CellStreamProtocol.SHORT_OFFSET_INDEX
+            else -> -1
+        }
+    }
 
     /** A declared count below the saturated byte is the pack size; otherwise the frames decide. */
     private fun sizeFor(declared: Int, highest: Int, cap: Int): Int =

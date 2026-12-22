@@ -53,11 +53,12 @@ sealed interface CellLiveState {
  * [streamMutex]: opening the window cancels a running capture, and no capture starts while the
  * window is open.
  *
- * Automatic captures ([CellAutoSnapshotScheduler]): at most two a day, each one a bounded ~4 s
- * listen with three polls, aborted as soon as the car moves, plugs in or draws real current, and
- * the listener is always switched off again. Before a capture is stored the conditions are read
- * once more, fresh: the poll tick may be older than the capture. A daemon that is down or a
- * firmware without the stream ends the attempts for the session.
+ * Automatic captures ([CellAutoSnapshotScheduler]): at most two a day, each one a bounded listen
+ * for three readings (~4 s on DiLink 5, under a minute on the slower stream of DiLink 3 and 4),
+ * aborted as soon as the car moves, plugs in or draws real current, and the listener is always
+ * switched off again. Before a capture is stored the conditions are read once more, fresh: the
+ * poll tick may be older than the capture. A daemon that is down or a firmware without the stream
+ * ends the attempts for the session.
  */
 @Singleton
 @Suppress("TooManyFunctions") // the stream's one owner: the window, the captures and their shared listen
@@ -248,21 +249,35 @@ class CellSnapshotCoordinator @Suppress("LongParameterList") internal constructo
         var tempsC = IntArray(0)
         var prevVoltageFrames = 0
         var prevVoltageUpdatedAt = 0L
-        repeat(CAPTURE_ROUNDS) {
+        // Polls the stream took to pass the whole pack once; 0 until the first reading.
+        var passPolls = 0
+        var sinceReading = 0
+        var left = MAX_PASS_POLLS
+        while (rounds.size < CAPTURE_ROUNDS && left > 0) {
             delay(roundDelayMs)
             if (conditionsChanged(lastSample, day)) {
                 Log.i(TAG, "capture $slot aborted: conditions changed")
                 return null
             }
-            val snap = helperClient.cellStreamSnapshot(cells, temps) ?: return@repeat
+            left--
+            sinceReading++
+            // Polled even between readings: the call keeps the daemon's watchdog off the listener.
+            val snap = helperClient.cellStreamSnapshot(cells, temps)
+            // Each later reading waits as long as the first took, so a slow stream renews every cell.
+            if (snap == null || sinceReading < passPolls) continue
             // A round counts only when new voltage frames came in: a frozen stream is one reading,
             // not three, however many temperature frames arrive meanwhile.
             val fresh = snap.voltageFrames > prevVoltageFrames && snap.voltageUpdatedAtElapsedMs > prevVoltageUpdatedAt
             prevVoltageFrames = maxOf(prevVoltageFrames, snap.voltageFrames)
             prevVoltageUpdatedAt = maxOf(prevVoltageUpdatedAt, snap.voltageUpdatedAtElapsedMs)
-            if (fresh && isComplete(snap.cellsMv)) {
+            if (fresh && isComplete(snap.cellsMv) && isWholePack(snap.cellsMv, lastSample?.hvVoltage, cells)) {
                 rounds += snap.cellsMv
                 tempsC = snap.tempsC
+                if (passPolls == 0) {
+                    passPolls = sinceReading
+                    left = passPolls * CAPTURE_ROUNDS
+                }
+                sinceReading = 0
             }
         }
         return rounds to tempsC
@@ -377,6 +392,7 @@ class CellSnapshotCoordinator @Suppress("LongParameterList") internal constructo
         private const val LIVE_POLL_MS = 750L
         private const val NO_FRAMES_GIVE_UP_MS = 8_000L
         private const val CAPTURE_ROUNDS = 3
+        private const val MAX_PASS_POLLS = 12
         private const val CAPTURE_ROUND_MS = 1_200L
         private const val MIN_ROUNDS = 2
         private const val RETRY_MS = 10 * 60_000L
