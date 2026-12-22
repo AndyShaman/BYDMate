@@ -128,6 +128,9 @@ class LogRecorderTest {
         assertTrue(spawned[0].contains("AbsBYDAutoSettingListener:*"))
         assertTrue(spawned[0].contains("BYDAutoAcDevice:*"))
         assertFalse(spawned[0].contains("AbsBYDAutoDevice:*"))
+        // Battery cell stream and auto-capture diagnostics.
+        assertTrue(spawned[0].contains("CellStream:*"))
+        assertTrue(spawned[0].contains("CellSnapshots:*"))
 
         val state = recorder.state.value
         assertTrue(state.isRecording)
