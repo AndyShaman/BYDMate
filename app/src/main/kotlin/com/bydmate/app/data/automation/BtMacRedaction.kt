@@ -5,7 +5,7 @@ package com.bydmate.app.data.automation
  * under its address, so a condition's display name can be one.
  */
 internal object BtMacRedaction {
-    private val MAC_REGEX = Regex("(?i)\\b([0-9a-f]{2}:){5}[0-9a-f]{2}\\b")
+    private val MAC_REGEX = Regex("(?i)(?<![0-9a-f])([0-9a-f]{2}:){5}[0-9a-f]{2}(?![0-9a-f])")
 
     fun isMac(text: String): Boolean = MAC_REGEX.matches(text.trim())
 
