@@ -235,7 +235,7 @@ private fun JSONArray.addAutomationSchemas(includeAutomationTools: Boolean) {
     put(tool("get_automation_builder_guide", "Справочник param/operator/enum/actions/command_id для create_automation.", JSONObject(), emptyList()))
     put(tool(
         "create_automation",
-        "Создать правило (1 триггер + действия). Для точных param/operator/actions/command_id вызови get_automation_builder_guide.",
+        "Создать правило. Поля и команды — get_automation_builder_guide.",
         JSONObject()
             .put("name", prop("string"))
             .put("trigger", JSONObject()
@@ -255,7 +255,12 @@ private fun JSONArray.addAutomationSchemas(includeAutomationTools: Boolean) {
                     .put("hold_seconds", prop("integer"))
                     .put("weekdays", JSONObject().put("type", "array").put("items", prop("integer"))))
                 .put("required", JSONArray(listOf("kind"))))
-            .put("constraints", JSONObject().put("type", "array").put("items", prop("object")))
+            .put("constraints", JSONObject()
+                .put("type", "array")
+                .put("items", JSONObject()
+                    .put("type", "object")
+                    .put("properties", JSONObject().put("kind", prop("string")))
+                    .put("required", JSONArray(listOf("kind")))))
             .put("constraint_logic", prop("string", enum = listOf("AND", "OR")))
             .put("actions", JSONObject()
                 .put("type", "array")
