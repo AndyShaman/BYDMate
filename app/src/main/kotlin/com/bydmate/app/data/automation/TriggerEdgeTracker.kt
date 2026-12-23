@@ -93,8 +93,7 @@ internal class TriggerEdgeTracker {
             state.previous == null -> Edge(false, seededFirstCheck = check.matched)
             else -> {
                 val fired = check.matched && rises(state, check)
-                val lateSeed = check.matched && !fired && !state.previousEdgeMatched &&
-                    check.perTrigger.indices.any { it !in state.answered }
+                val lateSeed = check.matched && !fired && !state.previousEdgeMatched
                 Edge(fired, seededFirstCheck = lateSeed)
             }
         }
@@ -110,8 +109,7 @@ internal class TriggerEdgeTracker {
     private fun rises(state: RuleState, now: Check): Boolean {
         val triggerRose = now.perTrigger.indices.any { state.rose(now, it) }
         if (now.logic == "OR") return triggerRose
-        return !state.previousEdgeMatched &&
-            (triggerRose || state.roseWhileUnmatched.isNotEmpty() || now.perTrigger.indices.all { it in state.answered })
+        return !state.previousEdgeMatched && (triggerRose || state.roseWhileUnmatched.isNotEmpty())
     }
 
     private fun stateOf(ruleId: Long, triggersHash: Int): RuleState =
