@@ -362,6 +362,83 @@ class AgentToolsAutomationV3Test {
         assertTrue(createProps.getJSONObject("trigger").getJSONObject("properties").has("hold_seconds"))
     }
 
+    // --- Codex R1 review regression tests ---
+
+    @Test
+    fun `createAutomation redacts MAC echoed in unknown constraint kind`() = runTest {
+        coEvery { ruleDao.getAllList() } returns emptyList()
+        val cases = listOf(
+            "constraints" to createArgs(extra = ""","constraints":[{"kind":"$BT_MAC"}]"""),
+            "wait_condition" to createArgs(
+                actions = """[{"kind":"wait_condition","condition":{"kind":"$BT_MAC"}}]""",
+            ),
+        )
+        val leaked = mutableListOf<String>()
+        for ((label, args) in cases) {
+            val out = JSONObject(tools().execute(call("create_automation", args)))
+            assertTrue("$label: $out", out.has("error"))
+            if (out.toString().contains(BT_MAC, ignoreCase = true)) {
+                leaked += "$label: $out"
+            }
+        }
+        assertTrue("MAC leaked in error response: ${leaked.joinToString(" | ")}", leaked.isEmpty())
+    }
+
+    @Test
+    fun `createAutomation resolves paired BT device inside wait_condition without leaking MAC`() = runTest {
+        coEvery { ruleDao.getAllList() } returns emptyList()
+        val saved = slot<RuleEntity>()
+        coEvery { ruleDao.insert(capture(saved)) } returns 1L
+        val bt = listOf(
+            PairedBluetoothDevice("Pixel 9", WATCH_MAC),
+            PairedBluetoothDevice(BT_MAC, BT_MAC),
+        )
+        val actions = """[{"kind":"wait_condition","condition":{"kind":"bt_connected","device_name":"Pixel 9"}}]"""
+
+        val createOut = JSONObject(tools(bt).execute(call(
+            "create_automation",
+            createArgs(name = "Ждать Pixel", actions = actions),
+        )))
+        assertTrue(createOut.toString(), createOut.optBoolean("ok"))
+
+        val action = ActionDef.listFromJson(saved.captured.actions).single()
+        val spec = WaitConditionSpec.fromJson(action.payload)!!
+        assertEquals(WATCH_MAC, spec.condition.value)
+
+        coEvery { ruleDao.getAllList() } returns listOf(saved.captured)
+        val listOut = JSONObject(tools(bt).execute(call("list_automations", "{}")))
+
+        for ((label, json) in listOf("create_automation" to createOut.toString(), "list_automations" to listOut.toString())) {
+            assertFalse("$label leaked $WATCH_MAC: $json", json.contains(WATCH_MAC, ignoreCase = true))
+            assertFalse("$label leaked $BT_MAC: $json", json.contains(BT_MAC, ignoreCase = true))
+        }
+    }
+
+    @Test
+    fun `createAutomation rejects whole-number floats and booleans for hold_seconds and timeout_seconds`() = runTest {
+        coEvery { ruleDao.getAllList() } returns emptyList()
+        val validCond = """"condition":{"kind":"internet_connected","online":true}"""
+        val badCases = listOf(
+            "hold_seconds float" to createArgs(
+                trigger = """{"kind":"param","param":"Speed","operator":">","value":"60","hold_seconds":30.0}""",
+            ),
+            "hold_seconds bool" to createArgs(
+                trigger = """{"kind":"param","param":"Speed","operator":">","value":"60","hold_seconds":true}""",
+            ),
+            "timeout_seconds float" to createArgs(
+                actions = """[{"kind":"wait_condition",$validCond,"timeout_seconds":30.0}]""",
+            ),
+            "timeout_seconds bool" to createArgs(
+                actions = """[{"kind":"wait_condition",$validCond,"timeout_seconds":true}]""",
+            ),
+        )
+        for ((label, rawArgs) in badCases) {
+            val out = JSONObject(tools().execute(call("create_automation", rawArgs)))
+            assertTrue("$label: $out", out.has("error"))
+        }
+        coVerify(exactly = 0) { ruleDao.insert(any()) }
+    }
+
     private fun constraintsExtra(constraintsJson: String, logic: String): String =
         ""","constraint_logic":"$logic","constraints":$constraintsJson"""
 
