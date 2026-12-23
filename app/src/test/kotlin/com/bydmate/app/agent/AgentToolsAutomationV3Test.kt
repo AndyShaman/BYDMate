@@ -3,19 +3,24 @@ package com.bydmate.app.agent
 import com.bydmate.app.data.automation.AutomationEngine
 import com.bydmate.app.data.automation.PairedBluetoothDevice
 import com.bydmate.app.data.automation.RuleConstraints
+import com.bydmate.app.data.automation.RuleJournal
 import com.bydmate.app.data.automation.ScheduleSpec
 import com.bydmate.app.data.automation.WaitConditionAction
 import com.bydmate.app.data.automation.WaitConditionSpec
 import com.bydmate.app.data.local.dao.RuleDao
+import com.bydmate.app.data.local.dao.RuleLogDao
 import com.bydmate.app.data.local.entity.ActionDef
 import com.bydmate.app.data.local.entity.PlaceEntity
 import com.bydmate.app.data.local.entity.RuleEntity
+import com.bydmate.app.data.local.entity.RuleLogEntity
 import com.bydmate.app.data.local.entity.TriggerDef
 import com.bydmate.app.data.repository.PlaceRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.json.JSONArray
 import org.json.JSONObject
@@ -489,6 +494,73 @@ class AgentToolsAutomationV3Test {
             issues += "list_automations missing OBD_<bt>: $listOut"
         }
         assertTrue(issues.joinToString(" | "), issues.isEmpty())
+    }
+
+    // --- Pre-release v5.2.0 audit regression tests ---
+
+    @Test
+    fun `listAutomations redacts MAC inside last_run journal payload for wait_condition`() = runTest {
+        val btCond = TriggerDef(
+            param = AutomationEngine.TRIGGER_PARAM_BT_DEVICE,
+            chineseName = "",
+            operator = "==",
+            value = WATCH_MAC,
+            displayName = "Pixel 9",
+            kind = AutomationEngine.TRIGGER_KIND_BT_CONNECTED,
+        )
+        val waitAction = ActionDef(
+            command = "",
+            displayName = "Ждать Pixel 9",
+            kind = WaitConditionAction.KIND,
+            payload = WaitConditionSpec(btCond).toJson(),
+        )
+        val rule = RuleEntity(
+            id = 10L,
+            name = "Ждать телефон",
+            enabled = true,
+            triggers = TriggerDef.listToJson(listOf(TriggerDef("", "", "", "", "start", kind = "service_start"))),
+            actions = ActionDef.listToJson(listOf(waitAction)),
+        )
+        coEvery { ruleDao.getAllList() } returns listOf(rule)
+        val logDao = mockk<RuleLogDao> {
+            every { getLastPerRule() } returns flowOf(
+                listOf(
+                    RuleLogEntity(
+                        id = 1L,
+                        ruleId = rule.id,
+                        ruleName = rule.name,
+                        triggeredAt = 1_700_000_000_000L,
+                        triggersSnapshot = "{}",
+                        actionsResult = JSONArray().put(RuleJournal.recordedAction(waitAction)).toString(),
+                        success = false,
+                    ),
+                ),
+            )
+        }
+        val bt = listOf(PairedBluetoothDevice("Pixel 9", WATCH_MAC))
+        val out = tools(bt).also { it.injectRuleLogDao(logDao) }.execute(call("list_automations", "{}"))
+        assertFalse("MAC leaked in list_automations: $out", out.contains(WATCH_MAC, ignoreCase = true))
+        assertTrue("Expected <bt> placeholder in list_automations: $out", out.contains("<bt>"))
+    }
+
+    @Test
+    fun `createAutomation constraints items schema declares non-empty properties for Gemini`() {
+        val schemas = agentToolSchemas(includeAutomationTools = true)
+        assertTrue("schemas too big: ${schemas.toString().length}", schemas.toString().length <= MAX_SCHEMAS_CHARS)
+        val createFn = (0 until schemas.length())
+            .map { schemas.getJSONObject(it).getJSONObject("function") }
+            .first { it.getString("name") == "create_automation" }
+        assertTrue("create_automation too big: ${createFn.toString().length}", createFn.toString().length < 1_200)
+        val items = createFn.getJSONObject("parameters")
+            .getJSONObject("properties")
+            .getJSONObject("constraints")
+            .getJSONObject("items")
+        assertEquals("object", items.getString("type"))
+        val itemProps = items.optJSONObject("properties")
+        assertNotNull("constraints.items.properties missing for Gemini", itemProps)
+        assertTrue("constraints.items.properties must not be empty", itemProps!!.length() > 0)
+        assertEquals("string", itemProps.getJSONObject("kind").getString("type"))
+        assertTrue(jsonArrayToStrings(items.getJSONArray("required")).contains("kind"))
     }
 
     private fun constraintsExtra(constraintsJson: String, logic: String): String =
