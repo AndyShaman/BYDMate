@@ -1316,7 +1316,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
                         JSONObject()
                             .put("at", log.triggeredAt)
                             .put("outcome", if (log.success) "ok" else "error")
-                            .put("reason", log.actionsResult),
+                            .put("reason", BtMacRedaction.redactAll(log.actionsResult)),
                     )
                 }
             })

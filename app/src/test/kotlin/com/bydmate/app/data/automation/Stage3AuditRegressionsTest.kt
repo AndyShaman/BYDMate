@@ -693,4 +693,67 @@ class Stage3AuditRegressionsTest {
         fx.engine.evaluate(diParsData(), null)
         coVerify(exactly = 0) { fx.ruleDao.updateLastTriggered(any(), any()) }
     }
+
+    // --- Pre-release v5.2.0 audit regression tests ---
+
+    @Test
+    fun `AND rule fires once when first trigger rose while time_of_day had no GPS fix yet`() = runBlocking {
+        val loc = locationAt(53.9, 27.56)
+        val phase = SunTimeCalculator.currentPhase(loc).name
+        val rule = simpleRule(1, listOf(paramTrigger("Gear", "==", "4"), TriggerDef("", "", "==", phase, phase, kind = "time_of_day"))).copy(triggerLogic = "AND")
+        val fx = createFixture({ listOf(rule) })
+
+        lastLocationFlow.value = null
+        fx.engine.evaluate(diParsData(gear = 1), null)
+        coVerify(exactly = 0) { fx.ruleDao.updateLastTriggered(any(), any()) }
+        fx.engine.evaluate(diParsData(gear = 4), null)
+        coVerify(exactly = 0) { fx.ruleDao.updateLastTriggered(any(), any()) }
+        lastLocationFlow.value = loc
+        fx.engine.evaluate(diParsData(gear = 4), null)
+        coVerify(exactly = 1) { fx.ruleDao.updateLastTriggered(1, any()) }
+        fx.engine.evaluate(diParsData(gear = 4), null)
+        coVerify(exactly = 1) { fx.ruleDao.updateLastTriggered(1, any()) }
+    }
+
+    @Test
+    fun `AND rule does not fire when first trigger was already true at startup and second answers later`() = runBlocking {
+        val loc = locationAt(53.9, 27.56)
+        val phase = SunTimeCalculator.currentPhase(loc).name
+        val rule = simpleRule(1, listOf(paramTrigger("Gear", "==", "4"), TriggerDef("", "", "==", phase, phase, kind = "time_of_day"))).copy(triggerLogic = "AND")
+        val fx = createFixture({ listOf(rule) })
+
+        lastLocationFlow.value = null
+        fx.engine.evaluate(diParsData(gear = 4), null)
+        coVerify(exactly = 0) { fx.ruleDao.updateLastTriggered(any(), any()) }
+        lastLocationFlow.value = loc
+        fx.engine.evaluate(diParsData(gear = 4), null)
+        coVerify(exactly = 0) { fx.ruleDao.updateLastTriggered(any(), any()) }
+    }
+
+    @Test
+    fun `TriggerEdgeTracker reports seededFirstCheck when late sensor wakes up already true`() {
+        val tracker = TriggerEdgeTracker()
+        val trigger = TriggerDef("", "", "==", "NIGHT", "NIGHT", kind = "time_of_day")
+        val first = tracker.onCheck(1L, 42, TriggerEdgeTracker.Check("AND", listOf(trigger), listOf(null), listOf(false), false, false, false))
+        assertEquals(TriggerEdgeTracker.Edge(shouldFire = false, seededFirstCheck = false), first)
+        val second = tracker.onCheck(1L, 42, TriggerEdgeTracker.Check("AND", listOf(trigger), listOf(true), listOf(true), true, false, false))
+        assertEquals(TriggerEdgeTracker.Edge(shouldFire = false, seededFirstCheck = true), second)
+    }
+
+    @Test
+    fun `AND rule does not fire and seeds when param drops to null on the tick late sensor wakes up true`() = runBlocking {
+        val tracker = TriggerEdgeTracker()
+        val triggers = listOf(paramTrigger("Gear", "==", "4"), TriggerDef("", "", "==", "NIGHT", "NIGHT", kind = "time_of_day"))
+        fun tick(r: List<Boolean?>, p: List<Boolean>, m: Boolean) = tracker.onCheck(1L, 99, TriggerEdgeTracker.Check("AND", triggers, r, p, m, false, false))
+        assertEquals(TriggerEdgeTracker.Edge(shouldFire = false, seededFirstCheck = false), tick(listOf(true, null), listOf(true, false), false))
+        assertEquals(TriggerEdgeTracker.Edge(shouldFire = false, seededFirstCheck = false), tick(listOf(null, true), listOf(false, true), false))
+        assertEquals(TriggerEdgeTracker.Edge(shouldFire = false, seededFirstCheck = true), tick(listOf(true, true), listOf(true, true), true))
+        assertEquals(TriggerEdgeTracker.Edge(shouldFire = false, seededFirstCheck = false), tick(listOf(true, true), listOf(true, true), true))
+        val loc = locationAt(53.9, 27.56); val phase = SunTimeCalculator.currentPhase(loc).name
+        val rule = simpleRule(1, listOf(paramTrigger("Gear", "==", "4"), TriggerDef("", "", "==", phase, phase, kind = "time_of_day"))).copy(triggerLogic = "AND")
+        val fx = createFixture({ listOf(rule) })
+        lastLocationFlow.value = null; fx.engine.evaluate(diParsData(gear = 4), null)
+        lastLocationFlow.value = loc; fx.engine.evaluate(diParsData(gear = null), null); fx.engine.evaluate(diParsData(gear = 4), null)
+        coVerify(exactly = 0) { fx.ruleDao.updateLastTriggered(any(), any()) }
+    }
 }
