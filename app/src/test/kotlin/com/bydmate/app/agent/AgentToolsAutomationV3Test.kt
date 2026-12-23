@@ -439,6 +439,58 @@ class AgentToolsAutomationV3Test {
         coVerify(exactly = 0) { ruleDao.insert(any()) }
     }
 
+    @Test
+    fun `btMacRedaction hides MAC in underscore-prefixed device names across guide, create, and list`() = runTest {
+        val bt = listOf(
+            PairedBluetoothDevice("Pixel 9", WATCH_MAC),
+            PairedBluetoothDevice(UNDERSCORE_MAC_NAME, BT_MAC),
+        )
+        val btTrigger = TriggerDef(
+            param = "Bluetooth",
+            chineseName = "",
+            operator = "==",
+            value = BT_MAC,
+            displayName = UNDERSCORE_MAC_NAME,
+            kind = AutomationEngine.TRIGGER_KIND_BT_CONNECTED,
+        )
+        val rule = RuleEntity(
+            id = 2,
+            name = "OBD",
+            enabled = true,
+            triggers = TriggerDef.listToJson(listOf(btTrigger)),
+            actions = ActionDef.listToJson(listOf(ActionDef(command = "go_home", displayName = "Домой"))),
+        )
+        coEvery { ruleDao.getAllList() } returns listOf(rule)
+
+        val guide = JSONObject(tools(bt).execute(call("get_automation_builder_guide", "{}")))
+        val createOut = JSONObject(tools(bt).execute(call(
+            "create_automation",
+            createArgs(extra = ""","constraints":[{"kind":"$UNDERSCORE_MAC_NAME"}]"""),
+        )))
+        val listOut = JSONObject(tools(bt).execute(call("list_automations", "{}")))
+
+        val issues = mutableListOf<String>()
+        if (!guide.getJSONArray("paired_bt_devices").toString().contains("Pixel 9")) {
+            issues += "guide missing Pixel 9: $guide"
+        }
+        if (guide.toString().contains(BT_MAC, ignoreCase = true)) {
+            issues += "guide leaked $BT_MAC: $guide"
+        }
+        if (!createOut.has("error")) {
+            issues += "create_automation missing error: $createOut"
+        }
+        if (createOut.toString().contains(BT_MAC, ignoreCase = true)) {
+            issues += "create_automation leaked $BT_MAC: $createOut"
+        }
+        if (listOut.toString().contains(BT_MAC, ignoreCase = true)) {
+            issues += "list_automations leaked $BT_MAC: $listOut"
+        }
+        if (!listOut.toString().contains("OBD_<bt>")) {
+            issues += "list_automations missing OBD_<bt>: $listOut"
+        }
+        assertTrue(issues.joinToString(" | "), issues.isEmpty())
+    }
+
     private fun constraintsExtra(constraintsJson: String, logic: String): String =
         ""","constraint_logic":"$logic","constraints":$constraintsJson"""
 
@@ -465,6 +517,7 @@ class AgentToolsAutomationV3Test {
         const val BT_MAC = "AA:BB:CC:DD:EE:FF"
         const val BT_MAC_2 = "AA:BB:CC:DD:EE:00"
         const val WATCH_MAC = "11:22:33:44:55:66"
+        const val UNDERSCORE_MAC_NAME = "OBD_$BT_MAC"
         const val MAX_SCHEMAS_CHARS = 15_000
     }
 }
