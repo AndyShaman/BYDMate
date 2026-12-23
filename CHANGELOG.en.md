@@ -8,6 +8,21 @@ Full releases with APK builds: <https://github.com/AndyShaman/BYDMate/releases>.
 
 ## [Unreleased]
 
+## [5.2.0] - 2026-12-23
+
+### Added
+- "Only if" constraints in Automations: instant events (BYDMate startup, power off, steering-wheel button, internet available, charging finished, one-time schedule) can now be paired with state checks (car parameters, internet, Bluetooth, place, time window) using All or Any logic. Live state badges show current readings right in the editor, and existing rules offer a one-tap move into "Only if" (#551).
+- Hold time, wait-for-condition, and voice assistant: car parameter triggers can require a condition to hold for up to 10 minutes before firing, and action sequences gain a "Wait for condition" step with a 5-minute timeout and Stop or Continue fallback. The voice assistant can now build these rules as well, including picking paired Bluetooth devices by name (#551).
+- Battery cells on DiLink 3.0 and 4.0 (Android 10): the live per-cell voltage and temperature window and automatic daily captures now work on DiLink 3.0 and 4.0 head units as well, adapting to the slower stream rate; DiLink 5.0 behavior is unchanged (PR #590, #589, #581, thanks @BlaCatRUz and @bolatbekb).
+
+### Changed
+- Existing rule triggering: rules using "Any" (OR) logic now fire when each individual condition turns true, and a state that is already true when a sensor first reports is remembered without false firing (#551).
+
+### Fixed
+- AC/DC charging classification: strong regenerative braking while driving is no longer counted as charging power and no longer misclassifies the next home AC session as DC (PR #583, thanks @stevenwsg).
+- Deleting a charging session: under the weighted-average charge pricing rule, trips after the deleted session are now re-priced right away, matching the edit flow (PR #582, thanks @stevenwsg).
+- Rule sharing and diagnostics: exported rule files omit Bluetooth device addresses, incomplete imported rules stay locked off until missing fields are filled in, and recorded logs now include battery cell stream and capture entries (#551, PR #590).
+
 ## [5.1.1] - 2026-12-19
 
 ### Added
@@ -391,7 +406,8 @@ Full releases with APK builds: <https://github.com/AndyShaman/BYDMate/releases>.
 - Maneuver arrow on HUD and cluster: clears properly after passing a turn and no longer disappears while stopped when the navigator is quiet (#294, #301).
 - Floating widget on cars where the cluster and projection displays run as separate apps (Leopard 8, DiLink 5.1): their background windows are no longer treated as foreground app switches on the center screen (#303).
 
-[Unreleased]: https://github.com/AndyShaman/BYDMate/compare/v5.1.1...HEAD
+[Unreleased]: https://github.com/AndyShaman/BYDMate/compare/v5.2.0...HEAD
+[5.2.0]: https://github.com/AndyShaman/BYDMate/compare/v5.1.1...v5.2.0
 [5.1.1]: https://github.com/AndyShaman/BYDMate/compare/v5.1.0...v5.1.1
 [5.1.0]: https://github.com/AndyShaman/BYDMate/compare/v5.0.1...v5.1.0
 [5.0.1]: https://github.com/AndyShaman/BYDMate/compare/v5.0.0...v5.0.1
