@@ -113,7 +113,8 @@ internal class AutomationDraftParser(private val buildTrigger: suspend (JSONObje
     private fun constraintErrorText(err: ConstraintValidationError): String = when (err) {
         ConstraintValidationError.TooMany -> "ограничений может быть не больше ${RuleConstraints.MAX_CONSTRAINTS}"
         is ConstraintValidationError.EventNotAllowed ->
-            "«${err.kind}» не может быть ограничением; допустимо: ${AUTOMATION_CONSTRAINT_KINDS.joinToString(", ")}"
+            "«${BtMacRedaction.redactAll(err.kind)}» не может быть ограничением; " +
+                "допустимо: ${AUTOMATION_CONSTRAINT_KINDS.joinToString(", ")}"
         is ConstraintValidationError.ValueNotNumber -> "значение для «${err.param}» должно быть числом"
         ConstraintValidationError.BluetoothDeviceMissing -> "не выбрано Bluetooth-устройство"
         ConstraintValidationError.PlaceMissing -> "не выбрано место"

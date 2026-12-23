@@ -14,6 +14,7 @@ import com.bydmate.app.camera.BlindSpotPreferences
 import com.bydmate.app.data.automation.ActionDispatcher
 import com.bydmate.app.data.automation.ActionValidationError
 import com.bydmate.app.data.automation.AutomationEngine
+import com.bydmate.app.data.automation.BtMacRedaction
 import com.bydmate.app.data.automation.ConfirmOverlayManager
 import com.bydmate.app.data.automation.DispatchResult
 import com.bydmate.app.data.automation.PairedBluetoothDevice
@@ -2684,7 +2685,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             }
             AutomationEngine.TRIGGER_KIND_BT_CONNECTED, AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED ->
                 bluetoothTrigger(kind, t, pairedBtDevicesProvider())
-            else -> Built.Error("недопустимый тип триггера: $kind")
+            else -> Built.Error("недопустимый тип триггера: ${BtMacRedaction.redactAll(kind)}")
         }
     }
 
