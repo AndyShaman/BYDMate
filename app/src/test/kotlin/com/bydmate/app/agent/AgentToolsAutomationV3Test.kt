@@ -60,7 +60,7 @@ class AgentToolsAutomationV3Test {
             """{"kind":"internet_connected","online":true}]"""
         val out = JSONObject(tools().execute(call(
             "create_automation",
-            createArgs(name = "Мороз", constraintsExtra(constraints, "OR")),
+            createArgs(name = "Мороз", extra = constraintsExtra(constraints, "OR")),
         )))
         assertTrue(out.toString(), out.optBoolean("ok"))
         assertEquals("OR", saved.captured.constraintLogic)

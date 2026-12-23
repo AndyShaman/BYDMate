@@ -1,5 +1,7 @@
 package com.bydmate.app.agent
 
+import com.bydmate.app.data.automation.RuleConstraints
+import com.bydmate.app.data.automation.WaitConditionAction
 import com.bydmate.app.data.charging.ChargeConnector
 import com.bydmate.app.data.charging.ChargerWhere
 import org.json.JSONArray
@@ -13,14 +15,17 @@ internal val VEHICLE_DEVICES = listOf(
 internal val AUTOMATION_TRIGGER_KINDS = listOf(
     "param", "place_enter", "place_exit", "time_of_day", "time_range",
     "service_start", "network_available", "voice", "button_press",
+    "bt_connected", "bt_disconnected",
 )
 
 internal val AUTOMATION_ACTION_KINDS = listOf(
     "param", "delay", "media_volume", "notification", "call", "navigate", "url",
     "yandex_music", "sentry", "hotspot", "screen", "app_launch", "app_close", "media_key",
     "cluster_projection", "speak", "agent_query", "split_screen", "split_screen_close",
-    "split_screen_toggle", "youtube", "go_home", "go_back",
+    "split_screen_toggle", "youtube", "go_home", "go_back", WaitConditionAction.KIND,
 )
+
+internal val AUTOMATION_CONSTRAINT_KINDS = RuleConstraints.ALLOWED_CONSTRAINT_KINDS.toList()
 
 /**
  * Static tool schemas for the voice agent. Byte-identical across turns and rule edits so
@@ -246,8 +251,12 @@ private fun JSONArray.addAutomationSchemas(includeAutomationTools: Boolean) {
                     .put("place_name", prop("string"))
                     .put("phrase", prop("string"))
                     .put("button", prop("integer"))
+                    .put("device_name", prop("string"))
+                    .put("hold_seconds", prop("integer"))
                     .put("weekdays", JSONObject().put("type", "array").put("items", prop("integer"))))
                 .put("required", JSONArray(listOf("kind"))))
+            .put("constraints", JSONObject().put("type", "array").put("items", prop("object")))
+            .put("constraint_logic", prop("string", enum = listOf("AND", "OR")))
             .put("actions", JSONObject()
                 .put("type", "array")
                 .put("items", JSONObject()
