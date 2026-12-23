@@ -739,4 +739,21 @@ class Stage3AuditRegressionsTest {
         val second = tracker.onCheck(1L, 42, TriggerEdgeTracker.Check("AND", listOf(trigger), listOf(true), listOf(true), true, false, false))
         assertEquals(TriggerEdgeTracker.Edge(shouldFire = false, seededFirstCheck = true), second)
     }
+
+    @Test
+    fun `AND rule does not fire and seeds when param drops to null on the tick late sensor wakes up true`() = runBlocking {
+        val tracker = TriggerEdgeTracker()
+        val triggers = listOf(paramTrigger("Gear", "==", "4"), TriggerDef("", "", "==", "NIGHT", "NIGHT", kind = "time_of_day"))
+        fun tick(r: List<Boolean?>, p: List<Boolean>, m: Boolean) = tracker.onCheck(1L, 99, TriggerEdgeTracker.Check("AND", triggers, r, p, m, false, false))
+        assertEquals(TriggerEdgeTracker.Edge(shouldFire = false, seededFirstCheck = false), tick(listOf(true, null), listOf(true, false), false))
+        assertEquals(TriggerEdgeTracker.Edge(shouldFire = false, seededFirstCheck = false), tick(listOf(null, true), listOf(false, true), false))
+        assertEquals(TriggerEdgeTracker.Edge(shouldFire = false, seededFirstCheck = true), tick(listOf(true, true), listOf(true, true), true))
+        assertEquals(TriggerEdgeTracker.Edge(shouldFire = false, seededFirstCheck = false), tick(listOf(true, true), listOf(true, true), true))
+        val loc = locationAt(53.9, 27.56); val phase = SunTimeCalculator.currentPhase(loc).name
+        val rule = simpleRule(1, listOf(paramTrigger("Gear", "==", "4"), TriggerDef("", "", "==", phase, phase, kind = "time_of_day"))).copy(triggerLogic = "AND")
+        val fx = createFixture({ listOf(rule) })
+        lastLocationFlow.value = null; fx.engine.evaluate(diParsData(gear = 4), null)
+        lastLocationFlow.value = loc; fx.engine.evaluate(diParsData(gear = null), null); fx.engine.evaluate(diParsData(gear = 4), null)
+        coVerify(exactly = 0) { fx.ruleDao.updateLastTriggered(any(), any()) }
+    }
 }
