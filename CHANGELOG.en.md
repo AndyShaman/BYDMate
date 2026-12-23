@@ -12,7 +12,7 @@ Full releases with APK builds: <https://github.com/AndyShaman/BYDMate/releases>.
 
 ### Added
 - "Only if" constraints in Automations: instant events (BYDMate startup, power off, steering-wheel button, internet available, charging finished, one-time schedule) can now be paired with state checks (car parameters, internet, Bluetooth, place, time window) using All or Any logic. Live state badges show current readings right in the editor, and existing rules offer a one-tap move into "Only if" (#551).
-- Hold time, wait-for-condition, and voice assistant: car parameter triggers can require a condition to hold for up to 10 minutes before firing, and action sequences gain a "Wait for condition" step with a 5-minute timeout and Stop or Continue fallback. The voice assistant can now build these rules as well, including picking paired Bluetooth devices by name (#551).
+- Hold time, wait-for-condition, and voice assistant: car parameter triggers can require a condition to hold for up to 10 minutes before firing, and action sequences gain a "Wait for condition" step with a timeout of up to 5 minutes and Stop or Continue fallback. The voice assistant can now build these rules as well, including picking paired Bluetooth devices by name (#551).
 - Battery cells on DiLink 3.0 and 4.0 (Android 10): the live per-cell voltage and temperature window and automatic daily captures now work on DiLink 3.0 and 4.0 head units as well, adapting to the slower stream rate; DiLink 5.0 behavior is unchanged (PR #590, #589, #581, thanks @BlaCatRUz and @bolatbekb).
 
 ### Changed
