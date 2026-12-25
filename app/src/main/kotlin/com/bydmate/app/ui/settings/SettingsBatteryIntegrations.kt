@@ -260,6 +260,13 @@ internal fun WebhookSettingsBlock(
                 checked = state.webhookSendLocation,
                 onCheckedChange = { viewModel.toggleWebhookSendLocation(it) },
             )
+            SettingToggleRow(
+                title = stringResource(R.string.settings_webhook_archive_label),
+                traceId = "webhook_archive",
+                description = stringResource(R.string.settings_webhook_archive_description),
+                checked = state.webhookSendArchive,
+                onCheckedChange = { viewModel.toggleWebhookSendArchive(it) },
+            )
             SettingActionRow(
                 title = stringResource(R.string.settings_webhook_save_button),
                 buttonLabel = stringResource(R.string.settings_webhook_save_button),

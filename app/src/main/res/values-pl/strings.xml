@@ -230,6 +230,8 @@
     <string name="settings_webhook_secret_label">Sekret (nagłówek Authorization: Bearer), opcjonalnie</string>
     <string name="settings_webhook_location_label">Wysyłaj współrzędne do webhooka</string>
     <string name="settings_webhook_location_description">Dodaje pozycję GPS i kurs auta do JSON-a.</string>
+    <string name="settings_webhook_archive_label">Wysyłaj zarchiwizowane punkty, jeśli nie było połączenia</string>
+    <string name="settings_webhook_archive_description">Włączone domyślnie. Punkty, które nie dotarły, zostają w kolejce i wychodzą zaraz po następnym przyjętym, gdy połączenie wróci. Wyłącz, aby wysyłać tylko świeży punkt.</string>
     <string name="settings_webhook_save_button">Zapisz webhook</string>
     <string name="settings_webhook_saved">Webhook zapisany</string>
     <string name="settings_webhook_invalid_url">Nieprawidłowy URL</string>
