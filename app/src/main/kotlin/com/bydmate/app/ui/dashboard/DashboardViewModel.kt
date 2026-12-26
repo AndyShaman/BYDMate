@@ -580,7 +580,7 @@ class DashboardViewModel @Inject constructor(
      *  after every re-pricing (a tariff or charge edit). */
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun collectTripCounter(n: Int, resetFlow: StateFlow<TripResetState?>) {
-        resetFlow.filterNotNull()
+        val counterFlow = resetFlow.filterNotNull()
             .combine(TrackingService.sessionStartedAt) { reset, sessionStart -> reset to sessionStart }
             .combine(costCalculator.pricingVersion) { key, _ -> key }
             .flatMapLatest { (reset, sessionStart) ->
@@ -596,9 +596,12 @@ class DashboardViewModel @Inject constructor(
                     TripCounterMath.compute(stats, reset, liveKm, liveKwh, sessionStartInner,
                         liveWholeSession, System.currentTimeMillis(), tariff)
                 }
-            }.collect { ui ->
-                _uiState.update { if (n == 1) it.copy(trip1 = ui) else it.copy(trip2 = ui) }
             }
+        screenVisible.flatMapLatest { visible ->
+            if (visible) counterFlow else kotlinx.coroutines.flow.emptyFlow()
+        }.collect { ui ->
+            _uiState.update { if (n == 1) it.copy(trip1 = ui) else it.copy(trip2 = ui) }
+        }
     }
 
     /** Long-press reset; the anchor logic lives in [TripCounterResets.reset]. */

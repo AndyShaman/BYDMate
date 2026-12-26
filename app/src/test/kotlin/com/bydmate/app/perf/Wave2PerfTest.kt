@@ -37,12 +37,46 @@ class Wave2PerfTest {
     }
 
     @Test
+    fun `patchBatch preserves window state before a discrete door transition without phantom combinations`() {
+        val state = MutableStateFlow<DiParsData?>(diParsData(doorFL = 0, windowFL = 0))
+        // Window opens to 50% BEFORE door opens: automation must never observe (doorFL=1, windowFL=0).
+        val events = listOf(
+            FidPushEvent(fid = 101, intValue = 25, doubleValue = 0.0, tsElapsed = 10L),
+            FidPushEvent(fid = 101, intValue = 50, doubleValue = 0.0, tsElapsed = 20L),
+            FidPushEvent(fid = 201, intValue = 1, doubleValue = 0.0, tsElapsed = 30L),
+        )
+        val result = FidPushApplier.patchBatch(
+            flow = state,
+            events = events,
+            fieldFor = { fid ->
+                when (fid) {
+                    201 -> "doorFL"
+                    101 -> "windowFL"
+                    else -> null
+                }
+            },
+            evaluateFields = TrackingService.PUSH_EVALUATE_FIELDS,
+            coalesceFields = TrackingService.PUSH_COALESCE_FIELDS,
+        )
+
+        assertEquals(2, result.evaluateSteps.size)
+        assertEquals("windowFL", result.evaluateSteps[0].first)
+        assertEquals(50, result.evaluateSteps[0].second.windowFL)
+        assertEquals(0, result.evaluateSteps[0].second.doorFL)
+        assertEquals("doorFL", result.evaluateSteps[1].first)
+        assertEquals("door snapshot must carry preceding windowFL=50", 50, result.evaluateSteps[1].second.windowFL)
+        assertEquals(1, result.evaluateSteps[1].second.doorFL)
+    }
+
+    @Test
     fun `patchBatch preserves every discrete transition in order while coalescing window percent`() {
         val state = MutableStateFlow<DiParsData?>(diParsData(doorFL = 0, windowFL = 0))
         val events = listOf(
             FidPushEvent(fid = 201, intValue = 1, doubleValue = 0.0, tsElapsed = 10L), // door open
+            FidPushEvent(fid = 101, intValue = 15, doubleValue = 0.0, tsElapsed = 15L),
             FidPushEvent(fid = 101, intValue = 25, doubleValue = 0.0, tsElapsed = 20L),
             FidPushEvent(fid = 201, intValue = 0, doubleValue = 0.0, tsElapsed = 30L), // door closed
+            FidPushEvent(fid = 101, intValue = 40, doubleValue = 0.0, tsElapsed = 35L),
             FidPushEvent(fid = 101, intValue = 50, doubleValue = 0.0, tsElapsed = 40L),
         )
         val result = FidPushApplier.patchBatch(
@@ -61,11 +95,13 @@ class Wave2PerfTest {
 
         assertEquals(0, state.value?.doorFL)
         assertEquals(50, state.value?.windowFL)
-        // Must see both doorFL=1 and doorFL=0 discrete snapshots, plus 1 coalesced windowFL=50.
-        assertEquals(3, result.evaluateSteps.size)
-        assertEquals("doorFL" to 1, result.evaluateSteps[0].first to result.evaluateSteps[0].second.doorFL)
-        assertEquals("doorFL" to 0, result.evaluateSteps[1].first to result.evaluateSteps[1].second.doorFL)
-        assertEquals("windowFL" to 50, result.evaluateSteps[2].first to result.evaluateSteps[2].second.windowFL)
+        // Each segment of window moves collapses to 1 step before the next discrete event:
+        // (door=1, win=0) -> (win=25, door=1) -> (door=0, win=25) -> (win=50, door=0).
+        assertEquals(4, result.evaluateSteps.size)
+        assertEquals(Triple("doorFL", 1, 0), Triple(result.evaluateSteps[0].first, result.evaluateSteps[0].second.doorFL, result.evaluateSteps[0].second.windowFL))
+        assertEquals(Triple("windowFL", 1, 25), Triple(result.evaluateSteps[1].first, result.evaluateSteps[1].second.doorFL, result.evaluateSteps[1].second.windowFL))
+        assertEquals(Triple("doorFL", 0, 25), Triple(result.evaluateSteps[2].first, result.evaluateSteps[2].second.doorFL, result.evaluateSteps[2].second.windowFL))
+        assertEquals(Triple("windowFL", 0, 50), Triple(result.evaluateSteps[3].first, result.evaluateSteps[3].second.doorFL, result.evaluateSteps[3].second.windowFL))
     }
 
     @Test

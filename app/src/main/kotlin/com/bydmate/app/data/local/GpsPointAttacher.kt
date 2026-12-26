@@ -17,12 +17,13 @@ private const val TAG = "HistoryImporter"
 internal suspend fun attachUnattachedGpsPoints(
     tripPointDao: TripPointDao,
     tripRepository: TripRepository,
-) {
+): Boolean {
+    var ok = true
     runCatching {
         PerfMetrics.recordSqlRead()
         val range = tripPointDao.unattachedRange()
-        val minTs = range?.minTs ?: return
-        val maxTs = range.maxTs ?: return
+        val minTs = range?.minTs ?: return true
+        val maxTs = range.maxTs ?: return true
         PerfMetrics.recordSqlRead()
         val trips = tripRepository.getAllTrips().first()
         var attached = 0
@@ -37,6 +38,8 @@ internal suspend fun attachUnattachedGpsPoints(
         Log.d(TAG, "attachGpsPoints: attached $attached points")
     }.onFailure { e ->
         if (e is CancellationException) throw e
+        ok = false
         Log.e(TAG, "attachGpsPoints failed", e)
     }
+    return ok
 }

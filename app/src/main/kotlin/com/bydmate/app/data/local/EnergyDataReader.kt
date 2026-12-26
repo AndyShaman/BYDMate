@@ -94,6 +94,7 @@ open class EnergyDataReader @Inject constructor(
 
     /** Force re-detection on next [peekSourceChanged]. Used by one-shot recovery flows. */
     fun resetWatermark(context: Context) {
+        availabilityCache = null
         context.getSharedPreferences("energydata_sync", Context.MODE_PRIVATE).edit()
             .remove("lastModified")
             .remove("fileSize")

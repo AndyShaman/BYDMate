@@ -318,23 +318,29 @@ open class SettingsRepository @Inject constructor(
     }
 
     suspend fun setString(key: String, value: String) = writeMutex.withLock {
-        com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
-        settingsDao.set(SettingEntity(key, value))
-        val entry = CachedEntry(value)
-        cache[key] = entry
-        keyFlows[key]?.value = entry
+        // NonCancellable keeps Room commit and in-memory cache/flow publication atomic even if the
+        // caller's scope (e.g. viewModelScope on screen exit) is cancelled mid-write.
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+            com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
+            settingsDao.set(SettingEntity(key, value))
+            val entry = CachedEntry(value)
+            cache[key] = entry
+            keyFlows[key]?.value = entry
+        }
     }
 
     /** Writes all key/value pairs in one Room transaction (all or nothing). */
     suspend fun setStrings(values: Map<String, String>) {
         if (values.isEmpty()) return
         writeMutex.withLock {
-            com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
-            settingsDao.setAll(values.map { (k, v) -> SettingEntity(k, v) })
-            for ((k, v) in values) {
-                val entry = CachedEntry(v)
-                cache[k] = entry
-                keyFlows[k]?.value = entry
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
+                settingsDao.setAll(values.map { (k, v) -> SettingEntity(k, v) })
+                for ((k, v) in values) {
+                    val entry = CachedEntry(v)
+                    cache[k] = entry
+                    keyFlows[k]?.value = entry
+                }
             }
         }
     }

@@ -84,7 +84,7 @@ private suspend fun collectVehicleKind(appCtx: Context, onKind: (VehicleKind) ->
 // Package not yet confirmed on every car; extend if another variant surfaces.
 private val CAR_SETTINGS_PACKAGES = setOf("com.byd.carsettings")
 
-private data class WidgetSnapshot(
+internal data class WidgetSnapshot(
     val data: com.bydmate.app.data.remote.DiParsData?,
     val range: Double?,
     val sessionStartedAt: Long?,
@@ -259,14 +259,14 @@ object WidgetController {
 
     // Compose state for the widget data
     private var socState = mutableStateOf<Int?>(null)
-    private var rangeState = mutableStateOf<Double?>(null)
+    internal var rangeState = mutableStateOf<Double?>(null)
     private var consumptionState = mutableStateOf<Double?>(null)
     private var trendState = mutableStateOf(Trend.NONE)
     private var sessionStartedAtState = mutableStateOf<Long?>(null)
     private var tripDistanceKmState = mutableStateOf<Double?>(null)
     private var insideTempState = mutableStateOf<Int?>(null)
     private var batTempState = mutableStateOf<Int?>(null)
-    private var voltsState = mutableStateOf<Double?>(null)
+    internal var voltsState = mutableStateOf<Double?>(null)
     private var hybridState = mutableStateOf(WidgetHybrid())
     private var lookState = mutableStateOf(WidgetLook(WidgetTheme.CLASSIC, WidgetTheme.CLASSIC.defaultAlpha))
     private var scaleState = mutableStateOf(1.0f)
@@ -604,19 +604,7 @@ object WidgetController {
                     return@collect
                 }
 
-                // Quantize continuous values without shifting BatteryThresholds (12.0 V / 12.5 V)
-                // or range-per-percent precision: voltage stays raw so 11.96 V stays CRIT.
-                socState.value = snap.data?.soc
-                rangeState.value = quantizeTenths(snap.range)
-                insideTempState.value = snap.data?.insideTemp
-                batTempState.value = snap.data?.avgBatTemp
-                voltsState.value = snap.data?.voltage12v
-                hybridState.value = hybridState.value.withData(snap.data)
-                sessionStartedAtState.value = snap.sessionStartedAt
-                tripDistanceKmState.value = quantizeTenths(snap.tripDistanceKm)
-                consumptionState.value = quantizeTenths(snap.consumption.displayValue)
-                trendState.value = snap.consumption.trend
-                lookState.value = snap.look
+                applyVisibleSnapshot(snap)
 
                 if (scaleState.value != snap.scale) {
                     scaleState.value = snap.scale
@@ -644,6 +632,24 @@ object WidgetController {
                 Log.w(TAG, "listening subscription failed: ${e.message}")
             }
         }
+    }
+
+    /**
+     * Quantize continuous values without shifting BatteryThresholds (12.0 V / 12.5 V)
+     * or range-per-percent precision: voltage stays raw so 11.96 V stays CRIT.
+     */
+    internal fun applyVisibleSnapshot(snap: WidgetSnapshot) {
+        socState.value = snap.data?.soc
+        rangeState.value = quantizeTenths(snap.range)
+        insideTempState.value = snap.data?.insideTemp
+        batTempState.value = snap.data?.avgBatTemp
+        voltsState.value = snap.data?.voltage12v
+        hybridState.value = hybridState.value.withData(snap.data)
+        sessionStartedAtState.value = snap.sessionStartedAt
+        tripDistanceKmState.value = quantizeTenths(snap.tripDistanceKm)
+        consumptionState.value = quantizeTenths(snap.consumption.displayValue)
+        trendState.value = snap.consumption.trend
+        lookState.value = snap.look
     }
 
     @Synchronized

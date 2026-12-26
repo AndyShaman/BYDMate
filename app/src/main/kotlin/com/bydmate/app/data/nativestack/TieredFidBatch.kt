@@ -1,7 +1,7 @@
 package com.bydmate.app.data.nativestack
 
 import com.bydmate.app.data.vehicle.BatchReadItem
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Two-tier polling plan for [NativeParsReader].
@@ -45,18 +45,14 @@ internal class TieredFidBatch(
             "rearBeltSettingRL", "rearBeltSettingRM", "rearBeltSettingRR",
         )
 
-        private val slowFieldPushed = AtomicBoolean(false)
+        private val slowPushVersion = AtomicLong(0L)
 
-        /** Marks slow fields dirty when a push updates one, so the next poll never rolls it back. */
+        /** Bumps version when a push updates a slow field so neither in-flight nor future fast polls roll it back. */
         fun notifySlowFieldPushed(field: String) {
-            if (field in SLOW_FIELDS) slowFieldPushed.set(true)
+            if (field in SLOW_FIELDS) slowPushVersion.incrementAndGet()
         }
 
-        internal fun consumeSlowFieldPushed(): Boolean = slowFieldPushed.getAndSet(false)
-
-        internal fun markSlowFieldDirty() {
-            slowFieldPushed.set(true)
-        }
+        internal fun currentSlowPushVersion(): Long = slowPushVersion.get()
 
         fun build(table: ResolvedFidTable, hybrid: ResolvedFidTable?): TieredFidBatch {
             val fullCount = FidMap.entries.size + if (hybrid != null) FidMap.hybrid.size else 0
@@ -108,6 +104,7 @@ internal class TieredPollState(
         val plan: TieredFidBatch,
         val pairs: List<Pair<Int, Int>>,
         val atMs: Long,
+        val slowPushVersion: Long,
     )
 
     @Volatile private var cachedPlan: TieredFidBatch? = null
@@ -128,28 +125,30 @@ internal class TieredPollState(
         val plan = planFor(table, hybrid)
         val now = elapsedNow()
         val snap = lastFull
-        val pushDirty = TieredFidBatch.consumeSlowFieldPushed()
-        val useFast = !pushDirty &&
-            snap != null &&
+        val pushVerBefore = TieredFidBatch.currentSlowPushVersion()
+        val useFast = snap != null &&
             snap.plan === plan &&
+            snap.slowPushVersion == pushVerBefore &&
             now >= snap.atMs &&
             now - snap.atMs < TieredFidBatch.SLOW_POLL_INTERVAL_MS
         if (useFast) {
             val fastPairs = reader(plan.fastItems) ?: return null
             if (fastPairs.size == plan.fullItems.size) {
-                lastFull = LastFullSnapshot(plan, fastPairs, now)
+                lastFull = LastFullSnapshot(plan, fastPairs, now, pushVerBefore)
                 return fastPairs
             }
-            if (fastPairs.size != plan.fastItems.size) return null
-            return plan.mergeFastIntoFull(snap!!.pairs, fastPairs)
+            // If a slow-field push landed while the fast read was in flight, never merge stale
+            // slow values over it — fall through immediately to a fresh full read.
+            if (TieredFidBatch.currentSlowPushVersion() == pushVerBefore) {
+                if (fastPairs.size != plan.fastItems.size) return null
+                return plan.mergeFastIntoFull(snap.pairs, fastPairs)
+            }
         }
-        val fullPairs = reader(plan.fullItems)
-        if (fullPairs == null || fullPairs.size < FidMap.entries.size) {
-            if (pushDirty) TieredFidBatch.markSlowFieldDirty()
-            return null
-        }
+        val fullPushVer = TieredFidBatch.currentSlowPushVersion()
+        val fullPairs = reader(plan.fullItems) ?: return null
+        if (fullPairs.size < FidMap.entries.size) return null
         if (fullPairs.size == plan.fullItems.size) {
-            lastFull = LastFullSnapshot(plan, fullPairs, now)
+            lastFull = LastFullSnapshot(plan, fullPairs, now, fullPushVer)
         }
         return fullPairs
     }

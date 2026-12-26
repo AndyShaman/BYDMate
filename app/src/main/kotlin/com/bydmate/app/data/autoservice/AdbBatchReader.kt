@@ -33,9 +33,13 @@ internal object AdbBatchReader {
             val end = minOf(offset + CHUNK_SIZE, items.size)
             val chunk = items.subList(offset, end)
             val raw = adb.execAutoserviceReadBatch(chunk) ?: return null
+            // A broken/truncated shell reply with zero Parcel lines must not pose as valid reads;
+            // returning null lets NativeParsReader fall back cleanly to per-fid reads.
+            if (!raw.contains("Parcel(")) return null
             out.addAll(parseChunk(raw, chunk.size))
             offset = end
         }
+        if (out.none { it.first == 0 }) return null
         return out
     }
 

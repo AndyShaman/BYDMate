@@ -33,17 +33,23 @@ class PlaceRepository @Inject constructor(
     suspend fun getById(id: Long): PlaceEntity? = placeDao.getById(id)
 
     suspend fun insert(place: PlaceEntity): Long = cacheMutex.withLock {
-        placeDao.insert(place).also { cachedPlaces = null }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+            placeDao.insert(place).also { cachedPlaces = null }
+        }
     }
 
     suspend fun update(place: PlaceEntity) = cacheMutex.withLock {
-        placeDao.update(place)
-        cachedPlaces = null
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+            placeDao.update(place)
+            cachedPlaces = null
+        }
     }
 
     suspend fun delete(place: PlaceEntity) = cacheMutex.withLock {
-        placeDao.delete(place)
-        cachedPlaces = null
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+            placeDao.delete(place)
+            cachedPlaces = null
+        }
     }
 
     /** Emits on every change of the rules table: place usage counts follow it. */

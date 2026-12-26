@@ -333,13 +333,27 @@ class AdbOnDeviceClientTest {
         assertTrue("tx=7 must be preserved in command: ${fake.execCalls[0]}", fake.execCalls[0].contains("service call autoservice 7 i32 1014 i32 1246777400"))
         assertTrue("tx=5 must be preserved in command: ${fake.execCalls[0]}", fake.execCalls[0].contains("service call autoservice 5 i32 1014 i32 1246765072"))
 
-        // Write tx=6 must still be rejected by the typed write barrier.
-        try {
-            client.execAutoserviceReadBatch(listOf(com.bydmate.app.data.vehicle.BatchReadItem(tx = 6, dev = 1001, fid = 123)))
-            fail("tx=6 write item must be rejected")
-        } catch (_: IllegalArgumentException) {
-            // expected
+        // Write tx=6 must still be rejected by the typed write barrier, even inside a mixed batch.
+        val badBatches = listOf(
+            listOf(com.bydmate.app.data.vehicle.BatchReadItem(tx = 6, dev = 1001, fid = 123)),
+            listOf(
+                com.bydmate.app.data.vehicle.BatchReadItem(tx = 5, dev = 1001, fid = 100),
+                com.bydmate.app.data.vehicle.BatchReadItem(tx = 6, dev = 1001, fid = 123),
+            ),
+            listOf(com.bydmate.app.data.vehicle.BatchReadItem(tx = 5, dev = -1, fid = 100)),
+            (0 until 25).map { com.bydmate.app.data.vehicle.BatchReadItem(tx = 5, dev = 1001, fid = it) },
+        )
+        for (bad in badBatches) {
+            try {
+                client.execAutoserviceReadBatch(bad)
+                fail("Invalid batch must be rejected: size=${bad.size}")
+            } catch (_: IllegalArgumentException) {
+                // expected
+            }
         }
+
+        // tx=9 read item is permitted.
+        assertNotNull(client.execAutoserviceReadBatch(listOf(com.bydmate.app.data.vehicle.BatchReadItem(tx = 9, dev = 1001, fid = 77))))
     }
 
     @Test

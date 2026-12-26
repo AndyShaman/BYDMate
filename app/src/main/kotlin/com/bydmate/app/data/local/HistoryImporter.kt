@@ -927,9 +927,11 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
         // Before the costs: a trip priced without its litres is never priced again.
         attachCounters()
         calculateMissingCosts()
-        attachGpsPoints()
-        if (!r.isError) {
-            lastCompletedSyncElapsedMs = com.bydmate.app.diagnostics.PerfMetrics.elapsedMs
+        val gpsOk = attachGpsPoints()
+        lastCompletedSyncElapsedMs = if (!r.isError && gpsOk) {
+            com.bydmate.app.diagnostics.PerfMetrics.elapsedMs
+        } else {
+            -1L
         }
         r
     }

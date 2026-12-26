@@ -12,7 +12,6 @@ import com.bydmate.app.diagnostics.PerfMetrics
 import com.bydmate.app.helper.push.FidPushEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -38,10 +37,9 @@ internal class PushBatchDispatcher(
 
     private val pushLogThrottle = LogThrottle(FidPushLogPolicy.DISCRETE_WINDOW_MS)
     private val analogPushLogThrottle = LogThrottle(FidPushLogPolicy.ANALOG_WINDOW_MS)
-    private val evalQueue = Channel<EvalWork>(
-        capacity = EVAL_QUEUE_CAPACITY,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    )
+    // Unbounded FIFO channel: daemon flushes at most 5 bursts/s, so transient evaluateMutex stalls
+    // never silently drop discrete transitions (door/gear/lock events).
+    private val evalQueue = Channel<EvalWork>(capacity = Channel.UNLIMITED)
 
     init {
         scope.launch {
@@ -87,9 +85,5 @@ internal class PushBatchDispatcher(
         lastData.value?.let(beltProbeLog::onSnapshot)
         if (result.evaluateSteps.isEmpty()) return
         evalQueue.trySend(EvalWork(result.evaluateSteps, sessionStartedAt.value))
-    }
-
-    private companion object {
-        const val EVAL_QUEUE_CAPACITY = 64
     }
 }

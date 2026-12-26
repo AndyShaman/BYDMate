@@ -242,4 +242,23 @@ class TripsLocaleDateOrderTest {
             vm.uiState.value.chartBars.map { it.value },
         )
     }
+
+    @Test
+    fun `switching chartMetric does not cancel in-flight locale refresh so list and chart stay in the same language`() = runTest(testDispatcher) {
+        LocalePreferences(ctx).setLanguage("zh")
+        val vm = buildViewModel(twoDateTrips())
+        advanceUntilIdle()
+        assertEquals("12.05", vm.uiState.value.months.first { it.yearMonth == "2026-12" }.days.single().date)
+
+        // Trigger locale change (schedules localeJob + rebuildChart), then immediately switch chart metric.
+        LocalePreferences(ctx).setLanguage("en")
+        vm.setChartMetric(ChartMetric.COST)
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertEquals(ChartMetric.COST, state.chartMetric)
+        assertEquals("05.12", state.months.first { it.yearMonth == "2026-12" }.days.single().date)
+        assertEquals(listOf("12.05", "05.12"), state.chartBars.map { it.label })
+        assertEquals(listOf(1.0, 1.5), state.chartBars.map { it.value })
+    }
 }

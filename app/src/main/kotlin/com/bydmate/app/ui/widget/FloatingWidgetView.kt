@@ -388,6 +388,7 @@ private data class WidgetFitCacheKey(
     val density: Float,
     val fontScale: Float,
     val showFuel: Boolean,
+    val hasTrendIcon: Boolean,
     val textLengthsKey: String,
 )
 
@@ -421,6 +422,7 @@ private fun WidgetFittedRows(
                 density = outerDensity.density,
                 fontScale = outerDensity.fontScale,
                 showFuel = data.showFuel,
+                hasTrendIcon = data.trend != Trend.NONE,
                 textLengthsKey = data.textLengthsKey(),
             )
             if (fitCache.key == cacheKey) {

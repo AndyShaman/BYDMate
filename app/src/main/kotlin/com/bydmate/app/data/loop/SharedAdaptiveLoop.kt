@@ -84,7 +84,7 @@ class SharedAdaptiveLoop constructor(
             val data = runCatching { parsReader.fetch() }
                 .onFailure {
                     com.bydmate.app.diagnostics.PerfMetrics.recordPollFetch(
-                        durationMs = 0L,
+                        durationMs = (elapsedNow() - readStartedAt).coerceAtLeast(0L),
                         transport = com.bydmate.app.diagnostics.PerfMetrics.PollTransport.NONE,
                     )
                 }

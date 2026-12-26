@@ -211,7 +211,7 @@ class Wave3PerfTest {
                 }
             }
         }
-        val gate = mockk<BatchReadGate> { coEvery { mode() } returns BatchMode.ACTIVE }
+        val gate = mockk<BatchReadGate>(relaxed = true) { coEvery { mode() } returns BatchMode.ACTIVE }
         val settings = mockk<SettingsRepository> { coEvery { getBatteryCapacity() } returns 72.9 }
         val reader = NativeParsReader(mockk<AutoserviceClient>(), settings, helper, gate, kindMonitor())
         var nowMs = 1_000L
@@ -335,5 +335,174 @@ class Wave3PerfTest {
         } finally {
             scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
         }
+    }
+
+    @Test
+    fun `PushBatchDispatcher never drops discrete bursts when more than 64 arrive during evaluate stall`() = runBlocking {
+        val channel = mockk<com.bydmate.app.data.push.FidPushChannel>()
+        io.mockk.every { channel.fieldFor(202) } returns "gear"
+        val evalMutex = kotlinx.coroutines.sync.Mutex()
+        val observed = mutableListOf<Int?>()
+        val firstEntered = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        val allDone = CompletableDeferred<Unit>()
+        val totalBursts = 80
+        val engine = mockk<com.bydmate.app.data.automation.AutomationEngine>()
+        io.mockk.every { engine.evaluateMutex } returns evalMutex
+        coEvery { engine.evaluate(any(), any()) } coAnswers {
+            val gear = firstArg<com.bydmate.app.data.remote.DiParsData>().gear
+            synchronized(observed) {
+                observed += gear
+                if (observed.size == 1) firstEntered.complete(Unit)
+            }
+            if (observed.size == 1) releaseFirst.await()
+            if (synchronized(observed) { observed.size } == totalBursts) allDone.complete(Unit)
+        }
+        val scope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + Dispatchers.Default,
+        )
+        try {
+            val lastData = kotlinx.coroutines.flow.MutableStateFlow<com.bydmate.app.data.remote.DiParsData?>(
+                com.bydmate.app.data.remote.diParsData(gear = 0),
+            )
+            val dispatcher = com.bydmate.app.service.PushBatchDispatcher(
+                fidPushChannel = channel,
+                automationEngine = engine,
+                beltProbeLog = mockk(relaxed = true),
+                lastData = lastData,
+                sessionStartedAt = kotlinx.coroutines.flow.MutableStateFlow(1L),
+                scope = scope,
+            )
+
+            dispatcher.onBatch(listOf(com.bydmate.app.helper.push.FidPushEvent(202, 1, 0.0, 1L)))
+            firstEntered.await()
+            for (i in 2..totalBursts) {
+                val g = (i % 4) + 1
+                dispatcher.onBatch(listOf(com.bydmate.app.helper.push.FidPushEvent(202, g, 0.0, i.toLong())))
+            }
+            releaseFirst.complete(Unit)
+            kotlinx.coroutines.withTimeout(3_000L) { allDone.await() }
+
+            assertEquals("all 80 queued bursts must be delivered without drops", totalBursts, observed.size)
+            assertEquals(1, observed.first())
+            assertEquals((totalBursts % 4) + 1, observed.last())
+        } finally {
+            scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        }
+    }
+
+    private fun stubTieredPairs(items: List<BatchReadItem>, extTempWord: Int): List<Pair<Int, Int>> {
+        val byAddr = FidMap.entries.associateBy { Triple(it.transact, it.device, it.fid) }
+        return items.map { item ->
+            val field = byAddr[Triple(item.tx, item.dev, item.fid)]?.field
+            when {
+                field == "exteriorTemp" -> 0 to extTempWord
+                item.tx == 7 -> 0 to java.lang.Float.floatToRawIntBits(60.0f)
+                else -> 0 to 50
+            }
+        }
+    }
+
+    @Test
+    fun `TieredPollState discards stale fast read when slow push arrives mid-flight`() = runTest {
+        var extTempWord = 20
+        var triggerPushDuringFast = false
+        val helper = mockk<HelperClient>()
+        coEvery { helper.readBatch(any()) } answers {
+            val items = firstArg<List<BatchReadItem>>()
+            if (items.size < FidMap.entries.size && triggerPushDuringFast) {
+                triggerPushDuringFast = false
+                extTempWord = 25
+                TieredFidBatch.notifySlowFieldPushed("exteriorTemp")
+            }
+            stubTieredPairs(items, extTempWord)
+        }
+        val gate = mockk<BatchReadGate>(relaxed = true) { coEvery { mode() } returns BatchMode.ACTIVE }
+        val settings = mockk<SettingsRepository> { coEvery { getBatteryCapacity() } returns 72.9 }
+        val reader = NativeParsReader(mockk<AutoserviceClient>(), settings, helper, gate, kindMonitor())
+        var nowMs = 1_000L
+        reader.elapsedNow = { nowMs }
+
+        assertEquals(20, reader.fetch()!!.exteriorTemp)
+        nowMs += 1_000L
+        triggerPushDuringFast = true
+        assertEquals("in-flight slow push must not roll back to 20", 25, reader.fetch()!!.exteriorTemp)
+    }
+
+    @Test
+    fun `TieredPollState retries full read after forced full returns null or throws`() = runTest {
+        val requestedSizes = mutableListOf<Int>()
+        var extTempWord = 20
+        var failNextFullWithNull = false
+        var failNextFullWithThrow = false
+        val helper = mockk<HelperClient>()
+        coEvery { helper.readBatch(any()) } answers {
+            val items = firstArg<List<BatchReadItem>>()
+            requestedSizes += items.size
+            val isFull = items.size == FidMap.entries.size
+            if (isFull && failNextFullWithNull) {
+                failNextFullWithNull = false
+                return@answers null
+            }
+            if (isFull && failNextFullWithThrow) {
+                failNextFullWithThrow = false
+                throw java.io.IOException("transient binder failure")
+            }
+            stubTieredPairs(items, extTempWord)
+        }
+        val gate = mockk<BatchReadGate>(relaxed = true) { coEvery { mode() } returns BatchMode.ACTIVE }
+        val settings = mockk<SettingsRepository> { coEvery { getBatteryCapacity() } returns 72.9 }
+        val reader = NativeParsReader(mockk<AutoserviceClient>(relaxed = true), settings, helper, gate, kindMonitor())
+        var nowMs = 1_000L
+        reader.elapsedNow = { nowMs }
+
+        assertEquals(20, reader.fetch()!!.exteriorTemp)
+
+        nowMs += 1_000L
+        extTempWord = 28
+        TieredFidBatch.notifySlowFieldPushed("exteriorTemp")
+        failNextFullWithNull = true
+        assertNull(reader.fetch())
+
+        nowMs += 1_000L
+        assertEquals("next tick after null full read must retry full", 28, reader.fetch()!!.exteriorTemp)
+        assertEquals(FidMap.entries.size, requestedSizes.last())
+
+        nowMs += 1_000L
+        extTempWord = 31
+        TieredFidBatch.notifySlowFieldPushed("exteriorTemp")
+        failNextFullWithThrow = true
+        runCatching { reader.fetch() }
+
+        nowMs += 1_000L
+        assertEquals("next tick after throwing full read must retry full", 31, reader.fetch()!!.exteriorTemp)
+        assertEquals(FidMap.entries.size, requestedSizes.last())
+    }
+
+    @Test
+    fun `AdbBatchReader rejects marker-only malformed output so NativeParsReader falls back to per-fid ADB`() = runTest {
+        val adb = mockk<AdbOnDeviceClient>()
+        coEvery { adb.isConnected() } returns true
+        // Malformed batch output: markers without any Parcel lines.
+        coEvery { adb.execAutoserviceReadBatch(any()) } returns "@BM:0\n@BM:1\n"
+        // Per-fid fallback replies cleanly with valid SOC float (75.0f) and int values.
+        coEvery { adb.exec(any()) } answers {
+            val cmd = firstArg<String>()
+            if (cmd.contains("autoservice 7 ")) {
+                "Result: Parcel(00000000 %08x '....')".format(java.lang.Float.floatToRawIntBits(75.0f))
+            } else {
+                "Result: Parcel(00000000 00000032 '....')"
+            }
+        }
+        assertNull(AdbBatchReader.readBatch(adb, listOf(BatchReadItem(5, 1001, 100))))
+
+        val autoservice = AutoserviceClientImpl(adb)
+        val gate = mockk<BatchReadGate> { coEvery { mode() } returns BatchMode.OFF }
+        val settings = mockk<SettingsRepository> { coEvery { getBatteryCapacity() } returns 72.9 }
+        val reader = NativeParsReader(autoservice, settings, mockk(relaxed = true), gate, kindMonitor())
+
+        val snapshot = reader.fetch()
+        assertNotNull("malformed batch reply must fall back cleanly to per-fid ADB", snapshot)
+        assertEquals(75, snapshot!!.soc)
     }
 }

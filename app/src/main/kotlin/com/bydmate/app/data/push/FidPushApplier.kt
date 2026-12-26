@@ -62,8 +62,10 @@ object FidPushApplier {
 
     /**
      * Folds a whole daemon flush burst into [flow] with a single [MutableStateFlow.update] emission.
-     * Preserves intermediate snapshots for discrete [evaluateFields] (doors, gears, locks, belts)
-     * while coalescing rapid [coalesceFields] (moving windows / sunroof) to the burst's final state.
+     * Preserves exact relative ordering of discrete [evaluateFields] (doors, gears, locks, belts)
+     * and preceding [coalesceFields] (moving windows / sunroof): consecutive coalesced events
+     * between discrete transitions collapse to a single [apply] call before each discrete step
+     * and at the end of the burst, so automation never observes a phantom state combination.
      */
     fun patchBatch(
         flow: MutableStateFlow<DiParsData?>,
@@ -73,54 +75,78 @@ object FidPushApplier {
         coalesceFields: Set<String> = emptySet(),
     ): BatchPatchResult {
         if (events.isEmpty()) return BatchPatchResult(emptyList(), emptyList())
-        var applied = emptyList<Pair<String, com.bydmate.app.helper.push.FidPushEvent>>()
-        var steps = emptyList<Pair<String, DiParsData>>()
+        var result = BatchPatchResult(emptyList(), emptyList())
         flow.update { current ->
             if (current == null) {
-                applied = emptyList()
-                steps = emptyList()
+                result = BatchPatchResult(emptyList(), emptyList())
                 return@update null
             }
-            var next: DiParsData = current
-            val appliedAcc = ArrayList<Pair<String, com.bydmate.app.helper.push.FidPushEvent>>(events.size)
-            val discreteSteps = ArrayList<Pair<String, DiParsData>>()
-            // Coalesce repeated moving-window/sunroof events within one burst before applying so
-            // 20 intermediate window percentages incur 1 DiParsData copy instead of 20.
-            val deferredCoalesced = LinkedHashMap<String, com.bydmate.app.helper.push.FidPushEvent>()
-            for (event in events) {
-                val field = fieldFor(event.fid)
-                if (field != null && field in coalesceFields) {
-                    deferredCoalesced[field] = event
-                } else if (field != null) {
-                    val patched = apply(next, field, event.intValue, event.doubleValue)
-                    if (patched != null) {
-                        next = patched
-                        appliedAcc.add(field to event)
-                        if (field in evaluateFields) {
-                            discreteSteps.add(field to next)
-                        }
-                    }
-                }
-            }
-            var lastCoalescedEvalField: String? = null
-            for ((field, event) in deferredCoalesced) {
-                val patched = apply(next, field, event.intValue, event.doubleValue)
-                if (patched != null) {
-                    next = patched
-                    appliedAcc.add(field to event)
-                    if (field in evaluateFields) {
-                        lastCoalescedEvalField = field
-                    }
-                }
-            }
-            if (lastCoalescedEvalField != null) {
-                discreteSteps.add(lastCoalescedEvalField to next)
-            }
-            applied = appliedAcc
-            steps = discreteSteps
+            val (next, batchResult) = foldBatch(current, events, fieldFor, evaluateFields, coalesceFields)
+            result = batchResult
             next
         }
-        return BatchPatchResult(applied, steps)
+        return result
+    }
+
+    private class BatchFoldState(
+        var snapshot: DiParsData,
+        val evaluateFields: Set<String>,
+        val appliedAcc: ArrayList<Pair<String, com.bydmate.app.helper.push.FidPushEvent>>,
+        val evalSteps: ArrayList<Pair<String, DiParsData>>,
+        val pendingCoalesced: LinkedHashMap<String, com.bydmate.app.helper.push.FidPushEvent>,
+    )
+
+    private fun foldBatch(
+        initial: DiParsData,
+        events: List<com.bydmate.app.helper.push.FidPushEvent>,
+        fieldFor: (Int) -> String?,
+        evaluateFields: Set<String>,
+        coalesceFields: Set<String>,
+    ): Pair<DiParsData, BatchPatchResult> {
+        val state = BatchFoldState(
+            snapshot = initial,
+            evaluateFields = evaluateFields,
+            appliedAcc = ArrayList(events.size),
+            evalSteps = ArrayList(),
+            pendingCoalesced = LinkedHashMap(),
+        )
+        for (event in events) {
+            val field = fieldFor(event.fid) ?: continue
+            if (field in coalesceFields) {
+                state.pendingCoalesced[field] = event
+            } else {
+                if (field in evaluateFields) flushPendingCoalesced(state)
+                applySingleEvent(state, field, event)
+            }
+        }
+        flushPendingCoalesced(state)
+        return state.snapshot to BatchPatchResult(state.appliedAcc, state.evalSteps)
+    }
+
+    private fun applySingleEvent(
+        state: BatchFoldState,
+        field: String,
+        event: com.bydmate.app.helper.push.FidPushEvent,
+    ) {
+        val patched = apply(state.snapshot, field, event.intValue, event.doubleValue) ?: return
+        state.snapshot = patched
+        state.appliedAcc.add(field to event)
+        if (field in state.evaluateFields) state.evalSteps.add(field to patched)
+    }
+
+    private fun flushPendingCoalesced(state: BatchFoldState) {
+        if (state.pendingCoalesced.isEmpty()) return
+        var lastEvalField: String? = null
+        for ((field, event) in state.pendingCoalesced) {
+            val patched = apply(state.snapshot, field, event.intValue, event.doubleValue)
+            if (patched != null) {
+                state.snapshot = patched
+                state.appliedAcc.add(field to event)
+                if (field in state.evaluateFields) lastEvalField = field
+            }
+        }
+        state.pendingCoalesced.clear()
+        if (lastEvalField != null) state.evalSteps.add(lastEvalField to state.snapshot)
     }
 
     /**

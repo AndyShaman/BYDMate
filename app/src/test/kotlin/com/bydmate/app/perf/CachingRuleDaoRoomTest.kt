@@ -74,17 +74,32 @@ class CachingRuleDaoRoomTest {
         assertTrue(enabled.size >= 15)
     }
 
-    @Test fun `rolled-back transaction never pollutes CachingRuleDao cache`() = runBlocking {
+    @Test fun `rolled-back transaction bypasses cache inside tx and never pollutes cache after rollback`() = runBlocking {
         cachingDao.insert(RuleEntity(name = "keep", triggers = "[]", actions = "[]", enabled = true))
-        assertEquals(1, cachingDao.getEnabled().size)
+        assertEquals(listOf("keep"), cachingDao.getEnabled().map { it.name })
 
+        var insideTxNames: List<String> = emptyList()
         runCatching {
             db.withTransaction {
+                // Insert via cachingDao and read via cachingDao inside the transaction:
+                // if inOuterTransaction() bypass is broken, getEnabled() caches the uncommitted
+                // row and serves it even after rollback (since Room InvalidationTracker does not
+                // fire on rollback).
                 cachingDao.insert(RuleEntity(name = "rolled-back", triggers = "[]", actions = "[]", enabled = true))
+                insideTxNames = cachingDao.getEnabled().map { it.name }
                 error("force rollback")
             }
         }
 
-        assertEquals(listOf("keep"), cachingDao.getEnabled().map { it.name })
+        assertEquals(
+            "getEnabled() inside an outer Room transaction must see uncommitted rows",
+            setOf("keep", "rolled-back"),
+            insideTxNames.toSet(),
+        )
+        assertEquals(
+            "rolled-back row read inside tx must never remain cached after rollback",
+            listOf("keep"),
+            cachingDao.getEnabled().map { it.name },
+        )
     }
 }

@@ -24,6 +24,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -158,37 +159,131 @@ class Wave1PerfTest {
     }
 
     @Test
-    fun `HistoryImporter runSync does not throttle retry when the previous sync returned an error`() = runTest {
+    fun `HistoryImporter runSync resets throttle after an error following a prior success or GPS failure`() = runTest {
         val reader = mockk<com.bydmate.app.data.local.EnergyDataReader>(relaxed = true)
-        io.mockk.every { reader.peekSourceChanged(any()) } throws IllegalStateException("storage not mounted")
+        io.mockk.every { reader.peekSourceChanged(any()) } returns false
         val tripPointDao = mockk<TripPointDao>(relaxed = true)
         coEvery { tripPointDao.unattachedRange() } returns null
         val importer = historyImporter(energyDataReader = reader, tripPointDao = tripPointDao)
 
-        val first = importer.runSync(minIntervalMs = HistoryImporter.STARTUP_SYNC_COALESCE_MS)
-        assertEquals(true, first.isError)
+        // 1) Initial sync succeeds -> sets recent-sync watermark.
+        val ok1 = importer.runSync(minIntervalMs = HistoryImporter.STARTUP_SYNC_COALESCE_MS)
+        assertEquals(false, ok1.isError)
 
-        // Second call within 30 s must NOT be skipped after an error.
+        // 2) Manual sync hits a read error -> must clear the recent-sync watermark.
+        io.mockk.every { reader.peekSourceChanged(any()) } throws IllegalStateException("storage vanished")
+        val err = importer.runSync()
+        assertEquals(true, err.isError)
+
+        // 3) Next startup-throttled sync within 30 s must NOT be skipped.
         io.mockk.every { reader.peekSourceChanged(any()) } returns false
-        val second = importer.runSync(minIntervalMs = HistoryImporter.STARTUP_SYNC_COALESCE_MS)
-        assertEquals(false, second.isError)
-        assertEquals("Без изменений", second.details)
+        val recovered = importer.runSync(minIntervalMs = HistoryImporter.STARTUP_SYNC_COALESCE_MS)
+        assertEquals(false, recovered.isError)
+        assertEquals("Без изменений", recovered.details)
+
+        // 4) If GPS attach fails on a manual run, next throttled sync must NOT skip either.
+        coEvery { tripPointDao.unattachedRange() } throws IllegalStateException("db busy")
+        importer.runSync()
+        coEvery { tripPointDao.unattachedRange() } returns null
+        val afterGpsErr = importer.runSync(minIntervalMs = HistoryImporter.STARTUP_SYNC_COALESCE_MS)
+        assertEquals("Без изменений", afterGpsErr.details)
     }
 
     @Test
-    fun `SettingsRepository getTgBackupConfig always reads an atomic getMany snapshot from DAO`() = runTest {
+    fun `SettingsRepository getTgBackupConfig always reads an atomic getMany snapshot from DAO over cache`() = runTest {
         val dao = mockk<com.bydmate.app.data.local.dao.SettingsDao>(relaxed = true)
-        coEvery { dao.getMany(any()) } returns listOf(
-            com.bydmate.app.data.local.entity.SettingEntity(SettingsRepository.KEY_TG_BACKUP_TOKEN, "tok1"),
-            com.bydmate.app.data.local.entity.SettingEntity(SettingsRepository.KEY_TG_BACKUP_CHAT_ID, "111"),
-        )
         val repo = SettingsRepository(dao, mockk<LocalePreferences>(relaxed = true))
-        repo.saveTgBackup("tok1", "bot1", 111L, "chat1")
+        // Seed in-memory cache with older values.
+        repo.saveTgBackup("staleTok", "botOld", 999L, "chatOld")
+        // DAO returns newer atomic pair.
+        coEvery { dao.getMany(any()) } returns listOf(
+            com.bydmate.app.data.local.entity.SettingEntity(SettingsRepository.KEY_TG_BACKUP_TOKEN, "freshTok"),
+            com.bydmate.app.data.local.entity.SettingEntity(SettingsRepository.KEY_TG_BACKUP_CHAT_ID, "222"),
+        )
 
         val cfg = repo.getTgBackupConfig()
-        assertEquals("tok1", cfg.token)
-        assertEquals(111L, cfg.chatId)
+        assertEquals("freshTok", cfg.token)
+        assertEquals(222L, cfg.chatId)
         coVerify(exactly = 1) { dao.getMany(any()) }
+    }
+
+    @Test
+    fun `SettingsRepository and PlaceRepository keep cache consistent when caller is cancelled mid-write`() = runTest {
+        val daoEntered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val releaseDao = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val settingsDao = mockk<com.bydmate.app.data.local.dao.SettingsDao>(relaxed = true)
+        coEvery { settingsDao.get("gps_share") } returns "true"
+        coEvery { settingsDao.set(any()) } coAnswers {
+            daoEntered.complete(Unit)
+            releaseDao.await()
+        }
+        val repo = SettingsRepository(settingsDao, mockk<LocalePreferences>(relaxed = true))
+        assertEquals("true", repo.getString("gps_share", "false"))
+
+        val writeJob = launch { repo.setString("gps_share", "false") }
+        daoEntered.await()
+        writeJob.cancel()
+        releaseDao.complete(Unit)
+        writeJob.join()
+        assertEquals("cache must update even if caller cancelled mid-write", "false", repo.getString("gps_share", "true"))
+
+        val placeEntered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val releasePlace = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val p1 = PlaceEntity(id = 1L, name = "Home", lat = 53.9, lon = 27.5, radiusM = 100)
+        val p2 = PlaceEntity(id = 2L, name = "Work", lat = 53.8, lon = 27.6, radiusM = 100)
+        val placeDao = mockk<PlaceDao>(relaxed = true)
+        coEvery { placeDao.getAllSnapshot() } returns listOf(p1)
+        coEvery { placeDao.insert(p2) } coAnswers {
+            placeEntered.complete(Unit)
+            releasePlace.await()
+            2L
+        }
+        val placeRepo = PlaceRepository(placeDao, mockk(relaxed = true))
+        assertEquals(listOf(p1), placeRepo.getAllSnapshot())
+
+        val placeJob = launch { placeRepo.insert(p2) }
+        placeEntered.await()
+        placeJob.cancel()
+        coEvery { placeDao.getAllSnapshot() } returns listOf(p1, p2)
+        releasePlace.complete(Unit)
+        placeJob.join()
+        assertEquals(listOf(p1, p2), placeRepo.getAllSnapshot())
+    }
+
+    @Test
+    fun `WidgetController applyVisibleSnapshot preserves raw 12V thresholds and 0_1 range precision`() {
+        val baseLook = com.bydmate.app.ui.widget.WidgetLook(
+            com.bydmate.app.ui.widget.WidgetTheme.CLASSIC,
+            com.bydmate.app.ui.widget.WidgetTheme.CLASSIC.defaultAlpha,
+        )
+        val snapCrit = com.bydmate.app.ui.widget.WidgetSnapshot(
+            data = com.bydmate.app.data.remote.diParsData(soc = 80, voltage12v = 11.96),
+            range = 384.64,
+            sessionStartedAt = null,
+            tripDistanceKm = 12.34,
+            consumption = com.bydmate.app.domain.calculator.ConsumptionState(
+                displayValue = null,
+                trend = com.bydmate.app.domain.calculator.Trend.NONE,
+            ),
+            look = baseLook,
+            scale = 1.0f,
+            hideOverlay = null,
+        )
+        com.bydmate.app.ui.widget.WidgetController.applyVisibleSnapshot(snapCrit)
+        assertEquals(
+            "11.96 V must remain CRIT (not rounded to 12.0 WARN)",
+            com.bydmate.app.ui.widget.Status.CRIT,
+            com.bydmate.app.ui.widget.widgetStatus(soc = 80, v12 = com.bydmate.app.ui.widget.WidgetController.voltsState.value),
+        )
+        assertEquals(384.6, com.bydmate.app.ui.widget.WidgetController.rangeState.value!!, 0.0001)
+
+        val snapWarn = snapCrit.copy(data = com.bydmate.app.data.remote.diParsData(soc = 80, voltage12v = 12.46))
+        com.bydmate.app.ui.widget.WidgetController.applyVisibleSnapshot(snapWarn)
+        assertEquals(
+            "12.46 V must remain WARN (not rounded to 12.5 OK)",
+            com.bydmate.app.ui.widget.Status.WARN,
+            com.bydmate.app.ui.widget.widgetStatus(soc = 80, v12 = com.bydmate.app.ui.widget.WidgetController.voltsState.value),
+        )
     }
 
     @Test

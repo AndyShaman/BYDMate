@@ -124,7 +124,9 @@ class TripsViewModel @Suppress("LongParameterList") constructor(
     val uiState: StateFlow<TripsUiState> = _uiState.asStateFlow()
     private var loadJob: Job? = null
     private var chartJob: Job? = null
+    private var localeJob: Job? = null
     private val chartRevision = java.util.concurrent.atomic.AtomicLong(0L)
+    private val localeRevision = java.util.concurrent.atomic.AtomicLong(0L)
     private val localePrefs = appContext.getSharedPreferences(LocalePreferences.FILE, Context.MODE_PRIVATE)
     private val localeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == LocalePreferences.KEY_LANG) refreshLocalizedDates()
@@ -230,14 +232,17 @@ class TripsViewModel @Suppress("LongParameterList") constructor(
     private fun loadTrips() {
         loadJob?.cancel()
         chartJob?.cancel()
+        localeJob?.cancel()
         loadJob = viewModelScope.launch {
             val period = _uiState.value.period
             val (from, to) = dateRangeFor(period)
 
             tripRepository.getTripsByDateRange(from, to).collect { allTrips ->
                 chartJob?.cancel()
+                localeJob?.cancel()
                 val stateSnap = _uiState.value
-                val revBefore = chartRevision.get()
+                val chartRevBefore = chartRevision.get()
+                val localeRevBefore = localeRevision.get()
                 val computed = kotlinx.coroutines.withContext(computeDispatcher) {
                     val filtered = filterTripsByType(allTrips, stateSnap.filter)
                     val months = groupIntoMonths(filtered)
@@ -245,9 +250,14 @@ class TripsViewModel @Suppress("LongParameterList") constructor(
                     buildComputedTripsState(filtered, months, bars)
                 }
 
-                val chartStale = chartRevision.get() != revBefore
+                val localeStale = localeRevision.get() != localeRevBefore
+                val chartStale = localeStale || chartRevision.get() != chartRevBefore
                 _uiState.update { applyComputedTripsState(it, computed, allTrips.isNotEmpty(), chartStale) }
-                if (chartStale) rebuildChart()
+                if (localeStale) {
+                    refreshLocalizedDates()
+                } else if (chartStale) {
+                    rebuildChart()
+                }
             }
         }
     }
@@ -267,19 +277,21 @@ class TripsViewModel @Suppress("LongParameterList") constructor(
     }
 
     private fun refreshLocalizedDates() {
-        chartJob?.cancel()
-        val rev = chartRevision.incrementAndGet()
+        localeJob?.cancel()
+        val locRev = localeRevision.incrementAndGet()
         val state = _uiState.value
         if (state.trips.isEmpty()) return
-        chartJob = viewModelScope.launch {
-            val (months, bars) = kotlinx.coroutines.withContext(computeDispatcher) {
-                groupIntoMonths(state.trips) to
-                    buildChartBars(state.trips, state.period, state.chartMetric, state.filter)
+        // Reformat list months on its own job so setChartMetric() never cancels locale refresh,
+        // and trigger rebuildChart() so bar labels always match both the latest locale and metric.
+        localeJob = viewModelScope.launch {
+            val months = kotlinx.coroutines.withContext(computeDispatcher) {
+                groupIntoMonths(state.trips)
             }
-            if (chartRevision.get() == rev) {
-                _uiState.update { it.copy(months = months, chartBars = bars) }
+            if (localeRevision.get() == locRev) {
+                _uiState.update { it.copy(months = months) }
             }
         }
+        rebuildChart()
     }
 
     /**
