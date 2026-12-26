@@ -196,6 +196,7 @@ data class SettingsUiState(
     val webhookUrl: String = "",
     val webhookSecret: String = "",
     val webhookSendLocation: Boolean = false,
+    val webhookSendArchive: Boolean = true,
     val webhookSaveStatus: String? = null,
     /** Status of the last config backup/restore operation. Red if starts with error prefix. */
     val configStatus: String? = null,
@@ -571,6 +572,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             val webhookUrl = settingsRepository.getString(SettingsRepository.KEY_WEBHOOK_URL, "")
             val webhookSecret = settingsRepository.getString(SettingsRepository.KEY_WEBHOOK_SECRET, "")
             val webhookSendLocation = settingsRepository.getString(SettingsRepository.KEY_WEBHOOK_SEND_LOCATION, "false") == "true"
+            val webhookSendArchive = settingsRepository.getString(SettingsRepository.KEY_WEBHOOK_SEND_ARCHIVE, "true") == "true"
             val mapTileSource = settingsRepository.getMapTileSource()
             // Never chosen here (a reinstall after an uninstall with the toggle on): show what the
             // system has, so switching the toggle off brings the assistant back. The service's
@@ -665,6 +667,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                     webhookUrl = webhookUrl,
                     webhookSecret = webhookSecret,
                     webhookSendLocation = webhookSendLocation,
+                    webhookSendArchive = webhookSendArchive,
                     mapTileSource = mapTileSource,
                     disableNativeAssistant = disableNativeAssistant,
                     voiceEnabled = voiceEnabled,
@@ -1336,6 +1339,13 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         _uiState.update { it.copy(webhookSendLocation = enabled) }
         viewModelScope.launch {
             settingsRepository.setString(SettingsRepository.KEY_WEBHOOK_SEND_LOCATION, enabled.toString())
+        }
+    }
+
+    fun toggleWebhookSendArchive(enabled: Boolean) {
+        _uiState.update { it.copy(webhookSendArchive = enabled) }
+        viewModelScope.launch {
+            settingsRepository.setString(SettingsRepository.KEY_WEBHOOK_SEND_ARCHIVE, enabled.toString())
         }
     }
 

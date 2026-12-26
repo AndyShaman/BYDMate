@@ -8,6 +8,9 @@ Full releases with APK builds: <https://github.com/AndyShaman/BYDMate/releases>.
 
 ## [Unreleased]
 
+### Fixed
+- Telemetry webhook: a sample the server did not accept is no longer dropped. It stays in a buffer of up to 1000 and is sent right after the next sample the server accepts, together with the rest of the buffer. While the server is not answering, a retry is at most once a minute. The webhook settings toggle "Send archived samples if the connection was lost" turns this catch-up off.
+
 ## [5.2.0] - 2026-12-23
 
 ### Added

@@ -18,9 +18,8 @@ import javax.inject.Singleton
  * [IternioTelemetryClient.buildTelemetry]), POST-запросом на произвольный URL
  * пользователя.
  *
- * Никаких очередей и ретраев: телеметрия живая, пропущенный сэмпл
- * бессмысленно досылать через минуту — следующий тик всё равно свежее.
- * Пауза после ошибки — забота вызывающего ([com.bydmate.app.service.TrackingService]).
+ * Один POST, без своей очереди. Недошедшие точки копит вызывающий
+ * ([WebhookOutbox]): свежая уходит первой, принятая сервером тянет за собой буфер.
  */
 @Singleton
 class WebhookTelemetryClient @Inject constructor(
@@ -45,6 +44,10 @@ class WebhookTelemetryClient @Inject constructor(
      * @param telemetry Готовый JSON — тот же объект, что уходит в Iternio.
      */
     suspend fun send(url: String, secret: String?, telemetry: JSONObject): Result<Unit> =
+        sendBody(url, secret, telemetry.toString())
+
+    /** Posts [body] as already serialized JSON, so a retried sample leaves as the same bytes. */
+    internal suspend fun sendBody(url: String, secret: String?, body: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             val httpUrl = url.trim().toHttpUrlOrNull()
             if (httpUrl == null || !isAllowedWebhookUrl(httpUrl)) {
@@ -53,7 +56,7 @@ class WebhookTelemetryClient @Inject constructor(
             try {
                 val request = Request.Builder()
                     .url(httpUrl)
-                    .post(telemetry.toString().toRequestBody(JSON_MEDIA_TYPE))
+                    .post(body.toRequestBody(JSON_MEDIA_TYPE))
                     .apply {
                         secret?.trim()?.takeIf { it.isNotEmpty() }?.let {
                             header("Authorization", "Bearer $it")

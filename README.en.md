@@ -1396,7 +1396,7 @@ ABRP picks a forecast from its own model library plus telemetry: current SOC, ba
 
 ### Webhook: The Same Data to Your Own Server
 
-The same JSON that goes to ABRP can be POSTed to your own address: Home Assistant, Node-RED, your own script on a VPS. Nothing is queued: if the server is unreachable, that sample is lost, and the next attempt comes a minute later.
+The same JSON that goes to ABRP can be POSTed to your own address: Home Assistant, Node-RED, your own script on a VPS. If the server is unreachable, the sample is not dropped: it stays in a buffer of up to 1000 (the oldest are discarded once it is full). The next new sample is sent first, and if the server accepts it, the whole buffer follows immediately, oldest first. While the server is not answering, a retry is at most once a minute, but samples that come due during that pause are buffered too. The buffer lives in process memory: samples not yet sent are gone after the app restarts. The "Send archived samples if the connection was lost" toggle is on by default: turn it off to send only the fresh sample after an outage and leave the buffer unsent.
 
 **Setup**
 
@@ -1417,7 +1417,7 @@ The same JSON that goes to ABRP can be POSTed to your own address: Home Assistan
  "is_charging":0,"is_parked":0,"soh":98.5,"car_model":"byd:leopard3"}
 ```
 
-Fields and units follow the Iternio Telemetry API: `utc` in seconds, `power` in kW (as the car reports it), temperatures in °C, tire pressure in bar, `odometer` in km. Fields with no data (`speed` while parked, or `kwh_charged` outside a charging session, for example) are simply missing. Cadence: once a second while driving, every 8 seconds while charging, every 30 seconds while parked. The server's response is not read, only a 2xx status matters; after a failure the next attempt is 60 seconds later.
+Fields and units follow the Iternio Telemetry API: `utc` in seconds, `power` in kW (as the car reports it), temperatures in °C, tire pressure in bar, `odometer` in km. Fields with no data (`speed` while parked, or `kwh_charged` outside a charging session, for example) are simply missing. Cadence: once a second while driving, every 8 seconds while charging, every 30 seconds while parked. The server's response is not read, only a 2xx status matters; after a failure the next attempt is 60 seconds later, and the samples that did not go out are sent right after the first one that does.
 
 The webhook works independently of ABRP: you can turn on just the webhook, just ABRP, or both.
 

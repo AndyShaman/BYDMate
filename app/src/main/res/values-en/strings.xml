@@ -220,6 +220,8 @@
     <string name="settings_webhook_secret_label">Secret (Authorization: Bearer header), optional</string>
     <string name="settings_webhook_location_label">Send coordinates to the webhook</string>
     <string name="settings_webhook_location_description">Adds the car GPS position and heading to the JSON.</string>
+    <string name="settings_webhook_archive_label">Send archived samples if the connection was lost</string>
+    <string name="settings_webhook_archive_description">On by default. Samples that did not get through stay queued and go out right after the next one the server accepts, once the connection is back. Turn this off to send only the fresh sample.</string>
     <string name="settings_webhook_save_button">Save webhook</string>
     <string name="settings_webhook_saved">Webhook saved</string>
     <string name="settings_webhook_invalid_url">Invalid URL</string>

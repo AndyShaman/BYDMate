@@ -220,6 +220,8 @@
     <string name="settings_webhook_secret_label">Secreto (cabecera Authorization: Bearer), opcional</string>
     <string name="settings_webhook_location_label">Enviar coordenadas al webhook</string>
     <string name="settings_webhook_location_description">Añade posición GPS y rumbo del coche al JSON.</string>
+    <string name="settings_webhook_archive_label">Enviar puntos archivados si no hubo conexión</string>
+    <string name="settings_webhook_archive_description">Activado por defecto. Los puntos que no llegaron se quedan en la cola y salen justo después del siguiente aceptado, cuando vuelva la conexión. Desactívalo para enviar solo el punto nuevo.</string>
     <string name="settings_webhook_save_button">Guardar webhook</string>
     <string name="settings_webhook_saved">Webhook guardado</string>
     <string name="settings_webhook_invalid_url">URL no válida</string>

@@ -127,6 +127,8 @@
     <string name="settings_webhook_secret_label">密钥（Authorization: Bearer 请求头），可选</string>
     <string name="settings_webhook_location_label">向 Webhook 发送坐标</string>
     <string name="settings_webhook_location_description">将车辆的 GPS 位置和航向加入 JSON。</string>
+    <string name="settings_webhook_archive_label">断网时补发未送达的数据点</string>
+    <string name="settings_webhook_archive_description">默认开启。没送到的点留在队列里，网络恢复后紧跟在下一次成功发送之后补发。关闭后只发送最新的点。</string>
     <string name="settings_webhook_save_button">保存 Webhook</string>
     <string name="settings_webhook_saved">Webhook 已保存</string>
     <string name="settings_webhook_invalid_url">URL 无效</string>

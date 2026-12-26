@@ -229,6 +229,8 @@
     <string name="settings_webhook_secret_label">Сакрэт (загаловак Authorization: Bearer), неабавязкова</string>
     <string name="settings_webhook_location_label">Адпраўляць каардынаты на вебхук</string>
     <string name="settings_webhook_location_description">Дадае GPS-пазіцыю і курс машыны ў JSON.</string>
+    <string name="settings_webhook_archive_label">Адпраўляць архіўныя кропкі, калі не было сувязі</string>
+    <string name="settings_webhook_archive_description">Уключана па змаўчанні. Кропкі, якія не дайшлі, застаюцца ў чарзе і сыходзяць адразу за наступнай паспяховай, калі сувязь вернецца. Выключыце, каб слаць толькі свежую кропку.</string>
     <string name="settings_webhook_save_button">Захаваць вебхук</string>
     <string name="settings_webhook_saved">Вебхук захаваны</string>
     <string name="settings_webhook_invalid_url">Няправільны URL</string>

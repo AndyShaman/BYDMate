@@ -8,6 +8,8 @@ import com.bydmate.app.data.remote.IternioRateLimitException
 import com.bydmate.app.data.remote.IternioServerErrorException
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.data.remote.IternioTelemetryClient
+import com.bydmate.app.data.remote.WebhookDelivery
+import com.bydmate.app.data.remote.WebhookOutbox
 import com.bydmate.app.data.remote.WebhookTelemetryClient
 import com.bydmate.app.service.TrackingService.Companion.locationForTelemetry
 import kotlinx.coroutines.CoroutineScope
@@ -39,10 +41,11 @@ class LiveTelemetrySender(
     // Last cadence state we logged. A trip log has to show the moment the app decided
     // «стоим» — the interval change is otherwise invisible from the outside.
     @Volatile private var lastTelemetryState: IternioIntervalPolicy.TelemetryState? = null
-    // Webhook cooldown: user endpoints go down for days (VPS off, tunnel gone).
-    // Flat 60 s after any failure — a dead URL then costs one request per minute
-    // instead of one per second while driving.
-    @Volatile private var webhookCooldownUntilMs: Long = 0L
+    // Unsent webhook samples. A dead URL still costs one request per minute;
+    // points that come due during the pause stay here and go out right after
+    // the next sample the server accepts.
+    private val webhookOutbox = WebhookOutbox()
+    @Volatile private var lastWebhookSampleMs: Long = 0L
     // The service's location bus: the same flow TrackingService.lastLocation exposes.
     private val _lastLocation: StateFlow<Location?> = TrackingService.lastLocation
 
@@ -62,8 +65,9 @@ class LiveTelemetrySender(
      * сетевая отправка (и, в CHARGING-окне, autoservice-снапшоты battery/charging)
      * может занять несколько сотен мс, а очередь параллельных отправок забила бы
      * канал и спутала throttle. Остывание раздельное: на 429/5xx взводим
-     * [iternioCooldownUntilMs], на любую ошибку вебхука — [webhookCooldownUntilMs],
-     * и тихо пропускаем тики пока не остынет.
+     * [iternioCooldownUntilMs]. Вебхук после ошибки молчит [WebhookOutbox.COOLDOWN_MS],
+     * но точку не выбрасывает: она остаётся в [webhookOutbox] и уходит сразу за
+     * следующей, которую сервер принял.
      */
     fun maybeSendIternioTelemetry(data: DiParsData, nowMs: Long) {
         if (!iternioInFlight.compareAndSet(false, true)) return
@@ -115,8 +119,10 @@ class LiveTelemetrySender(
                 if (abrpOn && !sendToIternio) {
                     Log.d(TAG, "Iternio cooldown active, skip (until ${iternioCooldownUntilMs - snapshotMs}ms)")
                 }
-                val sendToWebhook = webhookOn && snapshotMs >= webhookCooldownUntilMs
-                if (!sendToIternio && !sendToWebhook) return@launch
+                // Own clock so a failed webhook does not enqueue a copy on every poll while the
+                // shared throttle stays open, and a cooldown does not drop the points in between.
+                val webhookSampleDue = webhookOn && snapshotMs - lastWebhookSampleMs >= intervalMs
+                if (!sendToIternio && !webhookSampleDue) return@launch
 
                 val apiKey = settingsRepository.getString(
                     com.bydmate.app.data.repository.SettingsRepository.KEY_ABRP_API_KEY,
@@ -134,6 +140,10 @@ class LiveTelemetrySender(
                 val webhookSendLocation = settingsRepository.getString(
                     com.bydmate.app.data.repository.SettingsRepository.KEY_WEBHOOK_SEND_LOCATION,
                     "false"
+                ) == "true"
+                val webhookSendArchive = settingsRepository.getString(
+                    com.bydmate.app.data.repository.SettingsRepository.KEY_WEBHOOK_SEND_ARCHIVE,
+                    "true"
                 ) == "true"
 
                 // Best-effort autoservice enrichment. Snapshots are heavier
@@ -228,23 +238,19 @@ class LiveTelemetrySender(
                     }
                 }
 
-                if (sendToWebhook) {
+                if (webhookSampleDue) {
                     val location = locationForTelemetry(
                         webhookSendLocation, _lastLocation.value, System.currentTimeMillis(),
                     )
-                    webhookTelemetryClient.send(
-                        url = webhookUrl,
-                        secret = webhookSecret,
-                        telemetry = WebhookHybridFields.addTo(withLocation(telemetry, location), data),
-                    ).onSuccess {
-                        delivered = true
-                        webhookCooldownUntilMs = 0L
-                    }.onFailure { e ->
-                        // Flat 60 s: a user endpoint is either up or down, and
-                        // growing backoff would just hide it coming back.
-                        webhookCooldownUntilMs = System.currentTimeMillis() + 60_000L
-                        Log.w(TAG, "Вебхук: ${e.message}, пауза 60 с")
+                    // Snapshot the bytes now: the buffer may sit for a minute, and a later tick
+                    // must not rewrite this point with a fresher car state.
+                    val body = WebhookHybridFields.addTo(withLocation(telemetry, location), data).toString()
+                    val outcome = webhookOutbox.accept(body, sendArchive = webhookSendArchive) { raw ->
+                        webhookTelemetryClient.sendBody(webhookUrl, webhookSecret, raw)
                     }
+                    lastWebhookSampleMs = snapshotMs
+                    if (outcome.freshAccepted) delivered = true
+                    logWebhook(outcome)
                 }
 
                 if (delivered) {
@@ -257,6 +263,20 @@ class LiveTelemetrySender(
             } finally {
                 iternioInFlight.set(false)
             }
+        }
+    }
+
+    private fun logWebhook(outcome: WebhookDelivery) {
+        when {
+            outcome.held -> Unit
+            !outcome.freshAccepted ->
+                Log.w(TAG, "Вебхук: ${outcome.failureMessage}, в очереди ${outcome.pending}, пауза 60 с")
+            outcome.catchUp && (outcome.flushed > 0 || outcome.pending > 0) ->
+                Log.i(
+                    TAG,
+                    "Вебхук: дослано ${outcome.flushed}, в очереди ${outcome.pending}" +
+                        (outcome.failureMessage?.let { ", стоп: $it" } ?: ""),
+                )
         }
     }
 
