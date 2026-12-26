@@ -102,4 +102,28 @@ class CachingRuleDaoRoomTest {
             cachingDao.getEnabled().map { it.name },
         )
     }
+
+    @Test fun `getEnabled inside an outer transaction bypasses warm cache even for direct DAO writes`() = runBlocking {
+        cachingDao.insert(RuleEntity(name = "keep", triggers = "[]", actions = "[]", enabled = true))
+        // Populate warm cache before entering the outer transaction.
+        assertEquals(listOf("keep"), cachingDao.getEnabled().map { it.name })
+
+        var insideTxNames: List<String> = emptyList()
+        runCatching {
+            db.withTransaction {
+                // Direct write via Room's underlying DAO leaves the warm cache intact;
+                // getEnabled() must bypass the cache while inOuterTransaction() is true.
+                db.ruleDao().insert(RuleEntity(name = "tx-direct", triggers = "[]", actions = "[]", enabled = true))
+                insideTxNames = cachingDao.getEnabled().map { it.name }
+                error("force rollback")
+            }
+        }
+
+        assertEquals(
+            "inOuterTransaction() must bypass warm cache on entry",
+            setOf("keep", "tx-direct"),
+            insideTxNames.toSet(),
+        )
+        assertEquals(listOf("keep"), cachingDao.getEnabled().map { it.name })
+    }
 }
