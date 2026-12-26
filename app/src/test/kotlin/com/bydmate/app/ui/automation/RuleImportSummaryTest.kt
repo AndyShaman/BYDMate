@@ -19,6 +19,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -30,7 +31,18 @@ class RuleImportSummaryTest {
 
     private val ctx: Context get() = ApplicationProvider.getApplicationContext()
 
-    @Before fun setUp() { LocalePreferences(ctx).setLanguage("ru") }
+    @Before fun setUp() {
+        LocalePreferences(ctx).setLanguage("ru")
+        // Maps.me 2026-12: the navigator chain resolves only installed packages; Robolectric
+        // installs none, so put the default Yandex Navigator on the car — the preview promises
+        // «Поехали» only where the dispatcher would really press it.
+        val pm = shadowOf(ctx.packageManager)
+        val navi = android.content.ComponentName("ru.yandex.yandexnavi", "ru.yandex.yandexnavi.Main")
+        pm.addActivityIfNotPresent(navi)
+        pm.addIntentFilterForActivity(navi, android.content.IntentFilter(android.content.Intent.ACTION_MAIN).apply {
+            addCategory(android.content.Intent.CATEGORY_LAUNCHER)
+        })
+    }
 
     @Test fun `import preview shows the trigger logic and what navigate, music and split really run`() {
         val lc = ctx.appLocalizedContext()

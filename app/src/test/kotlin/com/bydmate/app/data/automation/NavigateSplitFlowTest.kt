@@ -51,6 +51,20 @@ class NavigateSplitFlowTest {
         var waits = 0
         var a11y = true
         var clickWorks = true
+        /** Number of initial clicks that bounce (a panel still settling answers false). */
+        var failClicks = 0
+        /**
+         * Screens seen on successive polls after the first start press: "dialog" = a navigator
+         * dialog is up (accepted once by [acceptDialog]), "button" = the planner is back,
+         * anything else (and the last entry repeated) = the guidance screen. Empty = legacy
+         * time-based model [goButtonVisible].
+         */
+        var postClickScreens: List<String> = emptyList()
+        /** Set false to model a dialog whose positive button press does not land. */
+        var dialogAcceptWorks = true
+        var dialogsAccepted = 0
+        private var postClickPolls = 0
+        private var dialogAcceptedAtPoll = -1
         var restoreFailure: String? = null
 
         var elapsed = 0L
@@ -81,7 +95,16 @@ class NavigateSplitFlowTest {
 
         override fun a11yConnected(): Boolean = a11y
 
+        private fun postClickScreen(): String {
+            val i = postClickPolls - 1
+            return postClickScreens.getOrNull(i) ?: postClickScreens.lastOrNull() ?: "guidance"
+        }
+
         override fun goButtonVisible(): Boolean {
+            if (postClickScreens.isNotEmpty()) {
+                if (clickedAt == null) return sent > 0
+                return postClickScreen() == "button"
+            }
             if (sent == 0) return visibleBeforeSend
             val sinceSend = elapsed - sentAt
             if (visibleBeforeSend) {
@@ -97,14 +120,26 @@ class NavigateSplitFlowTest {
 
         override fun clickGo(): Boolean {
             clicks++
+            if (clicks <= failClicks) return false
             if (clickWorks) clickedAt = elapsed
             return clickWorks
+        }
+
+        override fun dialogStep(canAccept: Boolean): NavigatorDialogStep {
+            if (postClickScreens.isEmpty()) return NavigatorDialogStep.NONE
+            if (clickedAt == null || postClickScreen() != "dialog") return NavigatorDialogStep.NONE
+            if (!canAccept || !dialogAcceptWorks) return NavigatorDialogStep.BLOCKED
+            if (dialogAcceptedAtPoll == postClickPolls) return NavigatorDialogStep.BLOCKED
+            dialogAcceptedAtPoll = postClickPolls
+            dialogsAccepted++
+            return NavigatorDialogStep.ACCEPTED
         }
 
         override suspend fun wait(ms: Long) {
             waits++
             if (waits == cancelOnWait) throw CancellationException("voice session stopped")
             elapsed += ms
+            if (postClickScreens.isNotEmpty() && clickedAt != null) postClickPolls++
         }
 
         override fun log(line: String) {
@@ -216,6 +251,71 @@ class NavigateSplitFlowTest {
 
         assertFalse(result.success)
         assertEquals("не получилось нажать Поехали", result.reason)
+        // Every click attempt bounced; the flow stops at the click budget instead of hanging.
+        assertEquals(3, env.clicks)
+    }
+
+    /** A refused ACTION_CLICK right after the route screen appears is retried while the button
+     *  stays on screen (Organic Maps answered false at ~150ms, then clicked fine — live 26.12). */
+    @Test
+    fun `a refused click is retried while the button stays on screen`() = runTest {
+        val env = FakeEnv(pair = null).apply { failClicks = 1 }
+
+        val result = NavigateSplitFlow(env).run(go = true, autoGoSupported = true)
+
+        assertTrue(result.success)
+        assertEquals(2, env.clicks)
+        assertTrue(env.log.any { it.startsWith("auto-go: click refused, retrying") })
+    }
+
+    /** Organic Maps puts a confirm between the press and guidance: старт из deep-link — «просто
+     *  точка», поэтому OM спрашивает «перестроить от вашего местоположения?» → [ОК] → планировщик
+     *  снова с «Начать» → второй клик → ведение (live 2026-12-26). */
+    @Test
+    fun `a dialog after the press is accepted and the start pressed again`() = runTest {
+        val env = FakeEnv(pair = null).apply {
+            postClickScreens = listOf("dialog", "button", "guidance")
+        }
+
+        val result = NavigateSplitFlow(env).run(go = true, autoGoSupported = true)
+
+        assertTrue(result.success)
+        assertEquals(2, env.clicks)
+        assertEquals(1, env.dialogsAccepted)
+        assertTrue(env.log.any { it == "auto-go: dialog accepted (1/2)" })
+        assertTrue(env.log.any { it == "auto-go: start pressed again after the dialog (2/2)" })
+    }
+
+    /** Two dialogs in a row: the rebuild confirm and the one-time navigation disclaimer. */
+    @Test
+    fun `two dialogs in a row are both accepted before guidance`() = runTest {
+        val env = FakeEnv(pair = null).apply {
+            postClickScreens = listOf("dialog", "button", "dialog", "guidance")
+        }
+
+        val result = NavigateSplitFlow(env).run(go = true, autoGoSupported = true)
+
+        assertTrue(result.success)
+        assertEquals(2, env.clicks)
+        assertEquals(2, env.dialogsAccepted)
+        assertTrue(env.log.any { it == "auto-go: dialog accepted (1/2)" })
+        assertTrue(env.log.any { it == "auto-go: dialog accepted (2/2)" })
+        assertTrue(env.log.any { it == "auto-go: start pressed again after the dialog (2/2)" })
+    }
+
+    /** A dialog whose positive button never accepts is not mistaken for guidance. */
+    @Test
+    fun `a dialog that never accepts is not guidance`() = runTest {
+        val env = FakeEnv(pair = null).apply {
+            postClickScreens = listOf("dialog")
+            dialogAcceptWorks = false
+        }
+
+        val result = NavigateSplitFlow(env).run(go = true, autoGoSupported = true)
+
+        assertFalse(result.success)
+        assertEquals("нажал Поехали, но ведение не началось", result.reason)
+        assertEquals(0, env.dialogsAccepted)
     }
 
     @Test

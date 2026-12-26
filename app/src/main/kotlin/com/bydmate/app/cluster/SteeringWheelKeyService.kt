@@ -324,18 +324,23 @@ class SteeringWheelKeyService : AccessibilityService() {
             .also { cachedEntryPoint = it }
 
     /** Root of the Navigator window wherever it lives: the active window, a minimized
-     *  mini-window, or the instrument cluster (display 2, projection mode). Caller must
-     *  recycle the returned node. Null when the Navigator has no window anywhere. */
-    fun findNavigatorRoot(): android.view.accessibility.AccessibilityNodeInfo? {
+     *  mini-window, or the instrument cluster (display 2, projection mode). The default window
+     *  set is the guidance sources — the HUD's and the cluster mirror's view; the navigate flow
+     *  widens it to NavPackages.NAVIGATE_A11Y_PACKAGES so its start button is found on Maps.me's
+     *  route screen too. Caller must recycle the returned node. Null when no matching app has
+     *  a window anywhere. */
+    fun findNavigatorRoot(
+        packages: Set<String> = com.bydmate.app.navdata.NavPackages.GUIDANCE_SOURCES,
+    ): android.view.accessibility.AccessibilityNodeInfo? {
         val active = runCatching { rootInActiveWindow }.getOrNull()
         if (active != null) {
-            if (active.packageName?.toString() in com.bydmate.app.navdata.NavPackages.GUIDANCE_SOURCES) return active
+            if (active.packageName?.toString() in packages) return active
             @Suppress("DEPRECATION") runCatching { active.recycle() }
         }
         val windowList = allWindows() ?: return null
         for (window in windowList) {
             val root = runCatching { window.root }.getOrNull() ?: continue
-            if (root.packageName?.toString() in com.bydmate.app.navdata.NavPackages.GUIDANCE_SOURCES) return root
+            if (root.packageName?.toString() in packages) return root
             @Suppress("DEPRECATION") runCatching { root.recycle() }
         }
         return null

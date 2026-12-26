@@ -1179,6 +1179,25 @@ class SettingsViewModelTest {
         assertEquals("waze", reread.uiState.value.routeNavigator)
     }
 
+    /** Maps.me (2026-12): the fifth value persists and a fresh view model reads it back. */
+    @Test fun `route navigator mapsme persists and reads back`() = runTest {
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.setRouteNavigator(RouteNavigatorUris.MAPSME)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("mapsme", vm.uiState.value.routeNavigator)
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        assertEquals(
+            "mapsme",
+            ctx.getSharedPreferences(RouteNavigatorUris.PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(RouteNavigatorUris.KEY_ROUTE_NAVIGATOR, "")
+        )
+        val reread = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("mapsme", reread.uiState.value.routeNavigator)
+    }
+
     /** The dump header must carry the choice: it is the only place a user log shows it. */
     @Test fun `the diagnostic header reports the chosen route navigator`() = runTest {
         val vm = buildViewModel()

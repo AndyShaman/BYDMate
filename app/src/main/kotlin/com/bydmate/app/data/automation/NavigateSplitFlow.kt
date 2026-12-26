@@ -7,6 +7,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
+/** What one poll found on the navigator dialog layer — see [NavigateSplitFlow.Env.dialogStep]. */
+enum class NavigatorDialogStep { NONE, BLOCKED, ACCEPTED }
+
 /**
  * One `navigate` dispatch, split-aware and able to press «Поехали» for the driver.
  *
@@ -25,6 +28,7 @@ internal class NavigateSplitFlow(
     private val cfg: Config = Config(),
 ) {
 
+    @Suppress("TooManyFunctions") // one seam per touchpoint of a single flow: split, intent, a11y UI, clock, text
     interface Env {
         /** The pair of the split session standing right now, or null when there is none. */
         fun activeSplitPair(): SplitPair?
@@ -36,6 +40,11 @@ internal class NavigateSplitFlow(
         fun a11yConnected(): Boolean
         fun goButtonVisible(): Boolean
         fun clickGo(): Boolean
+        /** One poll of a navigator dialog blocking the start (Organic Maps asks to rebuild the
+         *  deep-linked route from the current location, then shows the first-run disclaimer):
+         *  NONE when no dialog is up, ACCEPTED when its positive button was pressed (tried
+         *  only with [canAccept]), BLOCKED when a dialog is on screen but was not accepted. */
+        fun dialogStep(canAccept: Boolean): NavigatorDialogStep = NavigatorDialogStep.NONE
         suspend fun wait(ms: Long)
         fun log(line: String)
         /** A reason the driver reads, in the app language. */
@@ -46,6 +55,20 @@ internal class NavigateSplitFlow(
         val buttonTimeoutMs: Long = 20_000L,
         val pollMs: Long = 500L,
         val clickGoneTimeoutMs: Long = 5_000L,
+        /** Taps tried while the button stays on screen: the first ACTION_CLICK can be refused
+         *  while the route panel is still settling (Organic Maps, live 2026-12-26). */
+        val clickAttempts: Int = 3,
+        /** Total wait for the guidance screen after the first start press: accepting a dialog
+         *  and pressing the start button again after the replanned route each take a poll. */
+        val guidanceTimeoutMs: Long = 15_000L,
+        /** Dialogs accepted after the press: OM's «rebuild from current location» confirm plus
+         *  the first-run navigation disclaimer. */
+        val dialogAcceptLimit: Int = 2,
+        /** Start presses: the first one, and one more after a dialog replanned the route. */
+        val startClickLimit: Int = 2,
+        /** Once a dialog was accepted the planner re-appears after the route is rebuilt —
+         *  no button and no dialog for longer than this is the guidance screen. */
+        val dialogSettleMs: Long = 3_000L,
         /** How long a preview that was already on screen gets to give way to the new route. */
         val staleGoneTimeoutMs: Long = 5_000L,
         /** Settle time after exiting split so DiLink finishes relaunching the wide app fullscreen. */
@@ -58,8 +81,10 @@ internal class NavigateSplitFlow(
 
     /**
      * @param go             the driver said «поехали», not «построй маршрут»: press the button.
-     * @param autoGoSupported this dispatch ends on a Yandex Navigator route screen (2GIS and the
-     *                        search/show modes have no «Поехали» node to wait for).
+     * @param autoGoSupported this dispatch ends on a route screen with the start button (the
+     *                        Yandex Navigator's «Поехали», Organic Maps' «Начать»; the Google
+     *                        Maps.me builds open the point only, and 2GIS/search/show have no
+     *                        such node to wait for).
      */
     suspend fun run(go: Boolean, autoGoSupported: Boolean): DispatchResult {
         val pair = env.activeSplitPair()
@@ -190,29 +215,75 @@ internal class NavigateSplitFlow(
         return gone
     }
 
-    /** Presses «Поехали» and reads the press back: the button is gone on the guidance screen. */
+    /**
+     * Presses «Поехали» and reads the press back: the button is gone on the guidance screen.
+     * A refused ACTION_CLICK is retried while the button is still on screen: the first tap
+     * right after the route screen appears can bounce off a panel that is still settling
+     * (Organic Maps' start Button answered false at ~150ms, then clicked fine — live 2026-12-26).
+     * After the press a navigator dialog may block the start — Organic Maps always asks to
+     * rebuild a deep-linked route from the current location, then shows the first-run
+     * disclaimer: the dialog's positive button is accepted and the start button is pressed
+     * again once the planner comes back, until the guidance screen replaces both (2026-12-26).
+     */
     private suspend fun pressGo(): String? {
-        val clicked = env.clickGo()
+        if (!clickStartWithRetry()) {
+            env.log("auto-go: click=fail gone_after=-")
+            return env.text(R.string.dispatch_navigate_go_click_failed)
+        }
+        val outcome = awaitGuidance()
+        env.log("auto-go: click=ok gone_after=${if (outcome.gone) "${outcome.waited}ms" else "-"}")
+        return if (outcome.gone) null else env.text(R.string.dispatch_navigate_go_no_guidance)
+    }
+
+    /** Presses the start button while it stays on screen; a refused click is retried. */
+    private suspend fun clickStartWithRetry(): Boolean {
+        var attempts = 0
+        while (attempts < cfg.clickAttempts && env.goButtonVisible()) {
+            attempts++
+            if (env.clickGo()) return true
+            env.log("auto-go: click refused, retrying ($attempts/${cfg.clickAttempts})")
+            env.wait(cfg.pollMs)
+        }
+        return false
+    }
+
+    /**
+     * Polls after the first start press: accepts blocking dialogs, presses the start button
+     * again once the planner comes back, and calls the screen guidance once the button is gone
+     * for good. A dialog just accepted gets [Config.dialogSettleMs] of silence first — the
+     * planner re-appears after the route is rebuilt.
+     */
+    private suspend fun awaitGuidance(): GuidanceOutcome {
+        var clicks = 1
+        var dialogs = 0
         var waited = 0L
-        var gone = false
-        while (clicked && waited < cfg.clickGoneTimeoutMs) {
+        var sinceDialog = 0L
+        while (waited < cfg.guidanceTimeoutMs) {
             env.wait(cfg.pollMs)
             waited += cfg.pollMs
-            if (!env.goButtonVisible()) {
-                gone = true
-                break
+            sinceDialog += cfg.pollMs
+            if (env.goButtonVisible()) {
+                if (dialogs > 0 && clicks < cfg.startClickLimit && env.clickGo()) {
+                    clicks++
+                    env.log("auto-go: start pressed again after the dialog ($clicks/${cfg.startClickLimit})")
+                }
+                continue
+            }
+            val step = env.dialogStep(canAccept = dialogs < cfg.dialogAcceptLimit)
+            if (step == NavigatorDialogStep.ACCEPTED) {
+                dialogs++
+                sinceDialog = 0L
+                env.log("auto-go: dialog accepted ($dialogs/${cfg.dialogAcceptLimit})")
+            }
+            if (step == NavigatorDialogStep.NONE && (dialogs == 0 || sinceDialog >= cfg.dialogSettleMs)) {
+                return GuidanceOutcome(gone = true, waited = waited)
             }
         }
-        env.log(
-            "auto-go: click=${if (clicked) "ok" else "fail"} " +
-                "gone_after=${if (gone) "${waited}ms" else "-"}"
-        )
-        return when {
-            !clicked -> env.text(R.string.dispatch_navigate_go_click_failed)
-            !gone -> env.text(R.string.dispatch_navigate_go_no_guidance)
-            else -> null
-        }
+        return GuidanceOutcome(gone = false, waited = waited)
     }
+
+    /** What the guidance poll saw when it called the screen guidance ([gone]) and after how long. */
+    private class GuidanceOutcome(val gone: Boolean, val waited: Long)
 
     private suspend fun restore(pair: SplitPair): String? {
         val failure = env.restoreSplit(pair)

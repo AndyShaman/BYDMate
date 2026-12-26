@@ -162,6 +162,7 @@ object SetupPresetLabels {
             RouteNavigatorUris.DGIS to R.string.settings_route_navigator_dgis,
             RouteNavigatorUris.MAPS to R.string.settings_route_navigator_maps,
             RouteNavigatorUris.WAZE to R.string.settings_route_navigator_waze,
+            RouteNavigatorUris.MAPSME to R.string.settings_route_navigator_organic_maps_mapsme,
         ),
         SetupField.ASSISTANT_AGENT_GENDER to mapOf(
             "m" to R.string.settings_agent_gender_male,
