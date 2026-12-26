@@ -1016,7 +1016,8 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                 nluEntry(transcript, decodeMs, "navigate=$shortcut", VoiceJournalEntry.Outcome.OK).copy(answer = note),
                 "NLU dispatched: $what transcript=\"$transcript\" note=\"$note\"",
             )
-            val spoken = if (lang == VoiceLanguage.RU) note else "Готово"
+            val appLang = appStrings.languageTag.substringBefore('-')
+            val spoken = if (lang.code.equals(appLang, ignoreCase = true)) note else "Готово"
             announce(note, spoken, done = true)
             scope.launch { runCatching { agentOrchestrator.noteAction(transcript) } }
         } else {

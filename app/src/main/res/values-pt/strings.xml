@@ -1805,6 +1805,7 @@
     <string name="dispatch_phone_missing">phone não definido</string>
     <string name="dispatch_navigator_missing">Nenhuma app de navegação instalada</string>
     <string name="dispatch_navigator_fallback">%1$s não está instalado, foi aberto o %2$s</string>
+    <string name="dispatch_navigator_shortcut_fallback">%1$s não guarda Casa/Trabalho, foi aberto o %2$s</string>
     <string name="dispatch_navigate_mapsme_no_gps">Rota não traçada: o Maps.me exige o ponto de partida no link e não foi possível determinar a posição atual do carro</string>
     <string name="dispatch_mapsme_route_note">O ponto de destino abriu no Maps.me: trace a rota com o botão na tela</string>
     <string name="dispatch_mapsme_search_unsupported">O Maps.me não abre a busca de fora: abra o app e digite a consulta manualmente</string>

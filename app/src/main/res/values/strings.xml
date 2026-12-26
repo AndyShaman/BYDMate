@@ -1965,6 +1965,7 @@
     <string name="dispatch_phone_missing">phone не задан</string>
     <string name="dispatch_navigator_missing">Навигатор не установлен</string>
     <string name="dispatch_navigator_fallback">Не установлено: %1$s, открыто: %2$s</string>
+    <string name="dispatch_navigator_shortcut_fallback">%1$s не хранит «Дом» и «Работу», открыт %2$s</string>
     <string name="dispatch_navigate_mapsme_no_gps">Маршрут не построен: Maps.me требует стартовую точку в ссылке, а текущее место машины определить не удалось</string>
     <string name="dispatch_mapsme_route_note">Точка назначения открыта в Maps.me: маршрут постройте кнопкой на экране</string>
     <string name="dispatch_mapsme_search_unsupported">Maps.me не умеет открывать поиск извне: откройте приложение и введите запрос вручную</string>

@@ -1914,6 +1914,7 @@
     <string name="dispatch_phone_missing">未设置 phone</string>
     <string name="dispatch_navigator_missing">未安装任何导航应用</string>
     <string name="dispatch_navigator_fallback">未安装 %1$s，已打开 %2$s</string>
+    <string name="dispatch_navigator_shortcut_fallback">%1$s 不支持家/公司快捷地址，已打开 %2$s</string>
     <string name="dispatch_navigate_mapsme_no_gps">未规划路线：Maps.me 要求链接中包含起点，但无法确定车辆当前位置</string>
     <string name="dispatch_mapsme_route_note">已在 Maps.me 中打开目的地：请在屏幕上用按钮规划路线</string>
     <string name="dispatch_mapsme_search_unsupported">Maps.me 无法从外部打开搜索：请打开应用并手动输入查询</string>

@@ -1715,7 +1715,7 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         val result = tryStartActivity(intent, "navigate_shortcut:$shortcut")
         val effectiveFallback = fallbackReason ?: if (navigator != RouteNavigatorUris.YANDEX) {
             appStrings.get(
-                R.string.dispatch_navigator_fallback,
+                R.string.dispatch_navigator_shortcut_fallback,
                 navigatorName(navigator),
                 navigatorName(RouteNavigatorUris.YANDEX),
             )

@@ -22,8 +22,9 @@ internal data class WebhookAcceptOptions(
  * ([DEFAULT_FLUSH_BATCH]) only after a fresh post succeeds and while [archiveCooldownUntilMs]
  * has elapsed. After each accepted fresh sample, at least one archived sample is attempted even on
  * a slow link before [WebhookAcceptOptions.flushDeadlineMs] stops the rest of the batch. Samples
- * arriving while a request is in flight are staged and committed to the outage queue only if that
- * fresh post fails, so a slow-but-healthy server drains backlog instead of overflowing the queue.
+ * arriving while a request is in flight are staged and committed to the outage queue if that
+ * fresh or archive post fails; if a fresh sample arrives during a healthy archive batch, the batch
+ * stops after the in-progress archived sample and immediately sends the latest live sample.
  *
  * Live and archive cooldowns are tracked separately so a rejected archive point never throttles
  * fresh telemetry. Permanent 4xx rejections on archived samples (except 401/403/408/429) are
@@ -91,7 +92,8 @@ internal class WebhookOutbox(
     /**
      * Stages a due sample while a previous webhook request is in flight, verified atomically
      * against [sampleScope] under [stateLock]. Staged samples are committed to the outage queue
-     * only if the in-flight fresh post fails, and discarded when the server confirms it is alive.
+     * if the in-flight fresh or archive post fails; during a healthy archive flush, the latest
+     * staged live sample is delivered right after the yielded batch.
      */
     fun enqueueInFlight(
         payload: String,
@@ -247,7 +249,8 @@ internal class WebhookOutbox(
     ): WebhookDelivery {
         var flushed = 0
         var dropped = 0
-        var failure: String? = null
+        var failed = false
+        var failureMessage: String? = null
         val cap = synchronized(stateLock) { rateLimitedFlushCap }
         val budget = minOf(options.maxFlushPerTick, cap ?: options.maxFlushPerTick).coerceAtLeast(1)
         val items = queue.pending()
@@ -261,13 +264,14 @@ internal class WebhookOutbox(
                     FlushStep.Sent -> flushed++
                     FlushStep.DroppedPermanent -> dropped++
                     is FlushStep.Stopped -> {
-                        failure = step.message
+                        failed = true
+                        failureMessage = step.message
                         stop = true
                     }
                 }
             }
         }
-        return finishFlush(options, flushed, dropped, failure, canContinue)
+        return finishFlush(options, flushed, dropped, failed, failureMessage, canContinue, send)
     }
 
     private fun shouldStopFlush(done: Int, budget: Int, flushDeadlineMs: Long): Boolean {
@@ -279,39 +283,54 @@ internal class WebhookOutbox(
         return now() >= flushDeadlineMs || liveWaiting
     }
 
+    @Suppress("LongParameterList")
     private suspend fun finishFlush(
         options: WebhookAcceptOptions,
         flushed: Int,
         initialDropped: Int,
-        failure: String?,
+        failed: Boolean,
+        failureMessage: String?,
         canContinue: suspend () -> Boolean,
+        send: suspend (String) -> Result<Unit>,
     ): WebhookDelivery {
-        // If connection dropped again during archive catch-up, preserve samples staged while the
-        // failing archive request was timing out instead of discarding them.
-        val stillAllowed = if (failure != null) canContinue() else false
-        var dropped = initialDropped
-        val archiveCooldown = synchronized(stateLock) {
-            if (failure != null && stillAllowed) {
-                dropped += commitStagingLocked(options)
-            } else {
-                inFlightStaging.clear()
-                if (failure == null && queue.size == 0) {
-                    archiveCooldownUntilMs = 0L
-                    rateLimitedFlushCap = null
-                }
+        if (failed) {
+            // Connection dropped again during archive catch-up: preserve samples staged while the
+            // failing archive request was timing out (even when the exception message is null).
+            val stillAllowed = canContinue()
+            var dropped = initialDropped
+            val archiveCooldown = synchronized(stateLock) {
+                if (stillAllowed) dropped += commitStagingLocked(options) else inFlightStaging.clear()
+                archiveCooldownUntilMs
             }
-            archiveCooldownUntilMs
+            return catchUpDelivery(queue.size, dropped, flushed, archiveCooldown, failureMessage)
         }
-        return WebhookDelivery(
-            freshAccepted = true,
-            pending = queue.size,
-            dropped = dropped,
-            flushed = flushed,
-            held = false,
-            cooldownUntilMs = archiveCooldown,
-            failureMessage = failure,
-            catchUp = true,
-        )
+        val (latestLive, archiveCooldown) = synchronized(stateLock) {
+            val live = inFlightStaging.lastOrNull()
+            inFlightStaging.clear()
+            if (queue.size == 0) {
+                archiveCooldownUntilMs = 0L
+                rateLimitedFlushCap = null
+            }
+            live to archiveCooldownUntilMs
+        }
+        if (latestLive != null && canContinue()) {
+            val liveResult = send(latestLive.payload)
+            if (liveResult.isFailure) {
+                val liveFailure = recordFreshFailure(
+                    latestLive.payload,
+                    options.copy(sampleTimeMs = latestLive.tsMs),
+                    canContinue,
+                    liveResult.exceptionOrNull(),
+                )
+                return liveFailure.copy(
+                    flushed = flushed,
+                    dropped = initialDropped + liveFailure.dropped,
+                    catchUp = true,
+                )
+            }
+            synchronized(stateLock) { inFlightStaging.clear() }
+        }
+        return catchUpDelivery(queue.size, initialDropped, flushed, archiveCooldown, failureMessage = null)
     }
 
     companion object {
@@ -325,6 +344,23 @@ internal class WebhookOutbox(
         private const val MAX_IN_FLIGHT_STAGING = 128
     }
 }
+
+private fun catchUpDelivery(
+    pending: Int,
+    dropped: Int,
+    flushed: Int,
+    cooldownUntilMs: Long,
+    failureMessage: String?,
+) = WebhookDelivery(
+    freshAccepted = true,
+    pending = pending,
+    dropped = dropped,
+    flushed = flushed,
+    held = false,
+    cooldownUntilMs = cooldownUntilMs,
+    failureMessage = failureMessage,
+    catchUp = true,
+)
 
 /** What one [WebhookOutbox.accept] did. [pending] is what is still waiting afterwards. */
 internal data class WebhookDelivery(

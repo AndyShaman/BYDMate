@@ -65,6 +65,7 @@ class VoiceControllerLanguageTest {
     private fun rig(
         snapshot: DiParsData?,
         language: VoiceLanguage = VoiceLanguage.RU,
+        appLanguageTag: String = "ru",
         rangeKm: Double? = null,
         agentResult: AgentResult = AgentResult.Disabled,
     ): Rig {
@@ -98,7 +99,7 @@ class VoiceControllerLanguageTest {
             ttsModelManager = mockk(relaxed = true),
             ruStressMarker = RuStressMarker { null },
             selectedTtsVoice = { TtsVoiceCatalog.byId("dmitri") },
-            appStrings = appStringsOver(ctx),
+            appStrings = appStringsOver(ctx, languageTag = appLanguageTag),
         )
         return Rig(controller, asr, agent, dispatcher, tts, journal, ctx).also { r ->
             controller.showAnswerHook = { r.shown.set(it) }
@@ -148,8 +149,12 @@ class VoiceControllerLanguageTest {
         coVerify(exactly = 1) { r.agent.ask("закрой люк", any(), any()) }
     }
 
-    private fun navRig(language: VoiceLanguage, navigatorInstalled: Boolean): Pair<Rig, AgentTools> {
-        val r = rig(diParsData(soc = 72), language = language)
+    private fun navRig(
+        language: VoiceLanguage,
+        navigatorInstalled: Boolean,
+        appLanguageTag: String = "ru",
+    ): Pair<Rig, AgentTools> {
+        val r = rig(diParsData(soc = 72), language = language, appLanguageTag = appLanguageTag)
         val pm = mockk<PackageManager>(relaxed = true)
         every { r.context.packageManager } returns pm
         every { pm.getLaunchIntentForPackage("ru.yandex.yandexnavi") } returns
@@ -204,31 +209,47 @@ class VoiceControllerLanguageTest {
         }
     }
 
-    @Test fun `route home with navigatorNote speaks the caveat in Russian and avoids Russian TTS in English`() {
-        val (r, agentTools) = navRig(VoiceLanguage.RU, navigatorInstalled = true)
-        val note = "Maps.me открыл точку, маршрут постройте кнопкой"
+    @Test fun `route home with navigatorNote speaks caveat only when voice language matches app UI language`() {
+        val (r, agentTools) = navRig(VoiceLanguage.RU, navigatorInstalled = true, appLanguageTag = "ru")
+        val noteRu = "Maps.me открыл точку, маршрут постройте кнопкой"
         coEvery { agentTools.routeHomeWork("home", true) } returns AgentTools.HomeWorkRoute(
             error = null,
             viaPlace = true,
             placeName = "Дом",
-            json = """{"ok":true,"navigator_note":"$note"}""",
-            navigatorNote = note,
+            json = """{"ok":true,"navigator_note":"$noteRu"}""",
+            navigatorNote = noteRu,
         )
         r.say("поехали домой")
-        awaitTrue { r.shown.get() == note }
-        verify(exactly = 1) { r.tts.speak(note) }
+        awaitTrue { r.shown.get() == noteRu }
+        verify(exactly = 1) { r.tts.speak(noteRu) }
 
-        val (enRig, enTools) = navRig(VoiceLanguage.EN, navigatorInstalled = true)
-        coEvery { enTools.routeHomeWork("home", true) } returns AgentTools.HomeWorkRoute(
+        // English voice with Russian UI: never speak Russian text aloud, fall back to EN "Done".
+        val (enRuRig, enRuTools) = navRig(VoiceLanguage.EN, navigatorInstalled = true, appLanguageTag = "ru")
+        coEvery { enRuTools.routeHomeWork("home", true) } returns AgentTools.HomeWorkRoute(
             error = null,
             viaPlace = true,
             placeName = "Дом",
-            json = """{"ok":true,"navigator_note":"$note"}""",
-            navigatorNote = note,
+            json = """{"ok":true,"navigator_note":"$noteRu"}""",
+            navigatorNote = noteRu,
         )
-        enRig.say("drive home")
-        awaitTrue { enRig.shown.get() == note }
-        verify(exactly = 0) { enRig.tts.speak(note) }
+        enRuRig.say("drive home")
+        awaitTrue { enRuRig.shown.get() == noteRu }
+        verify(exactly = 0) { enRuRig.tts.speak(noteRu) }
+        verify(exactly = 1) { enRuRig.tts.speak(VoiceLanguage.EN.done) }
+
+        // English voice with English UI: languages match, so the English caveat IS spoken aloud.
+        val noteEn = "Maps.me opened the pin, tap Route to start"
+        val (enEnRig, enEnTools) = navRig(VoiceLanguage.EN, navigatorInstalled = true, appLanguageTag = "en")
+        coEvery { enEnTools.routeHomeWork("home", true) } returns AgentTools.HomeWorkRoute(
+            error = null,
+            viaPlace = true,
+            placeName = "Home",
+            json = """{"ok":true,"navigator_note":"$noteEn"}""",
+            navigatorNote = noteEn,
+        )
+        enEnRig.say("drive home")
+        awaitTrue { enEnRig.shown.get() == noteEn }
+        verify(exactly = 1) { enEnRig.tts.speak(noteEn) }
     }
 
     @Test fun `english offline command done shows English overlay without Russian prefix`() {

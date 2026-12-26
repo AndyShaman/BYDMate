@@ -417,8 +417,62 @@ class WebhookOutboxTest {
             Result.success(Unit)
         }
 
-        assertEquals("must stop after a1 once live sample is waiting", listOf("fresh", "a1"), sent)
+        assertEquals(
+            "must stop archive after a1 and immediately deliver the waiting live sample",
+            listOf("fresh", "a1", "drivingNow"),
+            sent,
+        )
         assertEquals(1, outcome.flushed)
         assertEquals(2, outcome.pending)
+    }
+
+    @Test fun `archive flush failure with null exception message still preserves staged samples`() = runTest {
+        val scope = WebhookScope("https://a.example/hook", sendLocation = false)
+        outbox.syncConfig(enabled = true, url = scope.url, sendLocation = false, sendArchive = true)
+        val initial = outbox.accept("old1", WebhookAcceptOptions(sampleScope = scope, sampleTimeMs = 1_000L)) {
+            Result.failure(IOException("down"))
+        }
+        nowMs = initial.cooldownUntilMs
+
+        outbox.accept(
+            payload = "fresh",
+            options = WebhookAcceptOptions(sampleScope = scope, sampleTimeMs = 70_000L),
+        ) { body ->
+            if (body == "old1") {
+                outbox.enqueueInFlight("stagedDuringNullMsg", scope, sendArchive = true, sampleTimeMs = 71_000L)
+                // OkHttp ConnectionShutdownException carries a null message.
+                Result.failure(IOException())
+            } else {
+                Result.success(Unit)
+            }
+        }
+
+        assertEquals("old1 + stagedDuringNullMsg must stay queued", 2, outbox.pendingCount)
+    }
+
+    @Test fun `archive flush failure does not commit staged samples when canContinue turns false`() = runTest {
+        val scope = WebhookScope("https://a.example/hook", sendLocation = true)
+        outbox.syncConfig(enabled = true, url = scope.url, sendLocation = true, sendArchive = true)
+        val initial = outbox.accept("old1", WebhookAcceptOptions(sampleScope = scope, sampleTimeMs = 1_000L)) {
+            Result.failure(IOException("down"))
+        }
+        nowMs = initial.cooldownUntilMs
+
+        var allowed = true
+        outbox.accept(
+            payload = "fresh",
+            options = WebhookAcceptOptions(sampleScope = scope, sampleTimeMs = 70_000L),
+            canContinue = { allowed },
+        ) { body ->
+            if (body == "old1") {
+                outbox.enqueueInFlight("gpsStaged", scope, sendArchive = true, sampleTimeMs = 71_000L)
+                allowed = false
+                Result.failure(IOException("timeout"))
+            } else {
+                Result.success(Unit)
+            }
+        }
+
+        assertEquals("revoked permission must block committing gpsStaged", 1, outbox.pendingCount)
     }
 }

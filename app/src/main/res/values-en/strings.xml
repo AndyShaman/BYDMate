@@ -1807,6 +1807,7 @@
     <string name="dispatch_phone_missing">phone not set</string>
     <string name="dispatch_navigator_missing">No navigation app installed</string>
     <string name="dispatch_navigator_fallback">%1$s is not installed, %2$s opened</string>
+    <string name="dispatch_navigator_shortcut_fallback">%1$s does not store Home/Work, %2$s opened</string>
     <string name="dispatch_navigate_mapsme_no_gps">Route not built: Maps.me requires the start point in the link, and the current position of the car is unknown</string>
     <string name="dispatch_mapsme_route_note">The destination point opened in Maps.me: build the route with the button on screen</string>
     <string name="dispatch_mapsme_search_unsupported">Maps.me cannot open a search from outside: open the app and type the query manually</string>

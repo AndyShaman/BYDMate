@@ -1794,6 +1794,7 @@
     <string name="dispatch_phone_missing">teléfono sin definir</string>
     <string name="dispatch_navigator_missing">No hay ninguna app de navegación instalada</string>
     <string name="dispatch_navigator_fallback">%1$s no está instalado, se abrió %2$s</string>
+    <string name="dispatch_navigator_shortcut_fallback">%1$s no guarda Casa/Trabajo, se abrió %2$s</string>
     <string name="dispatch_navigate_mapsme_no_gps">Ruta no trazada: Maps.me exige el punto de partida en el enlace y no se pudo determinar la posición actual del coche</string>
     <string name="dispatch_mapsme_route_note">Se abrió el punto de destino en Maps.me: traza la ruta con el botón en pantalla</string>
     <string name="dispatch_mapsme_search_unsupported">Maps.me no puede abrir la búsqueda desde fuera: abre la app e introduce la consulta manualmente</string>

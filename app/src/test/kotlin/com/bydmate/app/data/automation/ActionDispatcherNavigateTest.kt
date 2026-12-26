@@ -436,13 +436,51 @@ class ActionDispatcherNavigateTest {
             assertEquals("dgis shortcut without yandex sends no intent", null, intent)
         }
 
-        // With Yandex installed: legacy shortcut intent goes to Yandex Navigator.
+        // With Yandex installed: legacy shortcut intent goes to Yandex Navigator with honest note.
         installYandex()
         assertTrue(dispatcher.autoGoSupported(org.json.JSONObject("""{"shortcut":"home"}""")))
         open("""{"shortcut":"home"}""").let { (res, intent) ->
             assertTrue("dgis shortcut with yandex succeeds", res.success)
             assertEquals("ru.yandex.yandexmaps.action.ROUTE_TO_HOME_SHORTCUT", intent!!.action)
             assertEquals("ru.yandex.yandexnavi", intent.`package`)
+            assertTrue(
+                "installed 2GIS shortcut fallback must name 2GIS and Yandex without 'Не установлено': ${res.navigatorNote}",
+                res.navigatorNote != null &&
+                    res.navigatorNote.contains("2ГИС") &&
+                    res.navigatorNote.contains("Яндекс") &&
+                    !res.navigatorNote.contains("Не установлено"),
+            )
+        }
+    }
+
+    @Test fun `Yandex Maps as fallback propagates navigatorNote across route, search, show and shortcut, while explicit app=maps stays silent`() = runTest {
+        installYandexMaps()
+        selectNavigator(RouteNavigatorUris.WAZE)
+
+        open("""{"lat":57.0,"lon":36.0}""").let { (res, intent) ->
+            assertTrue(res.success)
+            assertEquals("yandexmaps://maps.yandex.ru/?rtext=~57.0,36.0&rtt=auto", intent!!.dataString)
+            assertTrue("fallback route note must name Waze: ${res.navigatorNote}", res.navigatorNote?.contains("Waze") == true)
+        }
+        open("""{"query":"кафе"}""").let { (res, intent) ->
+            assertTrue(res.success)
+            assertTrue(intent!!.dataString!!.startsWith("yandexmaps://maps.yandex.ru/?text="))
+            assertTrue("fallback search note must name Waze: ${res.navigatorNote}", res.navigatorNote?.contains("Waze") == true)
+        }
+        open("""{"show":true,"lat":55.75,"lon":37.62}""").let { (res, intent) ->
+            assertTrue(res.success)
+            assertEquals("yandexmaps://maps.yandex.ru/?pt=55.75,37.62&z=14", intent!!.dataString)
+            assertTrue("fallback show note must name Waze: ${res.navigatorNote}", res.navigatorNote?.contains("Waze") == true)
+        }
+        open("""{"shortcut":"home"}""").let { (res, intent) ->
+            assertTrue(res.success)
+            assertEquals("ru.yandex.yandexmaps.action.ROUTE_TO_HOME_SHORTCUT", intent!!.action)
+            assertTrue("fallback shortcut note must name Waze: ${res.navigatorNote}", res.navigatorNote?.contains("Waze") == true)
+        }
+        // Explicit app="maps" overrides settings directly: never emit a missing-navigator fallback note.
+        open("""{"app":"maps","lat":57.0,"lon":36.0}""").let { (res, _) ->
+            assertTrue(res.success)
+            assertEquals("explicit app=maps must not emit fallback navigatorNote", null, res.navigatorNote)
         }
     }
 
