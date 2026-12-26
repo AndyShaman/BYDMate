@@ -909,6 +909,9 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
             Log.d(TAG, "runSync skipped (recent sync ${nowElapsed - lastCompletedSyncElapsedMs} ms ago)")
             return@withLock ImportResult(trips = 0, details = "skipped (recent sync)")
         }
+        // Clear any prior completion stamp before running work so an uncaught exception in any
+        // step below never leaves the throttle blocking the next retry.
+        lastCompletedSyncElapsedMs = -1L
         // runSync starts at app and service start, before the poll loop has loaded the cached car
         // type: an UNKNOWN kind would SOC-repair a hybrid trip's kWh for good. Then (DM-i) the end
         // edge of the trip that ended at power-off, before attachCounters() looks for it.

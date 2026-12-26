@@ -33,10 +33,10 @@ internal object AdbBatchReader {
             val end = minOf(offset + CHUNK_SIZE, items.size)
             val chunk = items.subList(offset, end)
             val raw = adb.execAutoserviceReadBatch(chunk) ?: return null
-            // A broken/truncated shell reply with zero Parcel lines must not pose as valid reads;
-            // returning null lets NativeParsReader fall back cleanly to per-fid reads.
-            if (!raw.contains("Parcel(")) return null
-            out.addAll(parseChunk(raw, chunk.size))
+            // Reject truncated/malformed replies where any item lacks a Parcel(...) line so
+            // NativeParsReader falls back cleanly to per-fid reads instead of losing tail fields.
+            val parsed = parseChunk(raw, chunk.size) ?: return null
+            out.addAll(parsed)
             offset = end
         }
         if (out.none { it.first == 0 }) return null
@@ -53,18 +53,21 @@ internal object AdbBatchReader {
         }
     }
 
-    internal fun parseChunk(raw: String, expectedCount: Int): List<Pair<Int, Int>> {
+    internal fun parseChunk(raw: String, expectedCount: Int): List<Pair<Int, Int>>? {
         val results = MutableList(expectedCount) { -1 to 0 }
+        val seenParcel = BooleanArray(expectedCount)
         var currentIndex = -1
         for (line in raw.lineSequence()) {
             val trimmed = line.trim()
             if (trimmed.startsWith(MARKER_PREFIX)) {
                 val parsed = trimmed.removePrefix(MARKER_PREFIX).toIntOrNull()
                 currentIndex = if (parsed != null && parsed in 0 until expectedCount) parsed else -1
-            } else if (currentIndex >= 0 && results[currentIndex].first != 0) {
+            } else if (currentIndex >= 0 && !seenParcel[currentIndex] && trimmed.contains("Parcel(")) {
+                seenParcel[currentIndex] = true
                 parseParcelWord(trimmed)?.let { results[currentIndex] = 0 to it }
             }
         }
+        if (seenParcel.any { !it }) return null
         return results
     }
 

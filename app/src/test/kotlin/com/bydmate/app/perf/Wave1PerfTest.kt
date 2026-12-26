@@ -187,6 +187,53 @@ class Wave1PerfTest {
         coEvery { tripPointDao.unattachedRange() } returns null
         val afterGpsErr = importer.runSync(minIntervalMs = HistoryImporter.STARTUP_SYNC_COALESCE_MS)
         assertEquals("Без изменений", afterGpsErr.details)
+
+        // 5) If a step inside runSync throws an uncaught exception after a prior success,
+        //    the prior success watermark must already be cleared so the next startup sync retries.
+        val throwingSettings = mockk<SettingsRepository>(relaxed = true)
+        coEvery { throwingSettings.isIdleDrainV2CleanupDone() } returns true
+        val throwingImporter = historyImporter(
+            energyDataReader = reader,
+            tripPointDao = tripPointDao,
+            settingsRepository = throwingSettings,
+        )
+        throwingImporter.runSync(minIntervalMs = HistoryImporter.STARTUP_SYNC_COALESCE_MS)
+        coEvery { throwingSettings.isIdleDrainV2CleanupDone() } throws IllegalStateException("prefs boom")
+        runCatching { throwingImporter.runSync() }
+        coEvery { throwingSettings.isIdleDrainV2CleanupDone() } returns true
+        val afterThrow = throwingImporter.runSync(minIntervalMs = HistoryImporter.STARTUP_SYNC_COALESCE_MS)
+        assertEquals("Без изменений", afterThrow.details)
+    }
+
+    @Test
+    fun `OdometerConsumptionBuffer keeps in-memory window consistent when caller cancels mid-insert`() = runTest {
+        val inserted = mutableListOf<com.bydmate.app.data.local.entity.OdometerSampleEntity>()
+        val dao = mockk<com.bydmate.app.data.local.dao.OdometerSampleDao>(relaxed = true)
+        coEvery { dao.windowFrom(any()) } answers { inserted.toList() }
+        coEvery { dao.insert(any()) } answers {
+            inserted += firstArg<com.bydmate.app.data.local.entity.OdometerSampleEntity>()
+            inserted.size.toLong()
+        }
+        val buffer = com.bydmate.app.domain.calculator.OdometerConsumptionBuffer(dao) { 18.0 }
+        buffer.onSample(mileage = 100.0, totalElec = 50.0, socPercent = 80, sessionId = 1L)
+
+        val secondEntered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val releaseSecond = kotlinx.coroutines.CompletableDeferred<Unit>()
+        coEvery { dao.insert(any()) } coAnswers {
+            val row = firstArg<com.bydmate.app.data.local.entity.OdometerSampleEntity>()
+            secondEntered.complete(Unit)
+            releaseSecond.await()
+            inserted += row
+            inserted.size.toLong()
+        }
+        val job = launch { buffer.onSample(mileage = 105.0, totalElec = 51.0, socPercent = 79, sessionId = 1L) }
+        secondEntered.await()
+        job.cancel()
+        releaseSecond.complete(Unit)
+        job.join()
+
+        assertEquals(2, buffer.status().rowCount)
+        assertEquals(105.0, buffer.status().newestMileageKm!!, 0.001)
     }
 
     @Test

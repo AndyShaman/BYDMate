@@ -505,4 +505,88 @@ class Wave3PerfTest {
         assertNotNull("malformed batch reply must fall back cleanly to per-fid ADB", snapshot)
         assertEquals(75, snapshot!!.soc)
     }
+
+    @Test
+    fun `AdbBatchReader rejects partially truncated chunk reply so NativeParsReader falls back to per-fid ADB`() = runTest {
+        val adb = mockk<AdbOnDeviceClient>()
+        coEvery { adb.isConnected() } returns true
+        // Chunk with valid first item (SOC 75%) and truncated second item (no Parcel line).
+        val truncated = "@BM:0\nResult: Parcel(00000000 42960000 '....')\n@BM:1\n"
+        coEvery { adb.execAutoserviceReadBatch(any()) } returns truncated
+        coEvery { adb.exec(any()) } answers {
+            val cmd = firstArg<String>()
+            if (cmd.contains("autoservice 7 ")) {
+                "Result: Parcel(00000000 %08x '....')".format(java.lang.Float.floatToRawIntBits(75.0f))
+            } else {
+                "Result: Parcel(00000000 00000032 '....')"
+            }
+        }
+        val twoItems = listOf(BatchReadItem(7, 1014, 100), BatchReadItem(5, 1014, 200))
+        assertNull("truncated chunk missing Parcel for @BM:1 must return null", AdbBatchReader.readBatch(adb, twoItems))
+
+        val autoservice = AutoserviceClientImpl(adb)
+        val gate = mockk<BatchReadGate>(relaxed = true) { coEvery { mode() } returns BatchMode.OFF }
+        val settings = mockk<SettingsRepository> { coEvery { getBatteryCapacity() } returns 72.9 }
+        val reader = NativeParsReader(autoservice, settings, mockk(relaxed = true), gate, kindMonitor())
+
+        val snapshot = reader.fetch()
+        assertNotNull("partially truncated batch must fall back to per-fid reads", snapshot)
+        assertEquals(75, snapshot!!.soc)
+        assertNotNull("tail fields must still be populated via per-fid fallback", snapshot.gear)
+    }
+
+    @Test
+    fun `PushBatchDispatcher notifies TieredPollState on maxBatTemp and exteriorTemp pushes so next poll runs full`() = runBlocking {
+        val requestedSizes = mutableListOf<Int>()
+        var extTempWord = 21
+        var maxBatTempWord = 39 + 40
+        val byAddr = FidMap.entries.associateBy { Triple(it.transact, it.device, it.fid) }
+        val helper = mockk<HelperClient>()
+        coEvery { helper.readBatch(any()) } answers {
+            val items = firstArg<List<BatchReadItem>>()
+            requestedSizes += items.size
+            items.map { item ->
+                when (byAddr[Triple(item.tx, item.dev, item.fid)]?.field) {
+                    "exteriorTemp" -> 0 to extTempWord
+                    "maxBatTemp", "minBatTemp" -> 0 to maxBatTempWord
+                    else -> if (item.tx == 7) 0 to java.lang.Float.floatToRawIntBits(60.0f) else 0 to 50
+                }
+            }
+        }
+        val gate = mockk<BatchReadGate>(relaxed = true) { coEvery { mode() } returns BatchMode.ACTIVE }
+        val settings = mockk<SettingsRepository> { coEvery { getBatteryCapacity() } returns 72.9 }
+        val reader = NativeParsReader(mockk<AutoserviceClient>(relaxed = true), settings, helper, gate, kindMonitor())
+        var nowMs = 1_000L
+        reader.elapsedNow = { nowMs }
+
+        val channel = mockk<com.bydmate.app.data.push.FidPushChannel>()
+        io.mockk.every { channel.fieldFor(301) } returns "maxBatTemp"
+        io.mockk.every { channel.fieldFor(302) } returns "exteriorTemp"
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
+        try {
+            val dispatcher = com.bydmate.app.service.PushBatchDispatcher(
+                fidPushChannel = channel,
+                automationEngine = mockk(relaxed = true),
+                beltProbeLog = mockk(relaxed = true),
+                lastData = kotlinx.coroutines.flow.MutableStateFlow(com.bydmate.app.data.remote.diParsData()),
+                sessionStartedAt = kotlinx.coroutines.flow.MutableStateFlow(1L),
+                scope = scope,
+            )
+            assertEquals(39, reader.fetch()!!.maxBatTemp)
+
+            nowMs += 1_000L
+            maxBatTempWord = 42 + 40
+            dispatcher.onBatch(listOf(com.bydmate.app.helper.push.FidPushEvent(301, maxBatTempWord, 0.0, 10L)))
+            assertEquals(42, reader.fetch()!!.maxBatTemp)
+            assertEquals("maxBatTemp push must force full poll", FidMap.entries.size, requestedSizes.last())
+
+            nowMs += 1_000L
+            extTempWord = 26
+            dispatcher.onBatch(listOf(com.bydmate.app.helper.push.FidPushEvent(302, extTempWord, 0.0, 20L)))
+            assertEquals(26, reader.fetch()!!.exteriorTemp)
+            assertEquals("exteriorTemp push must force full poll", FidMap.entries.size, requestedSizes.last())
+        } finally {
+            scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        }
+    }
 }

@@ -67,6 +67,12 @@ internal class PushBatchDispatcher(
         if (FidPushLogPolicy.isAnalog(field)) analogPushLogThrottle else pushLogThrottle
 
     fun onBatch(events: List<FidPushEvent>) {
+        // Notify TieredFidBatch for EVERY incoming slow field before FidPushApplier filters them:
+        // derived fields like maxBatTemp/minBatTemp are intentionally skipped by FidPushApplier
+        // (avgBatTemp is computed on poll), yet a push must still force the next poll to run full.
+        for (event in events) {
+            fidPushChannel.fieldFor(event.fid)?.let(TieredFidBatch::notifySlowFieldPushed)
+        }
         val result = FidPushApplier.patchBatch(
             flow = lastData,
             events = events,
@@ -77,7 +83,6 @@ internal class PushBatchDispatcher(
         if (result.appliedFields.isEmpty()) return
         for ((field, event) in result.appliedFields) {
             PerfMetrics.recordPushApplied()
-            TieredFidBatch.notifySlowFieldPushed(field)
             if (logThrottleFor(field).shouldLog(field)) {
                 Log.i("FidPush", "push fid=${event.fid} $field=${event.intValue}/${event.doubleValue} applied")
             }

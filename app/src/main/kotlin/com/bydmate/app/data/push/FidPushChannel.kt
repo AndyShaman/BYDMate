@@ -243,7 +243,7 @@ class FidPushChannel @Inject constructor(
 
     private companion object {
         const val TAG = "FidPush"
-        const val BATCH_BUFFER = 64
+        const val BATCH_BUFFER = 256
 
         /** Installs per [resubscribe] call: the first, and one more when the catalog moved during it. */
         const val MAX_PASSES = 2

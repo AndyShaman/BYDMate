@@ -834,6 +834,33 @@ class DashboardViewModelTest {
     }
 
     @Test
+    fun `setScreenVisible false pauses TRIP 1 and TRIP 2 counter collectors until dashboard returns`() = runTest {
+        val vm = buildViewModel(
+            fakeAutoservice = FakeAutoservice(null, available = false),
+            tripDaoOverride = StubTripDaoForResetBehavior(),
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(40.0, vm.uiState.value.trip2!!.km, 0.001)
+
+        // Dashboard goes to background (ON_STOP): TRIP counter updates must pause.
+        vm.setScreenVisible(false)
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.resetTripCounter(2)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(
+            "TRIP 2 must not re-collect while dashboard is hidden",
+            40.0,
+            vm.uiState.value.trip2!!.km,
+            0.001,
+        )
+
+        // Returning to foreground (ON_START) resumes collection with the latest reset state.
+        vm.setScreenVisible(true)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(0.0, vm.uiState.value.trip2!!.km, 0.001)
+    }
+
+    @Test
     fun `DashboardScreen wires TRIP 1 and TRIP 2 long-press to immediate reset without confirmation`() {
         val screenFile = listOf(
             File("src/main/kotlin/com/bydmate/app/ui/dashboard/DashboardScreen.kt"),

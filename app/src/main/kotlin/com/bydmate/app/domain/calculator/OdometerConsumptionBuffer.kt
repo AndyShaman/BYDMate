@@ -69,9 +69,11 @@ class OdometerConsumptionBuffer(
                 // Unrealistic jump: prev row is stale (corrupt baseline from a
                 // legacy startup-race or a DiPars hiccup). Wipe and re-anchor
                 // on the new reading instead of silently rejecting forever.
-                com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
-                dao.clear()
-                window.clear()
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
+                    dao.clear()
+                    window.clear()
+                }
             } else {
                 val sameSession = prev.sessionId == sessionId
                 val tinyMove = mileage - prev.mileageKm < MIN_MILEAGE_DELTA
@@ -85,20 +87,23 @@ class OdometerConsumptionBuffer(
             sessionId = sessionId,
             timestamp = System.currentTimeMillis(),
         )
-        com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
-        dao.insert(entity)
-        window.add(entity)
-        val cutoff = mileage - WINDOW_KM - TRIM_HYSTERESIS_KM
-        if (window.first().mileageKm < cutoff) {
+        // Keep SQLite mutation and in-memory rolling window atomic even if caller cancels mid-write.
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
             com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
-            dao.trimBelow(cutoff)
-            window.removeAll { it.mileageKm < cutoff }
-        }
-        if (window.size > MAX_BUFFER_ROWS) {
-            val excess = window.size - MAX_BUFFER_ROWS
-            com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
-            dao.deleteOldest(excess)
-            window.subList(0, excess).clear()
+            dao.insert(entity)
+            window.add(entity)
+            val cutoff = mileage - WINDOW_KM - TRIM_HYSTERESIS_KM
+            if (window.first().mileageKm < cutoff) {
+                com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
+                dao.trimBelow(cutoff)
+                window.removeAll { it.mileageKm < cutoff }
+            }
+            if (window.size > MAX_BUFFER_ROWS) {
+                val excess = window.size - MAX_BUFFER_ROWS
+                com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
+                dao.deleteOldest(excess)
+                window.subList(0, excess).clear()
+            }
         }
     }
 
@@ -120,9 +125,11 @@ class OdometerConsumptionBuffer(
         val oldest = all.firstOrNull() ?: return@withLock 0
         if (oldest.mileageKm < MIN_VALID_ODOMETER_KM) {
             val n = all.size
-            com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
-            dao.clear()
-            all.clear()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
+                dao.clear()
+                all.clear()
+            }
             n
         } else {
             0

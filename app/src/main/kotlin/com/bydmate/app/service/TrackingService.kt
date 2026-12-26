@@ -1504,10 +1504,18 @@ class TrackingService : Service(), LocationListener {
     override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) { /* no-op */ }
 
     /** Monotonic timestamp of this service instance so replayed samples from a prior instance never skip startup staging. */
-    private val serviceStartedElapsedMs = com.bydmate.app.diagnostics.PerfMetrics.elapsedMs
+    internal var serviceStartedElapsedMs = com.bydmate.app.diagnostics.PerfMetrics.elapsedMs
 
     /** Completes once the first fresh poll sample lands for THIS service instance. */
     private val firstFreshTickReady = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    internal val isFirstFreshTickReady: Boolean get() = firstFreshTickReady.isCompleted
+
+    internal fun onSampleReceivedForStartup(sample: com.bydmate.app.data.loop.TimedSnapshot) {
+        if (sample.measuredAtElapsedMs >= serviceStartedElapsedMs) {
+            firstFreshTickReady.complete(Unit)
+        }
+    }
 
     private fun startPolling() {
         Log.i(TAG, "Starting polling via SharedAdaptiveLoop")
@@ -1535,9 +1543,7 @@ class TrackingService : Service(), LocationListener {
             }
 
             sharedAdaptiveLoop.samples.collect { sample ->
-                if (sample.measuredAtElapsedMs >= serviceStartedElapsedMs) {
-                    firstFreshTickReady.complete(Unit)
-                }
+                onSampleReceivedForStartup(sample)
                 val tickStartedMs = com.bydmate.app.diagnostics.PerfMetrics.elapsedMs
                 val data = sample.data
                 try {
