@@ -96,13 +96,35 @@ class NativeParsReader : ParsReader {
      * the new scale (a 10x odometer glitch for one tick).
      */
     override suspend fun fetch(): DiParsData? {
+        val startedMs = com.bydmate.app.diagnostics.PerfMetrics.elapsedMs
         val table = FidAddresses.table
         // One read of the kind per fetch, so the request and its decoding agree; the hybrid
         // table is snapshotted with it for the same reason.
         val hybrid = FidAddresses.hybrid.takeIf { vehicleKind.kind.value == VehicleKind.HYBRID }
-        return when (gate.mode()) {
-            BatchMode.ACTIVE -> fetchViaBatch(table, hybrid) ?: fetchViaAdb(table, hybrid)
-            BatchMode.OFF -> fetchViaAdb(table, hybrid)
+        val (snapshot, transport) = when (gate.mode()) {
+            BatchMode.ACTIVE -> {
+                val batch = fetchViaBatch(table, hybrid)
+                if (batch != null) {
+                    batch to com.bydmate.app.diagnostics.PerfMetrics.PollTransport.BATCH
+                } else {
+                    val adb = fetchViaAdb(table, hybrid)
+                    val kind = if (adb != null) {
+                        com.bydmate.app.diagnostics.PerfMetrics.PollTransport.ADB
+                    } else {
+                        com.bydmate.app.diagnostics.PerfMetrics.PollTransport.NONE
+                    }
+                    adb to kind
+                }
+            }
+            BatchMode.OFF -> {
+                val adb = fetchViaAdb(table, hybrid)
+                val kind = if (adb != null) {
+                    com.bydmate.app.diagnostics.PerfMetrics.PollTransport.ADB
+                } else {
+                    com.bydmate.app.diagnostics.PerfMetrics.PollTransport.NONE
+                }
+                adb to kind
+            }
             BatchMode.VALIDATING -> {
                 val adb = fetchViaAdb(table, hybrid)
                 val batchRaw = helperClient.readBatch(batchItems(table, hybrid))
@@ -122,9 +144,19 @@ class NativeParsReader : ParsReader {
                         ),
                     )
                 }
-                adb // the proven path stays primary until promotion
+                val kind = if (adb != null) {
+                    com.bydmate.app.diagnostics.PerfMetrics.PollTransport.VALIDATING
+                } else {
+                    com.bydmate.app.diagnostics.PerfMetrics.PollTransport.NONE
+                }
+                adb to kind // the proven path stays primary until promotion
             }
         }
+        com.bydmate.app.diagnostics.PerfMetrics.recordPollFetch(
+            com.bydmate.app.diagnostics.PerfMetrics.elapsedMs - startedMs,
+            transport,
+        )
+        return snapshot
     }
 
     private suspend fun fetchViaBatch(table: ResolvedFidTable, hybrid: ResolvedFidTable?): DiParsData? {

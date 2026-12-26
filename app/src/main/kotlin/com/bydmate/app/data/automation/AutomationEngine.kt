@@ -378,8 +378,10 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         cleanupExpired()
 
         val location = TrackingService.lastLocation.value
+        com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
         val placesById = placeRepository.getAllSnapshot().associateBy { it.id }
 
+        com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
         val rules = ruleDao.getEnabled()
         val now = nowMs()
 

@@ -270,17 +270,23 @@ open class SettingsRepository @Inject constructor(
         val rangeKmAt100Soc: Double? = null,
     )
 
-    suspend fun getString(key: String, default: String): String =
-        settingsDao.get(key) ?: default
+    suspend fun getString(key: String, default: String): String {
+        com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
+        return settingsDao.get(key) ?: default
+    }
 
     fun observeString(key: String): Flow<String?> = settingsDao.observe(key)
 
-    suspend fun setString(key: String, value: String) =
+    suspend fun setString(key: String, value: String) {
+        com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
         settingsDao.set(SettingEntity(key, value))
+    }
 
     /** Writes all key/value pairs in one Room transaction (all or nothing). */
-    suspend fun setStrings(values: Map<String, String>) =
+    suspend fun setStrings(values: Map<String, String>) {
+        if (values.isNotEmpty()) com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
         settingsDao.setAll(values.map { (k, v) -> SettingEntity(k, v) })
+    }
 
     suspend fun getBatteryCapacity(): Double =
         getString(KEY_BATTERY_CAPACITY, DEFAULT_BATTERY_CAPACITY).parseNumericSetting() ?: 72.9

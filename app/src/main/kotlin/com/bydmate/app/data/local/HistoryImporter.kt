@@ -605,10 +605,12 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
      */
     suspend fun attachGpsPoints() {
         try {
+            com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
             val trips = tripRepository.getAllTrips().first()
             var attached = 0
             for (trip in trips) {
                 val endTs = trip.endTs ?: continue
+                com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
                 val count = tripPointDao.attachToTrip(trip.id, trip.startTs, endTs)
                 if (count > 0) attached += count
             }

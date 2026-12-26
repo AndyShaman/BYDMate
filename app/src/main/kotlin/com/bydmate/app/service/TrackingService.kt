@@ -1047,7 +1047,10 @@ class TrackingService : Service(), LocationListener {
         if (applied && pushLogThrottleFor(field).shouldLog(field)) {
             Log.i("FidPush", "push fid=${event.fid} $field=${event.intValue}/${event.doubleValue} applied")
         }
-        if (applied) _lastData.value?.let(beltProbeLog::onSnapshot)
+        if (applied) {
+            com.bydmate.app.diagnostics.PerfMetrics.recordPushApplied()
+            _lastData.value?.let(beltProbeLog::onSnapshot)
+        }
         // A rule that watches this field must not wait for the next poll tick (up to 5 s
         // while parked). Same snapshot and same session id the poll subscriber passes, on
         // serviceScope so the binder callback thread is free the moment the patch lands.
@@ -1537,6 +1540,7 @@ class TrackingService : Service(), LocationListener {
             }
 
             sharedAdaptiveLoop.samples.collect { sample ->
+                val tickStartedMs = com.bydmate.app.diagnostics.PerfMetrics.elapsedMs
                 val data = sample.data
                 try {
                     // Before the snapshot goes out: the Tech panel maps temperatures by the
@@ -1770,6 +1774,10 @@ class TrackingService : Service(), LocationListener {
                         .onFailure { Log.w(TAG, "CounterSnapshotWriter.onTick failed", it) }
                 } catch (e: Exception) {
                     Log.e(TAG, "Downstream consumer threw on tick: ${e.message}", e)
+                } finally {
+                    val nowElapsed = com.bydmate.app.diagnostics.PerfMetrics.elapsedMs
+                    com.bydmate.app.diagnostics.PerfMetrics.recordTickProcess(nowElapsed - tickStartedMs)
+                    com.bydmate.app.diagnostics.PerfMetrics.maybeEmitSummary(nowElapsed)
                 }
             }
         }

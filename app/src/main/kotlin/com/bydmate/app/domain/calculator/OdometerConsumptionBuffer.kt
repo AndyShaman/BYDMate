@@ -49,6 +49,7 @@ class OdometerConsumptionBuffer(
         // jump > 100 km and gets rejected. Real BYD vehicles always report
         // odometers far above 1 km, so a sub-1-km reading is always a glitch.
         if (mileage < MIN_VALID_ODOMETER_KM) return@withLock
+        com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
         val prev = dao.last()
         if (prev != null) {
             if (mileage < prev.mileageKm) return@withLock // odometer regression
@@ -56,6 +57,7 @@ class OdometerConsumptionBuffer(
                 // Unrealistic jump: prev row is stale (corrupt baseline from a
                 // legacy startup-race or a DiPars hiccup). Wipe and re-anchor
                 // on the new reading instead of silently rejecting forever.
+                com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
                 dao.clear()
             } else {
                 val sameSession = prev.sessionId == sessionId
@@ -63,6 +65,7 @@ class OdometerConsumptionBuffer(
                 if (sameSession && tinyMove) return@withLock // spam suppression
             }
         }
+        com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
         dao.insert(
             OdometerSampleEntity(
                 mileageKm = mileage,
@@ -73,9 +76,14 @@ class OdometerConsumptionBuffer(
             )
         )
         val newest = mileage
+        com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
         dao.trimBelow(newest - WINDOW_KM - TRIM_HYSTERESIS_KM)
+        com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
         val n = dao.count()
-        if (n > MAX_BUFFER_ROWS) dao.deleteOldest(n - MAX_BUFFER_ROWS)
+        if (n > MAX_BUFFER_ROWS) {
+            com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
+            dao.deleteOldest(n - MAX_BUFFER_ROWS)
+        }
     }
 
     override suspend fun recentAvgConsumption(): Double = mutex.withLock { computeAvg(WINDOW_KM, fallbackOnShort = true) }
@@ -118,7 +126,9 @@ class OdometerConsumptionBuffer(
     }
 
     private suspend fun computeAvg(windowKm: Double, fallbackOnShort: Boolean): Double {
+        com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
         val newest = dao.last() ?: return if (fallbackOnShort) fallbackEmaProvider() else Double.NaN
+        com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
         val samples = dao.windowFrom(newest.mileageKm - windowKm)
         return computeAvgUnlocked(samples, windowKm, fallbackOnShort)
     }

@@ -53,7 +53,9 @@ class FidPushChannel @Inject constructor(
             // One transact carries a whole flush of the daemon's buffer; consumers still see
             // one event at a time.
             val now = System.currentTimeMillis()
-            for (event in readPushEvents(data, now)) {
+            val events = readPushEvents(data, now)
+            com.bydmate.app.diagnostics.PerfMetrics.recordPushBurst(events.size)
+            for (event in events) {
                 states.onEvent(event.fid, fieldByFid[event.fid], event.intValue)
                 _events.tryEmit(event)
             }
