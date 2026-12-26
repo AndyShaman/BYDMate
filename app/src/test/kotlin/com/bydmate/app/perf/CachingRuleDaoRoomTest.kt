@@ -104,28 +104,37 @@ class CachingRuleDaoRoomTest {
     }
 
     @Test fun `getEnabled inside an outer transaction bypasses warm cache even for direct DAO writes`() = runBlocking {
-        db.ruleDao().insert(RuleEntity(name = "keep", triggers = "[]", actions = "[]", enabled = true))
-        // Attach a fresh CachingRuleDao after the seed commit so no async invalidation from the
-        // seed insert can race with warming the cache below.
-        val txDao = CachingRuleDao(db.ruleDao(), db)
-        assertEquals(listOf("keep"), txDao.getEnabled().map { it.name })
+        // Synchronous query executor ensures seed commit's InvalidationTracker refresh completes
+        // before warming the cache (zero background thread timing flake).
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val syncDb = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .setQueryExecutor { it.run() }
+            .build()
+        try {
+            val txDao = CachingRuleDao(syncDb.ruleDao(), syncDb)
+            txDao.insert(RuleEntity(name = "keep", triggers = "[]", actions = "[]", enabled = true))
+            assertEquals(listOf("keep"), txDao.getEnabled().map { it.name })
 
-        var insideTxNames: List<String> = emptyList()
-        runCatching {
-            db.withTransaction {
-                // Direct write via Room's underlying DAO leaves the warm cache intact;
-                // getEnabled() must bypass the cache while inOuterTransaction() is true.
-                db.ruleDao().insert(RuleEntity(name = "tx-direct", triggers = "[]", actions = "[]", enabled = true))
-                insideTxNames = txDao.getEnabled().map { it.name }
-                error("force rollback")
+            var insideTxNames: List<String> = emptyList()
+            runCatching {
+                syncDb.withTransaction {
+                    // Direct write via Room's underlying DAO leaves the warm cache intact;
+                    // getEnabled() must bypass the cache while inOuterTransaction() is true.
+                    syncDb.ruleDao().insert(RuleEntity(name = "tx-direct", triggers = "[]", actions = "[]", enabled = true))
+                    insideTxNames = txDao.getEnabled().map { it.name }
+                    error("force rollback")
+                }
             }
-        }
 
-        assertEquals(
-            "inOuterTransaction() must bypass warm cache on entry",
-            setOf("keep", "tx-direct"),
-            insideTxNames.toSet(),
-        )
-        assertEquals(listOf("keep"), txDao.getEnabled().map { it.name })
+            assertEquals(
+                "inOuterTransaction() must bypass warm cache on entry",
+                setOf("keep", "tx-direct"),
+                insideTxNames.toSet(),
+            )
+            assertEquals(listOf("keep"), txDao.getEnabled().map { it.name })
+        } finally {
+            syncDb.close()
+        }
     }
 }
