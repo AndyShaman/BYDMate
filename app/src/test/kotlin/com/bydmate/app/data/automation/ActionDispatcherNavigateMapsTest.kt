@@ -1,7 +1,9 @@
 package com.bydmate.app.data.automation
 
 import android.app.Application
+import android.content.ComponentName
 import android.content.Intent
+import android.content.IntentFilter
 import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.R
 import com.bydmate.app.cluster.ClusterVoiceControl
@@ -13,6 +15,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -32,6 +35,18 @@ class ActionDispatcherNavigateMapsTest {
 
     private fun actionDef(payload: String) =
         ActionDef(command = "", displayName = "navi", kind = "navigate", payload = payload)
+
+    @Before fun setUp() {
+        // Maps.me 2026-12: the shared chain resolves the default navigator only when its
+        // package is installed; Robolectric installs nothing by default, so put the Yandex
+        // Navigator on the car — the default the payload-without-app cases go to.
+        val pm = shadowOf(app.packageManager)
+        val navi = ComponentName("ru.yandex.yandexnavi", "ru.yandex.yandexnavi.Main")
+        pm.addActivityIfNotPresent(navi)
+        pm.addIntentFilterForActivity(navi, IntentFilter(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        })
+    }
 
     @Test fun `route goes to maps from the current position`() = runTest {
         val res = dispatcher.dispatch(actionDef("""{"lat":57.0,"lon":36.0,"app":"maps"}"""), null)

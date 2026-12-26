@@ -19,6 +19,7 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.bydmate.app.MainActivity
 import com.bydmate.app.cluster.ClusterEntryPoint
+import com.bydmate.app.data.automation.RouteNavigatorUris
 import com.bydmate.app.data.camera.CameraStateMonitor
 import com.bydmate.app.data.local.LocalePreferences
 import com.bydmate.app.diagnostics.Trace
@@ -1158,16 +1159,35 @@ object WidgetController {
         }
 
         private fun launchLeftApp() {
-            try {
-                val intent = context.packageManager
-                    .getLaunchIntentForPackage(prefs.getLeftTapAppPackage())
-                if (intent != null) {
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(intent)
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "launchLeftApp failed: ${e.message}")
+            val pkg = prefs.getLeftTapAppPackage()
+            if (launchFor(pkg)) return
+            // The saved app is gone. Only the untouched default (the Yandex Navigator) retries
+            // down the known-navigator chain in the settings order, Maps.me last (2026-12), so
+            // the tap still opens a navigator on a car without any Yandex app; a package chosen
+            // manually keeps its behaviour.
+            if (pkg != WidgetPreferences.DEFAULT_LEFT_TAP_APP_PKG) return
+            for (candidate in RouteNavigatorUris.launchPackages(pkg, ::launchable)) {
+                if (candidate != pkg && launchFor(candidate)) return
             }
+        }
+
+        private fun launchable(pkg: String): Boolean = try {
+            context.packageManager.getLaunchIntentForPackage(pkg) != null
+        } catch (e: Exception) {
+            Log.w(TAG, "launchLeftApp probe failed: ${e.message}")
+            false
+        }
+
+        private fun launchFor(pkg: String): Boolean = try {
+            val intent = context.packageManager.getLaunchIntentForPackage(pkg)
+            if (intent != null) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+                true
+            } else false
+        } catch (e: Exception) {
+            Log.w(TAG, "launchLeftApp failed: ${e.message}")
+            false
         }
 
         /**

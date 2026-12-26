@@ -104,4 +104,48 @@ class RouteNavigatorUrisTest {
             RouteNavigatorUris.search("waze", "кафе у дома"),
         )
     }
+
+    /** Maps.me is the fifth settings value: Organic Maps first (the mapsme:// dialect), then
+     *  the Google store and legacy builds. */
+    @Test fun `mapsme is a valid settings selection with its own packages`() {
+        assertEquals("mapsme", RouteNavigatorUris.normalize("mapsme"))
+        assertEquals(
+            listOf("app.organicmaps", "com.mapswithme.maps.pro", "com.mapswithme.maps"),
+            RouteNavigatorUris.packagesOf(RouteNavigatorUris.MAPSME),
+        )
+        assertEquals(true, RouteNavigatorUris.supportsMapsmeDialect("app.organicmaps"))
+        assertEquals(false, RouteNavigatorUris.supportsMapsmeDialect("com.mapswithme.maps.pro"))
+        assertEquals(false, RouteNavigatorUris.supportsMapsmeDialect(null))
+    }
+
+    /**
+     * Organic Maps' route link is the strict five-parameter dialect (mwm_url.cpp erases its
+     * pattern as parameters match): sll, saddr, dll, daddr, type — in this exact order,
+     * latitude first.
+     */
+    @Test fun `mapsme route link carries the strict parameter order with the mandatory sll`() {
+        assertEquals(
+            "mapsme://route?sll=55.1,37.2&saddr=&dll=57.0,36.0&daddr=&type=vehicle",
+            RouteNavigatorUris.mapsmeRoute(57.0, 36.0, fromLat = 55.1, fromLon = 37.2),
+        )
+    }
+
+    /** The Google builds' only entry: the geo: point with the optional caption in parentheses. */
+    @Test fun `mapsme point rides the geo contract with the optional caption`() {
+        assertEquals(
+            "geo:0,0?q=57.0,36.0",
+            RouteNavigatorUris.mapsmePoint(57.0, 36.0, null),
+        )
+        assertEquals(
+            "geo:0,0?q=57.0,36.0(%D0%9A%D0%B0%D1%84%D0%B5)",
+            RouteNavigatorUris.mapsmePoint(57.0, 36.0, "Кафе"),
+        )
+    }
+
+    @Test fun `mapsme search rides the geo contract`() {
+        assertEquals(
+            "geo:0,0?q=%D0%BA%D0%B0%D1%84%D0%B5",
+            RouteNavigatorUris.mapsmeSearch("кафе"),
+        )
+    }
 }

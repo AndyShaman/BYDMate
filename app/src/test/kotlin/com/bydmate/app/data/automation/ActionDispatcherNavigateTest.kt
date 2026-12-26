@@ -41,6 +41,7 @@ class ActionDispatcherNavigateTest {
         dispatcher.dispatch(actionDef(payload), null) to shadowOf(app).nextStartedActivity
 
     @Test fun `with no navigator chosen the Yandex Navigator gets shortcuts, points, routes and searches`() = runTest {
+        installYandex()
         open("""{"shortcut":"home"}""").let { (res, intent) ->
             assertTrue("home: success", res.success)
             assertEquals("home: action", "ru.yandex.yandexmaps.action.ROUTE_TO_HOME_SHORTCUT", intent!!.action)
@@ -81,9 +82,10 @@ class ActionDispatcherNavigateTest {
 
     /** #190: the setting sends the route to 2GIS, package pinned, longitude first. */
     @Test fun `2GIS chosen gets the route, search and point, and falls back to Yandex while missing`() = runTest {
+        installYandex()
         selectNavigator(RouteNavigatorUris.DGIS)
 
-        // 2GIS chosen but absent: the action still works, through Yandex, and says why.
+        // 2GIS chosen but absent, Yandex on the car: the action still works, through Yandex, and says why.
         open("""{"lat":57.0,"lon":36.0}""").let { (res, intent) ->
             assertTrue("missing: success", res.success)
             assertTrue("missing: the reason must mention the fallback: ${res.reason}", res.reason!!.contains("2ГИС"))
@@ -108,6 +110,7 @@ class ActionDispatcherNavigateTest {
 
     /** #200: the setting sends the route to Yandex Maps' own dialect, no package pin. */
     @Test fun `Yandex Maps chosen gets its own dialect, and falls back to the Navigator while missing`() = runTest {
+        installYandex()
         selectNavigator(RouteNavigatorUris.MAPS)
 
         // Maps chosen but absent: the action still works, through Yandex Navigator, and says why.
@@ -148,6 +151,7 @@ class ActionDispatcherNavigateTest {
 
     /** #305: the setting sends the route to Waze, package pinned, latitude first. */
     @Test fun `Waze chosen gets routes, searches and favorites, and falls back to Yandex while missing`() = runTest {
+        installYandex()
         selectNavigator("waze")
 
         // Waze chosen but absent: the action still works, through Yandex, and says why.
@@ -190,9 +194,11 @@ class ActionDispatcherNavigateTest {
         assertFalse("route: no auto go", dispatcher.autoGoSupported(org.json.JSONObject("""{"lat":57.0,"lon":36.0}""")))
     }
 
-    /** #305: AgentTools waits for the package the intent was pinned to, so this must agree with
-     *  sendNavigateIntent: pinned only for an installed 2GIS/Waze (Waze Home/Work included, #334) and never for Maps. */
+    /** #305 + Maps.me (2026-12): AgentTools waits for the package the intent was pinned to, so
+     *  this must agree with sendNavigateIntent: pinned for an installed 2GIS/Waze (Waze
+     *  Home/Work included, #334) and for Maps.me, never for Maps or Yandex. */
     @Test fun willOpenPinned_follows_the_routing() {
+        installYandex()
         selectNavigator("waze")
         assertEquals(null, dispatcher.willOpenPinned(org.json.JSONObject("""{"lat":57.0,"lon":36.0}""")))
 
@@ -200,6 +206,161 @@ class ActionDispatcherNavigateTest {
         assertEquals("com.waze", dispatcher.willOpenPinned(org.json.JSONObject("""{"lat":57.0,"lon":36.0}""")))
         assertEquals(null, dispatcher.willOpenPinned(org.json.JSONObject("""{"app":"maps","lat":57.0,"lon":36.0}""")))
         assertEquals("com.waze", dispatcher.willOpenPinned(org.json.JSONObject("""{"shortcut":"home"}""")))
+
+        // Maps.me chosen: pinned to the first installed family package — the Google build
+        // while Organic Maps is absent.
+        installMapsme()
+        selectNavigator(RouteNavigatorUris.MAPSME)
+        assertEquals(
+            "com.mapswithme.maps.pro",
+            dispatcher.willOpenPinned(org.json.JSONObject("""{"lat":57.0,"lon":36.0}""")),
+        )
+
+        // Organic Maps outranks the Google build in the family: the dialect follows the pin.
+        installOrganicMaps()
+        assertEquals(
+            "app.organicmaps",
+            dispatcher.willOpenPinned(org.json.JSONObject("""{"lat":57.0,"lon":36.0}""")),
+        )
+    }
+
+    /** Maps.me (2026-12): the Google build speaks geo: only — the point opens, the driver
+     *  builds the route himself, and the success reason says so. No GPS involved at all. */
+    @Test fun `Mapsme chosen gets geo links with the manual-route note`() = runTest {
+        installMapsme()
+        selectNavigator(RouteNavigatorUris.MAPSME)
+
+        open("""{"lat":57.0,"lon":36.0}""").let { (res, intent) ->
+            assertTrue("route: success", res.success)
+            assertEquals("route: uri", "geo:0,0?q=57.0,36.0", intent!!.dataString)
+            assertEquals("route: package", "com.mapswithme.maps.pro", intent.`package`)
+            // The Google build keeps the plain VIEW intent: no task clearing.
+            assertEquals("route: no clear-task flag", 0, intent.flags and Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            assertTrue(
+                "route: the reason must tell the driver to build the route: ${res.reason}",
+                res.reason!!.contains("Maps.me"),
+            )
+        }
+        // The Google build cannot search from outside (verified live 2026-12-23: geo:0,0?q=
+        // opens the map without a search) — an honest refusal, the app is not launched.
+        open("""{"query":"кафе"}""").let { (res, intent) ->
+            assertFalse("search: fails", res.success)
+            assertEquals("search: no activity", null, intent)
+            assertTrue(
+                "search: the reason must name the limitation: ${res.reason}",
+                res.reason!!.contains("Maps.me"),
+            )
+        }
+        open("""{"show":true,"lat":55.75,"lon":37.62,"label":"Кафе"}""").let { (res, intent) ->
+            assertTrue("show: success", res.success)
+            assertEquals(
+                "show: uri",
+                "geo:0,0?q=55.75,37.62(%D0%9A%D0%B0%D1%84%D0%B5)",
+                intent!!.dataString,
+            )
+        }
+    }
+
+    /** Organic Maps is the family member that still takes the mapsme:// route: full auto-route
+     *  with the mandatory own start point (sll), search and pins ride the same geo: contract. */
+    @Test fun `with Organic Maps installed the route rides the mapsme dialect`() = runTest {
+        installOrganicMaps()
+        selectNavigator(RouteNavigatorUris.MAPSME)
+        dispatcher.currentGpsPoint = { 55.1 to 37.2 }
+
+        open("""{"lat":57.0,"lon":36.0}""").let { (res, intent) ->
+            assertTrue("route: success", res.success)
+            assertEquals("route: reason", null, res.reason)
+            assertEquals(
+                "route: uri",
+                "mapsme://route?sll=55.1,37.2&saddr=&dll=57.0,36.0&daddr=&type=vehicle",
+                intent!!.dataString,
+            )
+            assertEquals("route: package", "app.organicmaps", intent.`package`)
+            // Organic Maps with a live task drops a VIEW link handed task-to-front; clearing
+            // the task sends it through the cold-start Splash path instead (live 2026-12-26).
+            assertTrue(
+                "route: Organic Maps intent must clear the task",
+                intent.flags and Intent.FLAG_ACTIVITY_CLEAR_TASK != 0,
+            )
+        }
+        // Search and pins stay on geo: for the whole family.
+        open("""{"query":"кафе"}""").let { (_, intent) ->
+            assertEquals("search: uri", "geo:0,0?q=%D0%BA%D0%B0%D1%84%D0%B5", intent!!.dataString)
+        }
+        // Only the route needs the car's own point.
+        dispatcher.currentGpsPoint = { null }
+        open("""{"lat":57.0,"lon":36.0}""").let { (res, intent) ->
+            assertFalse("route: no gps fails", res.success)
+            assertEquals("route: no activity", null, intent)
+        }
+        open("""{"query":"кафе"}""").let { (res, intent) ->
+            assertTrue("search: no gps needed", res.success)
+            assertEquals("search: uri", "geo:0,0?q=%D0%BA%D0%B0%D1%84%D0%B5", intent!!.dataString)
+        }
+    }
+
+    /** Maps.me has no saved Home/Work: the action names the way that does work, a BYDMate Place. */
+    @Test fun `Mapsme chosen refuses the Home shortcut with the Places advice`() = runTest {
+        installMapsme()
+        selectNavigator(RouteNavigatorUris.MAPSME)
+
+        open("""{"shortcut":"home"}""").let { (res, intent) ->
+            assertFalse("home: fails", res.success)
+            assertEquals("home: no activity", null, intent)
+        }
+    }
+
+    /** The chain end to end: 2GIS chosen and missing, only Maps.me on the car, so Maps.me navigates. */
+    @Test fun `a missing 2GIS falls through to Mapsme when nothing else is installed`() = runTest {
+        installMapsme()
+        selectNavigator(RouteNavigatorUris.DGIS)
+
+        open("""{"lat":57.0,"lon":36.0}""").let { (res, intent) ->
+            assertTrue("fallback: success", res.success)
+            assertTrue("fallback: reason names the missing choice: ${res.reason}", res.reason!!.contains("2ГИС"))
+            assertTrue(
+                "fallback: the reason must carry the manual-route note: ${res.reason}",
+                res.reason!!.contains("Maps.me"),
+            )
+            assertEquals("fallback: uri", "geo:0,0?q=57.0,36.0", intent!!.dataString)
+            assertEquals("fallback: package", "com.mapswithme.maps.pro", intent.`package`)
+        }
+    }
+
+    /** No known navigator at all: the honest refusal, before any split teardown. */
+    @Test fun `with no navigation app installed the action refuses honestly`() = runTest {
+        selectNavigator(RouteNavigatorUris.YANDEX)
+
+        open("""{"lat":57.0,"lon":36.0}""").let { (res, intent) ->
+            assertFalse("nothing installed: fails", res.success)
+            assertEquals("nothing installed: no activity", null, intent)
+        }
+    }
+
+    /** The start button is pressable on the Organic Maps route screen and the Yandex Navigator
+     *  only: the Google Maps.me builds open the point, the driver builds the route himself. */
+    @Test fun `autoGoSupported follows the resolved navigator`() {
+        installYandex()
+        installDgis()
+        installMapsme()
+        val route = """{"lat":57.0,"lon":36.0}"""
+        val shortcut = """{"shortcut":"home"}"""
+
+        selectNavigator(RouteNavigatorUris.YANDEX)
+        assertTrue("yandex route: auto go", dispatcher.autoGoSupported(org.json.JSONObject(route)))
+        assertTrue("yandex shortcut: auto go", dispatcher.autoGoSupported(org.json.JSONObject(shortcut)))
+
+        selectNavigator(RouteNavigatorUris.MAPSME)
+        assertFalse("Maps.me route on the Google build: no auto go", dispatcher.autoGoSupported(org.json.JSONObject(route)))
+        assertFalse("Maps.me shortcut: no auto go", dispatcher.autoGoSupported(org.json.JSONObject(shortcut)))
+
+        installOrganicMaps()
+        assertTrue("Maps.me route on Organic Maps: auto go", dispatcher.autoGoSupported(org.json.JSONObject(route)))
+        assertFalse("Maps.me shortcut on Organic Maps: no auto go", dispatcher.autoGoSupported(org.json.JSONObject(shortcut)))
+
+        selectNavigator(RouteNavigatorUris.DGIS)
+        assertFalse("dgis route: no auto go", dispatcher.autoGoSupported(org.json.JSONObject(route)))
     }
 
     // --- willOpenMaps: what AgentTools asks to pick the right foreground-verification app ---
@@ -214,6 +375,45 @@ class ActionDispatcherNavigateTest {
         installYandexMaps()
         assertTrue("setting maps, installed", dispatcher.willOpenMaps(org.json.JSONObject("""{"lat":57.0,"lon":36.0}""")))
         assertTrue("setting maps, shortcut", dispatcher.willOpenMaps(org.json.JSONObject("""{"shortcut":"home"}""")))
+    }
+
+    /** Same as [installDgis], for the Yandex Navigator: the chain needs it on board to fall back to. */
+    private fun installYandex() {
+        val pm = shadowOf(app.packageManager)
+        pm.addActivityIfNotPresent(
+            android.content.ComponentName("ru.yandex.yandexnavi", "ru.yandex.yandexnavi.Main"))
+        pm.addIntentFilterForActivity(
+            android.content.ComponentName("ru.yandex.yandexnavi", "ru.yandex.yandexnavi.Main"),
+            android.content.IntentFilter(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+            },
+        )
+    }
+
+    /** Same as [installDgis], for Maps.me's store package (2026-12). */
+    private fun installMapsme() {
+        val pm = shadowOf(app.packageManager)
+        pm.addActivityIfNotPresent(
+            android.content.ComponentName("com.mapswithme.maps.pro", "com.mapswithme.maps.pro.MainActivity"))
+        pm.addIntentFilterForActivity(
+            android.content.ComponentName("com.mapswithme.maps.pro", "com.mapswithme.maps.pro.MainActivity"),
+            android.content.IntentFilter(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+            },
+        )
+    }
+
+    /** Same as [installDgis], for Organic Maps — the family member with the mapsme:// dialect. */
+    private fun installOrganicMaps() {
+        val pm = shadowOf(app.packageManager)
+        pm.addActivityIfNotPresent(
+            android.content.ComponentName("app.organicmaps", "app.organicmaps.MainActivity"))
+        pm.addIntentFilterForActivity(
+            android.content.ComponentName("app.organicmaps", "app.organicmaps.MainActivity"),
+            android.content.IntentFilter(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+            },
+        )
     }
 
     private fun selectNavigator(value: String) {

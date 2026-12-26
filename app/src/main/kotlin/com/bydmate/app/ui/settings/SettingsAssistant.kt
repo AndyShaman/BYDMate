@@ -638,6 +638,7 @@ private fun AssistantPersonaAndMemory(state: SettingsUiState, viewModel: Setting
                 RouteNavigatorUris.DGIS,
                 RouteNavigatorUris.MAPS,
                 RouteNavigatorUris.WAZE,
+                RouteNavigatorUris.MAPSME,
             )
             SettingChipRow(
                 title = stringResource(R.string.settings_route_navigator_label),
@@ -647,9 +648,20 @@ private fun AssistantPersonaAndMemory(state: SettingsUiState, viewModel: Setting
                     stringResource(R.string.settings_route_navigator_dgis),
                     stringResource(R.string.settings_route_navigator_maps),
                     stringResource(R.string.settings_route_navigator_waze),
+                    stringResource(R.string.settings_route_navigator_organic_maps_mapsme),
                 ),
                 selectedIndex = routeNavigatorIds.indexOf(state.routeNavigator).coerceAtLeast(0),
                 onSelect = { viewModel.setRouteNavigator(routeNavigatorIds[it]) },
+            )
+            val context = LocalContext.current
+            SettingHint(
+                routeNavigatorStatusText(
+                    chosen = state.routeNavigator,
+                    isInstalled = { pkg ->
+                        runCatching { context.packageManager.getLaunchIntentForPackage(pkg) != null }
+                            .getOrDefault(false)
+                    },
+                ),
             )
         }
     }
