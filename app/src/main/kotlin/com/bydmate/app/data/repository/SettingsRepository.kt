@@ -116,7 +116,7 @@ open class SettingsRepository @Inject constructor(
         const val KEY_WEBHOOK_SEND_LOCATION = "webhook_send_location"
         /**
          * После обрыва досылать точки, которые не дошли (по умолчанию вкл).
-         * Выкл: свежая точка уходит как обычно, очередь остаётся и не отправляется.
+         * Выкл: очередь очищается, новые недошедшие точки не копятся, уходит только свежая.
          */
         const val KEY_WEBHOOK_SEND_ARCHIVE = "webhook_send_archive"
         // Automatic backup (#237). Period = AutoBackupPeriod.key; last_ts = 0 until the first export.

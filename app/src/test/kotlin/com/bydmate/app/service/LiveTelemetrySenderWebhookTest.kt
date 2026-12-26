@@ -1,0 +1,283 @@
+package com.bydmate.app.service
+
+import com.bydmate.app.data.autoservice.AutoserviceClient
+import com.bydmate.app.data.remote.DiParsData
+import com.bydmate.app.data.remote.IternioTelemetryClient
+import com.bydmate.app.data.remote.WebhookTelemetryClient
+import com.bydmate.app.data.remote.diParsData
+import com.bydmate.app.data.repository.SettingsRepository
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.IOException
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class LiveTelemetrySenderWebhookTest {
+
+    private fun drivingData(soc: Int = 70): DiParsData = diParsData(soc = soc).copy(
+        speed = 50,
+        gear = 4,
+    )
+
+    private fun fakeSettings(initial: Map<String, String>): Pair<SettingsRepository, MutableMap<String, String>> {
+        val store = initial.toMutableMap()
+        val repo = mockk<SettingsRepository>(relaxed = true)
+        coEvery { repo.getString(any(), any()) } answers {
+            val key = firstArg<String>()
+            val default = secondArg<String>()
+            store[key] ?: default
+        }
+        coEvery { repo.getBatteryCapacity() } returns 72.9
+        return repo to store
+    }
+
+    private fun buildTelemetryClient(): IternioTelemetryClient {
+        val client = mockk<IternioTelemetryClient>(relaxed = true)
+        every {
+            client.buildTelemetry(any(), any(), any(), any(), any(), any(), any())
+        } answers {
+            val data = firstArg<DiParsData>()
+            val ts = arg<Long>(6)
+            JSONObject().put("soc", data.soc).put("utc", ts / 1000L)
+        }
+        return client
+    }
+
+    private fun buildSender(
+        settings: SettingsRepository,
+        scope: TestScope,
+        iternio: IternioTelemetryClient,
+        webhook: WebhookTelemetryClient,
+        clock: () -> Long,
+    ): LiveTelemetrySender = LiveTelemetrySender(
+        settingsRepository = settings,
+        serviceScope = scope,
+        autoserviceClient = mockk<AutoserviceClient>(relaxed = true),
+        iternioTelemetryClient = iternio,
+        webhookTelemetryClient = webhook,
+    ).apply {
+        nowMs = clock
+        locationFlow = MutableStateFlow(null)
+    }
+
+    @Test
+    fun `slow webhook does not block ABRP and due webhook samples queue while webhook is in flight`() = runTest {
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        var clock = 10_000L
+        val (settings, _) = fakeSettings(
+            mapOf(
+                SettingsRepository.KEY_ABRP_ENABLED to "true",
+                SettingsRepository.KEY_ABRP_USER_TOKEN to "abrp-tok",
+                SettingsRepository.KEY_WEBHOOK_ENABLED to "true",
+                SettingsRepository.KEY_WEBHOOK_URL to "https://hook.example/a",
+            ),
+        )
+        val abrpSent = mutableListOf<Long>()
+        val iternio = buildTelemetryClient()
+        coEvery { iternio.sendTelemetry(any(), any(), any()) } answers {
+            abrpSent += arg<JSONObject>(2).getLong("utc")
+            Result.success(Unit)
+        }
+        val firstWebhookGate = CompletableDeferred<Result<Unit>>()
+        val webhookPosts = mutableListOf<String>()
+        val webhook = mockk<WebhookTelemetryClient>()
+        coEvery { webhook.sendBody(any(), any(), any()) } coAnswers {
+            webhookPosts += arg<String>(2)
+            if (webhookPosts.size == 1) firstWebhookGate.await() else Result.success(Unit)
+        }
+        val sender = buildSender(settings, scope, iternio, webhook) { clock }
+
+        // Tick 1: starts both ABRP and blocking webhook POST.
+        sender.maybeSendIternioTelemetry(drivingData(70), clock)
+        scope.advanceUntilIdle()
+        assertEquals(listOf(10L), abrpSent)
+        assertEquals(1, webhookPosts.size)
+
+        // Tick 2 (1 s later) while first webhook POST is blocked: ABRP delivers, due webhook queues.
+        clock = 11_000L
+        sender.maybeSendIternioTelemetry(drivingData(69), clock)
+        scope.advanceUntilIdle()
+        assertEquals(listOf(10L, 11L), abrpSent)
+        assertEquals(1, sender.webhookPendingCount)
+
+        // Sub-interval poll (11.2 s) must NOT enqueue a duplicate.
+        clock = 11_200L
+        sender.maybeSendIternioTelemetry(drivingData(69), clock)
+        scope.advanceUntilIdle()
+        assertEquals(1, sender.webhookPendingCount)
+
+        // Release first webhook POST: succeeds and immediately drains the in-flight buffered sample.
+        firstWebhookGate.complete(Result.success(Unit))
+        scope.advanceUntilIdle()
+        assertEquals(0, sender.webhookPendingCount)
+        assertEquals(2, webhookPosts.size)
+        assertTrue(webhookPosts[1].contains("\"utc\":11"))
+
+        clock = 12_000L
+        sender.maybeSendIternioTelemetry(drivingData(68), clock)
+        scope.advanceUntilIdle()
+        assertEquals(0, sender.webhookPendingCount)
+        assertEquals(3, webhookPosts.size)
+        assertTrue(webhookPosts[2].contains("\"utc\":12"))
+    }
+
+    @Test
+    fun `archive toggle defaults to true and turning it off prevents buffering`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val scope = TestScope(dispatcher)
+        var clock = 10_000L
+        val (settings, store) = fakeSettings(
+            mapOf(
+                SettingsRepository.KEY_WEBHOOK_ENABLED to "true",
+                SettingsRepository.KEY_WEBHOOK_URL to "https://hook.example/a",
+                // KEY_WEBHOOK_SEND_ARCHIVE intentionally omitted to verify default = true.
+            ),
+        )
+        val webhook = mockk<WebhookTelemetryClient>()
+        coEvery { webhook.sendBody(any(), any(), any()) } returns Result.failure(IOException("down"))
+
+        val sender = LiveTelemetrySender(
+            settingsRepository = settings,
+            serviceScope = scope,
+            autoserviceClient = mockk<AutoserviceClient>(relaxed = true),
+            iternioTelemetryClient = buildTelemetryClient(),
+            webhookTelemetryClient = webhook,
+        ).apply {
+            nowMs = { clock }
+            locationFlow = MutableStateFlow(null)
+        }
+
+        sender.maybeSendIternioTelemetry(drivingData(70), clock)
+        scope.advanceUntilIdle()
+        assertEquals("default send_archive must buffer failed sample", 1, sender.webhookPendingCount)
+
+        // Turn archive off: next tick clears buffer and does not enqueue further failed samples.
+        store[SettingsRepository.KEY_WEBHOOK_SEND_ARCHIVE] = "false"
+        clock = 75_000L
+        sender.maybeSendIternioTelemetry(drivingData(69), clock)
+        scope.advanceUntilIdle()
+        assertEquals(0, sender.webhookPendingCount)
+    }
+
+    @Test
+    fun `changing webhook url clears old buffered samples so they never go to the new server`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val scope = TestScope(dispatcher)
+        var clock = 10_000L
+        val (settings, store) = fakeSettings(
+            mapOf(
+                SettingsRepository.KEY_WEBHOOK_ENABLED to "true",
+                SettingsRepository.KEY_WEBHOOK_URL to "https://server-a.example/hook",
+                SettingsRepository.KEY_WEBHOOK_SEND_LOCATION to "true",
+            ),
+        )
+        val delivered = mutableListOf<Pair<String, String>>()
+        val webhook = mockk<WebhookTelemetryClient>()
+        coEvery { webhook.sendBody(any(), any(), any()) } coAnswers {
+            val url = firstArg<String>()
+            val body = arg<String>(2)
+            if (url.contains("server-a")) {
+                Result.failure(IOException("server-a down"))
+            } else {
+                delivered += url to body
+                Result.success(Unit)
+            }
+        }
+
+        val sender = LiveTelemetrySender(
+            settingsRepository = settings,
+            serviceScope = scope,
+            autoserviceClient = mockk<AutoserviceClient>(relaxed = true),
+            iternioTelemetryClient = buildTelemetryClient(),
+            webhookTelemetryClient = webhook,
+        ).apply {
+            nowMs = { clock }
+            locationFlow = MutableStateFlow(null)
+        }
+
+        sender.maybeSendIternioTelemetry(drivingData(70), clock)
+        scope.advanceUntilIdle()
+        assertEquals(1, sender.webhookPendingCount)
+
+        store[SettingsRepository.KEY_WEBHOOK_URL] = "https://server-b.example/hook"
+        clock = 11_000L
+        sender.maybeSendIternioTelemetry(drivingData(69), clock)
+        scope.advanceUntilIdle()
+
+        assertEquals(0, sender.webhookPendingCount)
+        assertEquals(1, delivered.size)
+        assertEquals("https://server-b.example/hook", delivered.single().first)
+        assertTrue(delivered.single().second.contains("\"utc\":11"))
+    }
+
+    @Test
+    fun `changing webhook url during a failing in-flight post neither leaks old sample nor cools down new server`() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val scope = TestScope(dispatcher)
+            var clock = 10_000L
+            val (settings, store) = fakeSettings(
+                mapOf(
+                    SettingsRepository.KEY_WEBHOOK_ENABLED to "true",
+                    SettingsRepository.KEY_WEBHOOK_URL to "https://server-a.example/hook",
+                    SettingsRepository.KEY_WEBHOOK_SEND_LOCATION to "true",
+                ),
+            )
+            val serverAGate = CompletableDeferred<Result<Unit>>()
+            val delivered = mutableListOf<Pair<String, String>>()
+            val webhook = mockk<WebhookTelemetryClient>()
+            coEvery { webhook.sendBody(any(), any(), any()) } coAnswers {
+                val url = firstArg<String>()
+                val body = arg<String>(2)
+                if (url.contains("server-a")) {
+                    serverAGate.await()
+                } else {
+                    delivered += url to body
+                    Result.success(Unit)
+                }
+            }
+
+            val sender = LiveTelemetrySender(
+                settingsRepository = settings,
+                serviceScope = scope,
+                autoserviceClient = mockk<AutoserviceClient>(relaxed = true),
+                iternioTelemetryClient = buildTelemetryClient(),
+                webhookTelemetryClient = webhook,
+            ).apply {
+                nowMs = { clock }
+                locationFlow = MutableStateFlow(null)
+            }
+
+            // Start in-flight request to server A.
+            sender.maybeSendIternioTelemetry(drivingData(70), clock)
+            scope.advanceUntilIdle()
+
+            // User switches to server B before server A times out.
+            store[SettingsRepository.KEY_WEBHOOK_URL] = "https://server-b.example/hook"
+            store[SettingsRepository.KEY_WEBHOOK_SEND_LOCATION] = "false"
+            serverAGate.complete(Result.failure(IOException("server-a timeout")))
+            scope.advanceUntilIdle()
+
+            assertEquals("failed server-a payload must not enter queue for server-b", 0, sender.webhookPendingCount)
+
+            // Next tick goes to server B immediately (no 60 s cooldown from server A's timeout).
+            clock = 11_000L
+            sender.maybeSendIternioTelemetry(drivingData(69), clock)
+            scope.advanceUntilIdle()
+
+            assertEquals(1, delivered.size)
+            assertEquals("https://server-b.example/hook", delivered.single().first)
+            assertTrue(delivered.single().second.contains("\"utc\":11"))
+        }
+}

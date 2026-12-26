@@ -21,6 +21,16 @@ import javax.inject.Singleton
  * Один POST, без своей очереди. Недошедшие точки копит вызывающий
  * ([WebhookOutbox]): свежая уходит первой, принятая сервером тянет за собой буфер.
  */
+/** Non-2xx webhook response with its HTTP status so [WebhookOutbox] can distinguish permanent 4xx rejections. */
+internal class WebhookHttpException(val code: Int) : IllegalStateException("HTTP $code") {
+    /** True for 4xx responses that will never succeed on retry (keeps 401/403/408/429 retryable). */
+    fun isPermanentClientError(): Boolean = code in 400..499 && code !in RETRYABLE_4XX
+
+    private companion object {
+        val RETRYABLE_4XX = setOf(401, 403, 408, 429)
+    }
+}
+
 @Singleton
 class WebhookTelemetryClient @Inject constructor(
     private val httpClient: OkHttpClient
@@ -68,7 +78,7 @@ class WebhookTelemetryClient @Inject constructor(
                     if (!response.isSuccessful) {
                         // Never log the body: a user endpoint may echo the secret back.
                         Log.w(TAG, "HTTP ${response.code}")
-                        return@withContext Result.failure(IllegalStateException("HTTP ${response.code}"))
+                        return@withContext Result.failure(WebhookHttpException(response.code))
                     }
                 }
                 Result.success(Unit)

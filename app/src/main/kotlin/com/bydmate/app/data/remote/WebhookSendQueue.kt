@@ -42,6 +42,13 @@ internal class WebhookSendQueue(
         true
     }
 
+    /** Empties the queue and returns how many samples were discarded. */
+    fun clear(): Int = synchronized(this) {
+        val count = pending.size
+        pending.clear()
+        count
+    }
+
     companion object {
         const val CAPACITY = 1000
     }
