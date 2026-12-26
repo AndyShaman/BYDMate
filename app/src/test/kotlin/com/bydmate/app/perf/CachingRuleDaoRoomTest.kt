@@ -104,10 +104,11 @@ class CachingRuleDaoRoomTest {
     }
 
     @Test fun `getEnabled inside an outer transaction bypasses warm cache even for direct DAO writes`() = runBlocking {
-        cachingDao.insert(RuleEntity(name = "keep", triggers = "[]", actions = "[]", enabled = true))
-        // Drain Room's async invalidation from the seed insert so the warm cache below stays populated.
-        db.invalidationTracker.refreshVersionsSync()
-        assertEquals(listOf("keep"), cachingDao.getEnabled().map { it.name })
+        db.ruleDao().insert(RuleEntity(name = "keep", triggers = "[]", actions = "[]", enabled = true))
+        // Attach a fresh CachingRuleDao after the seed commit so no async invalidation from the
+        // seed insert can race with warming the cache below.
+        val txDao = CachingRuleDao(db.ruleDao(), db)
+        assertEquals(listOf("keep"), txDao.getEnabled().map { it.name })
 
         var insideTxNames: List<String> = emptyList()
         runCatching {
@@ -115,7 +116,7 @@ class CachingRuleDaoRoomTest {
                 // Direct write via Room's underlying DAO leaves the warm cache intact;
                 // getEnabled() must bypass the cache while inOuterTransaction() is true.
                 db.ruleDao().insert(RuleEntity(name = "tx-direct", triggers = "[]", actions = "[]", enabled = true))
-                insideTxNames = cachingDao.getEnabled().map { it.name }
+                insideTxNames = txDao.getEnabled().map { it.name }
                 error("force rollback")
             }
         }
@@ -125,6 +126,6 @@ class CachingRuleDaoRoomTest {
             setOf("keep", "tx-direct"),
             insideTxNames.toSet(),
         )
-        assertEquals(listOf("keep"), cachingDao.getEnabled().map { it.name })
+        assertEquals(listOf("keep"), txDao.getEnabled().map { it.name })
     }
 }
