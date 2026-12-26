@@ -4,6 +4,7 @@ package com.bydmate.app.data.remote
 internal data class WebhookScope(
     val url: String,
     val sendLocation: Boolean,
+    val resetEpoch: Long = 0L,
 )
 
 /** Per-call delivery options for [WebhookOutbox.accept]. */
@@ -61,6 +62,7 @@ internal class WebhookOutbox(
         url: String,
         sendLocation: Boolean,
         sendArchive: Boolean,
+        resetEpoch: Long = 0L,
     ): Int = synchronized(stateLock) {
         if (!enabled) {
             scope = null
@@ -73,13 +75,15 @@ internal class WebhookOutbox(
         val prev = scope
         val urlChanged = prev != null && prev.url != url
         val locationRevoked = prev != null && prev.sendLocation && !sendLocation
-        scope = WebhookScope(url = url, sendLocation = sendLocation)
-        if (!sendArchive || urlChanged || locationRevoked) {
-            if (urlChanged) {
+        val epochChanged = prev != null && prev.resetEpoch != resetEpoch
+        scope = WebhookScope(url = url, sendLocation = sendLocation, resetEpoch = resetEpoch)
+        val scopeInvalidated = urlChanged || locationRevoked || epochChanged
+        if (!sendArchive || scopeInvalidated) {
+            if (urlChanged || epochChanged) {
                 liveCooldownUntilMs = 0L
                 archiveCooldownUntilMs = 0L
                 rateLimitedFlushCap = null
-            } else if (!sendArchive || locationRevoked) {
+            } else {
                 archiveCooldownUntilMs = 0L
                 if (!sendArchive) rateLimitedFlushCap = null
             }
@@ -257,7 +261,8 @@ internal class WebhookOutbox(
         var idx = 0
         var stop = false
         while (idx < items.size && !stop) {
-            if (shouldStopFlush(flushed + dropped, budget, options.flushDeadlineMs) || !canContinue()) {
+            val scopeValid = options.sampleScope == null || synchronized(stateLock) { scope == options.sampleScope }
+            if (!scopeValid || shouldStopFlush(flushed + dropped, budget, options.flushDeadlineMs) || !canContinue()) {
                 stop = true
             } else {
                 when (val step = flushOne(items[idx++], send)) {

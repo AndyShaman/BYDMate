@@ -471,6 +471,64 @@ class LiveTelemetrySenderWebhookTest {
     fun `toggling archive or location off then back on between parked ticks still clears queued GPS samples`() = runTest {
         val scope = TestScope(StandardTestDispatcher(testScheduler))
         var clock = 40_000L
+        val settings = SettingsRepository(com.bydmate.app.data.local.dao.FakeSettingsDao(), mockk(relaxed = true))
+        settings.setStrings(
+            mapOf(
+                SettingsRepository.KEY_WEBHOOK_ENABLED to "true",
+                SettingsRepository.KEY_WEBHOOK_URL to "https://hook.example/a",
+                SettingsRepository.KEY_WEBHOOK_SEND_LOCATION to "true",
+                SettingsRepository.KEY_WEBHOOK_SEND_ARCHIVE to "true",
+            ),
+        )
+        var serverUp = false
+        val postedBodies = mutableListOf<String>()
+        val webhook = mockk<WebhookTelemetryClient>()
+        coEvery { webhook.sendBody(any(), any(), any()) } answers {
+            if (!serverUp) Result.failure(IOException("down"))
+            else { postedBodies += arg<String>(2); Result.success(Unit) }
+        }
+        val gpsFix = mockk<android.location.Location>(relaxed = true) {
+            every { latitude } returns 53.9
+            every { longitude } returns 27.5
+            every { time } answers { clock }
+        }
+        val sender = buildSender(settings, scope, buildTelemetryClient(), webhook) { clock }.apply {
+            locationFlow = MutableStateFlow(gpsFix)
+        }
+        val parked = diParsData(soc = 70).copy(speed = 0, gear = 1)
+
+        // Archive OFF -> ON between parked ticks WITHOUT touching webhookPendingCount.
+        sender.maybeSendIternioTelemetry(parked, clock)
+        scope.advanceUntilIdle()
+        settings.setString(SettingsRepository.KEY_WEBHOOK_SEND_ARCHIVE, "false")
+        settings.setString(SettingsRepository.KEY_WEBHOOK_SEND_ARCHIVE, "true")
+        serverUp = true
+        clock += 65_000L
+        sender.maybeSendIternioTelemetry(parked.copy(soc = 69), clock)
+        scope.advanceUntilIdle()
+        assertEquals("only the fresh sample may be delivered after off -> on", 1, postedBodies.size)
+        assertTrue(postedBodies.single().contains("\"soc\":69"))
+
+        // Location sharing OFF -> ON between parked ticks.
+        postedBodies.clear()
+        serverUp = false
+        clock += 35_000L
+        sender.maybeSendIternioTelemetry(parked.copy(soc = 68), clock)
+        scope.advanceUntilIdle()
+        settings.setString(SettingsRepository.KEY_WEBHOOK_SEND_LOCATION, "false")
+        settings.setString(SettingsRepository.KEY_WEBHOOK_SEND_LOCATION, "true")
+        serverUp = true
+        clock += 65_000L
+        sender.maybeSendIternioTelemetry(parked.copy(soc = 67), clock)
+        scope.advanceUntilIdle()
+        assertEquals("location off -> on must not deliver queued GPS sample", 1, postedBodies.size)
+        assertTrue(postedBodies.single().contains("\"soc\":67"))
+    }
+
+    @Test
+    fun `off then on mid-flight aborts archive flush and rejects stale in-flight enqueue`() = runTest {
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        var clock = 10_000L
         val settings = SettingsRepository(
             com.bydmate.app.data.local.dao.FakeSettingsDao(),
             mockk(relaxed = true),
@@ -481,46 +539,51 @@ class LiveTelemetrySenderWebhookTest {
         settings.setString(SettingsRepository.KEY_WEBHOOK_SEND_ARCHIVE, "true")
 
         var serverUp = false
+        val firstRecoverySent = CompletableDeferred<Unit>()
+        val releaseRecovery = CompletableDeferred<Unit>()
         val postedBodies = mutableListOf<String>()
         val webhook = mockk<WebhookTelemetryClient>()
-        coEvery { webhook.sendBody(any(), any(), any()) } answers {
+        coEvery { webhook.sendBody(any(), any(), any()) } coAnswers {
+            val body = arg<String>(2)
             if (!serverUp) {
                 Result.failure(IOException("down"))
             } else {
-                postedBodies += arg<String>(2)
+                postedBodies += body
+                if (postedBodies.size == 1) {
+                    firstRecoverySent.complete(Unit)
+                    releaseRecovery.await()
+                }
                 Result.success(Unit)
             }
         }
         val sender = buildSender(settings, scope, buildTelemetryClient(), webhook) { clock }
-        val parked = diParsData(soc = 70).copy(speed = 0, gear = 1)
 
-        // 1) Server unreachable while parked -> 1 GPS sample queued.
-        sender.maybeSendIternioTelemetry(parked, clock)
+        // Build 2 queued GPS samples during outage.
+        sender.maybeSendIternioTelemetry(drivingData(70), clock)
         scope.advanceUntilIdle()
-        assertEquals(1, sender.webhookPendingCount)
+        clock = 75_000L
+        sender.maybeSendIternioTelemetry(drivingData(69), clock)
+        scope.advanceUntilIdle()
+        assertEquals(2, sender.webhookPendingCount)
 
-        // 2) Before next 30 s parked tick, user toggles archive OFF then immediately back ON.
-        settings.setString(SettingsRepository.KEY_WEBHOOK_SEND_ARCHIVE, "false")
-        settings.setString(SettingsRepository.KEY_WEBHOOK_SEND_ARCHIVE, "true")
-        assertEquals("off -> on must clear queued samples immediately", 0, sender.webhookPendingCount)
-
-        // 3) Server recovers on the next parked tick: only the fresh tick is posted, never the old queued one.
+        // Link recovers: live sample (soc=68) starts posting and suspends BEFORE archive flush begins.
         serverUp = true
-        clock += 65_000L
-        sender.maybeSendIternioTelemetry(parked.copy(soc = 69), clock)
+        clock = 140_000L
+        sender.maybeSendIternioTelemetry(drivingData(68), clock)
         scope.advanceUntilIdle()
-        assertEquals("only the fresh sample may be delivered after off -> on", 1, postedBodies.size)
-        assertTrue(postedBodies.single().contains("\"soc\":69"))
+        firstRecoverySent.await()
 
-        // 4) Same guarantee for location sharing toggle OFF -> ON between parked ticks.
-        serverUp = false
-        clock += 35_000L
-        sender.maybeSendIternioTelemetry(parked.copy(soc = 68), clock)
-        scope.advanceUntilIdle()
-        assertEquals(1, sender.webhookPendingCount)
-
+        // While live sample is suspended in-flight, user toggles location OFF -> ON (bumps epoch)
+        // AND a concurrent driving tick arrives (tries to enqueueInFlight).
         settings.setString(SettingsRepository.KEY_WEBHOOK_SEND_LOCATION, "false")
         settings.setString(SettingsRepository.KEY_WEBHOOK_SEND_LOCATION, "true")
-        assertEquals("location off -> on must clear queued GPS samples", 0, sender.webhookPendingCount)
+        clock = 141_000L
+        sender.maybeSendIternioTelemetry(drivingData(67), clock)
+        releaseRecovery.complete(Unit)
+        scope.advanceUntilIdle()
+
+        assertEquals("archive flush must abort after mid-flight off -> on", 1, postedBodies.size)
+        assertTrue(postedBodies.single().contains("\"soc\":68"))
+        assertEquals("outbox must remain empty after mid-flight off -> on", 0, sender.webhookPendingCount)
     }
 }

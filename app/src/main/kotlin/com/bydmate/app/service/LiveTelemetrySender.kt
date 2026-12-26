@@ -191,10 +191,15 @@ class LiveTelemetrySender(
     ) {
         try {
             syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch)
+            val epochAtStart = settingsRepository.currentWebhookResetEpoch
             val cfg = readWebhookSettings(settingsRepository)
             if (!cfg.enabled || !cfg.sendArchive) return
             val body = buildWebhookBody(data, state, snapshotMs, cfg.sendLocation) ?: return
-            val sampleScope = WebhookScope(cfg.url, cfg.sendLocation)
+            if (settingsRepository.currentWebhookResetEpoch != epochAtStart) {
+                syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch)
+                return
+            }
+            val sampleScope = WebhookScope(cfg.url, cfg.sendLocation, epochAtStart)
             val dropped = webhookOutbox.enqueueInFlight(
                 payload = body,
                 sampleScope = sampleScope,
@@ -216,16 +221,17 @@ class LiveTelemetrySender(
         snapshotMs: Long,
     ) {
         syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch)
-        val epochAtStart = observedWebhookResetEpoch.get()
+        val epochAtStart = settingsRepository.currentWebhookResetEpoch
         val cfg = readWebhookSettings(settingsRepository)
-        webhookOutbox.syncConfig(cfg.enabled, cfg.url, cfg.sendLocation, cfg.sendArchive)
+        webhookOutbox.syncConfig(cfg.enabled, cfg.url, cfg.sendLocation, cfg.sendArchive, epochAtStart)
         if (!cfg.enabled) return
 
         val body = buildWebhookBody(data, state, snapshotMs, cfg.sendLocation) ?: return
-        if (syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch) ||
-            observedWebhookResetEpoch.get() != epochAtStart
-        ) return
-        val sampleScope = WebhookScope(cfg.url, cfg.sendLocation)
+        if (settingsRepository.currentWebhookResetEpoch != epochAtStart) {
+            syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch)
+            return
+        }
+        val sampleScope = WebhookScope(cfg.url, cfg.sendLocation, epochAtStart)
         val outcome = webhookOutbox.accept(
             payload = body,
             options = WebhookAcceptOptions(
@@ -237,18 +243,27 @@ class LiveTelemetrySender(
             ),
             canContinue = { webhookStillMatches(cfg, epochAtStart) },
         ) { raw ->
-            webhookTelemetryClient.sendBody(cfg.url, cfg.secret, raw)
+            if (settingsRepository.currentWebhookResetEpoch != epochAtStart) {
+                syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch)
+                Result.failure(java.io.IOException("webhook settings reset"))
+            } else {
+                webhookTelemetryClient.sendBody(cfg.url, cfg.secret, raw)
+            }
         }
         logWebhookDelivery(TAG, outcome)
     }
 
     private suspend fun webhookStillMatches(cfg: WebhookSettings, epochAtStart: Long): Boolean {
-        val reset = syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch)
-        if (reset || observedWebhookResetEpoch.get() != epochAtStart) return false
         val live = readWebhookSettings(settingsRepository)
-        val cleared = webhookOutbox.syncConfig(live.enabled, live.url, live.sendLocation, live.sendArchive)
+        val liveEpoch = settingsRepository.currentWebhookResetEpoch
+        observedWebhookResetEpoch.set(liveEpoch)
+        val cleared = webhookOutbox.syncConfig(
+            live.enabled, live.url, live.sendLocation, live.sendArchive, liveEpoch,
+        )
         val locationSafe = !cfg.sendLocation || live.sendLocation
-        return cleared == 0 && live.enabled && live.sendArchive && live.url == cfg.url && locationSafe
+        val epochUnchanged = cleared == 0 && liveEpoch == epochAtStart
+        val activeAndSameUrl = live.enabled && live.sendArchive && live.url == cfg.url
+        return epochUnchanged && activeAndSameUrl && locationSafe
     }
 
     private suspend fun buildWebhookBody(
