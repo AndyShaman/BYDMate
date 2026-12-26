@@ -350,7 +350,8 @@ class FidCatalogManager @Inject constructor(
                 PushStateTrace.ADAS_STATES.map { it.symbol } + com.bydmate.app.media.ClusterMusicFids.SYMBOLS +
                 com.bydmate.app.data.vehicle.RearSeatHeat.SYMBOLS +
                 com.bydmate.app.data.vehicle.FrontSeatHeatState.SYMBOLS +
-                BatteryCurrentProbe.SYMBOLS
+                BatteryCurrentProbe.SYMBOLS +
+                com.bydmate.app.ui.settings.HybridProbeDiagnostics.COOLANT_SYMBOLS
         ).toSortedSet()
 
         /** Read-only load of the cached catalog for the current firmware (any build/schema), or null. */
@@ -408,7 +409,7 @@ internal object FidCatalogCache {
      * those symbols, so a cache written before the addition does not contain the new lines
      * and must be re-read from the daemon once.
      */
-    const val SCHEMA = 2
+    const val SCHEMA = 3
 
     private const val FINGERPRINT_KEY = "fingerprint="
     private const val APP_KEY = "app="

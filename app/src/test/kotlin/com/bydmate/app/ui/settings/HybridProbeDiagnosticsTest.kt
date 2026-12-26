@@ -1,6 +1,8 @@
 package com.bydmate.app.ui.settings
 
 import com.bydmate.app.data.nativestack.FidAddresses
+import com.bydmate.app.data.nativestack.FidCatalog
+import com.bydmate.app.data.nativestack.FidCatalogManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -111,5 +113,46 @@ class HybridProbeDiagnosticsTest {
         assertTrue("expected 11 const in header, got: ${lines[0]}", "resolved: 11 const" in lines[0])
         assertEquals(4, lines.count { "Dm40" in it })
         assertTrue("readings must align with all 11 rows", lines.drop(1).all { " now=" in it })
+    }
+
+    @Test fun `coolant probe resolves catalog addresses and probes int and float`() {
+        val catalog = FidCatalog(
+            symbols = mapOf(
+                "Statistic.STATISTIC_WATER_TEMPERATURE" to 1033199672,
+            ),
+            devices = mapOf("STATISTIC" to 1014, "ENERGY" to 1099),
+        )
+        val items = HybridProbeDiagnostics.coolantProbeItems(catalog)
+        assertEquals(6, items.size)
+        // First candidate comes from catalog (Tang DM address 1033199672), both tx=5 and tx=7.
+        assertEquals(1033199672, items[0].fid)
+        assertEquals(5, items[0].tx)
+        assertEquals(1033199672, items[1].fid)
+        assertEquals(7, items[1].tx)
+        // Missing symbols fall back to compiled Leopard 3 default dev+fid (never mixing catalog dev with const fid).
+        assertEquals(1006, items[2].dev)
+        assertEquals(843055176, items[2].fid)
+        assertEquals(1246793752, items[4].fid)
+
+        val floatBits = java.lang.Float.floatToRawIntBits(82.5f)
+        val readings = listOf(0 to 82, 0 to floatBits, 0 to 65535, 0 to -10011, 0 to 50, 0 to floatBits)
+        val lines = HybridProbeDiagnostics.formatCoolantProbe(catalog, readings)
+        assertEquals(6, lines.size)
+        assertEquals("water_temp_i[dev=1014 fid=1033199672 tx=5]=82 src=catalog", lines[0])
+        assertTrue("float line must decode f=82.5: ${lines[1]}", lines[1].endsWith("src=catalog f=82.5"))
+        assertTrue("fallback candidate must report src=const: ${lines[2]}", lines[2].endsWith("src=const"))
+
+        assertEquals(listOf("coolant probe: (unavailable)"), HybridProbeDiagnostics.formatCoolantProbe(catalog, null))
+        assertEquals(
+            listOf("coolant probe: (unavailable)"),
+            HybridProbeDiagnostics.formatCoolantProbe(catalog, listOf(0 to 1)),
+        )
+    }
+
+    @Test fun `coolant probe symbols are retained by FidCatalogManager wantedSymbols`() {
+        val wanted = FidCatalogManager.wantedSymbols()
+        for (symbol in HybridProbeDiagnostics.COOLANT_SYMBOLS) {
+            assertTrue("Missing coolant symbol $symbol from wantedSymbols()", symbol in wanted)
+        }
     }
 }

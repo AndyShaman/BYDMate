@@ -46,6 +46,12 @@ mileage_ev[dev=1014 fid=1246773284 tx=5]=1
 fuel_tank_cap[dev=1001 fid=1336934422 tx=5]=2
 ev_range_km[dev=1014 fid=1246765118 tx=5]=0
 elec_phm[dev=1014 fid=1032863794 tx=7]=1
+water_temp_i[dev=1014 fid=839263 tx=5]=0 src=const
+water_temp_f[dev=1014 fid=839263 tx=7]=1 src=const f=1.4E-45
+thermostat_water_temp_i[dev=1006 fid=843055176 tx=5]=2 src=const
+thermostat_water_temp_f[dev=1006 fid=843055176 tx=7]=0 src=const f=0.0
+water_temp_meter_pct_i[dev=1007 fid=1246793752 tx=5]=1 src=const
+water_temp_meter_pct_f[dev=1007 fid=1246793752 tx=7]=2 src=const f=2.8E-45
 hybrid table: source=constants resolved: 7 const, 0 catalog, 0 rejected, 1 no-symbol
   fuelPercent Statistic.STATISTIC_FUEL_PERCENTAGE dev=1014 fid=1246785600 const now=0
   fuelRangeKm Statistic.STATISTIC_FUEL_DRIVING_RANGE dev=1014 fid=1246773304 const now=1

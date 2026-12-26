@@ -2,6 +2,7 @@ package com.bydmate.app.ui.settings
 
 import com.bydmate.app.data.autoservice.FidRegistry.TX_GET_FLOAT
 import com.bydmate.app.data.autoservice.FidRegistry.TX_GET_INT
+import com.bydmate.app.data.nativestack.FidCatalog
 import com.bydmate.app.data.nativestack.FidEntry
 import com.bydmate.app.data.nativestack.FidMap
 import com.bydmate.app.data.nativestack.FidResolution
@@ -24,6 +25,36 @@ internal object HybridProbeDiagnostics {
     /** One printed row: the dump label plus the address it reads verbatim. */
     data class ProbeFid(val name: String, val dev: Int, val fid: Int, val tx: Int)
 
+    /** Catalog-resolved coolant candidate (#587): probed as both int (tx=5) and float (tx=7). */
+    data class CoolantCandidate(
+        val name: String,
+        val symbol: String,
+        val deviceName: String,
+        val defaultDev: Int,
+        val defaultFid: Int,
+    )
+
+    val COOLANT_CANDIDATES: List<CoolantCandidate> = listOf(
+        CoolantCandidate("water_temp", "Statistic.STATISTIC_WATER_TEMPERATURE", "STATISTIC", 1014, 839263),
+        CoolantCandidate(
+            "thermostat_water_temp",
+            "Energy.ENERGY_ENGINE_THERMOSTAT_WATER_TEMPERATURE",
+            "ENERGY",
+            1006,
+            843055176,
+        ),
+        CoolantCandidate(
+            "water_temp_meter_pct",
+            "Instrument.INSTRUMENT_WATER_TEMP_METER_PERCENT",
+            "INSTRUMENT",
+            1007,
+            1246793752,
+        ),
+    )
+
+    /** Kept by [com.bydmate.app.data.nativestack.FidCatalogManager.wantedSymbols] so cached catalogs retain them. */
+    val COOLANT_SYMBOLS: List<String> = COOLANT_CANDIDATES.map { it.symbol }
+
     val FIDS: List<ProbeFid> = listOf(
         ProbeFid("engine_rpm", 1012, 339738642, TX_GET_INT),
         ProbeFid("engine_power", 1012, 339738656, TX_GET_INT),
@@ -42,6 +73,44 @@ internal object HybridProbeDiagnostics {
     )
 
     fun batchItems(): List<BatchReadItem> = FIDS.map { BatchReadItem(it.tx, it.dev, it.fid) }
+
+    /**
+     * #587: resolves the three engine coolant temperature candidates via [catalog] (falling back
+     * to the Leopard 3 defaults when [catalog] is absent or omits a symbol) and probes each as
+     * both int (tx=5) and float (tx=7) so a single hybrid dump settles address, transact and offset.
+     */
+    fun coolantProbeItems(catalog: FidCatalog?): List<BatchReadItem> =
+        resolvedCoolantProbes(catalog).map { (probe, _) -> BatchReadItem(probe.tx, probe.dev, probe.fid) }
+
+    fun formatCoolantProbe(catalog: FidCatalog?, readings: List<Pair<Int, Int>>?): List<String> {
+        val probes = resolvedCoolantProbes(catalog)
+        if (readings == null || readings.size != probes.size) return listOf("coolant probe: (unavailable)")
+        return probes.zip(readings).map { (entry, reading) ->
+            val (probe, fromCatalog) = entry
+            val (status, word) = reading
+            val base = fidDumpRow(probe.name, probe.dev, probe.fid, reading, probe.tx)
+            val floatSuffix = if (status == 0 && probe.tx == TX_GET_FLOAT) {
+                " f=${java.lang.Float.intBitsToFloat(word)}"
+            } else ""
+            "$base src=${if (fromCatalog) "catalog" else "const"}$floatSuffix"
+        }
+    }
+
+    private fun resolvedCoolantProbes(catalog: FidCatalog?): List<Pair<ProbeFid, Boolean>> =
+        COOLANT_CANDIDATES.flatMap { candidate ->
+            val catFid = catalog?.symbols?.get(candidate.symbol)
+            val fromCatalog = catFid != null
+            val dev = if (fromCatalog) {
+                catalog?.devices?.get(candidate.deviceName) ?: candidate.defaultDev
+            } else {
+                candidate.defaultDev
+            }
+            val fid = catFid ?: candidate.defaultFid
+            listOf(
+                ProbeFid("${candidate.name}_i", dev, fid, TX_GET_INT) to fromCatalog,
+                ProbeFid("${candidate.name}_f", dev, fid, TX_GET_FLOAT) to fromCatalog,
+            )
+        }
 
     /**
      * Renders one line per address from raw (status, value) pairs in [FIDS] order. A null

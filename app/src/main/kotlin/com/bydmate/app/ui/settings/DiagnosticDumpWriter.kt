@@ -422,6 +422,12 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                     .format(helperClient.readBatch(HybridProbeDiagnostics.batchItems()))
                     .forEach { appendLine(it) }
             } catch (e: Exception) { appendLine("error: ${e.message}") }
+            // #587: catalog-resolved ICE coolant candidates (int + float) for hybrid logs.
+            try {
+                val cat = fidCatalogManager.catalog
+                val coolantReadings = helperClient.readBatch(HybridProbeDiagnostics.coolantProbeItems(cat))
+                HybridProbeDiagnostics.formatCoolantProbe(cat, coolantReadings).forEach { appendLine(it) }
+            } catch (e: Exception) { appendLine("coolant probe: error ${e.message}") }
             // Where the poll reads the hybrid fields on this car (#394): the compiled address, or
             // the catalog one where the compiled address answers an error.
             try {
