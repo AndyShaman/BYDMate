@@ -146,17 +146,26 @@ fun AppNavigation(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
 
-    var startDestination by remember { mutableStateOf<String?>(null) }
+    val autoCheckContext = LocalContext.current
+    val localePrefs = remember(autoCheckContext) { LocalePreferences(autoCheckContext) }
+    // Fast path: once setup was completed, render Dashboard on the very first frame using the
+    // synchronous SharedPreferences mirror instead of waiting for a Room read.
+    var startDestination by remember {
+        mutableStateOf(if (localePrefs.isSetupCompletedMirror()) "dashboard" else null)
+    }
 
     LaunchedEffect(Unit) {
-        startDestination = if (settingsRepository.isSetupCompleted()) "dashboard" else "welcome"
+        if (startDestination == null) {
+            val completed = settingsRepository.isSetupCompleted()
+            if (completed) localePrefs.markSetupCompletedMirror()
+            startDestination = if (completed) "dashboard" else "welcome"
+        }
     }
 
     if (startDestination == null) return // Loading
 
     // Автоматическая проверка обновлений при запуске приложения.
     // UpdateChecker сам throttle-ит запросы (10 мин между реальными походами в GitHub).
-    val autoCheckContext = LocalContext.current
     val autoCheckScope = rememberCoroutineScope()
     var autoUpdateInfo by remember { mutableStateOf<UpdateChecker.UpdateInfo?>(null) }
     var autoUpdateState by remember { mutableStateOf<UpdateState?>(null) }
@@ -172,7 +181,6 @@ fun AppNavigation(
         (packageInfo != null && packageInfo.lastUpdateTime > packageInfo.firstInstallTime) ||
             UpdateChecker.getLastSeenVersion(autoCheckContext) != null
     }
-    val localePrefs = remember(autoCheckContext) { LocalePreferences(autoCheckContext) }
     var showUpdateBadge by remember { mutableStateOf(false) }
     LaunchedEffect(startDestination, currentAppVersion, isUpgradeInstall) {
         showUpdateBadge = ChangelogBadgePolicy.evaluateAndSeedIfCleanInstall(

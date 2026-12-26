@@ -1,0 +1,88 @@
+package com.bydmate.app.perf
+
+import com.bydmate.app.data.push.FidPushApplier
+import com.bydmate.app.data.remote.DiParsData
+import com.bydmate.app.data.remote.diParsData
+import com.bydmate.app.helper.push.FidPushEvent
+import com.bydmate.app.service.TrackingService
+import com.bydmate.app.ui.dashboard.computeBitmapSampleSize
+import com.bydmate.app.voice.VoicePrewarmPolicy
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class Wave2PerfTest {
+
+    @Test
+    fun `patchBatch folds a window-travel burst into one snapshot update and one coalesced evaluate`() {
+        val state = MutableStateFlow<DiParsData?>(diParsData(windowFL = 0, speed = 30))
+        val events = (1..20).map { pct ->
+            FidPushEvent(fid = 101, intValue = pct * 5, doubleValue = 0.0, tsElapsed = pct * 10L)
+        }
+        val result = FidPushApplier.patchBatch(
+            flow = state,
+            events = events,
+            fieldFor = { fid -> if (fid == 101) "windowFL" else null },
+            evaluateFields = TrackingService.PUSH_EVALUATE_FIELDS,
+            coalesceFields = TrackingService.PUSH_COALESCE_FIELDS,
+        )
+
+        assertEquals(20, result.appliedFields.size)
+        assertEquals(100, state.value?.windowFL)
+        assertEquals("moving window burst must coalesce to 1 automation evaluate", 1, result.evaluateSteps.size)
+        assertEquals("windowFL", result.evaluateSteps.single().first)
+        assertEquals(100, result.evaluateSteps.single().second.windowFL)
+    }
+
+    @Test
+    fun `patchBatch preserves every discrete transition in order while coalescing window percent`() {
+        val state = MutableStateFlow<DiParsData?>(diParsData(doorFL = 0, windowFL = 0))
+        val events = listOf(
+            FidPushEvent(fid = 201, intValue = 1, doubleValue = 0.0, tsElapsed = 10L), // door open
+            FidPushEvent(fid = 101, intValue = 25, doubleValue = 0.0, tsElapsed = 20L),
+            FidPushEvent(fid = 201, intValue = 0, doubleValue = 0.0, tsElapsed = 30L), // door closed
+            FidPushEvent(fid = 101, intValue = 50, doubleValue = 0.0, tsElapsed = 40L),
+        )
+        val result = FidPushApplier.patchBatch(
+            flow = state,
+            events = events,
+            fieldFor = { fid ->
+                when (fid) {
+                    201 -> "doorFL"
+                    101 -> "windowFL"
+                    else -> null
+                }
+            },
+            evaluateFields = TrackingService.PUSH_EVALUATE_FIELDS,
+            coalesceFields = TrackingService.PUSH_COALESCE_FIELDS,
+        )
+
+        assertEquals(0, state.value?.doorFL)
+        assertEquals(50, state.value?.windowFL)
+        // Must see both doorFL=1 and doorFL=0 discrete snapshots, plus 1 coalesced windowFL=50.
+        assertEquals(3, result.evaluateSteps.size)
+        assertEquals("doorFL" to 1, result.evaluateSteps[0].first to result.evaluateSteps[0].second.doorFL)
+        assertEquals("doorFL" to 0, result.evaluateSteps[1].first to result.evaluateSteps[1].second.doorFL)
+        assertEquals("windowFL" to 50, result.evaluateSteps[2].first to result.evaluateSteps[2].second.windowFL)
+    }
+
+    @Test
+    fun `VoicePrewarmPolicy skips eager ONNX load on low-RAM head units and allows when RAM is sufficient`() {
+        val mib = 1024L * 1024L
+        assertFalse(VoicePrewarmPolicy.shouldPrewarm(lowMemory = true, availMemBytes = 512L * mib))
+        assertFalse(VoicePrewarmPolicy.shouldPrewarm(lowMemory = false, availMemBytes = 200L * mib))
+        assertTrue(VoicePrewarmPolicy.shouldPrewarm(lowMemory = false, availMemBytes = 300L * mib))
+        assertTrue(VoicePrewarmPolicy.shouldPrewarm(lowMemory = false, availMemBytes = 600L * mib))
+    }
+
+    @Test
+    fun `computeBitmapSampleSize caps oversized custom photos while keeping small photos full-res`() {
+        assertEquals(1, computeBitmapSampleSize(1280, 720, maxEdgePx = 1280))
+        assertEquals(1, computeBitmapSampleSize(1920, 1080, maxEdgePx = 1280))
+        assertEquals(2, computeBitmapSampleSize(4000, 3000, maxEdgePx = 1280))
+        assertEquals(4, computeBitmapSampleSize(8000, 6000, maxEdgePx = 1280))
+        assertEquals(1, computeBitmapSampleSize(0, 0, maxEdgePx = 1280))
+    }
+}

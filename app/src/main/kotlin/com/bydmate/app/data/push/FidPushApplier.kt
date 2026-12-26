@@ -49,6 +49,67 @@ object FidPushApplier {
         return null
     }
 
+    /** Result of folding a push burst into the live [DiParsData] snapshot. */
+    data class BatchPatchResult(
+        val appliedFields: List<Pair<String, com.bydmate.app.helper.push.FidPushEvent>>,
+        /**
+         * Snapshots to feed to [com.bydmate.app.data.automation.AutomationEngine.evaluate]:
+         * every discrete transition is preserved in order, while continuous/moving fields
+         * (e.g. window travel percent) coalesce to at most one evaluation on the final state.
+         */
+        val evaluateSteps: List<Pair<String, DiParsData>>,
+    )
+
+    /**
+     * Folds a whole daemon flush burst into [flow] with a single [MutableStateFlow.update] emission.
+     * Preserves intermediate snapshots for discrete [evaluateFields] (doors, gears, locks, belts)
+     * while coalescing rapid [coalesceFields] (moving windows / sunroof) to the burst's final state.
+     */
+    fun patchBatch(
+        flow: MutableStateFlow<DiParsData?>,
+        events: List<com.bydmate.app.helper.push.FidPushEvent>,
+        fieldFor: (Int) -> String?,
+        evaluateFields: Set<String>,
+        coalesceFields: Set<String> = emptySet(),
+    ): BatchPatchResult {
+        if (events.isEmpty()) return BatchPatchResult(emptyList(), emptyList())
+        var applied = emptyList<Pair<String, com.bydmate.app.helper.push.FidPushEvent>>()
+        var steps = emptyList<Pair<String, DiParsData>>()
+        flow.update { current ->
+            if (current == null) {
+                applied = emptyList()
+                steps = emptyList()
+                return@update null
+            }
+            var next: DiParsData = current
+            val appliedAcc = ArrayList<Pair<String, com.bydmate.app.helper.push.FidPushEvent>>(events.size)
+            val discreteSteps = ArrayList<Pair<String, DiParsData>>()
+            var coalescedField: String? = null
+            for (event in events) {
+                val field = fieldFor(event.fid)
+                val patched = if (field != null) apply(next, field, event.intValue, event.doubleValue) else null
+                if (field != null && patched != null) {
+                    next = patched
+                    appliedAcc.add(field to event)
+                    if (field in evaluateFields) {
+                        if (field in coalesceFields) {
+                            coalescedField = field
+                        } else {
+                            discreteSteps.add(field to next)
+                        }
+                    }
+                }
+            }
+            if (coalescedField != null) {
+                discreteSteps.add(coalescedField to next)
+            }
+            applied = appliedAcc
+            steps = discreteSteps
+            next
+        }
+        return BatchPatchResult(applied, steps)
+    }
+
     /**
      * Folds a pushed value into the live snapshot and reports whether it changed anything. The
      * patch is built inside [MutableStateFlow.update], so a poll publishing a fresher snapshot

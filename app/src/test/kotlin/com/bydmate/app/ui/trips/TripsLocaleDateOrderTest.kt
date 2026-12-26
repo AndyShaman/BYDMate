@@ -80,6 +80,7 @@ class TripsLocaleDateOrderTest {
             tripPointDao,
             settingsRepository,
             vehicleKindMonitor,
+            testDispatcher,
         )
     }
 

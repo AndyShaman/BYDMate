@@ -382,6 +382,25 @@ internal fun resolveWidgetFitScale(
 private fun scaledContentDensity(outerDensity: Density, fitScale: Float): Density =
     if (fitScale >= 1f) outerDensity else Density(outerDensity.density * fitScale, outerDensity.fontScale)
 
+private data class WidgetFitCacheKey(
+    val availableW: Int,
+    val availableH: Int,
+    val density: Float,
+    val fontScale: Float,
+    val showFuel: Boolean,
+    val textLengthsKey: String,
+)
+
+private class WidgetFitScaleCache {
+    var key: WidgetFitCacheKey? = null
+    var scale: Float = 1f
+}
+
+private fun WidgetRowData.textLengthsKey(): String =
+    "${durationText.length}:${tripKmText.length}:${topRightText.length}:" +
+        "${socText.length}:${rangeNumberText.length}:${unitKmText.length}:" +
+        "${midRightText.length}:${insideTempText.length}:${batTempText.length}:${voltageText.length}"
+
 @Composable
 private fun WidgetFittedRows(
     style: WidgetStyle,
@@ -389,32 +408,48 @@ private fun WidgetFittedRows(
     modifier: Modifier = Modifier,
 ) {
     val outerDensity = LocalDensity.current
+    val fitCache = androidx.compose.runtime.remember { WidgetFitScaleCache() }
     SubcomposeLayout(modifier = modifier) { constraints ->
         val availableW = constraints.maxWidth
         val availableH = constraints.maxHeight
         val dividerHeightPx = 1.dp.roundToPx().coerceAtLeast(1)
 
         val fitScale = if (constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
-            var probeIndex = 0
-            resolveWidgetFitScale(
-                availableWidthPx = availableW,
-                availableHeightPx = availableH,
-            ) { candidateScale ->
-                val candidateDensity = scaledContentDensity(outerDensity, candidateScale)
-                val rowGapPx = (WIDGET_MIN_ROW_GAP_DP * candidateDensity.density).roundToInt()
-                val measurables = subcompose("probe_${probeIndex++}") {
-                    CompositionLocalProvider(LocalDensity provides candidateDensity) {
-                        val probeArrangement = Arrangement.spacedBy(WIDGET_MIN_SLOT_GAP_DP.dp)
-                        RowTrip(style = style, data = data, horizontalArrangement = probeArrangement)
-                        RowEnergy(style = style, data = data, horizontalArrangement = probeArrangement)
-                        RowService(style = style, data = data, horizontalArrangement = probeArrangement)
+            val cacheKey = WidgetFitCacheKey(
+                availableW = availableW,
+                availableH = availableH,
+                density = outerDensity.density,
+                fontScale = outerDensity.fontScale,
+                showFuel = data.showFuel,
+                textLengthsKey = data.textLengthsKey(),
+            )
+            if (fitCache.key == cacheKey) {
+                fitCache.scale
+            } else {
+                var probeIndex = 0
+                resolveWidgetFitScale(
+                    availableWidthPx = availableW,
+                    availableHeightPx = availableH,
+                ) { candidateScale ->
+                    val candidateDensity = scaledContentDensity(outerDensity, candidateScale)
+                    val rowGapPx = (WIDGET_MIN_ROW_GAP_DP * candidateDensity.density).roundToInt()
+                    val measurables = subcompose("probe_${probeIndex++}") {
+                        CompositionLocalProvider(LocalDensity provides candidateDensity) {
+                            val probeArrangement = Arrangement.spacedBy(WIDGET_MIN_SLOT_GAP_DP.dp)
+                            RowTrip(style = style, data = data, horizontalArrangement = probeArrangement)
+                            RowEnergy(style = style, data = data, horizontalArrangement = probeArrangement)
+                            RowService(style = style, data = data, horizontalArrangement = probeArrangement)
+                        }
                     }
+                    val placeables = measurables.map { it.measure(Constraints()) }
+                    WidgetContentMeasurement(
+                        rowWidthsPx = placeables.map { it.width },
+                        totalHeightPx = placeables.sumOf { it.height } + 2 * dividerHeightPx + 4 * rowGapPx,
+                    )
+                }.also {
+                    fitCache.key = cacheKey
+                    fitCache.scale = it
                 }
-                val placeables = measurables.map { it.measure(Constraints()) }
-                WidgetContentMeasurement(
-                    rowWidthsPx = placeables.map { it.width },
-                    totalHeightPx = placeables.sumOf { it.height } + 2 * dividerHeightPx + 4 * rowGapPx,
-                )
             }
         } else {
             1f

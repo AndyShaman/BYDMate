@@ -63,6 +63,8 @@ import androidx.work.workDataOf
 import com.bydmate.app.BuildConfig
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -381,6 +383,18 @@ class TrackingService : Service(), LocationListener {
             "acStatus", "acCirc", "lightLow", "drl", "lightLevel",
             "keyBatteryStatus",
         )
+
+        /**
+         * Continuous/travelling fields inside [PUSH_EVALUATE_FIELDS] whose intermediate percentages
+         * within a single 200 ms daemon flush burst are coalesced into one final automation evaluation
+         * (e.g. a window travelling 0 -> 100% no longer triggers ~100 redundant evaluate() runs).
+         */
+        internal val PUSH_COALESCE_FIELDS: Set<String> = setOf(
+            "windowFL", "windowFR", "windowRL", "windowRR", "sunroof",
+        )
+
+        private const val STARTUP_FIRST_DATA_WAIT_MS = 2_000L
+        private const val VOICE_PREWARM_WAIT_MS = 3_000L
 
         private val _lastData = MutableStateFlow<DiParsData?>(null)
         val lastData: StateFlow<DiParsData?> = _lastData
@@ -802,6 +816,9 @@ class TrackingService : Service(), LocationListener {
         // Fire-and-forget, gated on the voice toggle so we don't load the model for drivers who
         // never enabled voice.
         serviceScope.launch(Dispatchers.IO) {
+            // Defer heavy ONNX pre-warm until the first vehicle snapshot arrives (bounded wait)
+            // so cold start, first Dashboard frame, and widget attach never contend with model load.
+            withTimeoutOrNull(VOICE_PREWARM_WAIT_MS) { _lastData.first { it != null } }
             runCatching {
                 val voiceLang = com.bydmate.app.voice.VoiceLanguage.fromCode(
                     getSharedPreferences("voice", Context.MODE_PRIVATE)
@@ -840,6 +857,10 @@ class TrackingService : Service(), LocationListener {
                     Log.i(TAG, "ASR pre-warm skipped: outcome=$outcome kept_mark=$keptMark, loads on the first voice press")
                     return@runCatching
                 }
+                if (!com.bydmate.app.voice.VoicePrewarmPolicy.canPrewarm(this@TrackingService)) {
+                    Log.i(TAG, "Voice pre-warm skipped: low available RAM, will load on first voice press")
+                    return@runCatching
+                }
                 if (voiceGate.isEnabled()) {
                     continuousAsr.warmUp()
                     com.bydmate.app.voice.NluParser.warmUp(voiceLang)
@@ -855,7 +876,9 @@ class TrackingService : Service(), LocationListener {
                     val modelDirId = com.bydmate.app.voice.TtsVoiceCatalog.byId(voiceId).modelDirId
                     ttsModelManager.delete(modelDirId)
                     ttsLoadGuard.reset()
-                } else if (voiceGate.isEnabled() && voiceGate.ttsEnabled()) {
+                } else if (voiceGate.isEnabled() && voiceGate.ttsEnabled() &&
+                    com.bydmate.app.voice.VoicePrewarmPolicy.canPrewarm(this@TrackingService)
+                ) {
                     // Same pre-warm reasoning as the recognizer above: creating the synthesis
                     // engine now, off the main thread, keeps the first reply from waiting on the
                     // model load. Gated on both toggles so a driver who never speaks (or muted
@@ -933,9 +956,9 @@ class TrackingService : Service(), LocationListener {
         }
         startPolling()
         startCameraMonitor()
-        // Pushed fid values are laid into the live snapshot as they arrive; the poll above is
-        // untouched and stays the source of truth.
-        serviceScope.launch { fidPushChannel.events.collect { applyPushEvent(it) } }
+        // Pushed fid bursts are folded into the live snapshot in a single copy per 200 ms flush;
+        // the poll above is untouched and stays the source of truth.
+        serviceScope.launch { fidPushChannel.batches.collect { applyPushBatch(it) } }
         // Blind-spot pipeline: idle until the poll below reports the car near the speed
         // threshold, and only when the feature is switched on (default off).
         blindSpotController.start(serviceScope)
@@ -960,8 +983,10 @@ class TrackingService : Service(), LocationListener {
             if (enabled) alicePollingManager.start()
         }
 
-        // v2.0: event-based sync on service start
+        // v2.0: event-based sync on service start, staged after the first vehicle snapshot so
+        // cold-start SQLite/disk I/O never competes with the first UI frame and first poll.
         serviceScope.launch {
+            withTimeoutOrNull(STARTUP_FIRST_DATA_WAIT_MS) { _lastData.first { it != null } }
             try {
                 val result = historyImporter.runSync(
                     minIntervalMs = com.bydmate.app.data.local.HistoryImporter.STARTUP_SYNC_COALESCE_MS,
@@ -984,8 +1009,9 @@ class TrackingService : Service(), LocationListener {
             }
         }
 
-        // Automatic backup (#237): due check at ignition, the export itself runs in a worker.
+        // Automatic backup (#237): due check at ignition, staged behind first vehicle data.
         serviceScope.launch {
+            withTimeoutOrNull(STARTUP_FIRST_DATA_WAIT_MS) { _lastData.first { it != null } }
             try {
                 autoBackupScheduler.enqueueIfDue(this@TrackingService)
             } catch (e: Exception) {
@@ -1041,31 +1067,33 @@ class TrackingService : Service(), LocationListener {
      * before the first poll landed (no snapshot to patch) or when the value did not survive its
      * decoder — the poll stays the source of truth either way.
      */
-    private fun applyPushEvent(event: com.bydmate.app.helper.push.FidPushEvent) {
-        val field = fidPushChannel.fieldFor(event.fid) ?: return
-        val applied = com.bydmate.app.data.push.FidPushApplier.patch(
-            _lastData, field, event.intValue, event.doubleValue,
+    /**
+     * Folds a whole 200 ms daemon push burst into the live snapshot in one copy, logging throttled
+     * lines and launching automation evaluations (preserving every discrete transition while
+     * coalescing intermediate moving-window percentages).
+     */
+    private fun applyPushBatch(events: List<com.bydmate.app.helper.push.FidPushEvent>) {
+        val result = com.bydmate.app.data.push.FidPushApplier.patchBatch(
+            flow = _lastData,
+            events = events,
+            fieldFor = fidPushChannel::fieldFor,
+            evaluateFields = PUSH_EVALUATE_FIELDS,
+            coalesceFields = PUSH_COALESCE_FIELDS,
         )
-        if (applied && pushLogThrottleFor(field).shouldLog(field)) {
-            Log.i("FidPush", "push fid=${event.fid} $field=${event.intValue}/${event.doubleValue} applied")
-        }
-        if (applied) {
+        if (result.appliedFields.isEmpty()) return
+        for ((field, event) in result.appliedFields) {
             com.bydmate.app.diagnostics.PerfMetrics.recordPushApplied()
-            _lastData.value?.let(beltProbeLog::onSnapshot)
+            if (pushLogThrottleFor(field).shouldLog(field)) {
+                Log.i("FidPush", "push fid=${event.fid} $field=${event.intValue}/${event.doubleValue} applied")
+            }
         }
-        // A rule that watches this field must not wait for the next poll tick (up to 5 s
-        // while parked). Same snapshot and same session id the poll subscriber passes, on
-        // serviceScope so the binder callback thread is free the moment the patch lands.
-        if (applied && field in PUSH_EVALUATE_FIELDS) {
-            // Throttled on its own key: a window travelling end to end pushes its percent
-            // ~100 times, and every one of them does evaluate — only the line is rationed.
-            if (pushLogThrottleFor(field).shouldLog("eval:$field")) Log.i("FidPush", "push $field -> evaluate")
-            // Snapshot and session are captured HERE, on the thread that just patched them:
-            // the coroutine may start after further pushes landed, and the rule must see the
-            // state of its own event, not whatever the snapshot holds by the time it runs.
-            val data = _lastData.value ?: return
-            val sessionId = _sessionStartedAt.value
-            serviceScope.launch {
+        _lastData.value?.let(beltProbeLog::onSnapshot)
+        if (result.evaluateSteps.isEmpty()) return
+        val sessionId = _sessionStartedAt.value
+        val steps = result.evaluateSteps
+        serviceScope.launch {
+            for ((field, data) in steps) {
+                if (pushLogThrottleFor(field).shouldLog("eval:$field")) Log.i("FidPush", "push $field -> evaluate")
                 try {
                     automationEngine.evaluateMutex.withLock { automationEngine.evaluate(data, sessionId) }
                 } catch (e: Exception) {

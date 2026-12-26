@@ -1077,9 +1077,30 @@ internal fun dashboardHeaderStatus(
     else -> DashboardHeaderStatus.DATA_OFFLINE
 }
 
+private const val CUSTOM_BG_MAX_DIMENSION_PX = 1280
+
+/** Power-of-two [BitmapFactory.Options.inSampleSize] capping the longest edge near [maxEdgePx]. */
+internal fun computeBitmapSampleSize(width: Int, height: Int, maxEdgePx: Int = CUSTOM_BG_MAX_DIMENSION_PX): Int {
+    if (width <= 0 || height <= 0 || maxEdgePx <= 0) return 1
+    var sample = 1
+    var halfW = width / 2
+    var halfH = height / 2
+    while (halfW >= maxEdgePx || halfH >= maxEdgePx) {
+        sample *= 2
+        halfW /= 2
+        halfH /= 2
+    }
+    return sample
+}
+
 @Suppress("TooGenericExceptionCaught") // corrupted or huge files must degrade to null, never crash Dashboard
 private fun decodeCustomBackground(path: String): ImageBitmap? = try {
-    BitmapFactory.decodeFile(path)?.asImageBitmap()
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    val opts = BitmapFactory.Options().apply {
+        inSampleSize = computeBitmapSampleSize(bounds.outWidth, bounds.outHeight)
+    }
+    BitmapFactory.decodeFile(path, opts)?.asImageBitmap()
 } catch (e: CancellationException) {
     throw e
 } catch (_: OutOfMemoryError) {

@@ -5,6 +5,7 @@ import android.app.usage.UsageStatsManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.PowerManager
 import android.util.Log
 import com.bydmate.app.cluster.ForegroundHintFilter
 import com.bydmate.app.cluster.SteeringWheelKeyService
@@ -41,6 +42,7 @@ class CameraStateMonitor @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
     private val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+    private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
 
     private val _active = MutableStateFlow(false)
     val active: StateFlow<Boolean> = _active.asStateFlow()
@@ -110,6 +112,10 @@ class CameraStateMonitor @Inject constructor(
         scope = s
         job = s.launch {
             while (true) {
+                if (powerManager?.isInteractive == false) {
+                    delay(SCREEN_OFF_POLL_INTERVAL_MS)
+                    continue
+                }
                 refreshForegroundPackage()
                 recheckForegroundCandidate()
                 // queryEvents is blocking; check we weren't cancelled mid-IO
@@ -294,6 +300,9 @@ class CameraStateMonitor @Inject constructor(
         // taking the screen (#183 feedback: a 2 s lag reads as a bug). Each poll is a delta
         // UsageStats query since the last consumed event, so the extra ticks are cheap.
         private const val POLL_INTERVAL_MS = 500L
+        // While the head unit screen is off, no foreground app switch is visible; sleep gently
+        // instead of querying UsageStatsManager twice per second.
+        private const val SCREEN_OFF_POLL_INTERVAL_MS = 5_000L
         // How long a package display 0 denies may take to show its window there (cold start).
         private const val CONFIRM_WINDOW_MS = 2_000L
         // First-poll window — wide enough to catch the camera ACTIVITY_RESUMED

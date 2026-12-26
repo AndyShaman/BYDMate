@@ -663,7 +663,7 @@ class SettingsViewModelConnectionsTest {
         testDispatcher.scheduler.advanceUntilIdle()
         assertFalse(vm.uiState.value.googleConfigured)
 
-        settingsDao.map[SettingsRepository.KEY_GOOGLE_API_KEY] = "g"
+        settingsRepo.setString(SettingsRepository.KEY_GOOGLE_API_KEY, "g")
         vm.reloadConnections()
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -739,8 +739,8 @@ class SettingsViewModelConnectionsTest {
         testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(CheckStatus.Ok(oldAt), vm.uiState.value.connChecks[LlmConnectionResolver.ID_OPENROUTER])
 
-        // Key changes in storage behind the ViewModel's back (as KeyIntake does).
-        settingsDao.map[SettingsRepository.KEY_OPENROUTER_API_KEY] = "sk-or-new"
+        // Key changes in storage behind the ViewModel's back (as KeyIntake does via SettingsRepository).
+        settingsRepo.setString(SettingsRepository.KEY_OPENROUTER_API_KEY, "sk-or-new")
         vm.reloadConnections()
         testDispatcher.scheduler.advanceUntilIdle()
 

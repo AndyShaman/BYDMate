@@ -97,7 +97,7 @@ class BYDMateApp : Application(), Configuration.Provider {
         installCrashHandler()
         bootstrapLocale()
         themeModeController.start(appScope)
-        initOsmdroid()
+        appScope.launch { initOsmdroid() }
         appScope.launch {
             // Migrate legacy z.ai key into the custom slot (also runs after restoring an older backup).
             llmConnectionMigration.run()
