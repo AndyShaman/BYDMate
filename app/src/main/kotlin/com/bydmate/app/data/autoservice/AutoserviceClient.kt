@@ -1,6 +1,7 @@
 package com.bydmate.app.data.autoservice
 
 import android.util.Log
+import com.bydmate.app.data.vehicle.BatchReadItem
 import com.bydmate.app.data.nativestack.FidAddresses
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -42,7 +43,10 @@ internal class LogThrottle(private val windowMs: Long = 60_000L) {
 @Singleton
 class AutoserviceClientImpl @Inject constructor(
     private val adb: AdbOnDeviceClient
-) : AutoserviceClient {
+) : AutoserviceClient, BatchCapableAutoservice {
+
+    override suspend fun readBatch(items: List<BatchReadItem>): List<Pair<Int, Int>>? =
+        AdbBatchReader.readBatch(adb, items)
 
     private val logThrottle = LogThrottle()
 

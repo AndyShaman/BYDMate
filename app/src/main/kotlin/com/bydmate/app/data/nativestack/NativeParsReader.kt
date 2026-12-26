@@ -60,39 +60,12 @@ class NativeParsReader : ParsReader {
         this.fidCatalogManager = null
     }
 
-    private data class CachedBatchList(
-        val table: ResolvedFidTable,
-        val hybrid: ResolvedFidTable?,
-        val items: List<BatchReadItem>,
-    )
+    private val tieredPoll = TieredPollState()
 
-    @Volatile private var cachedBatchList: CachedBatchList? = null
-
-    /**
-     * Batch request for one poll tick, built against [table] — the snapshot of
-     * [FidAddresses] this fetch works from. Cached by exact `(table, hybrid)` table
-     * identity so 1 Hz ticks reuse the same immutable list instead of allocating 95-106
-     * [BatchReadItem] instances every second.
-     */
-    private fun batchItems(table: ResolvedFidTable, hybrid: ResolvedFidTable?): List<BatchReadItem> {
-        cachedBatchList?.let { cached ->
-            if (cached.table === table && cached.hybrid === hybrid) return cached.items
-        }
-        val base = FidMap.entries.map {
-            val address = table.address(it.field)
-            BatchReadItem(it.transact, address.device, address.fid)
-        }
-        val items = if (hybrid == null) {
-            base
-        } else {
-            base + FidMap.hybrid.map {
-                val address = hybrid.address(it.field)
-                BatchReadItem(it.transact, address.device, address.fid)
-            }
-        }
-        cachedBatchList = CachedBatchList(table, hybrid, items)
-        return items
-    }
+    /** Monotonic clock seam for deterministic tiered-polling tests. */
+    internal var elapsedNow: () -> Long
+        get() = tieredPoll.elapsedNow
+        set(value) { tieredPoll.elapsedNow = value }
 
     /**
      * Last driveMode the car actually reported. The fid answers 0 while a mode switch is in
@@ -142,7 +115,7 @@ class NativeParsReader : ParsReader {
             }
             BatchMode.VALIDATING -> {
                 val adb = fetchViaAdb(table, hybrid)
-                val batchRaw = helperClient.readBatch(batchItems(table, hybrid))
+                val batchRaw = helperClient.readBatch(tieredPoll.planFor(table, hybrid).fullItems)
                 if (batchRaw == null) {
                     gate.recordBatchUnavailable()
                 } else {
@@ -175,7 +148,7 @@ class NativeParsReader : ParsReader {
     }
 
     private suspend fun fetchViaBatch(table: ResolvedFidTable, hybrid: ResolvedFidTable?): DiParsData? {
-        val pairs = helperClient.readBatch(batchItems(table, hybrid)) ?: return null
+        val pairs = tieredPoll.readTiered(table, hybrid) { items -> helperClient.readBatch(items) } ?: return null
         val decoded = decodeBatch(pairs, table, hybrid != null)
         resolveHvCurrentFromBatch(helperClient, pairs, decoded, table, hvCurrentIndex, rememberMode = true)
         val snapshot = assembleSnapshot(decoded, windowRrRawFromBatch(pairs))
@@ -268,6 +241,24 @@ class NativeParsReader : ParsReader {
 
     private suspend fun fetchViaAdb(table: ResolvedFidTable, hybrid: ResolvedFidTable?): DiParsData? {
         if (!autoservice.isAvailable()) return null
+
+        // Fast ADB path: chunked shell batching (~4-5 shell calls instead of 95-106) when
+        // backed by AutoserviceClientImpl; falls back to per-fid reads if unavailable.
+        val batchAdb = autoservice as? com.bydmate.app.data.autoservice.BatchCapableAutoservice
+        if (batchAdb != null) {
+            val pairs = tieredPoll.readTiered(table, hybrid) { items -> batchAdb.readBatch(items) }
+            if (pairs != null) {
+                val decoded = decodeBatch(pairs, table, hybrid != null)
+                if (decoded["hvCurrent"] == null) {
+                    decoded["hvCurrent"] = readFloatViaAdb(
+                        autoservice, hvCurrentEntry, table.address("hvCurrent"), isHvCurrent = true,
+                    )
+                }
+                val snapshot = assembleSnapshot(decoded, windowRrRawFromBatch(pairs))
+                if (snapshot != null) checkCorruptedPrimaryTyre(fidCatalogManager, decoded, table)
+                return snapshot
+            }
+        }
 
         // Decoded values keyed by FidEntry.field.
         val decoded = mutableMapOf<String, Any?>()

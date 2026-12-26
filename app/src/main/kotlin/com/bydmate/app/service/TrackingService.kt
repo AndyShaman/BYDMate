@@ -958,7 +958,15 @@ class TrackingService : Service(), LocationListener {
         startCameraMonitor()
         // Pushed fid bursts are folded into the live snapshot in a single copy per 200 ms flush;
         // the poll above is untouched and stays the source of truth.
-        serviceScope.launch { fidPushChannel.batches.collect { applyPushBatch(it) } }
+        val pushDispatcher = PushBatchDispatcher(
+            fidPushChannel = fidPushChannel,
+            automationEngine = automationEngine,
+            beltProbeLog = beltProbeLog,
+            lastData = _lastData,
+            sessionStartedAt = _sessionStartedAt,
+            scope = serviceScope,
+        )
+        serviceScope.launch { fidPushChannel.batches.collect { pushDispatcher.onBatch(it) } }
         // Blind-spot pipeline: idle until the poll below reports the car near the speed
         // threshold, and only when the feature is switched on (default off).
         blindSpotController.start(serviceScope)
@@ -1067,55 +1075,6 @@ class TrackingService : Service(), LocationListener {
      * before the first poll landed (no snapshot to patch) or when the value did not survive its
      * decoder — the poll stays the source of truth either way.
      */
-    /**
-     * Folds a whole 200 ms daemon push burst into the live snapshot in one copy, logging throttled
-     * lines and launching automation evaluations (preserving every discrete transition while
-     * coalescing intermediate moving-window percentages).
-     */
-    private fun applyPushBatch(events: List<com.bydmate.app.helper.push.FidPushEvent>) {
-        val result = com.bydmate.app.data.push.FidPushApplier.patchBatch(
-            flow = _lastData,
-            events = events,
-            fieldFor = fidPushChannel::fieldFor,
-            evaluateFields = PUSH_EVALUATE_FIELDS,
-            coalesceFields = PUSH_COALESCE_FIELDS,
-        )
-        if (result.appliedFields.isEmpty()) return
-        for ((field, event) in result.appliedFields) {
-            com.bydmate.app.diagnostics.PerfMetrics.recordPushApplied()
-            if (pushLogThrottleFor(field).shouldLog(field)) {
-                Log.i("FidPush", "push fid=${event.fid} $field=${event.intValue}/${event.doubleValue} applied")
-            }
-        }
-        _lastData.value?.let(beltProbeLog::onSnapshot)
-        if (result.evaluateSteps.isEmpty()) return
-        val sessionId = _sessionStartedAt.value
-        val steps = result.evaluateSteps
-        serviceScope.launch {
-            for ((field, data) in steps) {
-                if (pushLogThrottleFor(field).shouldLog("eval:$field")) Log.i("FidPush", "push $field -> evaluate")
-                try {
-                    automationEngine.evaluateMutex.withLock { automationEngine.evaluate(data, sessionId) }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Automation evaluate threw on push $field: ${e.message}", e)
-                }
-            }
-        }
-    }
-
-    /**
-     * One push line per field per second, per minute for a continuous reading (FidPushLogPolicy).
-     * With every FidMap field subscribed the busy ones (current, rpm, speed, a window travelling
-     * end to end) would otherwise bury the rest of the log. Only the logging is throttled — every
-     * event still patches the snapshot.
-     */
-    private val pushLogThrottle =
-        com.bydmate.app.data.autoservice.LogThrottle(com.bydmate.app.data.push.FidPushLogPolicy.DISCRETE_WINDOW_MS)
-    private val analogPushLogThrottle =
-        com.bydmate.app.data.autoservice.LogThrottle(com.bydmate.app.data.push.FidPushLogPolicy.ANALOG_WINDOW_MS)
-
-    private fun pushLogThrottleFor(field: String) =
-        if (com.bydmate.app.data.push.FidPushLogPolicy.isAnalog(field)) analogPushLogThrottle else pushLogThrottle
     private val beltProbeLog = BeltProbeLog()
     private val batteryCurrentProbe = com.bydmate.app.data.nativestack.BatteryCurrentProbe()
 
