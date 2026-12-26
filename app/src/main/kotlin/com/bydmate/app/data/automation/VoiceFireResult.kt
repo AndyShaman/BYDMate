@@ -9,6 +9,8 @@ sealed interface VoiceFireResult {
     data object Fired : VoiceFireResult
     data object ParkRequired : VoiceFireResult   // rule.requirePark and not in P
     data object SpeedUnknown : VoiceFireResult    // window-open action but no snapshot
-    data object Confirming : VoiceFireResult       // confirm overlay shown, runs async
+    /** The rule's «Только если» does not hold now; [reason] names the condition in the app language. */
+    data class ConstraintNotMet(val reason: String) : VoiceFireResult
+    data object Confirming: VoiceFireResult       // confirm overlay shown, runs async
     data object NotFound : VoiceFireResult         // rule missing / disabled / no actions
 }

@@ -33,12 +33,16 @@ sealed class ActionValidationError {
     data class TelegramReportEmpty(val index: Int) : ActionValidationError()
     /** A pause that is empty, not a number, negative or above [ActionDispatcher.MAX_DELAY_MS]. */
     data class DelayInvalid(val index: Int) : ActionValidationError()
+    /** A wait whose condition is not complete, or whose time is out of range. */
+    data class WaitConditionInvalid(val index: Int) : ActionValidationError()
 }
 
 /** Reason a trigger draft failed validation. */
 sealed class TriggerValidationError {
     /** A condition on [param] whose value is empty or not a number («12,5» is one). */
     data class ValueNotNumber(val param: String) : TriggerValidationError()
+    /** A hold outside 0..[HoldPresets.MAX_SECONDS], or on a condition that is not a parameter. */
+    data class HoldInvalid(val param: String) : TriggerValidationError()
     /** A steering-wheel key trigger with no key picked yet (code 0). */
     object SteeringKeyUnassigned : TriggerValidationError()
     /** A Bluetooth trigger with no device selected yet. */
@@ -58,6 +62,22 @@ sealed class TriggerValidationError {
     object VoicePhraseEmpty : TriggerValidationError()
     /** The phrase already triggers the automation [rule]. */
     data class VoicePhraseTaken(val rule: String) : TriggerValidationError()
+}
+
+/** Reason the «Только если» part of a draft failed validation. */
+sealed class ConstraintValidationError {
+    /** More than [RuleConstraints.MAX_CONSTRAINTS] of them. */
+    object TooMany : ConstraintValidationError()
+    /** An event of [kind]: only states can be constraints. */
+    data class EventNotAllowed(val kind: String) : ConstraintValidationError()
+    /** A constraint on [param] whose value is empty or not a number. */
+    data class ValueNotNumber(val param: String) : ConstraintValidationError()
+    /** A Bluetooth constraint with no device selected yet. */
+    object BluetoothDeviceMissing : ConstraintValidationError()
+    /** A place constraint with no place selected yet. */
+    object PlaceMissing : ConstraintValidationError()
+    /** A schedule of one exact minute, or one that cannot be read. */
+    object ScheduleExactNotAllowed : ConstraintValidationError()
 }
 
 /**
@@ -164,6 +184,12 @@ object RuleDraftValidator {
                     val ms = a.payload?.toLongOrNull()
                     if (ms == null || ms !in 0..ActionDispatcher.MAX_DELAY_MS) return ActionValidationError.DelayInvalid(n)
                 }
+                WaitConditionAction.KIND -> {
+                    val condition = a.waitCondition()
+                    if (condition == null || validateConstraints(listOf(condition)) != null) {
+                        return ActionValidationError.WaitConditionInvalid(n)
+                    }
+                }
             }
         }
         return null
@@ -182,19 +208,36 @@ object RuleDraftValidator {
     ): TriggerValidationError? {
         triggers.firstOrNull { it.kind == "param" && TriggerNumber.parse(it.value) == null }
             ?.let { return TriggerValidationError.ValueNotNumber(it.param) }
+        triggers.firstOrNull { it.holdSeconds !in 0..HoldPresets.MAX_SECONDS || (it.holdSeconds > 0 && it.kind != "param") }
+            ?.let { return TriggerValidationError.HoldInvalid(it.param) }
         validateOneShot(triggers, triggerLogic)?.let { return it }
         validatePowerOff(triggers, triggerLogic)?.let { return it }
         validateVoice(triggers, editingId, existingRules)?.let { return it }
-        val btMissing = triggers.any {
-            (it.kind == AutomationEngine.TRIGGER_KIND_BT_CONNECTED ||
-                it.kind == AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED) && it.value.isBlank()
-        }
-        if (btMissing) return TriggerValidationError.BluetoothDeviceMissing
+        if (triggers.any(::bluetoothDeviceMissing)) return TriggerValidationError.BluetoothDeviceMissing
         val unassignedKey = triggers.any {
             it.kind == AutomationEngine.TRIGGER_KIND_STEERING_KEY && (it.value.toIntOrNull() ?: 0) <= 0
         }
         return if (unassignedKey) TriggerValidationError.SteeringKeyUnassigned else null
     }
+
+    /** The first constraint that cannot be one wins; see [RuleConstraints]. */
+    fun validateConstraints(constraints: List<TriggerDef>): ConstraintValidationError? {
+        if (constraints.size > RuleConstraints.MAX_CONSTRAINTS) return ConstraintValidationError.TooMany
+        return constraints.firstNotNullOfOrNull { c ->
+            when {
+                c.kind !in RuleConstraints.ALLOWED_CONSTRAINT_KINDS -> ConstraintValidationError.EventNotAllowed(c.kind)
+                c.kind == "param" && TriggerNumber.parse(c.value) == null -> ConstraintValidationError.ValueNotNumber(c.param)
+                bluetoothDeviceMissing(c) -> ConstraintValidationError.BluetoothDeviceMissing
+                c.kind in RuleShare.PLACE_KINDS && c.placeId == null -> ConstraintValidationError.PlaceMissing
+                RuleConstraints.isExactSchedule(c) -> ConstraintValidationError.ScheduleExactNotAllowed
+                else -> null
+            }
+        }
+    }
+
+    private fun bluetoothDeviceMissing(trigger: TriggerDef): Boolean =
+        (trigger.kind == AutomationEngine.TRIGGER_KIND_BT_CONNECTED ||
+            trigger.kind == AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED) && trigger.value.isBlank()
 
     /** True when a power-off rule has no actions or carries anything other than the wiper raise. */
     fun powerOffActionsInvalid(triggers: List<TriggerDef>, actions: List<ActionDef>): Boolean =

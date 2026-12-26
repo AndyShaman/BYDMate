@@ -828,6 +828,9 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
             "go_home" -> goHome()
             "go_back" -> goBack()
             "delay" -> dispatchDelay(action)
+            // The wait itself belongs to whoever runs the rule (WaitConditionRunner): there is nothing to send.
+            WaitConditionAction.KIND -> WaitConditionSpec.fromJson(action.payload)?.let { DispatchResult(true) }
+                ?: DispatchResult(false, appStrings.get(R.string.auto_log_wait_invalid))
             "media_volume" -> setMediaVolume(action)
             "media_key" -> dispatchMediaKey(action)
             "sentry" -> dispatchSentry(action)

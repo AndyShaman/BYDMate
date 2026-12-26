@@ -16,11 +16,11 @@ import java.util.Locale
 
 /**
  * The rule journal entries that are not a run of the actions: a confirmation cancelled or left
- * unanswered, a manual start refused by «Только на парковке», a one-shot rule that expired. Each
- * carries a `reason` in the app language (the journal shows the first one). Every attempt gets
- * its journal row; the log line goes through [skipLog], one per rule and reason per minute, the
- * same throttle as the engine's other «skipped» lines. Also keeps the journal bounded and prints
- * it for the diagnostic dump.
+ * unanswered, a manual start refused by «Только на парковке», any start refused by «Только
+ * если», a one-shot rule that expired. Each carries a `reason` in the app language (the journal shows the first one). Every attempt gets
+ * its journal row, except the repeats of an automatic start refused by «Только если»; the log line
+ * goes through [skipLog], one per rule and reason per minute, the same throttle as the engine's
+ * other «skipped» lines. Also keeps the journal bounded and prints it for the diagnostic dump.
  */
 internal class RuleJournal(
     private val ruleLogDao: RuleLogDao,
@@ -44,6 +44,25 @@ internal class RuleJournal(
         insert(rule, snapshot, System.currentTimeMillis(), "skipped", R.string.auto_log_park_required)
     }
 
+    // A condition swinging around its threshold would fill the journal with the same refusal.
+    private val pollSkipRowThrottle = LogThrottle(windowMs = POLL_SKIP_ROW_INTERVAL_MS)
+
+    /**
+     * [reasonText] is already in the app language; [detail] is for the log line only. With
+     * [throttleRow] the same refusal of the same rule gets one row per [POLL_SKIP_ROW_INTERVAL_MS].
+     */
+    suspend fun constraintFailed(
+        rule: RuleEntity,
+        snapshot: String,
+        reasonText: String,
+        detail: String = "",
+        throttleRow: Boolean = false,
+    ) {
+        logSkip(rule, "constraint", detail)
+        if (throttleRow && !pollSkipRowThrottle.shouldLog("${rule.id}:$reasonText", nowMs())) return
+        insert(rule, snapshot, nowMs(), "skipped", reasonText)
+    }
+
     private fun logSkip(rule: RuleEntity, reason: String, detail: String = "") {
         if (skipLog.shouldLog("${rule.id}:$reason", nowMs())) {
             Log.i(TAG, "rule ${rule.id} '${rule.name}' skipped: $reason$detail")
@@ -56,11 +75,14 @@ internal class RuleJournal(
         insert(rule, snapshot, now, "expired", R.string.auto_log_one_shot_expired)
     }
 
-    private suspend fun insert(rule: RuleEntity, snapshot: String, at: Long, result: String, reason: Int) {
+    private suspend fun insert(rule: RuleEntity, snapshot: String, at: Long, result: String, reason: Int) =
+        insert(rule, snapshot, at, result, appStrings.get(reason))
+
+    private suspend fun insert(rule: RuleEntity, snapshot: String, at: Long, result: String, reason: String) {
         // The actions as they were at this moment: a later edit of the rule must not rewrite the entry.
         val actions = JSONArray()
         ActionDef.listFromJson(rule.actions).forEach { actions.put(recordedAction(it)) }
-        val entry = JSONObject().put("result", result).put("reason", appStrings.get(reason)).put("actions", actions)
+        val entry = JSONObject().put("result", result).put("reason", reason).put("actions", actions)
         ruleLogDao.insert(
             RuleLogEntity(
                 ruleId = rule.id,
@@ -83,7 +105,7 @@ internal class RuleJournal(
     /**
      * The newest [DUMP_ENTRIES] entries, one line each: time, rule, verdict, then every step as
      * `kind:ok` or `kind:fail(reason)`. Commands and payloads stay out (numbers, addresses), and
-     * so does any link a stored reason still carries: see [redactUris].
+     * so do Bluetooth addresses and any link a stored reason still carries: see [redactUris].
      */
     suspend fun dumpLines(): List<String> {
         val entries = ruleLogDao.getRecentList(DUMP_ENTRIES)
@@ -91,21 +113,8 @@ internal class RuleJournal(
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
         return entries.map { e ->
             "${fmt.format(Date(e.triggeredAt))} rule=${e.ruleId} \"${e.ruleName}\" ok=${e.success} " +
-                "steps=[${steps(e.actionsResult)}] trig=${e.triggersSnapshot}"
+                "steps=[${formatJournalSteps(e.actionsResult)}] trig=${BtMacRedaction.redactAll(e.triggersSnapshot)}"
         }
-    }
-
-    private fun steps(actionsResult: String): String = try {
-        val arr = JSONArray(actionsResult)
-        (0 until arr.length()).joinToString(", ") { i ->
-            val o = arr.getJSONObject(i)
-            val kind = o.optString("kind").ifEmpty { o.optString("result", "?") }
-            val reason = o.optString("reason")
-            val ok = o.optBoolean("success", false)
-            if (ok) "$kind:ok" else "$kind:fail" + (if (reason.isNotEmpty()) "(${redactUris(reason)})" else "")
-        }
-    } catch (_: Exception) {
-        "?"
     }
 
     companion object {
@@ -113,6 +122,7 @@ internal class RuleJournal(
         const val MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
         const val MAX_ROWS = 2000
         const val DUMP_ENTRIES = 50
+        private const val POLL_SKIP_ROW_INTERVAL_MS = 5L * 60_000L
 
         /** [text] with every URI-like run replaced by `<uri>`: older builds put the exception
          *  message, the whole intent with its token, number or coordinates, in the reason. */
@@ -140,7 +150,8 @@ internal class RuleJournal(
             val json by lazy { try { JSONObject(p) } catch (_: Exception) { null } }
             fun field(key: String): String? = json?.let { JSONObject().put(key, it.optString(key)).toString() }
             return when (action.kind) {
-                "toggle", "delay", "sentry", "hotspot", "screen", "cluster_projection", "media_volume", "media_key" -> p
+                "toggle", "delay", "sentry", "hotspot", "screen", "cluster_projection", "media_volume", "media_key",
+                WaitConditionAction.KIND -> p
                 "notification", "notification_silent", "notification_sound" -> field("title")
                 "speak" -> field("text")
                 "agent_query" -> field("prompt")
@@ -152,4 +163,17 @@ internal class RuleJournal(
             }
         }
     }
+}
+
+private fun formatJournalSteps(actionsResult: String): String = try {
+    val arr = JSONArray(actionsResult)
+    (0 until arr.length()).joinToString(", ") { i ->
+        val o = arr.getJSONObject(i)
+        val kind = o.optString("kind").ifEmpty { o.optString("result", "?") }
+        val reason = BtMacRedaction.redactAll(RuleJournal.redactUris(o.optString("reason")))
+        val ok = o.optBoolean("success", false)
+        if (ok) "$kind:ok" else "$kind:fail" + (if (reason.isNotEmpty()) "($reason)" else "")
+    }
+} catch (_: Exception) {
+    "?"
 }

@@ -217,25 +217,39 @@ fun AutomationScreen(
     }
 
     // Editor dialog
-    if (state.showEditor) CompositionLocalProvider(
-        LocalRearSeats provides state.rearSeats,
-        LocalSteeringHeatLevels provides state.steeringHeatLevels,
-    ) {
-        EditorDialog(
-            editing = state.editing,
-            places = state.places,
-            tgBotConnected = state.tgBotConnected,
-            editorError = state.editorError,
-            message = state.message,
-            onUpdate = { viewModel.updateEditing(it) },
-            onSave = { viewModel.saveRule() },
-            onShare = { viewModel.shareEditing() },
-            shareEnabled = !state.shareInProgress,
-            onTestRun = { viewModel.testRun() },
-            testRunning = state.testRunning,
-            onTestAction = { viewModel.executeNow(it) },
-            onDismiss = { viewModel.closeEditor() }
-        )
+    if (state.showEditor) {
+        val editorLiveSnapshot by viewModel.editorLiveSnapshot.collectAsStateWithLifecycle()
+        LaunchedEffect(Unit) {
+            while (true) {
+                viewModel.refreshEditorLiveSnapshot()
+                delay(1_000L)
+            }
+        }
+        CompositionLocalProvider(
+            LocalRearSeats provides state.rearSeats,
+            LocalSteeringHeatLevels provides state.steeringHeatLevels,
+        ) {
+            EditorDialog(
+                editing = state.editing,
+                places = state.places,
+                tgBotConnected = state.tgBotConnected,
+                editorError = state.editorError,
+                message = state.message,
+                liveSnapshot = editorLiveSnapshot,
+                onMoveToConstraints = { viewModel.moveTriggersToConstraints() },
+                onUpdate = { viewModel.updateEditing(it) },
+                onSave = { viewModel.saveRule() },
+                onShare = { viewModel.shareEditing() },
+                shareEnabled = !state.shareInProgress,
+                onTestRun = { viewModel.testRun() },
+                testRunning = state.testRunning,
+                testWaitBanner = state.testWaitBanner,
+                onSkipTestWait = { viewModel.skipTestWait() },
+                onCancelTestRun = { viewModel.cancelTestRun() },
+                onTestAction = { viewModel.executeNow(it) },
+                onDismiss = { viewModel.closeEditor() }
+            )
+        }
     }
 
     if (showPlaces) {
@@ -258,6 +272,8 @@ fun AutomationScreen(
                 draft = draft,
                 places = state.places,
                 onPickPlace = { index, place -> viewModel.resolveImportPlace(draft.token, index, place) },
+                onPickConstraintPlace = { index, place -> viewModel.resolveImportConstraintPlace(draft.token, index, place) },
+                onPickWaitPlace = { index, place -> viewModel.resolveImportWaitPlace(draft.token, index, place) },
                 onPickContact = { index, phone, name, autoDial ->
                     viewModel.resolveImportContact(draft.token, index, phone, name, autoDial)
                 },

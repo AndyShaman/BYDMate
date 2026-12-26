@@ -175,12 +175,14 @@ The **Automation** tab lets you create rules that control the car automatically,
 
 ### How It Works
 
-**WHEN** the condition holds **→ THEN** run the command.
+**WHEN** the condition holds (optionally checked against **ONLY IF** constraints) **→ THEN** run the command.
 
 Examples:
 - SOC < 20% → turn on recirculation
 - Speed > 0 → close the sunshade
-- Outside temperature < 0 → turn on mirror heating
+- BYDMate startup, only if outside temperature < 0 → turn on mirror heating
+
+A car parameter trigger can also require the condition to hold for up to 10 minutes before firing, preventing brief spikes from triggering a rule. In the action sequence, **Wait for condition** pauses for up to 5 minutes until a state holds (continuing right away if it already does) and either stops or continues on timeout.
 
 ### Capabilities
 
@@ -228,6 +230,7 @@ Rules created in earlier versions keep working and open for editing as before, n
 
 - **AND**: every condition must hold
 - **OR**: any one condition is enough
+- **Only if**: a separate section of state checks (car parameters, internet, Bluetooth, place, time window) joined by All or Any. They are checked when the event fires and never start the rule on their own; live badges show current readings right in the editor, and existing rules offer a one-tap move into "Only if"
 - **Only in Park (P)**: the rule fires only when the car is in Park
 
 ### Checking a Condition Every Time the Car Is Turned On
@@ -254,7 +257,7 @@ A finished rule can be handed to another owner, and someone else's rule can be a
 What the app strips from the file:
 
 - phone numbers and contact names;
-- links to your places;
+- links to your places and Bluetooth device addresses;
 - the login and password from URLs, and URL parameters that look like keys (token, api_key, and similar). Regular parameters stay.
 
 What stays in the file: the URL itself, notification and phrase texts, agent query prompts, and route points. Check them before sending.
@@ -267,7 +270,7 @@ What stays in the file: the URL itself, notification and phrase texts, agent que
 4. If you do not have the place or contact used in the rule, pick your own with the **"Choose place"** and **"Choose contact"** buttons.
 5. Tap **"Add"**. The rule is added turned off by default; the "Turn on right away" checkbox turns it on immediately.
 
-A rule with a URL whose address needs to be re-entered is added turned off only. If key-like parameters were stripped from the URL, the window asks you to check the address. The app rejects files with excessive nesting or very long strings.
+A rule with an unpicked place, Bluetooth device, contact, or URL is added turned off and cannot be enabled until the missing fields are filled in. If key-like parameters were stripped from the URL, the window asks you to check the address. The app rejects files with excessive nesting or very long strings.
 
 ---
 

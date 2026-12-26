@@ -9,6 +9,8 @@ import com.bydmate.app.data.automation.PowerOffWiperRule
 import com.bydmate.app.data.automation.RouteNavigatorUris
 import com.bydmate.app.data.automation.ScheduleSpec
 import com.bydmate.app.data.automation.SharedRule
+import com.bydmate.app.data.automation.WaitConditionAction
+import com.bydmate.app.data.automation.WaitConditionSpec
 import com.bydmate.app.data.local.entity.ActionDef
 import com.bydmate.app.data.local.entity.TriggerDef
 import com.bydmate.app.data.telegram.TELEGRAM_REPORT_KIND
@@ -23,6 +25,8 @@ data class RuleImportPreview(
     val triggers: List<String>,
     val actions: List<String>,
     val flags: String,
+    val constraintLogic: String = "",
+    val constraints: List<String> = emptyList(),
 )
 
 /**
@@ -46,6 +50,7 @@ internal object RuleImportSummary {
         "go_home" to R.string.widget_button_icon_home,
         "go_back" to R.string.automation_action_go_back,
         "delay" to R.string.automation_action_delay,
+        WaitConditionAction.KIND to R.string.auto_ui_action_wait_condition,
         "media_volume" to R.string.automation_action_media_volume,
         "sentry" to R.string.automation_action_sentry,
         "hotspot" to R.string.automation_action_hotspot,
@@ -82,6 +87,7 @@ internal object RuleImportSummary {
         "voice" to R.string.automation_trigger_type_voice,
         AutomationEngine.TRIGGER_KIND_BT_CONNECTED to R.string.automation_trigger_type_bt_connected,
         AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED to R.string.automation_trigger_type_bt_disconnected,
+        AutomationEngine.TRIGGER_KIND_INTERNET_CONNECTED to R.string.auto_ui_constraint_type_internet,
     )
 
     /**
@@ -90,11 +96,21 @@ internal object RuleImportSummary {
      */
     fun preview(rule: SharedRule, context: Context, autoGo: (JSONObject) -> Boolean): RuleImportPreview {
         val lc = context.appLocalizedContext()
+        val constraintLogic = if (rule.constraints.isEmpty()) {
+            ""
+        } else {
+            lc.getString(
+                if (rule.constraintLogic == "OR") R.string.automation_import_constraint_logic_any
+                else R.string.automation_import_constraint_logic_all,
+            )
+        }
         return RuleImportPreview(
             logic = lc.getString(if (rule.triggerLogic == "OR") R.string.automation_import_logic_any else R.string.automation_import_logic_all),
             triggers = rule.triggers.map { trigger(it, context) },
             actions = rule.actions.map { action(it, context, autoGo) },
             flags = flags(rule, context),
+            constraintLogic = constraintLogic,
+            constraints = rule.constraints.map { constraint(it, context) },
         )
     }
 
@@ -125,12 +141,42 @@ internal object RuleImportSummary {
             "app_launch", "app_close" -> json.optString("packageName")
             "call" -> callDetail(json, lc)
             "delay" -> action.payload?.toLongOrNull()?.let { durationText(it, lc) } ?: action.payload
+            WaitConditionAction.KIND -> WaitConditionSpec.fromJson(action.payload)?.let { waitDetail(it, lc) }
             "media_volume" -> action.payload
             "sentry", "hotspot", "cluster_projection" ->
                 lc.getString(if (action.payload == "1") R.string.auto_enum_on else R.string.auto_enum_off)
             TELEGRAM_REPORT_KIND -> (action.reportFields().map { lc.getString(it.labelRes) } + action.reportText())
                 .filter { it.isNotBlank() }.joinToString(", ")
             else -> launchDetail(action.kind, json, lc, autoGo) ?: ACTION_TEXT_FIELDS[action.kind]?.let { json.optString(it) }
+        }
+    }
+
+    /** State-phrased line for a «Только если» constraint (e.g. «Находится в месте: В месте «Дача»»). */
+    fun constraint(
+        constraint: TriggerDef,
+        context: Context,
+        now: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        val lc = context.appLocalizedContext()
+        return when (constraint.kind) {
+            "place_enter", "place_exit" -> placeValue(constraint, lc, inConstraint = true)
+            AutomationEngine.TRIGGER_KIND_BT_CONNECTED ->
+                labeledValue(
+                    lc.getString(R.string.auto_ui_constraint_type_bt_connected),
+                    constraint.displayName.ifBlank { constraint.value },
+                )
+            AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED ->
+                labeledValue(
+                    lc.getString(R.string.auto_ui_constraint_type_bt_disconnected),
+                    constraint.displayName.ifBlank { constraint.value },
+                )
+            AutomationEngine.TRIGGER_KIND_INTERNET_CONNECTED ->
+                labeledValue(
+                    lc.getString(R.string.auto_ui_constraint_type_internet),
+                    internetValue(constraint, lc),
+                )
+            else -> trigger(constraint, context, now, zone)
         }
     }
 
@@ -147,7 +193,8 @@ internal object RuleImportSummary {
             val at = OneShotTrigger.momentMs(trigger.value, zone) ?: return trigger.value
             return lc.getString(R.string.auto_ui_phrase_once, whenText(at, lc, now, zone))
         }
-        val typeRes = TRIGGER_TYPE_LABELS[trigger.kind] ?: return paramTrigger(trigger, lc)
+        val typeRes = TRIGGER_TYPE_LABELS[trigger.kind]
+            ?: return paramTrigger(trigger, lc) + if (trigger.holdSeconds > 0) " (${holdDurationText(trigger.holdSeconds, lc)})" else ""
         val value = triggerValue(trigger, lc)
         return if (value.isNullOrBlank()) lc.getString(typeRes) else "${lc.getString(typeRes)}: $value"
     }
@@ -161,16 +208,8 @@ internal object RuleImportSummary {
         "voice" -> "«${trigger.value}»"
         AutomationEngine.TRIGGER_KIND_BT_CONNECTED,
         AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED -> trigger.displayName.ifBlank { trigger.value }
+        AutomationEngine.TRIGGER_KIND_INTERNET_CONNECTED -> internetValue(trigger, lc)
         else -> null
-    }
-
-    private fun placeValue(trigger: TriggerDef, lc: Context): String {
-        val prefix = if (trigger.kind == "place_enter") {
-            R.string.automation_trigger_place_enter_prefix
-        } else {
-            R.string.automation_trigger_place_exit_prefix
-        }
-        return "${lc.getString(prefix)} «${trigger.placeName.orEmpty()}»"
     }
 
     private fun steeringKeyValue(trigger: TriggerDef, lc: Context): String {
@@ -252,6 +291,14 @@ private fun musicDetail(json: JSONObject): String {
     return if (mode in MUSIC_QUERY_MODES && query.isNotBlank()) "$mode «$query»" else mode
 }
 
+/** «Интернет сейчас: Есть (30 с, остановить)»: what is awaited, how long, and what happens then. */
+private fun waitDetail(spec: WaitConditionSpec, lc: Context): String {
+    val onTimeout = if (spec.onTimeout == WaitConditionAction.ON_TIMEOUT_CONTINUE) R.string.auto_ui_wait_continue
+        else R.string.auto_ui_wait_stop
+    val limit = durationText(spec.timeoutSeconds * 1000L, lc)
+    return "${RuleImportSummary.constraint(spec.condition, lc)} ($limit, ${decapitalize(lc.getString(onTimeout), lc)})"
+}
+
 private fun splitSide(json: JSONObject, lc: Context): String = when (val side = json.optString("side")) {
     "left" -> lc.getString(R.string.split_action_side_left)
     "right" -> lc.getString(R.string.split_action_side_right)
@@ -267,3 +314,21 @@ private fun callDetail(json: JSONObject, lc: Context): String {
 private fun paramDetail(command: String, lc: Context): String =
     (ACTION_COMMANDS.find { it.command == command }?.let { lc.getString(it.nameRes) } ?: levelActionName(command, lc))
         ?.let { "$it ($command)" } ?: command
+
+private fun placeValue(trigger: TriggerDef, lc: Context, inConstraint: Boolean = false): String {
+    val prefix = when {
+        inConstraint && trigger.kind == "place_enter" -> R.string.auto_ui_constraint_place_in
+        inConstraint -> R.string.auto_ui_constraint_place_out
+        trigger.kind == "place_enter" -> R.string.automation_trigger_place_enter_prefix
+        else -> R.string.automation_trigger_place_exit_prefix
+    }
+    return "${lc.getString(prefix)} «${trigger.placeName.orEmpty()}»"
+}
+
+private fun internetValue(trigger: TriggerDef, lc: Context): String {
+    val wantOnline = (trigger.value != "0") xor (trigger.operator == "!=")
+    return lc.getString(if (wantOnline) R.string.auto_ui_internet_yes else R.string.auto_ui_internet_no)
+}
+
+private fun labeledValue(label: String, value: String): String =
+    if (value.isBlank()) label else "$label: $value"

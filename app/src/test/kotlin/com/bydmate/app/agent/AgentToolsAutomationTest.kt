@@ -3,10 +3,13 @@ package com.bydmate.app.agent
 import android.content.Context
 import com.bydmate.app.data.automation.ActionDispatcher
 import com.bydmate.app.data.automation.AutomationEngine
+import com.bydmate.app.data.automation.RuleConstraints
 import com.bydmate.app.data.local.dao.ChargeDao
 import com.bydmate.app.data.local.dao.RuleDao
 import com.bydmate.app.data.local.dao.TripDao
 import com.bydmate.app.data.automation.ScheduleSpec
+import com.bydmate.app.data.automation.WaitConditionAction
+import com.bydmate.app.data.automation.WaitConditionSpec
 import com.bydmate.app.data.local.entity.ActionDef
 import com.bydmate.app.data.local.entity.PlaceEntity
 import com.bydmate.app.data.local.entity.RuleEntity
@@ -148,6 +151,76 @@ class AgentToolsAutomationTest {
             call("set_automation_enabled", """{"name":"Дубль","enabled":true}""")))
         assertTrue(out.has("error"))
         coVerify(exactly = 0) { ruleDao.setEnabled(any(), any()) }
+    }
+
+    private fun unresolvedPlaceTrigger() = TriggerDef(
+        param = "",
+        chineseName = "",
+        operator = "==",
+        value = "",
+        displayName = "В месте «Дача»",
+        kind = "place_enter",
+        placeId = null,
+        placeName = "Дача",
+    )
+
+    @Test fun set_automation_enabled_true_refuses_incomplete_rule() = runTest {
+        val waitAction = ActionDef(
+            command = WaitConditionAction.KIND,
+            displayName = "wait",
+            kind = WaitConditionAction.KIND,
+            payload = WaitConditionSpec(
+                condition = unresolvedPlaceTrigger(),
+                timeoutSeconds = 30,
+                onTimeout = WaitConditionAction.ON_TIMEOUT_CONTINUE,
+            ).toJson(),
+        )
+        val incompleteRules = listOf(
+            rule(11, "Без места", enabled = false).copy(
+                constraints = TriggerDef.listToJson(listOf(unresolvedPlaceTrigger())),
+            ),
+            rule(12, "Ожидание без места", enabled = false).copy(
+                actions = ActionDef.listToJson(listOf(waitAction)),
+            ),
+            rule(13, "BT без устройства", enabled = false).copy(
+                triggers = TriggerDef.listToJson(listOf(
+                    TriggerDef(
+                        param = AutomationEngine.TRIGGER_PARAM_BT_DEVICE,
+                        chineseName = "",
+                        operator = "==",
+                        value = "",
+                        displayName = "Bluetooth",
+                        kind = AutomationEngine.TRIGGER_KIND_BT_CONNECTED,
+                    ),
+                )),
+            ),
+            rule(14, "Битые условия", enabled = false).copy(constraints = "{corrupt"),
+        )
+        assertTrue(RuleConstraints.canEnable(rule(15, "Полное", enabled = false)))
+        coEvery { ruleDao.setEnabled(any(), true) } returns Unit
+        for (incomplete in incompleteRules) {
+            assertFalse(incomplete.name, RuleConstraints.canEnable(incomplete))
+            coEvery { ruleDao.getAllList() } returns listOf(incomplete)
+            val out = JSONObject(tools().execute(
+                call("set_automation_enabled", """{"name":"${incomplete.name}","enabled":true}""")))
+            assertTrue("${incomplete.name}: $out", out.optString("error").isNotBlank())
+            assertFalse("${incomplete.name}: $out", out.optBoolean("ok", false))
+            coVerify(exactly = 0) { ruleDao.setEnabled(incomplete.id, true) }
+        }
+    }
+
+    @Test fun set_automation_enabled_false_allows_incomplete_rule() = runTest {
+        val incomplete = rule(16, "Без места вкл", enabled = true).copy(
+            constraints = TriggerDef.listToJson(listOf(unresolvedPlaceTrigger())),
+        )
+        assertFalse(RuleConstraints.canEnable(incomplete))
+        coEvery { ruleDao.getAllList() } returns listOf(incomplete)
+        coEvery { ruleDao.setEnabled(incomplete.id, false) } returns Unit
+        val out = JSONObject(tools().execute(
+            call("set_automation_enabled", """{"name":"${incomplete.name}","enabled":false}""")))
+        assertTrue(out.getBoolean("ok"))
+        assertFalse(out.getBoolean("enabled"))
+        coVerify(exactly = 1) { ruleDao.setEnabled(incomplete.id, false) }
     }
 
     // --- exception safety + strict arg parsing (fix wave) ---

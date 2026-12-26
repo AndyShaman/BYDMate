@@ -230,7 +230,9 @@ private fun pickerSections(): List<PickerSection> {
                 PickerTile(lc.getString(R.string.automation_action_go_back)) { newGoBackAction(it) },
                 PickerTile(lc.getString(R.string.widget_button_icon_home)) { newGoHomeAction(it) },
             )),
-            PickerSection(lc.getString(R.string.auto_ui_wait), DELAY_OPTION_MS.map { ms ->
+            PickerSection(lc.getString(R.string.auto_ui_wait), listOf(
+                PickerTile(lc.getString(R.string.auto_ui_action_wait_condition)) { newWaitConditionAction(it) },
+            ) + DELAY_OPTION_MS.map { ms ->
                 PickerTile(lc.getString(R.string.auto_ui_act_wait, durationText(ms, lc))) { delayAction(ms, it) }
             }),
         )

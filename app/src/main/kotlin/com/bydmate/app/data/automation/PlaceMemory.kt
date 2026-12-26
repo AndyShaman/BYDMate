@@ -23,6 +23,19 @@ internal class PlaceMemory(context: Context) {
         fun encode(): String = "$triggersHash:" + results.joinToString("") { if (it) "1" else "0" }
     }
 
+    /**
+     * [perTrigger]: the answers to use on this tick. [firstPointOnly]: the rule matches only because
+     * of its first GPS point: the car did not enter or leave anything, it was started there.
+     * [seededPlaceIndexes]: the place triggers whose first GPS point ever came on this tick.
+     * [restoredPlaceIndexes]: the place triggers that answer from memory, there is no GPS point now.
+     */
+    data class Resolution(
+        val perTrigger: List<Boolean>,
+        val firstPointOnly: Boolean,
+        val seededPlaceIndexes: Set<Int> = emptySet(),
+        val restoredPlaceIndexes: Set<Int> = emptySet(),
+    )
+
     private val prefs by lazy { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     private val memos = ConcurrentHashMap<Long, Memo>()
     private var loaded = false
@@ -52,29 +65,30 @@ internal class PlaceMemory(context: Context) {
         Log.i(TAG, "place state: forgot rule(s) $gone, no longer active")
     }
 
-    /**
-     * Returns the answers to use on this tick and whether the rule matches only because of its
-     * first GPS point: the car did not enter or leave anything, it was started there.
-     * [combine] is the rule's own AND / OR over the answers.
-     */
+    /** The answers of [rule] on this tick. [combine] is the rule's own AND / OR over them. */
     fun resolve(
         rule: RuleEntity,
         triggers: List<TriggerDef>,
         hasFix: Boolean,
         perTrigger: List<Boolean>,
         combine: (List<Boolean>) -> Boolean,
-    ): Pair<List<Boolean>, Boolean> {
+    ): Resolution {
         val isPlace = triggers.map { it.kind in RuleShare.PLACE_KINDS }
-        if (isPlace.none { it }) return perTrigger to false
+        if (isPlace.none { it }) return Resolution(perTrigger, firstPointOnly = false)
         // A rule driven by an event («Запуск BYDMate» AND «в месте») works as it always did:
         // it needs a real GPS point, yesterday's answer does not fire it.
-        if (triggers.any { it.kind in EVENT_TRIGGER_KINDS }) return perTrigger to false
+        if (triggers.any { it.kind in EVENT_TRIGGER_KINDS }) return Resolution(perTrigger, firstPointOnly = false)
         // An edited rule starts over: its saved answers belong to other conditions.
         val triggersHash = (rule.triggers + rule.triggerLogic).hashCode()
         val memo = memos[rule.id]?.takeIf { it.triggersHash == triggersHash }
         if (!hasFix) {
-            if (memo == null) return perTrigger to false
-            return perTrigger.mapIndexed { i, r -> if (isPlace[i]) memo.results.getOrElse(i) { false } else r } to false
+            if (memo == null) return Resolution(perTrigger, firstPointOnly = false)
+            val saved = perTrigger.mapIndexed { i, r -> if (isPlace[i]) memo.results.getOrElse(i) { false } else r }
+            return Resolution(
+                saved,
+                firstPointOnly = false,
+                restoredPlaceIndexes = triggers.indices.filter { isPlace[it] }.toSet(),
+            )
         }
         // Only the place slots are kept, so a speed or SOC condition changing does not rewrite the file.
         val now = Memo(triggersHash, perTrigger.mapIndexed { i, r -> r && isPlace[i] })
@@ -83,9 +97,13 @@ internal class PlaceMemory(context: Context) {
             prefs.edit().putString(rule.id.toString(), now.encode()).apply()
             Log.i(TAG, "place state: rule ${rule.id} ${memo?.encode() ?: "none"} -> ${now.encode()}")
         }
-        if (memo != null) return perTrigger to false
+        if (memo != null) return Resolution(perTrigger, firstPointOnly = false)
         val withoutPlaces = perTrigger.mapIndexed { i, r -> r && !isPlace[i] }
-        return perTrigger to (combine(perTrigger) && !combine(withoutPlaces))
+        return Resolution(
+            perTrigger,
+            firstPointOnly = combine(perTrigger) && !combine(withoutPlaces),
+            seededPlaceIndexes = triggers.indices.filter { isPlace[it] }.toSet(),
+        )
     }
 
     private fun decode(text: String): Memo? {

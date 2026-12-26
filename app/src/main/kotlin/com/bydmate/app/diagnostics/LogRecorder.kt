@@ -521,6 +521,8 @@ class LogRecorder internal constructor(
             // Diagnostic fid recorder (-test builds): summary only — the events go to its own
             // file in /sdcard/Download, not here.
             "FidRec:*",
+            // Battery cells: the daemon's stream listener and the app's captures.
+            "CellStream:*", "CellSnapshots:*",
             // Manual fault-code scan: the daemon's requests, frames and outcomes (app and daemon share the tag).
             "DtcScan:*",
             // Tyre-sensor IDs window: reads, writes, plans, set changes (the daemon logs under DtcScan).

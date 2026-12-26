@@ -99,7 +99,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
@@ -194,23 +193,39 @@ internal fun rememberToday(): Long {
     return today
 }
 
-/** The card phrase: conditions in the text colour, actions in teal; a disabled rule is all grey. */
+/** The card phrase: conditions in primary text, constraints in blue, actions in teal; disabled is all grey. */
 @Composable
 private fun rulePhraseText(rule: RuleEntity): AnnotatedString {
     val colors = BydTheme.colors
     val context = LocalContext.current
     val today = rememberToday()
-    val phrase = remember(rule.triggers, rule.triggerLogic, rule.actions, today, context) { rulePhrase(rule, context) }
-    if (!rule.enabled) return AnnotatedString(phrase.text(context))
+    val phrase = remember(
+        rule.triggers, rule.triggerLogic, rule.actions, rule.constraints, rule.constraintLogic, today, context,
+    ) { rulePhrase(rule, context) }
     val full = phrase.text(context)
-    val at = if (phrase.actions.isEmpty()) -1 else full.lastIndexOf(phrase.actions)
+    if (!rule.enabled) return AnnotatedString(full)
+    val actionsStart = if (phrase.actions.isEmpty()) -1 else full.lastIndexOf(phrase.actions)
+    val leftLimit = if (actionsStart >= 0) actionsStart else full.length
+    val constraintsStart = if (phrase.constraints.isEmpty()) {
+        -1
+    } else {
+        full.substring(0, leftLimit).lastIndexOf(phrase.constraints)
+    }
     return buildAnnotatedString {
-        if (at < 0) {
-            append(full)
-        } else {
-            append(full.substring(0, at))
-            withStyle(SpanStyle(color = colors.accentTeal)) { append(phrase.actions) }
-            append(full.substring(at + phrase.actions.length))
+        append(full)
+        if (constraintsStart >= 0) {
+            addStyle(
+                SpanStyle(color = colors.accentBlue),
+                constraintsStart,
+                constraintsStart + phrase.constraints.length,
+            )
+        }
+        if (actionsStart >= 0) {
+            addStyle(
+                SpanStyle(color = colors.accentTeal),
+                actionsStart,
+                actionsStart + phrase.actions.length,
+            )
         }
     }
 }

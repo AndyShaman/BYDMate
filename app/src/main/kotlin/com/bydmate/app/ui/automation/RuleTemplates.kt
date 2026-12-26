@@ -1,6 +1,9 @@
 package com.bydmate.app.ui.automation
 
+import com.bydmate.app.data.automation.AutomationEngine
 import com.bydmate.app.data.automation.PowerOffWiperRule
+import com.bydmate.app.data.automation.WaitConditionAction
+import com.bydmate.app.data.automation.WaitConditionSpec
 import com.bydmate.app.data.automation.serviceStartTrigger
 import com.bydmate.app.data.local.entity.ActionDef
 import com.bydmate.app.data.local.entity.RuleEntity
@@ -25,6 +28,8 @@ internal fun powerOffWiperTemplate(lang: String): RuleEntity = RuleEntity(
             displayName = tName(lang, "车辆熄火", "Car switches off", "Машина выключается"),
             kind = PowerOffWiperRule.KIND,
         ),
+    )),
+    constraints = TriggerDef.listToJson(listOf(
         TriggerDef(
             "ExtTemp", "车外温度", "<", "0",
             tName(lang, "车外温度 < 0°C", "Outside Temp < 0°C", "Темп. снаружи < 0°C"),
@@ -62,9 +67,11 @@ internal fun starterTemplates(lang: String): List<RuleEntity> {
             enabled = false,
             triggerLogic = "AND",
             triggers = TriggerDef.listToJson(listOf(
+                serviceStartTrigger(tName(lang, "BYDMate 启动", "BYDMate startup", "Запуск BYDMate"))
+            )),
+            constraints = TriggerDef.listToJson(listOf(
                 TriggerDef("ExtTemp", "车外温度", "<", "0",
                     tName(lang, "车外温度 < 0°C", "Outside Temp < 0°C", "Темп. снаружи < 0°C")),
-                serviceStartTrigger(tName(lang, "BYDMate 启动", "BYDMate startup", "Запуск BYDMate"))
             )),
             actions = ActionDef.listToJson(listOf(
                 ActionDef("主驾座椅加热2档",
@@ -91,9 +98,11 @@ internal fun starterTemplates(lang: String): List<RuleEntity> {
             enabled = false,
             triggerLogic = "AND",
             triggers = TriggerDef.listToJson(listOf(
+                serviceStartTrigger(tName(lang, "BYDMate 启动", "BYDMate startup", "Запуск BYDMate"))
+            )),
+            constraints = TriggerDef.listToJson(listOf(
                 TriggerDef("InsideTemp", "车内温度", ">", "30",
                     tName(lang, "车内温度 > 30°C", "Cabin Temp > 30°C", "Темп. салона > 30°C")),
-                serviceStartTrigger(tName(lang, "BYDMate 启动", "BYDMate startup", "Запуск BYDMate"))
             )),
             actions = ActionDef.listToJson(listOf(
                 ActionDef("主驾座椅通风1档",
@@ -124,6 +133,8 @@ internal fun starterTemplates(lang: String): List<RuleEntity> {
             triggers = TriggerDef.listToJson(listOf(
                 TriggerDef("ChargingStatus", "充电状态", "==", "2",
                     tName(lang, "充电状态 = 充电中", "Charging Status = Charging", "Зарядка = Начата")),
+            )),
+            constraints = TriggerDef.listToJson(listOf(
                 TriggerDef("ExtTemp", "车外温度", "<", "5",
                     tName(lang, "车外温度 < 5°C", "Outside Temp < 5°C", "Темп. снаружи < 5°C"))
             )),
@@ -137,6 +148,16 @@ internal fun starterTemplates(lang: String): List<RuleEntity> {
         ),
     ) + telegramReportTemplates(lang) + powerOffWiperTemplate(lang)
 }
+
+/** «Ждать условие» for the internet, with the editor's own defaults. */
+private fun internetWait(name: String): ActionDef = ActionDef(
+    command = "",
+    displayName = name,
+    kind = WaitConditionAction.KIND,
+    payload = WaitConditionSpec(
+        TriggerDef("", "", "==", "1", name, kind = AutomationEngine.TRIGGER_KIND_INTERNET_CONNECTED),
+    ).toJson(),
+)
 
 /** The two Telegram report rules of 3.19, disabled: also added once to installs made before it. */
 internal fun telegramReportTemplates(lang: String): List<RuleEntity> {
@@ -190,7 +211,14 @@ internal fun telegramReportTemplates(lang: String): List<RuleEntity> {
                     "Запуск BYDMate", "Uruchomienie BYDMate", "Inicialização do BYDMate", "Inicio de BYDMate",
                 ))
             )),
-            actions = ActionDef.listToJson(listOf(report(ReportField.SOC, ReportField.RANGE, ReportField.TRIP))),
+            // The network comes up some seconds after the app does.
+            actions = ActionDef.listToJson(listOf(
+                internetWait(tName(
+                    "等待联网", "Wait for internet", "Ждать интернет",
+                    "Чакаць інтэрнэт", "Czekaj na internet", "Esperar internet", "Esperar internet",
+                )),
+                report(ReportField.SOC, ReportField.RANGE, ReportField.TRIP),
+            )),
             cooldownSeconds = 60
         ),
     )

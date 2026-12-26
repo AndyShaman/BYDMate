@@ -10,6 +10,7 @@ import com.bydmate.app.helper.push.confirmRegistration
 import com.bydmate.app.helper.push.deviceInstance
 import com.bydmate.app.helper.push.findListenerMethod
 import java.lang.reflect.Method
+import java.util.Locale
 
 /**
  * Daemon side of the per-cell stream: one listener on the GB device (dev 1039) for the stream
@@ -30,6 +31,7 @@ internal object CellStreamTap {
 
     const val WATCHDOG_TIMEOUT_MS = 30_000L
     private const val WATCHDOG_TICK_MS = 5_000L
+    private const val MAX_LOGGED_LENGTHS = 4
     private const val TAG = "CellStream"
 
     private class Registration(val device: Any, val listener: Any, val unregister: Method)
@@ -46,6 +48,8 @@ internal object CellStreamTap {
     // All guarded by [lock].
     private val assembler = CellStreamAssembler { clock() }
     private var registration: Registration? = null
+    /** Frame lengths already logged for this registration: one header line each, not one per frame. */
+    private val seenLengths = mutableSetOf<Int>()
     /** Listeners whose unregisterListener threw: retried by the next call or watchdog tick. */
     private val pendingUnregister = mutableListOf<Registration>()
     private var lastContactMs = 0L
@@ -77,6 +81,7 @@ internal object CellStreamTap {
             } else {
                 registration = made
                 assembler.reset()
+                seenLengths.clear()
                 lastContactMs = clock()
                 true
             }
@@ -111,6 +116,7 @@ internal object CellStreamTap {
             registration = null
             pendingUnregister.clear()
             assembler.reset()
+            seenLengths.clear()
             lastContactMs = 0L
             watchdog = null
         }
@@ -164,9 +170,18 @@ internal object CellStreamTap {
     /** Vendor binder thread: never lets a throwable escape into the vendor stack. */
     private fun onFrame(source: Any?, frame: ByteArray) {
         runCatching {
-            synchronized(lock) { if (source != null && registration?.listener === source) assembler.onFrame(frame) }
+            val newLength = synchronized(lock) {
+                if (source == null || registration?.listener !== source) return
+                assembler.onFrame(frame)
+                seenLengths.size < MAX_LOGGED_LENGTHS && seenLengths.add(frame.size)
+            }
+            if (newLength) Log.i(TAG, "first frame of ${frame.size} bytes, head=${frameHead(frame)}")
         }.onFailure { Log.w(TAG, "frame failed: $it") }
     }
+
+    /** The header bytes alone, never the values. */
+    private fun frameHead(frame: ByteArray): String =
+        frame.take(CellStreamProtocol.HEADER_LEN).joinToString("") { String.format(Locale.US, "%02X", it) }
 
     private fun detachLocked(): Registration? {
         val taken = registration

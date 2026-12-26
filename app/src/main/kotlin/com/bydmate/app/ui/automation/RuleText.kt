@@ -9,9 +9,12 @@ import com.bydmate.app.data.automation.ActionValidationError
 import com.bydmate.app.data.automation.AutomationEngine
 import com.bydmate.app.data.automation.OneShotTrigger
 import com.bydmate.app.data.automation.PowerOffWiperRule
+import com.bydmate.app.data.automation.RuleConstraints
 import com.bydmate.app.data.automation.RuleDraftValidator
 import com.bydmate.app.data.automation.ScheduleSpec
 import com.bydmate.app.data.automation.TriggerNumber
+import com.bydmate.app.data.automation.WaitConditionAction
+import com.bydmate.app.data.automation.WaitConditionSpec
 import com.bydmate.app.data.automation.minuteToHHmm
 import com.bydmate.app.data.local.entity.ActionDef
 import com.bydmate.app.data.local.entity.RuleEntity
@@ -32,15 +35,31 @@ import java.util.Locale
 // the journal lines and what the editor still misses. Pure (a context only for strings), so the
 // wording is tested in every language without a UI.
 
-/** The card phrase «условия: действия»; the two halves are drawn in different colours. */
-internal data class RulePhrase(val conditions: String, val actions: String) {
-    fun text(context: Context): String =
-        if (actions.isEmpty()) conditions
-        else context.appLocalizedContext().getString(R.string.auto_ui_phrase_rule, conditions, actions)
+/** The card phrase «условия[, только если ...]: действия»; parts are drawn in distinct colours. */
+internal data class RulePhrase(
+    val conditions: String,
+    val actions: String,
+    val constraints: String = "",
+) {
+    fun text(context: Context): String {
+        val lc = context.appLocalizedContext()
+        val left = if (constraints.isEmpty()) conditions
+        else lc.getString(R.string.auto_ui_phrase_with_constraints, conditions, constraints)
+        return if (actions.isEmpty()) left
+        else lc.getString(R.string.auto_ui_phrase_rule, left, actions)
+    }
 }
 
 internal fun rulePhrase(rule: RuleEntity, context: Context, now: Long = System.currentTimeMillis()): RulePhrase =
-    rulePhrase(TriggerDef.listFromJson(rule.triggers), rule.triggerLogic, ActionDef.listFromJson(rule.actions), context, now)
+    rulePhrase(
+        triggers = TriggerDef.listFromJson(rule.triggers),
+        logic = rule.triggerLogic,
+        actions = ActionDef.listFromJson(rule.actions),
+        context = context,
+        now = now,
+        constraints = TriggerDef.listFromJson(rule.constraints),
+        constraintLogic = rule.constraintLogic,
+    )
 
 @Suppress("LongParameterList") // the rule's parts plus the clock, so tests pin the day
 internal fun rulePhrase(
@@ -50,22 +69,34 @@ internal fun rulePhrase(
     context: Context,
     now: Long = System.currentTimeMillis(),
     zone: ZoneId = ZoneId.systemDefault(),
+    constraints: List<TriggerDef> = emptyList(),
+    constraintLogic: String = "AND",
 ): RulePhrase {
     val lc = context.appLocalizedContext()
-    val conditions = triggers.map { conditionText(it, lc, now, zone) }
-    var joined = conditions.firstOrNull().orEmpty()
-    for (i in 1 until conditions.size) {
+    val joined = joinConditions(triggers.map { conditionText(it, lc, now, zone) }, logic, lc)
+    val constraintsText = if (constraints.isEmpty()) {
+        ""
+    } else {
+        val parts = constraints.map { decapitalize(conditionText(it, lc, now, zone, inConstraint = true), lc) }
+        lc.getString(R.string.auto_ui_phrase_only_if, joinConditions(parts, constraintLogic, lc))
+    }
+    return RulePhrase(joined, listText(actions.map { decapitalize(actionText(it, lc), lc) }, lc), constraintsText)
+}
+
+private fun joinConditions(parts: List<String>, logic: String, lc: Context): String {
+    var joined = parts.firstOrNull().orEmpty()
+    for (i in 1 until parts.size) {
         // «30 сентября в 07:30, один раз, и …»: a part that has a comma of its own closes with one.
-        val comma = ',' in conditions[i - 1] || '，' in conditions[i - 1]
+        val comma = ',' in parts[i - 1] || '，' in parts[i - 1]
         val format = when {
             logic == "OR" && comma -> R.string.auto_ui_phrase_or_comma
             logic == "OR" -> R.string.auto_ui_phrase_or
             comma -> R.string.auto_ui_phrase_and_comma
             else -> R.string.auto_ui_phrase_and
         }
-        joined = lc.getString(format, joined, decapitalize(conditions[i], lc))
+        joined = lc.getString(format, joined, decapitalize(parts[i], lc))
     }
-    return RulePhrase(joined, listText(actions.map { decapitalize(actionText(it, lc), lc) }, lc))
+    return joined
 }
 
 private fun listText(parts: List<String>, lc: Context): String =
@@ -111,19 +142,45 @@ private fun withUnit(value: String, unit: String): String = when {
 }
 
 @Suppress("CyclomaticComplexMethod") // one branch per trigger kind
-internal fun conditionText(t: TriggerDef, lc: Context, now: Long, zone: ZoneId): String = when (t.kind) {
-    "param" -> paramConditionText(t, lc)
-    "place_enter" -> lc.getString(R.string.auto_trig_place_enter, t.placeName ?: "?")
-    "place_exit" -> lc.getString(R.string.auto_ui_phrase_place_exit, t.placeName ?: "?")
+internal fun conditionText(
+    t: TriggerDef,
+    lc: Context,
+    now: Long,
+    zone: ZoneId,
+    inConstraint: Boolean = false,
+): String = when (t.kind) {
+    "param" -> if (inConstraint) paramConditionText(t, lc) else heldConditionText(t, lc)
+    AutomationEngine.TRIGGER_KIND_INTERNET_CONNECTED -> {
+        val wantOffline = (t.value == "0") xor (t.operator == "!=")
+        lc.getString(
+            if (wantOffline) R.string.auto_ui_phrase_internet_offline else R.string.auto_ui_phrase_internet_online,
+        )
+    }
+    "place_enter" -> lc.getString(
+        if (inConstraint) R.string.auto_ui_phrase_in_place else R.string.auto_trig_place_enter,
+        t.placeName ?: "?",
+    )
+    "place_exit" -> lc.getString(
+        if (inConstraint) R.string.auto_ui_phrase_outside_place else R.string.auto_ui_phrase_place_exit,
+        t.placeName ?: "?",
+    )
     AutomationEngine.TRIGGER_KIND_BT_CONNECTED -> {
         val name = t.displayName.ifBlank { t.value }
-        if (name.isBlank()) lc.getString(R.string.automation_trigger_type_bt_connected)
-        else lc.getString(R.string.auto_ui_phrase_bt_connected, name)
+        when {
+            name.isBlank() && inConstraint -> lc.getString(R.string.auto_ui_constraint_type_bt_connected)
+            name.isBlank() -> lc.getString(R.string.automation_trigger_type_bt_connected)
+            inConstraint -> lc.getString(R.string.auto_ui_phrase_bt_is_connected, name)
+            else -> lc.getString(R.string.auto_ui_phrase_bt_connected, name)
+        }
     }
     AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED -> {
         val name = t.displayName.ifBlank { t.value }
-        if (name.isBlank()) lc.getString(R.string.automation_trigger_type_bt_disconnected)
-        else lc.getString(R.string.auto_ui_phrase_bt_disconnected, name)
+        when {
+            name.isBlank() && inConstraint -> lc.getString(R.string.auto_ui_constraint_type_bt_disconnected)
+            name.isBlank() -> lc.getString(R.string.automation_trigger_type_bt_disconnected)
+            inConstraint -> lc.getString(R.string.auto_ui_phrase_bt_is_disconnected, name)
+            else -> lc.getString(R.string.auto_ui_phrase_bt_disconnected, name)
+        }
     }
     "time_of_day" -> lc.getString(
         TIME_OF_DAY_NAMES.firstOrNull { it.first == t.value.uppercase() }?.second ?: R.string.automation_trigger_night
@@ -149,6 +206,11 @@ internal fun conditionText(t: TriggerDef, lc: Context, now: Long, zone: ZoneId):
     else -> t.displayName
 }
 
+/** An awaited condition as a state, for the middle of a phrase: «интернет есть», «скорость больше 5 км/ч». */
+internal fun stateText(condition: TriggerDef, lc: Context): String = decapitalize(
+    conditionText(condition, lc, System.currentTimeMillis(), ZoneId.systemDefault(), inConstraint = true), lc,
+)
+
 private fun paramConditionText(t: TriggerDef, lc: Context): String {
     val option = TRIGGER_PARAMS.firstOrNull { it.param == t.param }
         ?: return t.displayName.ifBlank { lc.getString(R.string.auto_ui_pick_param) }
@@ -164,6 +226,16 @@ private fun paramConditionText(t: TriggerDef, lc: Context): String {
     val unit = option.unitRes?.let { lc.getString(it) }.orEmpty()
     return lc.getString(R.string.auto_ui_phrase_compare, name, operatorWord(t.operator, lc), withUnit(t.value.trim(), unit))
 }
+
+/** «Скорость больше 5 км/ч, держится 10 с»; without a hold, the bare condition. */
+private fun heldConditionText(t: TriggerDef, lc: Context): String {
+    val text = paramConditionText(t, lc)
+    return if (t.holdSeconds > 0) lc.getString(R.string.auto_ui_phrase_hold, text, holdDurationText(t.holdSeconds, lc)) else text
+}
+
+/** «держится 10 с», «держится 1 мин». */
+internal fun holdDurationText(seconds: Int, lc: Context): String =
+    lc.getString(R.string.auto_ui_hold_for, durationText(seconds * 1000L, lc))
 
 private val WEEKDAYS = setOf(1, 2, 3, 4, 5)
 private val WEEKEND = setOf(6, 7)
@@ -263,6 +335,9 @@ internal fun actionText(a: ActionDef, lc: Context): String = when (a.kind) {
     "toggle" -> a.payload?.let { ActionDispatcher.toggleTargetNameRes(it) }
         ?.let { lc.getString(R.string.auto_ui_act_toggle, lc.getString(it)) } ?: a.displayName
     "delay" -> lc.getString(R.string.auto_ui_act_wait, durationText(a.payload?.toLongOrNull() ?: 1000L, lc))
+    WaitConditionAction.KIND -> WaitConditionSpec.fromJson(a.payload)
+        ?.let { lc.getString(R.string.auto_ui_act_wait_condition, stateText(it.condition, lc), durationText(it.timeoutSeconds * 1000L, lc)) }
+        ?: lc.getString(R.string.auto_ui_action_wait_condition)
     "notification", "notification_silent", "notification_sound" ->
         quoted(R.string.auto_act_notification, a.notificationTitle(), lc)
     "speak" -> quoted(R.string.automation_action_speak, a.speakText(), lc)
@@ -356,6 +431,7 @@ internal data class JournalLine(
 private val PAYLOAD_KIND_NAMES = mapOf(
     "toggle" to R.string.automation_action_toggle,
     "delay" to R.string.automation_action_delay,
+    WaitConditionAction.KIND to R.string.auto_ui_action_wait_condition,
     "notification" to R.string.auto_act_notification,
     "notification_silent" to R.string.auto_act_notification,
     "notification_sound" to R.string.auto_act_notification,
@@ -461,12 +537,14 @@ private fun snapshotText(snapshot: JSONObject, lc: Context): String? {
 internal sealed interface Missing {
     data object Name : Missing
     data object NoConditions : Missing
-    data class Param(val condition: Int) : Missing
-    data class Value(val condition: Int) : Missing
-    data class Operator(val condition: Int) : Missing
-    data class Number(val condition: Int) : Missing
+    data class Param(val condition: Int, val isConstraint: Boolean = false) : Missing
+    data class Value(val condition: Int, val isConstraint: Boolean = false) : Missing
+    data class Operator(val condition: Int, val isConstraint: Boolean = false) : Missing
+    data class Number(val condition: Int, val isConstraint: Boolean = false) : Missing
     data class Key(val condition: Int) : Missing
-    data class BluetoothDevice(val condition: Int) : Missing
+    data class BluetoothDevice(val condition: Int, val isConstraint: Boolean = false) : Missing
+    data class Place(val condition: Int, val isConstraint: Boolean = false) : Missing
+    data class ExactSchedule(val condition: Int) : Missing
     data object NoActions : Missing
     data class Action(val action: Int, val message: String) : Missing
 }
@@ -476,40 +554,67 @@ internal fun missingParts(e: EditingRule, context: Context): List<Missing> {
     val out = mutableListOf<Missing>()
     if (e.name.isBlank()) out += Missing.Name
     if (e.triggers.isEmpty()) out += Missing.NoConditions
-    e.triggers.forEachIndexed { i, t -> missingInTrigger(i + 1, t, out) }
+    e.triggers.forEachIndexed { i, t -> missingInCondition(i + 1, t, isConstraint = false, out) }
+    e.constraints.forEachIndexed { i, c -> missingInCondition(i + 1, c, isConstraint = true, out) }
     if (e.actions.isEmpty()) out += Missing.NoActions
     RuleDraftValidator.validateActions(e.actions)?.let { out += it.toMissing(lc) }
     return out
 }
 
-private fun missingInTrigger(n: Int, t: TriggerDef, out: MutableList<Missing>) {
+/** What the state of a «Ждать условие» action still needs, numbered as constraint 1. */
+internal fun missingInState(condition: TriggerDef): List<Missing> =
+    buildList { missingInCondition(1, condition, isConstraint = true, this) }
+
+private fun missingInCondition(n: Int, t: TriggerDef, isConstraint: Boolean, out: MutableList<Missing>) {
     when (t.kind) {
-        "param" -> {
-            val option = TRIGGER_PARAMS.firstOrNull { it.param == t.param }
-            when {
-                option == null -> out += Missing.Param(n)
-                option.enumValues != null -> {
-                    if (hasListOperatorMissing(t)) out += Missing.Operator(n)
-                    if (t.value.isBlank()) out += Missing.Value(n)
-                }
-                TriggerNumber.parse(t.value) == null -> out += Missing.Number(n)
-            }
-        }
-        AutomationEngine.TRIGGER_KIND_STEERING_KEY -> if ((t.value.toIntOrNull() ?: 0) <= 0) out += Missing.Key(n)
+        "param" -> missingInParam(n, t, isConstraint, out)
+        AutomationEngine.TRIGGER_KIND_STEERING_KEY -> if (!isConstraint && (t.value.toIntOrNull() ?: 0) <= 0) out += Missing.Key(n)
         AutomationEngine.TRIGGER_KIND_BT_CONNECTED,
-        AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED -> if (t.value.isBlank()) out += Missing.BluetoothDevice(n)
+        AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED -> if (t.value.isBlank()) out += Missing.BluetoothDevice(n, isConstraint)
+        "place_enter", "place_exit" -> if (isConstraint && t.placeId == null) out += Missing.Place(n, isConstraint = true)
+        "time_range" -> if (isConstraint && RuleConstraints.isExactSchedule(t)) out += Missing.ExactSchedule(n)
     }
 }
 
+private fun missingInParam(n: Int, t: TriggerDef, isConstraint: Boolean, out: MutableList<Missing>) {
+    val option = TRIGGER_PARAMS.firstOrNull { it.param == t.param }
+    when {
+        option == null -> out += Missing.Param(n, isConstraint)
+        option.enumValues != null -> {
+            if (hasListOperatorMissing(t)) out += Missing.Operator(n, isConstraint)
+            if (t.value.isBlank()) out += Missing.Value(n, isConstraint)
+        }
+        TriggerNumber.parse(t.value) == null -> out += Missing.Number(n, isConstraint)
+    }
+}
+
+@Suppress("CyclomaticComplexMethod") // one branch per Missing subtype
 internal fun Missing.text(lc: Context): String = when (this) {
     Missing.Name -> lc.getString(R.string.auto_ui_miss_name)
     Missing.NoConditions -> lc.getString(R.string.auto_ui_miss_conditions)
-    is Missing.Param -> lc.getString(R.string.auto_ui_miss_param, condition)
-    is Missing.Value -> lc.getString(R.string.auto_ui_miss_value, condition)
-    is Missing.Operator -> lc.getString(R.string.auto_ui_miss_operator, condition)
-    is Missing.Number -> lc.getString(R.string.auto_ui_miss_number, condition)
+    is Missing.Param -> lc.getString(
+        if (isConstraint) R.string.auto_ui_miss_constraint_param else R.string.auto_ui_miss_param,
+        condition,
+    )
+    is Missing.Value -> lc.getString(
+        if (isConstraint) R.string.auto_ui_miss_constraint_value else R.string.auto_ui_miss_value,
+        condition,
+    )
+    is Missing.Operator -> lc.getString(
+        if (isConstraint) R.string.auto_ui_miss_constraint_operator else R.string.auto_ui_miss_operator,
+        condition,
+    )
+    is Missing.Number -> lc.getString(
+        if (isConstraint) R.string.auto_ui_miss_constraint_number else R.string.auto_ui_miss_number,
+        condition,
+    )
     is Missing.Key -> lc.getString(R.string.auto_ui_miss_key, condition)
-    is Missing.BluetoothDevice -> lc.getString(R.string.auto_ui_miss_bt_device, condition)
+    is Missing.BluetoothDevice -> lc.getString(
+        if (isConstraint) R.string.auto_ui_miss_constraint_bt_device else R.string.auto_ui_miss_bt_device,
+        condition,
+    )
+    is Missing.Place -> lc.getString(R.string.auto_ui_miss_constraint_place, condition)
+    is Missing.ExactSchedule -> lc.getString(R.string.auto_ui_miss_constraint_exact_schedule, condition)
     Missing.NoActions -> lc.getString(R.string.auto_ui_miss_actions)
     is Missing.Action -> message
 }
@@ -590,4 +695,5 @@ internal fun ActionValidationError.toMissing(lc: Context): Missing.Action = when
     is ActionValidationError.SplitScreenInvalidSide -> Missing.Action(index, lc.getString(R.string.auto_msg_split_invalid_side, index))
     is ActionValidationError.TelegramReportEmpty -> Missing.Action(index, lc.getString(R.string.auto_msg_tg_report_empty, index))
     is ActionValidationError.DelayInvalid -> Missing.Action(index, lc.getString(R.string.auto_msg_delay_invalid, index))
+    is ActionValidationError.WaitConditionInvalid -> Missing.Action(index, lc.getString(R.string.auto_msg_wait_invalid, index))
 }

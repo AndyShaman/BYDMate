@@ -14,17 +14,21 @@ import com.bydmate.app.camera.BlindSpotPreferences
 import com.bydmate.app.data.automation.ActionDispatcher
 import com.bydmate.app.data.automation.ActionValidationError
 import com.bydmate.app.data.automation.AutomationEngine
+import com.bydmate.app.data.automation.BtMacRedaction
 import com.bydmate.app.data.automation.ConfirmOverlayManager
 import com.bydmate.app.data.automation.DispatchResult
+import com.bydmate.app.data.automation.PairedBluetoothDevice
 import com.bydmate.app.data.automation.PlaceGeometry
 import com.bydmate.app.data.automation.PowerStateRuleMigration
 import com.bydmate.app.data.automation.RouteNavigatorUris
+import com.bydmate.app.data.automation.RuleConstraints
 import com.bydmate.app.data.automation.RuleDraftValidator
 import com.bydmate.app.data.automation.RuleInserts
-import com.bydmate.app.data.automation.TriggerValidationError
 import com.bydmate.app.data.automation.ScheduleSpec
 import com.bydmate.app.data.automation.VoiceFireResult
+import com.bydmate.app.data.automation.WaitConditionAction
 import com.bydmate.app.data.automation.hhmmToMinute
+import com.bydmate.app.data.automation.pairedBluetoothDevices
 import com.bydmate.app.data.charging.AheadOutcome
 import com.bydmate.app.data.charging.ChargeConnector
 import com.bydmate.app.data.charging.ChargerChoice
@@ -189,6 +193,9 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
     internal fun injectDayMemory(memory: DayMemory) {
         dayMemory = memory
     }
+
+    /** Paired devices for the Bluetooth conditions of a rule; replaced in unit tests, which have no adapter. */
+    internal var pairedBtDevicesProvider: () -> List<PairedBluetoothDevice> = ::pairedBluetoothDevices
 
     /** Callback wired by [AgentOrchestrator] to drop active conversation history on forget_fact(all=true). */
     internal var onForgetAllHistory: (() -> Unit)? = null
@@ -1277,7 +1284,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         val rule = ruleDao.getEnabled()
             .firstOrNull { it.name.trim().equals(name, ignoreCase = true) }
             ?: return """{"error":"автоматизация не найдена"}"""
-        return when (automationEngine.fireVoiceRule(rule.id, gate.vehicleSnapshot())) {
+        return when (val fired = automationEngine.fireVoiceRule(rule.id, gate.vehicleSnapshot())) {
             VoiceFireResult.Fired -> OK
             VoiceFireResult.Confirming -> JSONObject()
                 .put("ok", true)
@@ -1285,6 +1292,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
                 .toString()
             VoiceFireResult.ParkRequired -> """{"error":"выполняется только на паркинге"}"""
             VoiceFireResult.SpeedUnknown -> """{"error":"скорость неизвестна"}"""
+            is VoiceFireResult.ConstraintNotMet -> JSONObject().put("error", fired.reason).toString()
             VoiceFireResult.NotFound -> """{"error":"автоматизация не найдена"}"""
         }
     }
@@ -1302,15 +1310,20 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             arr.put(JSONObject().apply {
                 put("name", rule.name)
                 put("enabled", rule.enabled)
-                put("triggers", TriggerDef.listFromJson(rule.triggers).joinToString(", ") { it.displayName })
-                put("actions", ActionDef.listFromJson(rule.actions).joinToString(", ") { it.displayName })
+                put("triggers", TriggerDef.listFromJson(rule.triggers).joinToString(", ") { triggerLabel(it) })
+                val constraints = TriggerDef.listFromJson(rule.constraints)
+                if (constraints.isNotEmpty()) {
+                    put("constraints", constraints.joinToString(", ") { constraintLabel(it) })
+                    put("constraint_logic", rule.constraintLogic)
+                }
+                put("actions", ActionDef.listFromJson(rule.actions).joinToString(", ") { actionLabel(it) })
                 lastLogsByRule[rule.id]?.let { log ->
                     put(
                         "last_run",
                         JSONObject()
                             .put("at", log.triggeredAt)
                             .put("outcome", if (log.success) "ok" else "error")
-                            .put("reason", log.actionsResult),
+                            .put("reason", BtMacRedaction.redactAll(log.actionsResult)),
                     )
                 }
             })
@@ -2444,6 +2457,9 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             matches.isEmpty() -> JSONObject().put("error", "автоматизация не найдена: $name").toString()
             matches.size > 1 ->
                 JSONObject().put("error", "несколько автоматизаций с именем $name, переименуйте").toString()
+            enabled && !RuleConstraints.canEnable(matches.first()) ->
+                JSONObject().put("error", "правило не заполнено: откройте его в приложении и выберите недостающие поля")
+                    .toString()
             else -> {
                 runCatchingCancellable { ruleDao.setEnabled(matches.first().id, enabled) }
                     .getOrElse { return """{"error":"не удалось изменить автоматизацию"}""" }
@@ -2475,7 +2491,8 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             .put("fields", "param: command_id(+value); delay: ms(0..86400000); media_volume: op; " +
                 "notification: title+text; call: phone; navigate: lat+lon+go; url: url; yandex_music: mode; " +
                 "youtube: query+mode; sentry/hotspot/screen/cluster_projection: on; app_launch/app_close: app; " +
-                "media_key: key(play|pause); speak: text; agent_query: prompt; split_screen: narrow_app+wide_app+side")
+                "media_key: key(play|pause); speak: text; agent_query: prompt; split_screen: narrow_app+wide_app+side; " +
+                WAIT_CONDITION_GUIDE)
         return JSONObject()
             .put("trigger_kinds", JSONArray(AUTOMATION_TRIGGER_KINDS))
             .put("triggers", triggers)
@@ -2483,15 +2500,13 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             .put("actions", actions)
             .put("enum_values", enumValueGuide())
             .put("notes", "time_range: value=\"HH:MM-HH:MM\", weekdays=[1..7]; time_of_day: dawn/day/dusk/night; " +
-                "place_enter/place_exit: place_name; voice: phrase; button_press: button(1..4)")
+                "place_enter/place_exit: place_name; voice: phrase; button_press: button(1..4); " +
+                TRIGGER_V3_GUIDE)
+            .putConstraintGuide(pairedBtDevicesProvider())
             .toString()
     }
 
-    /** Result of parsing one trigger/action draft: either a built value, or a fixed Russian error. */
-    private sealed class Built<out T> {
-        data class Value<T>(val value: T) : Built<T>()
-        data class Error(val message: String) : Built<Nothing>()
-    }
+    private val draftParser = AutomationDraftParser { buildTrigger(it) }
 
     private suspend fun createAutomation(args: JSONObject): String {
         val name = args.optString("name").trim()
@@ -2508,7 +2523,11 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             return JSONObject().put("error", "автоматизация с именем «$name» уже существует").toString()
         }
 
-        val trigger = when (val r = buildTrigger(triggerArg)) {
+        val trigger = when (val r = draftParser.trigger(triggerArg)) {
+            is Built.Error -> return JSONObject().put("error", r.message).toString()
+            is Built.Value -> r.value
+        }
+        val onlyIf = when (val r = draftParser.onlyIf(args)) {
             is Built.Error -> return JSONObject().put("error", r.message).toString()
             is Built.Value -> r.value
         }
@@ -2540,6 +2559,8 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             cooldownSeconds = cooldown,
             playSound = playSound,
             confirmBeforeExecute = actions.any { ActionDispatcher.isDangerousAction(it) },
+            constraintLogic = onlyIf.logic,
+            constraints = TriggerDef.listToJson(onlyIf.constraints),
         )
         runCatchingCancellable { RuleInserts.insertWithinLimit(ruleDao, rule, MAX_AUTOMATIONS) }
             .getOrElse { return """{"error":"не удалось создать автоматизацию"}""" }
@@ -2549,15 +2570,10 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         return JSONObject()
             .put("ok", true)
             .put("name", name)
-            .put("rule", ruleSummary(name, trigger, actions))
+            .put("rule", ruleSummary(name, trigger, onlyIf, actions))
             .put("hint", "скажи «выключи автоматизацию $name» чтобы отключить")
             .toString()
     }
-
-    /** One spoken line describing the rule that was just created, so the model can repeat it
-     *  back instead of an unverifiable "готово". Both display names are already Russian. */
-    private fun ruleSummary(name: String, trigger: TriggerDef, actions: List<ActionDef>): String =
-        "«$name»: если ${trigger.displayName}, то " + actions.joinToString(", ") { it.displayName }
 
     /** Enum trigger params persist a numeric code; the agent may pass the code ("4") or the
      *  human label it saw in get_vehicle_state ("D"/"d"). Returns the code, or null when the
@@ -2697,7 +2713,9 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
                     value = button.toString(), displayName = "Кнопка $button", kind = "button_press",
                 ))
             }
-            else -> Built.Error("недопустимый тип триггера: $kind")
+            AutomationEngine.TRIGGER_KIND_BT_CONNECTED, AutomationEngine.TRIGGER_KIND_BT_DISCONNECTED ->
+                bluetoothTrigger(kind, t, pairedBtDevicesProvider())
+            else -> Built.Error("недопустимый тип триггера: ${BtMacRedaction.redactAll(kind)}")
         }
     }
 
@@ -2883,22 +2901,9 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
                 command = "", displayName = "Переключить разделённый экран",
                 kind = "split_screen_toggle", payload = null,
             ))
+            WaitConditionAction.KIND -> draftParser.waitCondition(a)
             else -> Built.Error("недопустимый тип действия: $kind")
         }
-    }
-
-    private fun triggerErrorText(err: TriggerValidationError): String = when (err) {
-        is TriggerValidationError.ValueNotNumber -> "значение для «${err.param}» должно быть числом"
-        TriggerValidationError.SteeringKeyUnassigned -> "не назначена клавиша руля"
-        TriggerValidationError.BluetoothDeviceMissing -> "не выбрано Bluetooth-устройство"
-        TriggerValidationError.OneShotInvalid,
-        TriggerValidationError.OneShotWithOr,
-        TriggerValidationError.OneShotWithEvent,
-        TriggerValidationError.OneShotTwice -> "разовое правило по дате этим инструментом не создаётся"
-        TriggerValidationError.PowerOffWithOr,
-        TriggerValidationError.PowerOffWithEvent -> "правило «Машина выключается» этим инструментом не создаётся"
-        TriggerValidationError.VoicePhraseEmpty -> "не указана голосовая фраза"
-        is TriggerValidationError.VoicePhraseTaken -> "эта фраза уже используется автоматизацией «${err.rule}»"
     }
 
     private fun actionErrorJson(err: ActionValidationError): String {
@@ -2937,6 +2942,8 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
                 "в отчёте в Telegram не выбран ни один пункт (действие ${err.index})"
             is ActionValidationError.DelayInvalid ->
                 "длительность паузы вне 0..${ActionDispatcher.MAX_DELAY_MS} мс (действие ${err.index})"
+            is ActionValidationError.WaitConditionInvalid ->
+                "не заполнено ожидание условия (действие ${err.index})"
         }
         return JSONObject().put("error", msg).toString()
     }

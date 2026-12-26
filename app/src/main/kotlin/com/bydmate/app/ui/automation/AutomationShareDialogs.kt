@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bydmate.app.R
+import com.bydmate.app.data.automation.waitCondition
 import com.bydmate.app.data.local.entity.PlaceEntity
 import com.bydmate.app.ui.components.AppAlertDialog
 import com.bydmate.app.ui.places.PlacesInlineContent
@@ -182,6 +183,8 @@ internal fun ImportPreviewDialog(
     draft: RuleImportDraft,
     places: List<PlaceEntity>,
     onPickPlace: (index: Int, place: PlaceEntity) -> Unit,
+    onPickConstraintPlace: (index: Int, place: PlaceEntity) -> Unit,
+    onPickWaitPlace: (index: Int, place: PlaceEntity) -> Unit,
     onPickContact: (index: Int, phone: String, name: String, autoDial: Boolean) -> Unit,
     onEnableNowChange: (Boolean) -> Unit,
     onConfirm: () -> Unit,
@@ -191,6 +194,9 @@ internal fun ImportPreviewDialog(
     val rule = draft.rule
     val preview = draft.preview
     val unresolvedPlaces = rule.unresolvedPlaceIndexes()
+    val unresolvedConstraintPlaces = rule.unresolvedConstraintPlaceIndexes()
+    val unresolvedWaitPlaces = rule.unresolvedWaitPlaceIndexes()
+    val unresolvedBt = rule.unresolvedTriggerBtIndexes() + rule.unresolvedConstraintBtIndexes() + rule.unresolvedWaitBtIndexes()
     val unresolvedCalls = rule.unresolvedCallIndexes()
     val unresolvedUrls = rule.unresolvedUrlIndexes()
     val strippedUrls = rule.strippedUrlIndexes()
@@ -229,6 +235,28 @@ internal fun ImportPreviewDialog(
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
+                if (preview.constraints.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.auto_ui_section_only_if),
+                        color = colors.accentBlue,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                    if (preview.constraintLogic.isNotBlank()) {
+                        Text(preview.constraintLogic, color = colors.textSecondary, fontSize = 14.sp)
+                    }
+                    preview.constraints.forEach { line ->
+                        Text(
+                            line,
+                            color = colors.accentBlue,
+                            fontSize = 14.sp,
+                            modifier = Modifier
+                                .border(1.dp, colors.accentBlue.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
                 Text(stringResource(R.string.automation_import_actions), color = colors.textPrimary, fontSize = 14.sp,
                     fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
                 preview.actions.forEach { line ->
@@ -257,6 +285,22 @@ internal fun ImportPreviewDialog(
                                 PlacePickButton(places = places, enabled = idle, onPick = { onPickPlace(index, it) })
                             }
                         }
+                        unresolvedConstraintPlaces.forEach { index ->
+                            UnresolvedRow(
+                                text = stringResource(R.string.automation_import_place_missing, rule.constraints[index].placeName.orEmpty()),
+                            ) {
+                                PlacePickButton(places = places, enabled = idle, onPick = { onPickConstraintPlace(index, it) })
+                            }
+                        }
+                        unresolvedWaitPlaces.forEach { index ->
+                            UnresolvedRow(
+                                text = stringResource(
+                                    R.string.automation_import_place_missing, rule.actions[index].waitCondition()?.placeName.orEmpty(),
+                                ),
+                            ) {
+                                PlacePickButton(places = places, enabled = idle, onPick = { onPickWaitPlace(index, it) })
+                            }
+                        }
                         unresolvedCalls.forEach { index ->
                             UnresolvedRow(text = stringResource(R.string.automation_import_contact_missing)) {
                                 OutlinedButton(
@@ -268,6 +312,9 @@ internal fun ImportPreviewDialog(
                                     Text(stringResource(R.string.automation_import_pick_contact) + " ▾", color = colors.textPrimary, fontSize = 14.sp)
                                 }
                             }
+                        }
+                        if (unresolvedBt.isNotEmpty()) {
+                            Text(stringResource(R.string.automation_import_bt_missing), color = colors.textPrimary, fontSize = 14.sp)
                         }
                         if (unresolvedUrls.isNotEmpty()) {
                             Text(stringResource(R.string.automation_import_url_required), color = colors.textPrimary, fontSize = 14.sp)

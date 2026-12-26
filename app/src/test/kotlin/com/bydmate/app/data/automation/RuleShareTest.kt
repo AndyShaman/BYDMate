@@ -436,7 +436,7 @@ class RuleShareTest {
         val newerTrigger = fixture("bydmate_rule_speed.json")
             .replace(""""displayName":"Скорость","kind":"param"""", """"displayName":"Скорость","kind":"gravity"""")
         assertEquals(RuleParseResult.NewerVersion, RuleShare.parse(newerTrigger, "Звонок"))
-        val newerVersion = fixture("bydmate_rule_speed.json").replace("\"version\": 1", "\"version\": 3")
+        val newerVersion = fixture("bydmate_rule_speed.json").replace("\"version\": 1", "\"version\": 4")
         assertEquals(RuleParseResult.NewerVersion, RuleShare.parse(newerVersion, "Звонок"))
     }
 
@@ -663,8 +663,8 @@ class RuleShareTest {
         assertTrue(parsedV2 is RuleParseResult.Ok)
         assertEquals(TriggerDef.PRESS_DOUBLE, (parsedV2 as RuleParseResult.Ok).rule.triggers.single().press)
 
-        val v3 = fixture("bydmate_rule_speed.json").replace("\"version\": 1", "\"version\": 3")
-        assertEquals(RuleParseResult.NewerVersion, RuleShare.parse(v3, "Звонок"))
+        val v4 = fixture("bydmate_rule_speed.json").replace("\"version\": 1", "\"version\": 4")
+        assertEquals(RuleParseResult.NewerVersion, RuleShare.parse(v4, "Звонок"))
 
         assertTrue(RuleShare.parse(fixture("bydmate_rule_speed.json"), "Звонок") is RuleParseResult.Ok)
     }
