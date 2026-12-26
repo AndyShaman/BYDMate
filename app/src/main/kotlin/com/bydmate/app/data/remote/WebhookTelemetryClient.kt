@@ -13,6 +13,20 @@ import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** Non-2xx webhook response with its HTTP status so [WebhookOutbox] can distinguish permanent 4xx rejections. */
+internal class WebhookHttpException(val code: Int) : IllegalStateException("HTTP $code") {
+    /** True for 4xx responses that will never succeed on retry (keeps 401/403/408/429 retryable). */
+    fun isPermanentClientError(): Boolean = code in 400..499 && code !in RETRYABLE_4XX
+
+    /** True when the server asked us to slow down (HTTP 429). */
+    val isRateLimit: Boolean get() = code == HTTP_TOO_MANY_REQUESTS
+
+    private companion object {
+        const val HTTP_TOO_MANY_REQUESTS = 429
+        val RETRYABLE_4XX = setOf(401, 403, 408, HTTP_TOO_MANY_REQUESTS)
+    }
+}
+
 /**
  * Отправляет ту же телеметрию, что уходит в ABRP (см.
  * [IternioTelemetryClient.buildTelemetry]), POST-запросом на произвольный URL
@@ -21,16 +35,6 @@ import javax.inject.Singleton
  * Один POST, без своей очереди. Недошедшие точки копит вызывающий
  * ([WebhookOutbox]): свежая уходит первой, принятая сервером тянет за собой буфер.
  */
-/** Non-2xx webhook response with its HTTP status so [WebhookOutbox] can distinguish permanent 4xx rejections. */
-internal class WebhookHttpException(val code: Int) : IllegalStateException("HTTP $code") {
-    /** True for 4xx responses that will never succeed on retry (keeps 401/403/408/429 retryable). */
-    fun isPermanentClientError(): Boolean = code in 400..499 && code !in RETRYABLE_4XX
-
-    private companion object {
-        val RETRYABLE_4XX = setOf(401, 403, 408, 429)
-    }
-}
-
 @Singleton
 class WebhookTelemetryClient @Inject constructor(
     private val httpClient: OkHttpClient

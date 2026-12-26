@@ -48,11 +48,12 @@ class NaviGoButtonTest {
         assertTrue(NaviGoButton.isKnownConfirmLabel("Accept"))
         assertFalse(NaviGoButton.isKnownConfirmLabel("Скачать"))
         assertFalse(NaviGoButton.isKnownConfirmLabel("Download"))
+        assertFalse(NaviGoButton.isKnownConfirmLabel("Да"))
         assertFalse(NaviGoButton.isKnownConfirmLabel("Отмена"))
         assertFalse(NaviGoButton.isKnownConfirmLabel(null))
     }
 
-    @Test fun `acceptDialog acts only on Organic Maps windows and known confirm labels`() {
+    @Test fun `dialogVisible sees any Organic Maps dialog while acceptDialog clicks only known confirms`() {
         fun fakeDialogRoot(pkg: String, buttonText: String): Pair<AccessibilityNodeInfo, AccessibilityNodeInfo> {
             val button = mockk<AccessibilityNodeInfo>(relaxed = true)
             every { button.text } returns buttonText
@@ -70,8 +71,10 @@ class NaviGoButtonTest {
         assertFalse(NaviGoButton.acceptDialog(yandexRoot))
         verify(exactly = 0) { yandexBtn.performAction(any()) }
 
+        // Unknown OM dialog: dialogVisible MUST report true so NavigateSplitFlow yields BLOCKED
+        // rather than mistaking the dialog screen for active guidance, while acceptDialog declines.
         val (downloadRoot, downloadBtn) = fakeDialogRoot("app.organicmaps", "Скачать")
-        assertFalse(NaviGoButton.dialogVisible(downloadRoot))
+        assertTrue(NaviGoButton.dialogVisible(downloadRoot))
         assertFalse(NaviGoButton.acceptDialog(downloadRoot))
         verify(exactly = 0) { downloadBtn.performAction(any()) }
 

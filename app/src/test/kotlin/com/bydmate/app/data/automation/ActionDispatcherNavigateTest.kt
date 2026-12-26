@@ -194,6 +194,52 @@ class ActionDispatcherNavigateTest {
         assertFalse("route: no auto go", dispatcher.autoGoSupported(org.json.JSONObject("""{"lat":57.0,"lon":36.0}""")))
     }
 
+    /** End-to-end a11y dialog wiring: Organic Maps accepts known «ОК» confirm dialogs and refuses
+     *  unknown dialogs («Скачать») as BLOCKED instead of mistaking them for active guidance. */
+    @Test fun `Organic Maps auto-go wires expectDialogs for known confirms and blocks unknown dialogs`() = runTest {
+        installOrganicMaps()
+        selectNavigator(RouteNavigatorUris.MAPSME)
+        dispatcher.currentGpsPoint = { 55.75 to 37.62 }
+        fun node(text: String) = mockk<android.view.accessibility.AccessibilityNodeInfo>(relaxed = true).also {
+            io.mockk.every { it.text } returns text
+            io.mockk.every { it.isEnabled } returns true
+            io.mockk.every { it.isClickable } returns true
+            io.mockk.every { it.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) } returns true
+        }
+        fun omRoot(start: android.view.accessibility.AccessibilityNodeInfo? = null, dlg: android.view.accessibility.AccessibilityNodeInfo? = null) =
+            mockk<android.view.accessibility.AccessibilityNodeInfo>(relaxed = true).also { r ->
+                io.mockk.every { r.packageName } returns "app.organicmaps"
+                io.mockk.every { r.findAccessibilityNodeInfosByText("Начать") } returns listOfNotNull(start)
+                io.mockk.every { r.findAccessibilityNodeInfosByText("Start") } returns emptyList()
+                io.mockk.every { r.findAccessibilityNodeInfosByViewId("android:id/button1") } returns listOfNotNull(dlg)
+            }
+        val prevConnected = com.bydmate.app.cluster.SteeringWheelKeyService.isConnected
+        io.mockk.mockkObject(com.bydmate.app.cluster.SteeringWheelKeyService.Companion)
+        try {
+            com.bydmate.app.cluster.SteeringWheelKeyService.isConnected = true
+            val svc = mockk<com.bydmate.app.cluster.SteeringWheelKeyService>(relaxed = true)
+            io.mockk.every { com.bydmate.app.cluster.SteeringWheelKeyService.instance } returns svc
+            val start1 = node("Начать"); val okBtn = node("ОК"); var step = 0
+            io.mockk.every { svc.findNavigatorRoot(any()) } answers {
+                when (step++) { 0 -> null; 1, 2, 3 -> omRoot(start = start1); 4, 5 -> omRoot(dlg = okBtn); else -> null }
+            }
+            val okRes = dispatcher.dispatch(actionDef("""{"lat":57.0,"lon":36.0,"go":true}"""), null)
+            assertTrue("known OM dialog must succeed: ${okRes.reason}", okRes.success)
+            io.mockk.verify(exactly = 1) { okBtn.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) }
+
+            val start2 = node("Начать"); val dlBtn = node("Скачать"); step = 0
+            io.mockk.every { svc.findNavigatorRoot(any()) } answers {
+                when (step++) { 0 -> null; 1, 2, 3 -> omRoot(start = start2); else -> omRoot(dlg = dlBtn) }
+            }
+            val dlRes = dispatcher.dispatch(actionDef("""{"lat":57.0,"lon":36.0,"go":true}"""), null)
+            assertFalse("unknown OM dialog must NOT report success", dlRes.success)
+            io.mockk.verify(exactly = 0) { dlBtn.performAction(any()) }
+        } finally {
+            io.mockk.unmockkObject(com.bydmate.app.cluster.SteeringWheelKeyService.Companion)
+            com.bydmate.app.cluster.SteeringWheelKeyService.isConnected = prevConnected
+        }
+    }
+
     /** #305 + Maps.me (2026-12): AgentTools waits for the package the intent was pinned to, so
      *  this must agree with sendNavigateIntent: pinned for an installed 2GIS/Waze (Waze
      *  Home/Work included, #334) and for Maps.me, never for Maps or Yandex. */

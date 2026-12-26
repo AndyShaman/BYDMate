@@ -117,19 +117,19 @@ class LiveTelemetrySenderWebhookTest {
         scope.advanceUntilIdle()
         assertEquals(1, sender.webhookPendingCount)
 
-        // Release first webhook POST: succeeds and immediately drains the in-flight buffered sample.
+        // Release first webhook POST: it took >1 s (clock moved past snapshotMs+intervalMs),
+        // so it yields flush to keep live ticks fresh; next tick sends utc:12 and flushes utc:11.
         firstWebhookGate.complete(Result.success(Unit))
         scope.advanceUntilIdle()
-        assertEquals(0, sender.webhookPendingCount)
-        assertEquals(2, webhookPosts.size)
-        assertTrue(webhookPosts[1].contains("\"utc\":11"))
+        assertEquals(1, sender.webhookPendingCount)
 
         clock = 12_000L
         sender.maybeSendIternioTelemetry(drivingData(68), clock)
         scope.advanceUntilIdle()
         assertEquals(0, sender.webhookPendingCount)
         assertEquals(3, webhookPosts.size)
-        assertTrue(webhookPosts[2].contains("\"utc\":12"))
+        assertTrue(webhookPosts[1].contains("\"utc\":12"))
+        assertTrue(webhookPosts[2].contains("\"utc\":11"))
     }
 
     @Test
@@ -280,4 +280,108 @@ class LiveTelemetrySenderWebhookTest {
             assertEquals("https://server-b.example/hook", delivered.single().first)
             assertTrue(delivered.single().second.contains("\"utc\":11"))
         }
+
+    @Test
+    fun `timed-out sample is flushed before newer samples buffered while it was in flight`() = runTest {
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        var clock = 10_000L
+        val (settings, _) = fakeSettings(
+            mapOf(
+                SettingsRepository.KEY_WEBHOOK_ENABLED to "true",
+                SettingsRepository.KEY_WEBHOOK_URL to "https://hook.example/a",
+            ),
+        )
+        val firstGate = CompletableDeferred<Result<Unit>>()
+        val posts = mutableListOf<String>()
+        val webhook = mockk<WebhookTelemetryClient>()
+        coEvery { webhook.sendBody(any(), any(), any()) } coAnswers {
+            val body = arg<String>(2)
+            posts += body
+            if (posts.size == 1) firstGate.await() else Result.success(Unit)
+        }
+        val sender = buildSender(settings, scope, buildTelemetryClient(), webhook) { clock }
+
+        // Tick 1 (utc:10) hangs; Tick 2 (utc:11) queues while Tick 1 is in flight.
+        sender.maybeSendIternioTelemetry(drivingData(70), clock)
+        scope.advanceUntilIdle()
+        clock = 11_000L
+        sender.maybeSendIternioTelemetry(drivingData(69), clock)
+        scope.advanceUntilIdle()
+
+        // Tick 1 times out at t=25s; both utc:10 and utc:11 are now queued in chronological order.
+        clock = 25_000L
+        firstGate.complete(Result.failure(IOException("timeout")))
+        scope.advanceUntilIdle()
+        assertEquals(2, sender.webhookPendingCount)
+
+        // After 60 s cooldown, fresh utc:85 succeeds and flushes utc:10 BEFORE utc:11.
+        clock = 86_000L
+        sender.maybeSendIternioTelemetry(drivingData(68), clock)
+        scope.advanceUntilIdle()
+        assertEquals(0, sender.webhookPendingCount)
+        assertEquals(4, posts.size)
+        assertTrue("fresh goes first: ${posts[1]}", posts[1].contains("\"utc\":86"))
+        assertTrue("older timed-out utc:10 must precede utc:11: ${posts[2]}", posts[2].contains("\"utc\":10"))
+        assertTrue("newer utc:11 follows utc:10: ${posts[3]}", posts[3].contains("\"utc\":11"))
+    }
+
+    @Test
+    fun `in-flight sample built for server A is dropped when URL switches to B mid-build`() = runTest {
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        var clock = 10_000L
+        val (settings, store) = fakeSettings(
+            mapOf(
+                SettingsRepository.KEY_WEBHOOK_ENABLED to "true",
+                SettingsRepository.KEY_WEBHOOK_URL to "https://server-a.example/hook",
+                SettingsRepository.KEY_WEBHOOK_SEND_LOCATION to "true",
+            ),
+        )
+        val firstGate = CompletableDeferred<Result<Unit>>()
+        val buildGate = CompletableDeferred<Double>()
+        var capCalls = 0
+        coEvery { settings.getBatteryCapacity() } coAnswers {
+            if (++capCalls == 2) buildGate.await() else 72.9
+        }
+        val delivered = mutableListOf<Pair<String, String>>()
+        val webhook = mockk<WebhookTelemetryClient>()
+        coEvery { webhook.sendBody(any(), any(), any()) } coAnswers {
+            val url = firstArg<String>()
+            val body = arg<String>(2)
+            if (url.contains("server-a")) {
+                firstGate.await()
+            } else {
+                delivered += url to body
+                Result.success(Unit)
+            }
+        }
+        val sender = buildSender(settings, scope, buildTelemetryClient(), webhook) { clock }
+
+        // Tick 1 starts in-flight POST to server A.
+        sender.maybeSendIternioTelemetry(drivingData(70), clock)
+        scope.advanceUntilIdle()
+
+        // Tick 2 starts enqueueWebhookInFlight with server A settings, suspends during buildWebhookBody.
+        clock = 11_000L
+        sender.maybeSendIternioTelemetry(drivingData(69), clock)
+        scope.advanceUntilIdle()
+
+        // While Tick 2 is suspended building body A, user switches to server B and Tick 1 fails.
+        store[SettingsRepository.KEY_WEBHOOK_URL] = "https://server-b.example/hook"
+        store[SettingsRepository.KEY_WEBHOOK_SEND_LOCATION] = "false"
+        firstGate.complete(Result.failure(IOException("server-a down")))
+        scope.advanceUntilIdle()
+
+        // Now Tick 2 finishes building body A: atomic scope check must reject it.
+        buildGate.complete(72.9)
+        scope.advanceUntilIdle()
+        assertEquals("stale server-a body must not enter server-b queue", 0, sender.webhookPendingCount)
+
+        // Server B receives only fresh utc:12.
+        clock = 12_000L
+        sender.maybeSendIternioTelemetry(drivingData(68), clock)
+        scope.advanceUntilIdle()
+        assertEquals(1, delivered.size)
+        assertEquals("https://server-b.example/hook", delivered.single().first)
+        assertTrue(delivered.single().second.contains("\"utc\":12"))
+    }
 }

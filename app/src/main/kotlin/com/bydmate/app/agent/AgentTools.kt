@@ -1604,7 +1604,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             .put("error", result.reason ?: "не получилось открыть навигатор").toString()
         rememberRoute(lat, lon)
         val json = JSONObject().put("ok", true).put("mode", "route").put(labelKey, label)
-        result.reason?.takeIf { it.isNotBlank() }?.let { json.put("note", it) }
+        result.reason?.takeIf { it.isNotBlank() }?.let { json.put("navigator_note", it) }
         rangeAssessment(lat, lon)?.let { ra ->
             ra.keys().forEach { k -> json.put(k, ra.get(k)) }
         }

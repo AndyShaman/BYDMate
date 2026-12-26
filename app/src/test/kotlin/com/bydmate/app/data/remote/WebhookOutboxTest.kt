@@ -98,7 +98,9 @@ class WebhookOutboxTest {
         nowMs = failed.cooldownUntilMs
         val firstBatch = mutableListOf<String>()
 
-        val outcome1 = outbox.accept("fresh1", maxFlushPerTick = 2) { firstBatch += it; Result.success(Unit) }
+        val outcome1 = outbox.accept("fresh1", WebhookAcceptOptions(maxFlushPerTick = 2)) {
+            firstBatch += it; Result.success(Unit)
+        }
 
         assertEquals(listOf("fresh1", "a", "b"), firstBatch)
         assertTrue(outcome1.freshAccepted)
@@ -107,7 +109,9 @@ class WebhookOutboxTest {
         assertNull(outcome1.failureMessage)
 
         val secondBatch = mutableListOf<String>()
-        val outcome2 = outbox.accept("fresh2", maxFlushPerTick = 2) { secondBatch += it; Result.success(Unit) }
+        val outcome2 = outbox.accept("fresh2", WebhookAcceptOptions(maxFlushPerTick = 2)) {
+            secondBatch += it; Result.success(Unit)
+        }
         assertEquals(listOf("fresh2", "c"), secondBatch)
         assertEquals(1, outcome2.flushed)
         assertEquals(0, outcome2.pending)
@@ -217,5 +221,89 @@ class WebhookOutboxTest {
 
         assertEquals(1, held.dropped)
         assertEquals(listOf("fresh", "b", "c"), sent)
+    }
+
+    @Test fun `HTTP 429 on archive backs off archive for 5 minutes while live keeps flowing`() = runTest {
+        val failed = outbox.accept("a") { Result.failure(IOException("down")) }
+        nowMs = failed.cooldownUntilMs
+        val sent = mutableListOf<String>()
+
+        val outcome = outbox.accept("fresh1") { body ->
+            sent += body
+            if (body == "a") Result.failure(WebhookHttpException(429)) else Result.success(Unit)
+        }
+
+        assertEquals(listOf("fresh1", "a"), sent)
+        assertTrue(outcome.freshAccepted)
+        assertEquals(1, outcome.pending)
+        assertEquals(nowMs + WebhookOutbox.ARCHIVE_RATE_LIMIT_COOLDOWN_MS, outcome.cooldownUntilMs)
+
+        // After 60 s (normal cooldown) archive is still backed off, live flows cleanly.
+        nowMs += WebhookOutbox.COOLDOWN_MS
+        val liveOnly = mutableListOf<String>()
+        outbox.accept("fresh2") { liveOnly += it; Result.success(Unit) }
+        assertEquals(listOf("fresh2"), liveOnly)
+        assertEquals(1, outbox.pendingCount)
+
+        // After 5 min rate-limit cooldown archive resumes.
+        nowMs += WebhookOutbox.ARCHIVE_RATE_LIMIT_COOLDOWN_MS
+        val resumed = mutableListOf<String>()
+        outbox.accept("fresh3") { resumed += it; Result.success(Unit) }
+        assertEquals(listOf("fresh3", "a"), resumed)
+        assertEquals(0, outbox.pendingCount)
+    }
+
+    @Test fun `timed-out sample keeps oldest-first order ahead of newer in-flight samples`() = runTest {
+        val scope = WebhookScope("https://a.example/hook", sendLocation = false)
+        outbox.syncConfig(enabled = true, url = scope.url, sendLocation = false, sendArchive = true)
+        // t=11 and t=12 arrive in-flight while t=10 is timing out.
+        outbox.enqueueInFlight("t11", scope, sendArchive = true, sampleTimeMs = 11_000L)
+        outbox.enqueueInFlight("t12", scope, sendArchive = true, sampleTimeMs = 12_000L)
+
+        // t=10 finishes failing after t=11 and t=12.
+        val failed = outbox.accept(
+            payload = "t10",
+            options = WebhookAcceptOptions(sampleScope = scope, sampleTimeMs = 10_000L),
+        ) { Result.failure(IOException("timeout")) }
+        assertEquals(3, failed.pending)
+
+        nowMs = failed.cooldownUntilMs
+        val flushed = mutableListOf<String>()
+        outbox.accept(
+            payload = "t70",
+            options = WebhookAcceptOptions(sampleScope = scope, sampleTimeMs = 70_000L),
+        ) { flushed += it; Result.success(Unit) }
+        assertEquals(listOf("t70", "t10", "t11", "t12"), flushed)
+    }
+
+    @Test fun `enqueueInFlight rejects stale scope after syncConfig moved to a new URL`() = runTest {
+        val scopeA = WebhookScope("https://a.example/hook", sendLocation = true)
+        outbox.syncConfig(enabled = true, url = scopeA.url, sendLocation = true, sendArchive = true)
+        outbox.syncConfig(enabled = true, url = "https://b.example/hook", sendLocation = false, sendArchive = true)
+
+        outbox.enqueueInFlight("staleGpsFromA", scopeA, sendArchive = true, sampleTimeMs = 10_000L)
+        assertEquals(0, outbox.pendingCount)
+    }
+
+    @Test fun `flushDeadlineMs stops archive catch-up once the next live sample is due`() = runTest {
+        val failed = outbox.accept("a") { Result.failure(IOException("down")) }
+        nowMs = failed.cooldownUntilMs - 1
+        outbox.accept("b") { error("held") }
+        nowMs = failed.cooldownUntilMs
+
+        val sent = mutableListOf<String>()
+        val outcome = outbox.accept(
+            payload = "fresh",
+            options = WebhookAcceptOptions(flushDeadlineMs = nowMs + 1_000L),
+        ) { body ->
+            sent += body
+            // Slow server: fresh POST alone took 1.5 s (> 1 s interval).
+            nowMs += 1_500L
+            Result.success(Unit)
+        }
+
+        assertEquals(listOf("fresh"), sent)
+        assertEquals(0, outcome.flushed)
+        assertEquals(2, outcome.pending)
     }
 }

@@ -13,30 +13,50 @@ internal class WebhookSendQueue(
         require(capacity >= 1)
     }
 
-    private val pending = ArrayDeque<String>()
+    private data class Entry(val tsMs: Long, val payload: String)
+
+    private val pending = ArrayDeque<Entry>()
 
     val size: Int get() = synchronized(this) { pending.size }
 
     /** Oldest first. A copy: the caller acks each sample only after the server accepts it. */
-    fun pending(): List<String> = synchronized(this) { pending.toList() }
+    fun pending(): List<String> = synchronized(this) { pending.map { it.payload } }
 
     /**
-     * Keeps [payload] until it is delivered. Returns how many oldest samples were dropped
-     * to stay within [capacity].
+     * Keeps [payload] until it is delivered, maintaining oldest-first order by [tsMs] even when a
+     * timed-out request finishes after newer in-flight samples were already buffered. Returns how
+     * many oldest samples were dropped to stay within [capacity].
      */
-    fun enqueue(payload: String): Int = synchronized(this) {
+    fun enqueue(payload: String, tsMs: Long = Long.MAX_VALUE): Int = synchronized(this) {
+        if (tsMs == Long.MAX_VALUE || pending.isEmpty() || tsMs >= pending.last().tsMs) {
+            return@synchronized appendAndTrim(Entry(tsMs, payload))
+        }
+        if (pending.size >= capacity && tsMs <= pending.first().tsMs) {
+            return@synchronized 1
+        }
+        val insertAt = pending.indexOfFirst { it.tsMs > tsMs }.let { if (it < 0) pending.size else it }
+        pending.add(insertAt, Entry(tsMs, payload))
+        var dropped = 0
+        while (pending.size > capacity) {
+            pending.removeFirst()
+            dropped++
+        }
+        dropped
+    }
+
+    private fun appendAndTrim(entry: Entry): Int {
         var dropped = 0
         while (pending.size >= capacity) {
             pending.removeFirst()
             dropped++
         }
-        pending.addLast(payload)
-        dropped
+        pending.addLast(entry)
+        return dropped
     }
 
     /** Drops the oldest entry equal to [payload] after the server accepted that send. */
     fun ack(payload: String): Boolean = synchronized(this) {
-        val index = pending.indexOf(payload)
+        val index = pending.indexOfFirst { it.payload == payload }
         if (index < 0) return false
         pending.removeAt(index)
         true

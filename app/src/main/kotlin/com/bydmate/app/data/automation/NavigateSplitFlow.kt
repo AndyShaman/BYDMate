@@ -168,19 +168,23 @@ internal class NavigateSplitFlow(
         if (pair == null) return if (failure == null) sent else DispatchResult(false, failure)
         env.wait(cfg.restoreDelayMs)
         onRestore()
-        return restoreVerdict(pair, failure)
+        return restoreVerdict(pair, failure, sent.reason)
     }
 
     /** Puts the pair back and folds that outcome together with whatever the route screen said. */
-    private suspend fun restoreVerdict(pair: SplitPair, failure: String?): DispatchResult {
+    private suspend fun restoreVerdict(pair: SplitPair, failure: String?, sentReason: String? = null): DispatchResult {
         val restoreFailure = restore(pair)
         return when {
             restoreFailure != null -> DispatchResult(
                 false,
-                listOfNotNull(failure, env.text(R.string.dispatch_navigate_split_not_restored, restoreFailure))
-                    .joinToString("; ")
+                listOfNotNull(
+                    failure ?: sentReason,
+                    env.text(R.string.dispatch_navigate_split_not_restored, restoreFailure),
+                ).joinToString("; ")
             )
             failure != null -> DispatchResult(false, env.text(R.string.dispatch_navigate_split_restored, failure))
+            !sentReason.isNullOrBlank() ->
+                DispatchResult(true, env.text(R.string.dispatch_navigate_split_restored, sentReason))
             else -> DispatchResult(true, env.text(R.string.dispatch_navigate_route_built))
         }
     }

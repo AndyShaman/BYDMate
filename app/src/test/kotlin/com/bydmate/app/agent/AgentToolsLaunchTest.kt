@@ -90,6 +90,24 @@ class AgentToolsLaunchTest {
         assertEquals(37.61, payload.getDouble("lon"), 0.0001)
     }
 
+    // (a2) Google Maps.me manual-route reason survives alongside rangeAssessment's "note" (PR #600 W4).
+    @Test fun navigate_to_preserves_navigator_note_alongside_range_assessment_note() = runTest {
+        val manualReason = "Maps.me открыл точку, маршрут постройте кнопкой"
+        coEvery { dispatcher.dispatch(any(), any()) } returns DispatchResult(true, manualReason)
+        coEvery { places.getAllSnapshot() } returns listOf(
+            PlaceEntity(name = "Дача", lat = 55.85, lon = 37.71, radiusM = 100),
+        )
+        coEvery { gate.vehicleSnapshot() } returns com.bydmate.app.data.remote.diParsData(soc = 80)
+        coEvery { range.estimate(any(), any(), any(), any()) } returns 320.0
+        val t = tools().apply { locationProvider = { 55.75 to 37.61 } }
+
+        val out = JSONObject(t.execute(AgentToolCall("1", "navigate_to", """{"destination":"Дача"}""")))
+
+        assertTrue(out.getBoolean("ok"))
+        assertEquals(manualReason, out.getString("navigator_note"))
+        assertTrue("range note stays intact", out.getString("note").contains("distance_km"))
+    }
+
     // (b) free-text address with no matching place -> search payload.
     @Test fun navigate_to_free_text_opens_search() = runTest {
         val captured = slot<ActionDef>()
@@ -420,10 +438,9 @@ class AgentToolsLaunchTest {
             // Prefix fallback: a name extending an alias key resolves through the longest key.
             AliasCase("organic maps: inflected «органик мэпса» resolves by prefix", "органик мэпса",
                 listOf("Organic Maps" to "app.organicmaps"), "app.organicmaps"),
-            // Prefix fallback refuses conflicting targets: «яндекс» covers navigator, maps and
-            // music -> no alias guess, the launcher-label match decides (nothing matches here).
-            AliasCase("ambiguous prefix «яндекс» does not pick an alias", "яндекс",
-                listOf("Organic Maps" to "app.organicmaps"), null),
+            // Non-Maps.me aliases never match by prefix: «яндекс плюс» is not hijacked into Yandex apps.
+            AliasCase("non-Mapsme prefix «яндекс плюс» does not hijack Yandex aliases", "яндекс плюс",
+                listOf("Яндекс Карты" to "ru.yandex.yandexmaps", "Organic Maps" to "app.organicmaps"), null),
             // PR #600 B2: prefix fallback applies ONLY to Maps.me/Organic Maps, never hijacking
             // exact labels or other apps starting with non-Maps.me aliases («музыка», «карты», «камера»).
             AliasCase("«музыка вк» launches exact launcher label, not Yandex Music", "музыка вк",

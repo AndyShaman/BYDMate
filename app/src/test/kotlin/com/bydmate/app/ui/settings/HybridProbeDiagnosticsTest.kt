@@ -147,6 +147,14 @@ class HybridProbeDiagnosticsTest {
             listOf("coolant probe: (unavailable)"),
             HybridProbeDiagnostics.formatCoolantProbe(catalog, listOf(0 to 1)),
         )
+
+        // Symbol present in catalog but device name absent must clearly report dev=const.
+        val noDevCatalog = FidCatalog(
+            symbols = mapOf("Statistic.STATISTIC_WATER_TEMPERATURE" to 1033199672),
+            devices = emptyMap(),
+        )
+        val noDevLines = HybridProbeDiagnostics.formatCoolantProbe(noDevCatalog, readings)
+        assertEquals("water_temp_i[dev=1014 fid=1033199672 tx=5]=82 src=catalog(dev=const)", noDevLines[0])
     }
 
     @Test fun `coolant probe symbols are retained by FidCatalogManager wantedSymbols`() {

@@ -86,29 +86,30 @@ internal object HybridProbeDiagnostics {
         val probes = resolvedCoolantProbes(catalog)
         if (readings == null || readings.size != probes.size) return listOf("coolant probe: (unavailable)")
         return probes.zip(readings).map { (entry, reading) ->
-            val (probe, fromCatalog) = entry
+            val (probe, sourceTag) = entry
             val (status, word) = reading
             val base = fidDumpRow(probe.name, probe.dev, probe.fid, reading, probe.tx)
             val floatSuffix = if (status == 0 && probe.tx == TX_GET_FLOAT) {
                 " f=${java.lang.Float.intBitsToFloat(word)}"
             } else ""
-            "$base src=${if (fromCatalog) "catalog" else "const"}$floatSuffix"
+            "$base src=$sourceTag$floatSuffix"
         }
     }
 
-    private fun resolvedCoolantProbes(catalog: FidCatalog?): List<Pair<ProbeFid, Boolean>> =
+    private fun resolvedCoolantProbes(catalog: FidCatalog?): List<Pair<ProbeFid, String>> =
         COOLANT_CANDIDATES.flatMap { candidate ->
             val catFid = catalog?.symbols?.get(candidate.symbol)
-            val fromCatalog = catFid != null
-            val dev = if (fromCatalog) {
-                catalog?.devices?.get(candidate.deviceName) ?: candidate.defaultDev
-            } else {
-                candidate.defaultDev
-            }
+            val catDev = if (catFid != null) catalog.devices[candidate.deviceName] else null
+            val dev = catDev ?: candidate.defaultDev
             val fid = catFid ?: candidate.defaultFid
+            val sourceTag = when {
+                catFid != null && catDev != null -> "catalog"
+                catFid != null -> "catalog(dev=const)"
+                else -> "const"
+            }
             listOf(
-                ProbeFid("${candidate.name}_i", dev, fid, TX_GET_INT) to fromCatalog,
-                ProbeFid("${candidate.name}_f", dev, fid, TX_GET_FLOAT) to fromCatalog,
+                ProbeFid("${candidate.name}_i", dev, fid, TX_GET_INT) to sourceTag,
+                ProbeFid("${candidate.name}_f", dev, fid, TX_GET_FLOAT) to sourceTag,
             )
         }
 

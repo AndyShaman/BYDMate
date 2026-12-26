@@ -7,8 +7,10 @@ import com.bydmate.app.data.remote.IternioIntervalPolicy
 import com.bydmate.app.data.remote.IternioRateLimitException
 import com.bydmate.app.data.remote.IternioServerErrorException
 import com.bydmate.app.data.remote.IternioTelemetryClient
+import com.bydmate.app.data.remote.WebhookAcceptOptions
 import com.bydmate.app.data.remote.WebhookDelivery
 import com.bydmate.app.data.remote.WebhookOutbox
+import com.bydmate.app.data.remote.WebhookScope
 import com.bydmate.app.data.remote.WebhookTelemetryClient
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.service.TrackingService.Companion.locationForTelemetry
@@ -159,7 +161,7 @@ class LiveTelemetrySender(
         }
         serviceScope.launch {
             try {
-                sendWebhookTick(data, state, snapshotMs)
+                sendWebhookTick(data, state, intervalMs, snapshotMs)
             } catch (e: Exception) {
                 Log.w(TAG, "Вебхук: ${e.message}")
             } finally {
@@ -178,7 +180,13 @@ class LiveTelemetrySender(
             webhookOutbox.syncConfig(cfg.enabled, cfg.url, cfg.sendLocation, cfg.sendArchive)
             if (!cfg.enabled || !cfg.sendArchive) return
             val body = buildWebhookBody(data, state, snapshotMs, cfg.sendLocation) ?: return
-            val dropped = webhookOutbox.enqueueInFlight(body, sendArchive = true)
+            val sampleScope = WebhookScope(cfg.url, cfg.sendLocation)
+            val dropped = webhookOutbox.enqueueInFlight(
+                payload = body,
+                sampleScope = sampleScope,
+                sendArchive = true,
+                sampleTimeMs = snapshotMs,
+            )
             if (dropped > 0) {
                 Log.w(TAG, "Вебхук: переполнение очереди, вытеснено $dropped (в очереди ${webhookOutbox.pendingCount})")
             }
@@ -190,6 +198,7 @@ class LiveTelemetrySender(
     private suspend fun sendWebhookTick(
         data: DiParsData,
         state: IternioIntervalPolicy.TelemetryState,
+        intervalMs: Long,
         snapshotMs: Long,
     ) {
         val cfg = readWebhookSettings(settingsRepository)
@@ -197,10 +206,16 @@ class LiveTelemetrySender(
         if (!cfg.enabled) return
 
         val body = buildWebhookBody(data, state, snapshotMs, cfg.sendLocation) ?: return
+        val sampleScope = WebhookScope(cfg.url, cfg.sendLocation)
         val outcome = webhookOutbox.accept(
             payload = body,
-            sendArchive = cfg.sendArchive,
-            maxFlushPerTick = WebhookOutbox.DEFAULT_FLUSH_BATCH,
+            options = WebhookAcceptOptions(
+                sendArchive = cfg.sendArchive,
+                maxFlushPerTick = flushBudgetFor(state),
+                sampleScope = sampleScope,
+                sampleTimeMs = snapshotMs,
+                flushDeadlineMs = snapshotMs + intervalMs,
+            ),
             canContinue = { webhookStillMatches(cfg) },
         ) { raw ->
             webhookTelemetryClient.sendBody(cfg.url, cfg.secret, raw)
@@ -271,6 +286,15 @@ class LiveTelemetrySender(
     companion object {
         private const val TAG = "TrackingService"
     }
+}
+
+private const val FLUSH_BATCH_CHARGING = 25
+private const val FLUSH_BATCH_PARKED = 50
+
+private fun flushBudgetFor(state: IternioIntervalPolicy.TelemetryState): Int = when (state) {
+    IternioIntervalPolicy.TelemetryState.DRIVING -> WebhookOutbox.DEFAULT_FLUSH_BATCH
+    IternioIntervalPolicy.TelemetryState.CHARGING -> FLUSH_BATCH_CHARGING
+    IternioIntervalPolicy.TelemetryState.PARKED -> FLUSH_BATCH_PARKED
 }
 
 private data class WebhookSettings(

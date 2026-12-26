@@ -46,6 +46,10 @@ class CarVisualCatalogTest {
         assertEquals("Seal 06 GT", CarPresetId.SEAL_06_GT.displayName)
         assertEquals(CarPresetId.DENZA_N9, CarPresetId.fromKey("denza_n9"))
         assertEquals("Denza N9", CarPresetId.DENZA_N9.displayName)
+        assertFalse(
+            "Denza N9 is an SUV, not a sedan/hatch",
+            CarPresetId.DENZA_N9 in com.bydmate.app.domain.yearinreview.YearInReviewCalculator.SEDAN_HATCH_PRESETS,
+        )
         assertNull(CarPresetId.fromKey(null))
         assertNull(CarPresetId.fromKey("unknown"))
     }

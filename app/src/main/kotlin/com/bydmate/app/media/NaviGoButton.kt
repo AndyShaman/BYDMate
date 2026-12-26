@@ -47,34 +47,41 @@ object NaviGoButton {
      * Presses the positive button of an Organic Maps dialog shown on the route start — the
      * «Навигация возможна только из текущего местоположения… перестроить?» confirm and the
      * first-run «при движении по маршруту помните…» disclaimer (live 2026-12-26). Only the
-     * Organic Maps window is ever inspected: other navigators' dialogs are left alone.
-     * False when there is no OM dialog on screen or the framework refused the click.
+     * Organic Maps window is ever inspected and only confirmed OK/Accept labels are clicked:
+     * unrelated dialogs (e.g. "Download") are left unclicked while [dialogVisible] still reports
+     * them so the caller surfaces BLOCKED instead of mistaking the dialog for active guidance.
      */
     fun acceptDialog(root: AccessibilityNodeInfo?): Boolean {
-        val target = root?.let { dialogButton(it) }
+        val target = root?.let { dialogButton(it, requireKnownConfirm = true) }
         if (target == null) return false
         val (clicked, hops, clickable) = clickNode(target)
         Log.i(TAG, "dialog: accept=$clicked hops=$hops clickable=${clickable.isClickable}")
         return clicked
     }
 
-    /** Is an Organic Maps dialog (its positive android:id/button1) on screen right now? */
-    fun dialogVisible(root: AccessibilityNodeInfo?): Boolean = root?.let { dialogButton(it) } != null
+    /** Is any Organic Maps AlertDialog (android:id/button1) on screen right now? */
+    fun dialogVisible(root: AccessibilityNodeInfo?): Boolean =
+        root?.let { dialogButton(it, requireKnownConfirm = false) } != null
 
-    /** The positive (android:id/button1: «ОК» / «ПРИНЯТЬ») button of a known OM confirm dialog. */
-    private fun dialogButton(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+    /** Positive button (android:id/button1) in an Organic Maps dialog; when [requireKnownConfirm]
+     *  is true, restricts to verified «ОК»/OK and «ПРИНЯТЬ»/Accept labels. */
+    private fun dialogButton(
+        root: AccessibilityNodeInfo,
+        requireKnownConfirm: Boolean,
+    ): AccessibilityNodeInfo? {
         if (root.packageName?.toString() !in NavPackages.ORGANIC_MAPS) return null
         val nodes = runCatching { root.findAccessibilityNodeInfosByViewId(DIALOG_POSITIVE_ID) }.getOrNull()
             ?: return null
-        val eligible = nodes.filter { node ->
-            isKnownConfirmLabel(runCatching { node.text?.toString() }.getOrNull())
+        val eligible = if (requireKnownConfirm) {
+            nodes.filter { node -> isKnownConfirmLabel(runCatching { node.text?.toString() }.getOrNull()) }
+        } else {
+            nodes
         }
         return eligible.firstOrNull { node -> runCatching { node.isEnabled }.getOrDefault(false) }
             ?: eligible.firstOrNull()
     }
 
-    /** True for standard confirmation button labels («ОК», «ПРИНЯТЬ», "OK", "ACCEPT", etc.),
-     *  preventing auto-clicks on unrelated OM prompts such as "Download" / «Скачать». */
+    /** True only for the two verified OM confirm button labels («ОК»/OK, «ПРИНЯТЬ»/Accept). */
     internal fun isKnownConfirmLabel(text: String?): Boolean = matches(text, KNOWN_CONFIRM_LABELS)
 
     /** Clicks [target] or its nearest clickable ancestor; returns (clicked, hops, node used). */
@@ -121,7 +128,5 @@ object NaviGoButton {
     /** Platform AlertDialog positive button («ОК», «ПРИНЯТЬ», "OK", "ACCEPT"). */
     private const val DIALOG_POSITIVE_ID = "android:id/button1"
 
-    private val KNOWN_CONFIRM_LABELS = listOf(
-        "ОК", "OK", "ПРИНЯТЬ", "ACCEPT", "ДА", "YES", "ПРОДОЛЖИТЬ", "CONTINUE",
-    )
+    private val KNOWN_CONFIRM_LABELS = listOf("ОК", "OK", "ПРИНЯТЬ", "ACCEPT")
 }
