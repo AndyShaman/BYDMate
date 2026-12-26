@@ -12,10 +12,17 @@ import com.bydmate.app.data.trips.TripAutoResetMode
 import com.bydmate.app.data.trips.TripResetState
 import com.bydmate.app.ui.tech.TyrePressureUnit
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -270,22 +277,66 @@ open class SettingsRepository @Inject constructor(
         val rangeKmAt100Soc: Double? = null,
     )
 
-    suspend fun getString(key: String, default: String): String {
+    private class CachedEntry(val value: String?)
+
+    private val cache = ConcurrentHashMap<String, CachedEntry>()
+    private val keyFlows = ConcurrentHashMap<String, MutableStateFlow<CachedEntry?>>()
+    private val writeMutex = Mutex()
+
+    private suspend fun getRaw(key: String): String? {
+        cache[key]?.let { return it.value }
         com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
-        return settingsDao.get(key) ?: default
+        val loaded = settingsDao.get(key)
+        val entry = CachedEntry(loaded)
+        val existing = cache.putIfAbsent(key, entry)
+        val effective = existing ?: entry
+        keyFlows[key]?.compareAndSet(null, effective)
+        return effective.value
     }
 
-    fun observeString(key: String): Flow<String?> = settingsDao.observe(key)
+    /** Non-suspending cache peek: returns null if [key] has not been loaded/written yet. */
+    fun peekCachedString(key: String): String? = cache[key]?.value
 
-    suspend fun setString(key: String, value: String) {
+    /** True when [key] is present in the in-memory cache (even if its stored value is null). */
+    fun isKeyCached(key: String): Boolean = cache.containsKey(key)
+
+    suspend fun getString(key: String, default: String): String =
+        getRaw(key) ?: default
+
+    fun observeString(key: String): Flow<String?> {
+        val state = keyFlows.computeIfAbsent(key) { MutableStateFlow(cache[key]) }
+        return state
+            .onStart {
+                if (state.value == null) {
+                    val loaded = getRaw(key)
+                    state.compareAndSet(null, CachedEntry(loaded))
+                }
+            }
+            .filterNotNull()
+            .map { it.value }
+            .distinctUntilChanged()
+    }
+
+    suspend fun setString(key: String, value: String) = writeMutex.withLock {
         com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
         settingsDao.set(SettingEntity(key, value))
+        val entry = CachedEntry(value)
+        cache[key] = entry
+        keyFlows[key]?.value = entry
     }
 
     /** Writes all key/value pairs in one Room transaction (all or nothing). */
     suspend fun setStrings(values: Map<String, String>) {
-        if (values.isNotEmpty()) com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
-        settingsDao.setAll(values.map { (k, v) -> SettingEntity(k, v) })
+        if (values.isEmpty()) return
+        writeMutex.withLock {
+            com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
+            settingsDao.setAll(values.map { (k, v) -> SettingEntity(k, v) })
+            for ((k, v) in values) {
+                val entry = CachedEntry(v)
+                cache[k] = entry
+                keyFlows[k]?.value = entry
+            }
+        }
     }
 
     suspend fun getBatteryCapacity(): Double =
@@ -345,10 +396,10 @@ open class SettingsRepository @Inject constructor(
     ) { good, bad -> good to bad }
 
     suspend fun getCustomConsumptionGoodThreshold(): Double? =
-        settingsDao.get(KEY_CONSUMPTION_GOOD)?.parseNumericSetting()
+        getRaw(KEY_CONSUMPTION_GOOD)?.parseNumericSetting()
 
     suspend fun getCustomConsumptionBadThreshold(): Double? =
-        settingsDao.get(KEY_CONSUMPTION_BAD)?.parseNumericSetting()
+        getRaw(KEY_CONSUMPTION_BAD)?.parseNumericSetting()
 
     suspend fun getRangeCalcMethod(): String =
         getString(KEY_RANGE_CALC_METHOD, DEFAULT_RANGE_CALC_METHOD)
@@ -518,7 +569,7 @@ open class SettingsRepository @Inject constructor(
 
     /** Trip 1/2 auto-reset after charging (#235); unknown or absent value = OFF. */
     suspend fun getTripAutoResetMode(n: Int): TripAutoResetMode =
-        TripAutoResetMode.fromKey(settingsDao.get("trip${n}_auto_reset"))
+        TripAutoResetMode.fromKey(getRaw("trip${n}_auto_reset"))
 
     suspend fun setTripAutoResetMode(n: Int, mode: TripAutoResetMode) =
         setString("trip${n}_auto_reset", mode.key)
@@ -528,7 +579,7 @@ open class SettingsRepository @Inject constructor(
 
     /** «Разъём для зарядки»; unknown or absent value = GB/T. */
     suspend fun getChargeConnector(): ChargeConnector =
-        ChargeConnector.fromKey(settingsDao.get(KEY_CHARGE_CONNECTOR))
+        ChargeConnector.fromKey(getRaw(KEY_CHARGE_CONNECTOR))
 
     suspend fun setChargeConnector(connector: ChargeConnector) =
         setString(KEY_CHARGE_CONNECTOR, connector.key)
@@ -536,7 +587,7 @@ open class SettingsRepository @Inject constructor(
     // --- Automatic backup (#237) ---
 
     suspend fun getAutoBackupPeriod(): AutoBackupPeriod =
-        AutoBackupPeriod.fromKey(settingsDao.get(KEY_AUTO_BACKUP_PERIOD))
+        AutoBackupPeriod.fromKey(getRaw(KEY_AUTO_BACKUP_PERIOD))
 
     suspend fun setAutoBackupPeriod(period: AutoBackupPeriod) =
         setString(KEY_AUTO_BACKUP_PERIOD, period.key)
@@ -569,7 +620,7 @@ open class SettingsRepository @Inject constructor(
         setString(KEY_AUTO_BACKUP_PENDING_UPLOAD, path)
 
     suspend fun getAutoBackupParts(): Set<BackupPart> =
-        BackupPart.parseCsv(settingsDao.get(KEY_AUTO_BACKUP_PARTS))
+        BackupPart.parseCsv(getRaw(KEY_AUTO_BACKUP_PARTS))
 
     suspend fun setAutoBackupParts(parts: Set<BackupPart>) =
         setString(KEY_AUTO_BACKUP_PARTS, BackupPart.toCsv(parts))
@@ -578,7 +629,7 @@ open class SettingsRepository @Inject constructor(
         observeString(KEY_AUTO_BACKUP_PARTS).map { BackupPart.parseCsv(it) }
 
     suspend fun getManualBackupParts(): Set<BackupPart> =
-        BackupPart.parseCsv(settingsDao.get(KEY_MANUAL_BACKUP_PARTS))
+        BackupPart.parseCsv(getRaw(KEY_MANUAL_BACKUP_PARTS))
 
     suspend fun setManualBackupParts(parts: Set<BackupPart>) =
         setString(KEY_MANUAL_BACKUP_PARTS, BackupPart.toCsv(parts))
@@ -595,7 +646,18 @@ open class SettingsRepository @Inject constructor(
     /** Token, chat and names read in one query, so a run never pairs a new token with an old chat. */
     suspend fun getTgBackupConfig(): TgBackupConfig {
         val keys = listOf(KEY_TG_BACKUP_TOKEN, KEY_TG_BACKUP_CHAT_ID, KEY_TG_BACKUP_BOT_NAME, KEY_TG_BACKUP_CHAT_NAME)
-        val values = settingsDao.getMany(keys).associate { it.key to it.value.orEmpty() }
+        val values = if (keys.all { cache.containsKey(it) }) {
+            keys.associateWith { cache[it]?.value.orEmpty() }
+        } else {
+            com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
+            val rows = settingsDao.getMany(keys).associate { it.key to it.value }
+            for (k in keys) {
+                val entry = CachedEntry(rows[k])
+                val existing = cache.putIfAbsent(k, entry)
+                keyFlows[k]?.compareAndSet(null, existing ?: entry)
+            }
+            keys.associateWith { cache[it]?.value.orEmpty() }
+        }
         return TgBackupConfig(
             token = values[KEY_TG_BACKUP_TOKEN].orEmpty(),
             chatId = values[KEY_TG_BACKUP_CHAT_ID]?.toLongOrNull(),
@@ -621,7 +683,7 @@ open class SettingsRepository @Inject constructor(
 
     fun observeTgReportOffEnabled(): Flow<Boolean> = observeString(KEY_TG_REPORT_OFF_ENABLED).map { it == "true" }
 
-    suspend fun getTgReportOffFields(): Set<ReportField> = ReportField.parseCsv(settingsDao.get(KEY_TG_REPORT_OFF_FIELDS))
+    suspend fun getTgReportOffFields(): Set<ReportField> = ReportField.parseCsv(getRaw(KEY_TG_REPORT_OFF_FIELDS))
 
     suspend fun setTgReportOffFields(fields: Set<ReportField>) =
         setString(KEY_TG_REPORT_OFF_FIELDS, ReportField.toCsv(fields))
@@ -635,7 +697,7 @@ open class SettingsRepository @Inject constructor(
      */
     suspend fun addTgReportOdometerOnce() {
         if (getString(KEY_TG_REPORT_ODOMETER_ADDED, "false") == "true") return
-        settingsDao.get(KEY_TG_REPORT_OFF_FIELDS)?.let { setTgReportOffFields(ReportField.parseCsv(it) + ReportField.ODOMETER) }
+        getRaw(KEY_TG_REPORT_OFF_FIELDS)?.let { setTgReportOffFields(ReportField.parseCsv(it) + ReportField.ODOMETER) }
         setString(KEY_TG_REPORT_ODOMETER_ADDED, "true")
     }
 

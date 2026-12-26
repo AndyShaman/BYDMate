@@ -42,7 +42,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.update
@@ -179,6 +181,14 @@ class DashboardViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(DashboardUiState())
     val uiState: StateFlow<DashboardUiState> = _uiState.asStateFlow()
 
+    // Pauses 1 Hz live snapshot collection while DashboardScreen is stopped (backgrounded or
+    // another screen is active). Defaults to true so unit tests without a UI lifecycle still observe.
+    private val screenVisible = MutableStateFlow(true)
+
+    fun setScreenVisible(visible: Boolean) {
+        screenVisible.value = visible
+    }
+
     private var seasonal2026Job: Job? = null
 
     init {
@@ -273,7 +283,7 @@ class DashboardViewModel @Inject constructor(
             // session+tripKm to stay under the limit (mirrors WidgetController).
             val dataConnFlow = TrackingService.lastData.combine(TrackingService.vehicleDataConnected) { d, c -> d to c }
             val tripFlow = TrackingService.sessionStartedAt.combine(TrackingService.tripDistanceKm) { s, t -> s to t }
-            combine(
+            val liveFlow = combine(
                 dataConnFlow,
                 TrackingService.isRunning,
                 TrackingService.lastRangeKm,
@@ -289,6 +299,10 @@ class DashboardViewModel @Inject constructor(
                     tripDistanceKm = trip.second,
                     consumption = consumption,
                 )
+            }
+            @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+            screenVisible.flatMapLatest { visible ->
+                if (visible) liveFlow else kotlinx.coroutines.flow.emptyFlow()
             }.collect { snapshot ->
                 val data = snapshot.data
                 val running = snapshot.running

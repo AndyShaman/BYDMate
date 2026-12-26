@@ -60,23 +60,38 @@ class NativeParsReader : ParsReader {
         this.fidCatalogManager = null
     }
 
+    private data class CachedBatchList(
+        val table: ResolvedFidTable,
+        val hybrid: ResolvedFidTable?,
+        val items: List<BatchReadItem>,
+    )
+
+    @Volatile private var cachedBatchList: CachedBatchList? = null
+
     /**
      * Batch request for one poll tick, built against [table] — the snapshot of
-     * [FidAddresses] this fetch works from. Same entries in the same order, so the reply
-     * still lines up with [FidMap.entries] index by index. A HYBRID car gets [FidMap.hybrid]
-     * appended at the addresses of [hybrid] (null on any other car); the EV part is untouched
-     * either way.
+     * [FidAddresses] this fetch works from. Cached by exact `(table, hybrid)` table
+     * identity so 1 Hz ticks reuse the same immutable list instead of allocating 95-106
+     * [BatchReadItem] instances every second.
      */
     private fun batchItems(table: ResolvedFidTable, hybrid: ResolvedFidTable?): List<BatchReadItem> {
-        val items = FidMap.entries.map {
+        cachedBatchList?.let { cached ->
+            if (cached.table === table && cached.hybrid === hybrid) return cached.items
+        }
+        val base = FidMap.entries.map {
             val address = table.address(it.field)
             BatchReadItem(it.transact, address.device, address.fid)
         }
-        if (hybrid == null) return items
-        return items + FidMap.hybrid.map {
-            val address = hybrid.address(it.field)
-            BatchReadItem(it.transact, address.device, address.fid)
+        val items = if (hybrid == null) {
+            base
+        } else {
+            base + FidMap.hybrid.map {
+                val address = hybrid.address(it.field)
+                BatchReadItem(it.transact, address.device, address.fid)
+            }
         }
+        cachedBatchList = CachedBatchList(table, hybrid, items)
+        return items
     }
 
     /**

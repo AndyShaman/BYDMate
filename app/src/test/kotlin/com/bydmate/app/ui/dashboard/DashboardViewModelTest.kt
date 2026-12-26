@@ -123,6 +123,7 @@ class DashboardViewModelTest {
         override suspend fun insertAll(points: List<TripPointEntity>) {}
         override suspend fun getByTripId(tripId: Long): List<TripPointEntity> = emptyList()
         override suspend fun getCount(): Int = 0
+        override suspend fun unattachedRange(): com.bydmate.app.data.local.dao.UnattachedPointRange? = null
         override suspend fun thinOldPoints(cutoff: Long, intervalMs: Long): Int = 0
         override suspend fun attachToTrip(tripId: Long, from: Long, to: Long): Int = 0
         override suspend fun deleteByTripId(tripId: Long): Int = 0

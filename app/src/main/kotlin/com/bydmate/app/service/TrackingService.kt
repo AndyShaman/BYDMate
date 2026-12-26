@@ -963,7 +963,9 @@ class TrackingService : Service(), LocationListener {
         // v2.0: event-based sync on service start
         serviceScope.launch {
             try {
-                val result = historyImporter.runSync()
+                val result = historyImporter.runSync(
+                    minIntervalMs = com.bydmate.app.data.local.HistoryImporter.STARTUP_SYNC_COALESCE_MS,
+                )
                 // v2.4.16: одноразово вычищаем "пустые" зарядки, оставшиеся от
                 // detector-багов v2.4.15 (catch-up при неправильных tx-кодах писал
                 // ChargeEntity с большинством полей null). Защита `if (delta<0.05)` в

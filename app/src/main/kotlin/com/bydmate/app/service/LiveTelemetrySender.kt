@@ -86,6 +86,9 @@ class LiveTelemetrySender(
         intervalMs: Long,
         snapshotMs: Long,
     ) {
+        if (settingsRepository.isKeyCached(SettingsRepository.KEY_ABRP_ENABLED) &&
+            settingsRepository.peekCachedString(SettingsRepository.KEY_ABRP_ENABLED) != "true"
+        ) return
         synchronized(abrpLock) {
             if (snapshotMs - lastAbrpMs < intervalMs) return
         }
@@ -108,10 +111,9 @@ class LiveTelemetrySender(
         intervalSec: Int,
         snapshotMs: Long,
     ) {
+        if (settingsRepository.getString(SettingsRepository.KEY_ABRP_ENABLED, "false") != "true") return
         val token = settingsRepository.getString(SettingsRepository.KEY_ABRP_USER_TOKEN, "").trim()
-        val abrpOn = settingsRepository.getString(SettingsRepository.KEY_ABRP_ENABLED, "false") == "true" &&
-            token.isNotEmpty()
-        if (!abrpOn || snapshotMs < iternioCooldownUntilMs) return
+        if (token.isEmpty() || snapshotMs < iternioCooldownUntilMs) return
 
         val apiKey = settingsRepository.getString(SettingsRepository.KEY_ABRP_API_KEY, "")
         val abrpSendLocation =
@@ -145,6 +147,10 @@ class LiveTelemetrySender(
         intervalMs: Long,
         snapshotMs: Long,
     ) {
+        if (webhookOutbox.pendingCount == 0 &&
+            settingsRepository.isKeyCached(SettingsRepository.KEY_WEBHOOK_ENABLED) &&
+            settingsRepository.peekCachedString(SettingsRepository.KEY_WEBHOOK_ENABLED) != "true"
+        ) return
         val sampleDue = synchronized(webhookLock) {
             if (snapshotMs - lastWebhookSampleMs < intervalMs) {
                 false
@@ -305,10 +311,18 @@ private data class WebhookSettings(
 )
 
 private suspend fun readWebhookSettings(settingsRepository: SettingsRepository): WebhookSettings {
+    if (settingsRepository.getString(SettingsRepository.KEY_WEBHOOK_ENABLED, "false") != "true") {
+        return WebhookSettings(
+            enabled = false,
+            url = "",
+            secret = "",
+            sendLocation = false,
+            sendArchive = false,
+        )
+    }
     val url = settingsRepository.getString(SettingsRepository.KEY_WEBHOOK_URL, "").trim()
     val secret = settingsRepository.getString(SettingsRepository.KEY_WEBHOOK_SECRET, "")
-    val enabled = settingsRepository.getString(SettingsRepository.KEY_WEBHOOK_ENABLED, "false") == "true" &&
-        url.isNotEmpty()
+    val enabled = url.isNotEmpty()
     val sendLocation = settingsRepository.getString(SettingsRepository.KEY_WEBHOOK_SEND_LOCATION, "false") == "true"
     val sendArchive = settingsRepository.getString(SettingsRepository.KEY_WEBHOOK_SEND_ARCHIVE, "true") == "true"
     return WebhookSettings(

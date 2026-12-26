@@ -183,6 +183,7 @@ class Wave1DbContractsTest {
         return detector to stateStore
     }
 
+    @Suppress("LongParameterList")
     private fun seedDrivingWindow(
         buffer: OdometerConsumptionBuffer,
         startMileageKm: Double = 10_000.0,

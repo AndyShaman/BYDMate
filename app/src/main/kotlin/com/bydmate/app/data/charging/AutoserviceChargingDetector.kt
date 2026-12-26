@@ -71,6 +71,8 @@ class AutoserviceChargingDetector @Inject @Suppress("LongParameterList") constru
 ) {
     companion object {
         const val MIN_DELTA_KWH = 0.5
+        /** Max staleness for unchanged parked-anchor timestamp writes (avoids 1 Hz SQLite churn). */
+        const val ANCHOR_HEARTBEAT_MS = 30_000L
         // Last-resort heuristic duration when prev.ts is unset (cold start).
         // Real elapsed time (now - prev.ts) is preferred and used whenever
         // available — see runCatchUp Step 7. Was the only path before v2.5.15
@@ -231,17 +233,35 @@ class AutoserviceChargingDetector @Inject @Suppress("LongParameterList") constru
                     // anchor's odometer go stale (a 7 km drive at constant SOC),
                     // and the Step-5 odometer gate then ate a real dacha charge
                     // (field report 2026-06-11, Song, 10 kWh lost).
-                    stateStore.save(
-                        socPercent = soc,
-                        mileageKm = data.mileage?.toFloat(),
-                        capacityKwh = null,
-                        ts = now
-                    )
+                    // When SOC, mileage and capacity are all unchanged, refresh the
+                    // timestamp at most once per ANCHOR_HEARTBEAT_MS (30 s) to avoid
+                    // hammering SQLite @Upsert on every 1 Hz tick.
+                    val newMileage = data.mileage?.toFloat()
+                    if (!isParkedAnchorFresh(prev, soc, newMileage, now)) {
+                        stateStore.save(
+                            socPercent = soc,
+                            mileageKm = newMileage,
+                            capacityKwh = null,
+                            ts = now
+                        )
+                    }
                     false
                 }
             }
         }
     }
+
+    private fun isParkedAnchorFresh(
+        prev: ChargingStateStore.State,
+        soc: Int,
+        mileage: Float?,
+        now: Long,
+    ): Boolean = prev.socPercent == soc &&
+        prev.mileageKm == mileage &&
+        prev.capacityKwh == null &&
+        prev.ts > 0L &&
+        now >= prev.ts &&
+        now - prev.ts < ANCHOR_HEARTBEAT_MS
 
     /**
      * DM-i only: this tick says the car was not just standing on a plug — it moves, the engine

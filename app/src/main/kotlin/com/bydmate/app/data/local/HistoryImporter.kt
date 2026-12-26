@@ -71,8 +71,13 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
             )
         },
     )
+    private val runSyncMutex = Mutex()
+    @Volatile private var lastCompletedSyncElapsedMs: Long = -1L
+
     companion object {
         private const val TAG = "HistoryImporter"
+        /** Coalesce window for duplicate cold-start sync calls (BYDMateApp + TrackingService). */
+        const val STARTUP_SYNC_COALESCE_MS = 30_000L
         private const val MIN_TRIP_DURATION_SEC = 30L
         private const val DEDUP_WINDOW_MS = 300_000L // ±5 min for time-based dedup
 
@@ -603,22 +608,7 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
     /**
      * Attach unattached GPS points to trips by time window.
      */
-    suspend fun attachGpsPoints() {
-        try {
-            com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
-            val trips = tripRepository.getAllTrips().first()
-            var attached = 0
-            for (trip in trips) {
-                val endTs = trip.endTs ?: continue
-                com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
-                val count = tripPointDao.attachToTrip(trip.id, trip.startTs, endTs)
-                if (count > 0) attached += count
-            }
-            Log.d(TAG, "attachGpsPoints: attached $attached points")
-        } catch (e: Exception) {
-            Log.e(TAG, "attachGpsPoints failed", e)
-        }
-    }
+    suspend fun attachGpsPoints() = attachUnattachedGpsPoints(tripPointDao, tripRepository)
 
     /**
      * DM-i only: gives energydata trips the fuel counters of a snapshot pair taken at their own
@@ -907,8 +897,18 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
 
     /**
      * Unified sync entry point — always uses energydata pipeline.
+     * When [minIntervalMs] > 0, skips a duplicate sync that completed within that window
+     * (used by BYDMateApp and TrackingService cold-start callers while keeping manual syncs
+     * and headless starts unconditional).
      */
-    suspend fun runSync(): ImportResult {
+    suspend fun runSync(minIntervalMs: Long = 0L): ImportResult = runSyncMutex.withLock {
+        val nowElapsed = com.bydmate.app.diagnostics.PerfMetrics.elapsedMs
+        if (minIntervalMs > 0L && lastCompletedSyncElapsedMs >= 0L &&
+            nowElapsed - lastCompletedSyncElapsedMs < minIntervalMs
+        ) {
+            Log.d(TAG, "runSync skipped (recent sync ${nowElapsed - lastCompletedSyncElapsedMs} ms ago)")
+            return@withLock ImportResult(trips = 0, details = "skipped (recent sync)")
+        }
         // runSync starts at app and service start, before the poll loop has loaded the cached car
         // type: an UNKNOWN kind would SOC-repair a hybrid trip's kWh for good. Then (DM-i) the end
         // edge of the trip that ended at power-off, before attachCounters() looks for it.
@@ -928,7 +928,8 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
         attachCounters()
         calculateMissingCosts()
         attachGpsPoints()
-        return r
+        lastCompletedSyncElapsedMs = com.bydmate.app.diagnostics.PerfMetrics.elapsedMs
+        r
     }
 
 }

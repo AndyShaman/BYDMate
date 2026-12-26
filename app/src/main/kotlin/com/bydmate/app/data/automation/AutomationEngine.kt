@@ -369,6 +369,13 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
             .remove(KEY_SERVICE_START_SELF_RESTART_ELAPSED).commit()
     }
 
+    // Parsed TriggerDef cache keyed by raw triggers JSON (bounded, guarded by evaluateMutex).
+    private val parsedTriggersCache = HashMap<String, List<TriggerDef>>()
+    // Reference-keyed placesById cache: avoids re-allocating the map when PlaceRepository returns
+    // the same cached snapshot list on consecutive ticks.
+    private var lastPlacesSnapshot: List<com.bydmate.app.data.local.entity.PlaceEntity>? = null
+    private var lastPlacesById: Map<Long, com.bydmate.app.data.local.entity.PlaceEntity> = emptyMap()
+
     // Called every 3s from TrackingService poll loop.
     // tripStartedAt is passed explicitly (not read from TrackingService.tripStartedAt)
     // because the latter mirrors TripTracker via an async collect, which lags by a
@@ -378,10 +385,16 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         cleanupExpired()
 
         val location = TrackingService.lastLocation.value
-        com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
-        val placesById = placeRepository.getAllSnapshot().associateBy { it.id }
+        val placesSnapshot = placeRepository.getAllSnapshot()
+        val placesById = if (placesSnapshot === lastPlacesSnapshot) {
+            lastPlacesById
+        } else {
+            placesSnapshot.associateBy { it.id }.also {
+                lastPlacesSnapshot = placesSnapshot
+                lastPlacesById = it
+            }
+        }
 
-        com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
         val rules = ruleDao.getEnabled()
         val now = nowMs()
 
@@ -407,7 +420,10 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         var wantPowerOffWiper = false
         for (rule in rules) {
             try {
-                val triggers = TriggerDef.listFromJson(rule.triggers)
+                val triggers = parsedTriggersCache[rule.triggers] ?: TriggerDef.listFromJson(rule.triggers).also {
+                    if (parsedTriggersCache.size >= 128) parsedTriggersCache.clear()
+                    parsedTriggersCache[rule.triggers] = it
+                }
                 if (triggers.isEmpty()) continue
                 if (triggers.any { it.kind == PowerOffWiperRule.KIND }) {
                     if (powerOffWiperHolds(rule, triggers, data, location, placesById)) wantPowerOffWiper = true

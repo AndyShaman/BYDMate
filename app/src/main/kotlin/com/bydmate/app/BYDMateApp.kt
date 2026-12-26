@@ -128,7 +128,7 @@ class BYDMateApp : Application(), Configuration.Provider {
             historyImporter.cleanupDuplicates()
             // Only sync if setup is completed (prevents duplicates during first wizard run)
             if (settingsRepository.isSetupCompleted()) {
-                historyImporter.runSync()
+                historyImporter.runSync(minIntervalMs = HistoryImporter.STARTUP_SYNC_COALESCE_MS)
             }
         }
         scheduleDataThinning()

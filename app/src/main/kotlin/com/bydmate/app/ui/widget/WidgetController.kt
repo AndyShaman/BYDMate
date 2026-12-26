@@ -586,23 +586,6 @@ object WidgetController {
                     hideOverlay = bundled.hideOverlay,
                 )
             }.collect { snap ->
-                socState.value = snap.data?.soc
-                rangeState.value = snap.range
-                insideTempState.value = snap.data?.insideTemp
-                batTempState.value = snap.data?.avgBatTemp
-                voltsState.value = snap.data?.voltage12v
-                hybridState.value = hybridState.value.withData(snap.data)
-                sessionStartedAtState.value = snap.sessionStartedAt
-                tripDistanceKmState.value = snap.tripDistanceKm
-                consumptionState.value = snap.consumption.displayValue
-                trendState.value = snap.consumption.trend
-                lookState.value = snap.look
-
-                if (scaleState.value != snap.scale) {
-                    scaleState.value = snap.scale
-                    applyScaleChange(snap.scale)
-                }
-
                 // Hide the widget while the BYD camera or car-settings surface is up, or, when
                 // opted in, over YouTube/a listed app, or one of our own overlays covers it.
                 val reason = snap.hideOverlay
@@ -615,8 +598,31 @@ object WidgetController {
                 // Hide the entire root (panel + button layer) so the buttons
                 // don't stay drawn over the camera view when the panel is expanded.
                 // Re-show is symmetric: same view, VISIBLE.
-                rootContainer?.visibility = if (reason != null) View.GONE else View.VISIBLE
-                if (reason != null) hideTrashZone()
+                if (reason != null) {
+                    rootContainer?.visibility = View.GONE
+                    hideTrashZone()
+                    return@collect
+                }
+
+                // Quantize continuous values to the widget's displayed precision so sub-pixel /
+                // sub-digit jitter does not trigger Compose recomposition and SubcomposeLayout.
+                socState.value = snap.data?.soc
+                rangeState.value = quantizeWhole(snap.range)
+                insideTempState.value = snap.data?.insideTemp
+                batTempState.value = snap.data?.avgBatTemp
+                voltsState.value = quantizeTenths(snap.data?.voltage12v)
+                hybridState.value = hybridState.value.withData(snap.data)
+                sessionStartedAtState.value = snap.sessionStartedAt
+                tripDistanceKmState.value = quantizeTenths(snap.tripDistanceKm)
+                consumptionState.value = quantizeTenths(snap.consumption.displayValue)
+                trendState.value = snap.consumption.trend
+                lookState.value = snap.look
+
+                if (scaleState.value != snap.scale) {
+                    scaleState.value = snap.scale
+                    applyScaleChange(snap.scale)
+                }
+                rootContainer?.visibility = View.VISIBLE
             }
         }
 
@@ -1200,3 +1206,11 @@ object WidgetController {
         }
     }
 }
+
+/** Rounds a finite value to the nearest integer (matching `"%.0f"` widget formatting). */
+internal fun quantizeWhole(value: Double?): Double? =
+    value?.takeIf { it.isFinite() }?.let { kotlin.math.round(it) }
+
+/** Rounds a finite value to 0.1 steps (matching `"%.1f"` widget formatting). */
+internal fun quantizeTenths(value: Double?): Double? =
+    value?.takeIf { it.isFinite() }?.let { kotlin.math.round(it * 10.0) / 10.0 }

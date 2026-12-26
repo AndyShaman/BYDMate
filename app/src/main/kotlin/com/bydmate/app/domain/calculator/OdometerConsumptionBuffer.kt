@@ -30,6 +30,18 @@ class OdometerConsumptionBuffer(
     private val fallbackEmaProvider: suspend () -> Double,
 ) : ConsumptionAvgSource {
     private val mutex = Mutex()
+    // In-memory mirror of the rolling window, lazily loaded once from SQLite.
+    // Guarded by [mutex] so onSample/recentAvg/shortAvg never race and ticks with
+    // unchanged mileage or repeated reads pay zero SQLite queries.
+    private var cachedWindow: ArrayList<OdometerSampleEntity>? = null
+
+    private suspend fun ensureLoadedLocked(): ArrayList<OdometerSampleEntity> {
+        cachedWindow?.let { return it }
+        com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
+        val loaded = ArrayList(dao.windowFrom(0.0))
+        cachedWindow = loaded
+        return loaded
+    }
 
     suspend fun onSample(
         mileage: Double?,
@@ -49,8 +61,8 @@ class OdometerConsumptionBuffer(
         // jump > 100 km and gets rejected. Real BYD vehicles always report
         // odometers far above 1 km, so a sub-1-km reading is always a glitch.
         if (mileage < MIN_VALID_ODOMETER_KM) return@withLock
-        com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
-        val prev = dao.last()
+        val window = ensureLoadedLocked()
+        val prev = window.lastOrNull()
         if (prev != null) {
             if (mileage < prev.mileageKm) return@withLock // odometer regression
             if (mileage - prev.mileageKm > 100.0) {
@@ -59,30 +71,34 @@ class OdometerConsumptionBuffer(
                 // on the new reading instead of silently rejecting forever.
                 com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
                 dao.clear()
+                window.clear()
             } else {
                 val sameSession = prev.sessionId == sessionId
                 val tinyMove = mileage - prev.mileageKm < MIN_MILEAGE_DELTA
                 if (sameSession && tinyMove) return@withLock // spam suppression
             }
         }
-        com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
-        dao.insert(
-            OdometerSampleEntity(
-                mileageKm = mileage,
-                totalElecKwh = totalElec,
-                socPercent = socPercent,
-                sessionId = sessionId,
-                timestamp = System.currentTimeMillis(),
-            )
+        val entity = OdometerSampleEntity(
+            mileageKm = mileage,
+            totalElecKwh = totalElec,
+            socPercent = socPercent,
+            sessionId = sessionId,
+            timestamp = System.currentTimeMillis(),
         )
-        val newest = mileage
         com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
-        dao.trimBelow(newest - WINDOW_KM - TRIM_HYSTERESIS_KM)
-        com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
-        val n = dao.count()
-        if (n > MAX_BUFFER_ROWS) {
+        dao.insert(entity)
+        window.add(entity)
+        val cutoff = mileage - WINDOW_KM - TRIM_HYSTERESIS_KM
+        if (window.first().mileageKm < cutoff) {
             com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
-            dao.deleteOldest(n - MAX_BUFFER_ROWS)
+            dao.trimBelow(cutoff)
+            window.removeAll { it.mileageKm < cutoff }
+        }
+        if (window.size > MAX_BUFFER_ROWS) {
+            val excess = window.size - MAX_BUFFER_ROWS
+            com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
+            dao.deleteOldest(excess)
+            window.subList(0, excess).clear()
         }
     }
 
@@ -100,11 +116,13 @@ class OdometerConsumptionBuffer(
      * call on every service start — no-op when the buffer is already healthy.
      */
     suspend fun cleanupCorruptStartupRows(): Int = mutex.withLock {
-        val all = dao.windowFrom(0.0)
+        val all = ensureLoadedLocked()
         val oldest = all.firstOrNull() ?: return@withLock 0
         if (oldest.mileageKm < MIN_VALID_ODOMETER_KM) {
             val n = all.size
+            com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
             dao.clear()
+            all.clear()
             n
         } else {
             0
@@ -112,7 +130,7 @@ class OdometerConsumptionBuffer(
     }
 
     suspend fun status(): BufferStatus = mutex.withLock {
-        val all = dao.windowFrom(0.0)
+        val all = ensureLoadedLocked()
         BufferStatus(
             rowCount = all.size,
             newestMileageKm = all.lastOrNull()?.mileageKm,
@@ -126,31 +144,30 @@ class OdometerConsumptionBuffer(
     }
 
     private suspend fun computeAvg(windowKm: Double, fallbackOnShort: Boolean): Double {
-        com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
-        val newest = dao.last() ?: return if (fallbackOnShort) fallbackEmaProvider() else Double.NaN
-        com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
-        val samples = dao.windowFrom(newest.mileageKm - windowKm)
-        return computeAvgUnlocked(samples, windowKm, fallbackOnShort)
+        val window = ensureLoadedLocked()
+        val newest = window.lastOrNull() ?: return if (fallbackOnShort) fallbackEmaProvider() else Double.NaN
+        val minMileage = newest.mileageKm - windowKm
+        var startIdx = 0
+        while (startIdx < window.size && window[startIdx].mileageKm < minMileage) {
+            startIdx++
+        }
+        return computeAvgUnlocked(window, windowKm, fallbackOnShort, startIdx)
     }
 
     private suspend fun computeAvgUnlocked(
         samples: List<OdometerSampleEntity>,
         windowKm: Double,
         fallbackOnShort: Boolean,
+        startIdx: Int = 0,
     ): Double {
-        if (samples.size < 2) return if (fallbackOnShort) fallbackEmaProvider() else Double.NaN
+        if (samples.size - startIdx < 2) return if (fallbackOnShort) fallbackEmaProvider() else Double.NaN
         var totalKm = 0.0
         var totalKwh = 0.0
-        for (i in 1..samples.lastIndex) {
+        for (i in (startIdx + 1)..samples.lastIndex) {
             val prev = samples[i - 1]
             val cur = samples[i]
-            if (prev.sessionId != cur.sessionId) continue
-            val pe = prev.totalElecKwh
-            val ce = cur.totalElecKwh
-            if (pe == null || ce == null) continue
-            val dKm = cur.mileageKm - prev.mileageKm
-            val dKwh = ce - pe
-            if (dKm <= 0.0 || dKwh < 0.0) continue
+            val dKm = validPairKm(prev, cur) ?: continue
+            val dKwh = validPairKwh(prev, cur) ?: continue
             totalKm += dKm
             totalKwh += dKwh
         }
@@ -169,6 +186,19 @@ class OdometerConsumptionBuffer(
         val minOk = if (fallbackOnShort) MIN_BUFFER_KM else MIN_SHORT_BUFFER_KM
         if (totalKm < minOk) return if (fallbackOnShort) fallbackEmaProvider() else Double.NaN
         return totalKwh / totalKm * 100.0
+    }
+
+    private fun validPairKm(prev: OdometerSampleEntity, cur: OdometerSampleEntity): Double? {
+        if (prev.sessionId != cur.sessionId) return null
+        val dKm = cur.mileageKm - prev.mileageKm
+        return dKm.takeIf { it > 0.0 }
+    }
+
+    private fun validPairKwh(prev: OdometerSampleEntity, cur: OdometerSampleEntity): Double? {
+        val pe = prev.totalElecKwh ?: return null
+        val ce = cur.totalElecKwh ?: return null
+        val dKwh = ce - pe
+        return dKwh.takeIf { it >= 0.0 }
     }
 
     companion object {
