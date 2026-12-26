@@ -80,6 +80,7 @@ internal class WebhookOutbox(
                 rateLimitedFlushCap = null
             } else if (!sendArchive || locationRevoked) {
                 archiveCooldownUntilMs = 0L
+                if (!sendArchive) rateLimitedFlushCap = null
             }
             inFlightStaging.clear()
             return queue.clear()
@@ -134,17 +135,30 @@ internal class WebhookOutbox(
         }
         if (!options.sendArchive) {
             synchronized(stateLock) { queue.clear() }
-            return freshOnly()
+            return freshOnlyDelivery(queue.size)
         }
         val archiveCooldown = synchronized(stateLock) { archiveCooldownUntilMs }
         if (queue.size == 0 || now() < archiveCooldown) {
-            return freshOnly()
+            return freshOnlyDelivery(queue.size)
         }
         return try {
-            flushAfter(options.maxFlushPerTick, options.flushDeadlineMs, canContinue, send)
+            flushAfter(options, canContinue, send)
         } finally {
             synchronized(stateLock) { inFlightStaging.clear() }
         }
+    }
+
+    private fun commitStagingLocked(options: WebhookAcceptOptions, primary: StagedSample? = null): Int {
+        val scopeMatches = options.sampleScope == null || scope == options.sampleScope
+        var evicted = 0
+        if (options.sendArchive && scopeMatches) {
+            if (primary != null) evicted += queue.enqueue(primary.payload, primary.tsMs)
+            for (staged in inFlightStaging) {
+                evicted += queue.enqueue(staged.payload, staged.tsMs)
+            }
+        }
+        inFlightStaging.clear()
+        return evicted
     }
 
     private fun holdIfCoolingDown(
@@ -157,7 +171,7 @@ internal class WebhookOutbox(
         val dropped = if (options.sendArchive && scopeMatches) {
             queue.enqueue(payload, options.sampleTimeMs)
         } else 0
-        held(dropped, liveCooldownUntilMs)
+        heldDelivery(queue.size, dropped, liveCooldownUntilMs)
     }
 
     private suspend fun recordFreshFailure(
@@ -169,16 +183,13 @@ internal class WebhookOutbox(
         val stillAllowed = canContinue()
         val isRateLimit = error is WebhookHttpException && error.isRateLimit
         val (dropped, nextCooldown, pending) = synchronized(stateLock) {
-            val scopeMatches = options.sampleScope == null || scope == options.sampleScope
             val sameDestination = options.sampleScope == null || scope?.url == options.sampleScope.url
-            var evicted = 0
-            if (options.sendArchive && stillAllowed && scopeMatches) {
-                evicted += queue.enqueue(payload, options.sampleTimeMs)
-                for (staged in inFlightStaging) {
-                    evicted += queue.enqueue(staged.payload, staged.tsMs)
-                }
+            val evicted = if (stillAllowed) {
+                commitStagingLocked(options, StagedSample(payload, options.sampleTimeMs))
+            } else {
+                inFlightStaging.clear()
+                0
             }
-            inFlightStaging.clear()
             val cooldown = if (sameDestination) now() + COOLDOWN_MS else 0L
             if (sameDestination) {
                 liveCooldownUntilMs = cooldown
@@ -199,26 +210,6 @@ internal class WebhookOutbox(
             failureMessage = error?.message,
         )
     }
-
-    private fun held(dropped: Int, cooldownUntilMs: Long) = WebhookDelivery(
-        freshAccepted = false,
-        pending = queue.size,
-        dropped = dropped,
-        flushed = 0,
-        held = true,
-        cooldownUntilMs = cooldownUntilMs,
-        failureMessage = null,
-    )
-
-    private fun freshOnly() = WebhookDelivery(
-        freshAccepted = true,
-        pending = queue.size,
-        dropped = 0,
-        flushed = 0,
-        held = false,
-        cooldownUntilMs = 0L,
-        failureMessage = null,
-    )
 
     private sealed interface FlushStep {
         data object Sent : FlushStep
@@ -250,30 +241,25 @@ internal class WebhookOutbox(
     }
 
     private suspend fun flushAfter(
-        maxFlushPerTick: Int,
-        flushDeadlineMs: Long,
+        options: WebhookAcceptOptions,
         canContinue: suspend () -> Boolean,
         send: suspend (String) -> Result<Unit>,
     ): WebhookDelivery {
         var flushed = 0
-        var droppedPermanent = 0
+        var dropped = 0
         var failure: String? = null
         val cap = synchronized(stateLock) { rateLimitedFlushCap }
-        val budget = (cap?.let { minOf(maxFlushPerTick, it) } ?: maxFlushPerTick).coerceAtLeast(1)
+        val budget = minOf(options.maxFlushPerTick, cap ?: options.maxFlushPerTick).coerceAtLeast(1)
         val items = queue.pending()
         var idx = 0
         var stop = false
         while (idx < items.size && !stop) {
-            val done = flushed + droppedPermanent
-            // Always attempt at least one archived sample after an accepted fresh sample so slow
-            // mobile links still make monotonic forward progress on the backlog.
-            val timeExceeded = done >= 1 && now() >= flushDeadlineMs
-            if (done >= budget || timeExceeded || !canContinue()) {
+            if (shouldStopFlush(flushed + dropped, budget, options.flushDeadlineMs) || !canContinue()) {
                 stop = true
             } else {
                 when (val step = flushOne(items[idx++], send)) {
                     FlushStep.Sent -> flushed++
-                    FlushStep.DroppedPermanent -> droppedPermanent++
+                    FlushStep.DroppedPermanent -> dropped++
                     is FlushStep.Stopped -> {
                         failure = step.message
                         stop = true
@@ -281,17 +267,45 @@ internal class WebhookOutbox(
                 }
             }
         }
+        return finishFlush(options, flushed, dropped, failure, canContinue)
+    }
+
+    private fun shouldStopFlush(done: Int, budget: Int, flushDeadlineMs: Long): Boolean {
+        if (done >= budget) return true
+        // Always attempt at least one archived sample after an accepted fresh sample; stop once
+        // the tick deadline passes or a fresh live sample arrives (e.g. parked -> driving).
+        if (done == 0) return false
+        val liveWaiting = synchronized(stateLock) { inFlightStaging.isNotEmpty() }
+        return now() >= flushDeadlineMs || liveWaiting
+    }
+
+    private suspend fun finishFlush(
+        options: WebhookAcceptOptions,
+        flushed: Int,
+        initialDropped: Int,
+        failure: String?,
+        canContinue: suspend () -> Boolean,
+    ): WebhookDelivery {
+        // If connection dropped again during archive catch-up, preserve samples staged while the
+        // failing archive request was timing out instead of discarding them.
+        val stillAllowed = if (failure != null) canContinue() else false
+        var dropped = initialDropped
         val archiveCooldown = synchronized(stateLock) {
-            if (failure == null && queue.size == 0) {
-                archiveCooldownUntilMs = 0L
-                rateLimitedFlushCap = null
+            if (failure != null && stillAllowed) {
+                dropped += commitStagingLocked(options)
+            } else {
+                inFlightStaging.clear()
+                if (failure == null && queue.size == 0) {
+                    archiveCooldownUntilMs = 0L
+                    rateLimitedFlushCap = null
+                }
             }
             archiveCooldownUntilMs
         }
         return WebhookDelivery(
             freshAccepted = true,
             pending = queue.size,
-            dropped = droppedPermanent,
+            dropped = dropped,
             flushed = flushed,
             held = false,
             cooldownUntilMs = archiveCooldown,
@@ -323,4 +337,24 @@ internal data class WebhookDelivery(
     val failureMessage: String?,
     /** True when the buffer was offered to the server after a fresh sample was accepted. */
     val catchUp: Boolean = false,
+)
+
+private fun heldDelivery(pending: Int, dropped: Int, cooldownUntilMs: Long) = WebhookDelivery(
+    freshAccepted = false,
+    pending = pending,
+    dropped = dropped,
+    flushed = 0,
+    held = true,
+    cooldownUntilMs = cooldownUntilMs,
+    failureMessage = null,
+)
+
+private fun freshOnlyDelivery(pending: Int) = WebhookDelivery(
+    freshAccepted = true,
+    pending = pending,
+    dropped = 0,
+    flushed = 0,
+    held = false,
+    cooldownUntilMs = 0L,
+    failureMessage = null,
 )

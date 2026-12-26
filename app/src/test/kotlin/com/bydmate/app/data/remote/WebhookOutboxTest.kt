@@ -355,4 +355,70 @@ class WebhookOutboxTest {
         assertEquals(1, o2.flushed)
         assertEquals(1, o2.pending)
     }
+
+    @Test fun `archive flush failure preserves samples staged while the failing archive request hung`() = runTest {
+        val scope = WebhookScope("https://a.example/hook", sendLocation = false)
+        outbox.syncConfig(enabled = true, url = scope.url, sendLocation = false, sendArchive = true)
+        val initial = outbox.accept("old1", WebhookAcceptOptions(sampleScope = scope, sampleTimeMs = 1_000L)) {
+            Result.failure(IOException("down"))
+        }
+        nowMs = initial.cooldownUntilMs
+
+        // Fresh succeeds, archive old1 hangs while live samples t71/t72 arrive in flight, then fails.
+        val outcome = outbox.accept(
+            payload = "fresh70",
+            options = WebhookAcceptOptions(sampleScope = scope, sampleTimeMs = 70_000L),
+        ) { body ->
+            if (body == "old1") {
+                outbox.enqueueInFlight("t71", scope, sendArchive = true, sampleTimeMs = 71_000L)
+                outbox.enqueueInFlight("t72", scope, sendArchive = true, sampleTimeMs = 72_000L)
+                Result.failure(IOException("second outage timeout"))
+            } else {
+                Result.success(Unit)
+            }
+        }
+
+        assertTrue(outcome.freshAccepted)
+        assertEquals("old1 + t71 + t72 must all remain queued", 3, outbox.pendingCount)
+        // After archive cooldown, all three flush oldest-first.
+        nowMs = outcome.cooldownUntilMs
+        val sent = mutableListOf<String>()
+        outbox.accept("fresh140", WebhookAcceptOptions(sampleScope = scope, sampleTimeMs = 140_000L)) {
+            sent += it; Result.success(Unit)
+        }
+        assertEquals(listOf("fresh140", "old1", "t71", "t72"), sent)
+    }
+
+    @Test fun `archive flush yields after first sample as soon as a new live sample arrives`() = runTest {
+        val scope = WebhookScope("https://a.example/hook", sendLocation = false)
+        outbox.syncConfig(enabled = true, url = scope.url, sendLocation = false, sendArchive = true)
+        val first = outbox.accept("a1", WebhookAcceptOptions(sampleScope = scope, sampleTimeMs = 1_000L)) {
+            Result.failure(IOException("down"))
+        }
+        nowMs = first.cooldownUntilMs - 1
+        outbox.accept("a2", WebhookAcceptOptions(sampleScope = scope, sampleTimeMs = 2_000L)) { error("held") }
+        outbox.accept("a3", WebhookAcceptOptions(sampleScope = scope, sampleTimeMs = 3_000L)) { error("held") }
+        nowMs = first.cooldownUntilMs
+
+        // Parked tick starts with 50-sample budget and 30 s deadline; car starts driving during a1.
+        val sent = mutableListOf<String>()
+        val outcome = outbox.accept(
+            payload = "fresh",
+            options = WebhookAcceptOptions(
+                maxFlushPerTick = 50,
+                sampleScope = scope,
+                flushDeadlineMs = nowMs + 30_000L,
+            ),
+        ) { body ->
+            sent += body
+            if (body == "a1") {
+                outbox.enqueueInFlight("drivingNow", scope, sendArchive = true, sampleTimeMs = nowMs + 1_000L)
+            }
+            Result.success(Unit)
+        }
+
+        assertEquals("must stop after a1 once live sample is waiting", listOf("fresh", "a1"), sent)
+        assertEquals(1, outcome.flushed)
+        assertEquals(2, outcome.pending)
+    }
 }

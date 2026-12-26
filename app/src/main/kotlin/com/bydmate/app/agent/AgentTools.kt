@@ -1463,7 +1463,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         routeDestination = null
         val json = JSONObject().put("ok", true).put("mode", "search")
             .put("note", "точку не удалось найти автоматически, открыт поиск на карте")
-        result.reason?.takeIf { it.isNotBlank() }?.let { json.put("navigator_note", it) }
+        result.navigatorNote?.takeIf { it.isNotBlank() }?.let { json.put("navigator_note", it) }
         return json.toString()
     }
 
@@ -1498,7 +1498,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             .put("error", result.reason ?: "не получилось открыть навигатор").toString()
         val json = JSONObject().put("ok", true).put("mode", "search")
             .put("note", "открыта выдача в навигаторе, пользователь выберет точку сам")
-        result.reason?.takeIf { it.isNotBlank() }?.let { json.put("navigator_note", it) }
+        result.navigatorNote?.takeIf { it.isNotBlank() }?.let { json.put("navigator_note", it) }
         return json.toString()
     }
 
@@ -1525,7 +1525,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         if (!result.success) return JSONObject()
             .put("error", result.reason ?: "не получилось открыть навигатор").toString()
         val json = JSONObject().put("ok", true).put("mode", "show").put("point", coords.third)
-        result.reason?.takeIf { it.isNotBlank() }?.let { json.put("navigator_note", it) }
+        result.navigatorNote?.takeIf { it.isNotBlank() }?.let { json.put("navigator_note", it) }
         return json.toString()
     }
 
@@ -1599,7 +1599,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         }
         // A new route to a point we do not know: the previous destination is no longer the route.
         routeDestination = null
-        val note = result.reason?.takeIf { it.isNotBlank() }
+        val note = result.navigatorNote?.takeIf { it.isNotBlank() }
         val json = JSONObject().put("ok", true)
             .put("mode", "route").put("target", target.placeName)
             .put("note", "если адрес \"${target.placeName}\" сохранён в навигаторе, " +
@@ -1617,7 +1617,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             .put("error", result.reason ?: "не получилось открыть навигатор").toString()
         rememberRoute(lat, lon)
         val json = JSONObject().put("ok", true).put("mode", "route").put(labelKey, label)
-        result.reason?.takeIf { it.isNotBlank() }?.let { json.put("navigator_note", it) }
+        result.navigatorNote?.takeIf { it.isNotBlank() }?.let { json.put("navigator_note", it) }
         rangeAssessment(lat, lon)?.let { ra ->
             ra.keys().forEach { k -> json.put(k, ra.get(k)) }
         }

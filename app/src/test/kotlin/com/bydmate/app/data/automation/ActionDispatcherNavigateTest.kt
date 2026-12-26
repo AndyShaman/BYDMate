@@ -161,9 +161,10 @@ class ActionDispatcherNavigateTest {
             assertEquals("missing: uri", "yandexnavi://build_route_on_map?lat_to=57.0&lon_to=36.0", intent!!.dataString)
             assertEquals("missing: package", null, intent.`package`)
         }
-        // Waze chosen but absent: Home stays on the Navigator's own shortcut, as before.
-        open("""{"shortcut":"home"}""").let { (_, intent) ->
+        // Waze chosen but absent: Home stays on the Navigator's own shortcut, with fallback navigatorNote.
+        open("""{"shortcut":"home"}""").let { (res, intent) ->
             assertEquals("missing, home: action", "ru.yandex.yandexmaps.action.ROUTE_TO_HOME_SHORTCUT", intent!!.action)
+            assertTrue("missing, home: navigatorNote names Waze: ${res.navigatorNote}", res.navigatorNote!!.contains("Waze"))
         }
 
         installWaze()

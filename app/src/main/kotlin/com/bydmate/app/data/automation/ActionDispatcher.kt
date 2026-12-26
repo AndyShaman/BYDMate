@@ -79,7 +79,12 @@ data class DispatchResult(
     val reason: String? = null,
     val daemonRestarting: Boolean = false,
     val errorCode: String? = null,
+    /** User-facing caveat on a successful dispatch (e.g. navigator fallback or Google Maps.me manual route). */
+    val navigatorNote: String? = null,
 )
+
+private fun DispatchResult.withFallbackNote(note: String?): DispatchResult =
+    if (success && note != null) copy(reason = note, navigatorNote = note) else this
 
 @Singleton
 @Suppress("LargeClass") // the one entry point for every automation action kind
@@ -1649,7 +1654,7 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         // app="maps" (voice: «…в Яндекс Картах») or Maps as the settings default mirror the
         // whole command set, Home/Work shortcut included, into Yandex Maps.
         if (isMapsRequest(payload) || navigator == RouteNavigatorUris.MAPS) {
-            return navigateMaps(payload, shortcut)
+            return navigateMaps(payload, shortcut, if (isMapsRequest(payload)) null else fallbackReason)
         }
         // Maps.me speaks its own mapsme:// dialect: strict parameter order, package-pinned intent.
         if (navigator == RouteNavigatorUris.MAPSME) {
@@ -1707,7 +1712,15 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         val intent = Intent(intentAction)
             .setPackage(NAVI_PACKAGE)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return tryStartActivity(intent, "navigate_shortcut:$shortcut")
+        val result = tryStartActivity(intent, "navigate_shortcut:$shortcut")
+        val effectiveFallback = fallbackReason ?: if (navigator != RouteNavigatorUris.YANDEX) {
+            appStrings.get(
+                R.string.dispatch_navigator_fallback,
+                navigatorName(navigator),
+                navigatorName(RouteNavigatorUris.YANDEX),
+            )
+        } else null
+        return result.withFallbackNote(effectiveFallback)
     }
 
     /** Show-only pin ("где находится X") or the car route to [lat],[lon]. */
@@ -1766,7 +1779,11 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
      * (#200, from a user patch). URI intents are not package-pinned — the scheme resolves to
      * whichever store variant of Maps is installed.
      */
-    private fun navigateMaps(payload: JSONObject, shortcut: String?): DispatchResult {
+    private fun navigateMaps(
+        payload: JSONObject,
+        shortcut: String?,
+        fallbackReason: String? = null,
+    ): DispatchResult {
         // Home/Work: the shortcut actions carry the yandexmaps prefix even in the Navigator
         // (shared engine), so Maps plausibly exports them too — try each store variant, then
         // fall through to the honest "save a BYDMate Place" advice.
@@ -1782,7 +1799,7 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
                 val intent = Intent(intentAction).setPackage(pkg)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 val result = tryStartActivity(intent, "navigate_maps_shortcut:$shortcut")
-                if (result.success) return result
+                if (result.success) return result.withFallbackNote(fallbackReason)
                 failure = result
             }
             Log.w(TAG, "navigate app=maps kind=shortcut target=$shortcut -> no package accepted it")
@@ -1792,7 +1809,9 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         // for an arbitrary street-level address.
         val query = payload.optString("query").takeIf(String::isNotBlank)
         if (query != null) return startMapsIntent(
-            RouteNavigatorUris.MODE_SEARCH, RouteNavigatorUris.mapsSearch(query), "navigate_maps_search:$query")
+            RouteNavigatorUris.MODE_SEARCH, RouteNavigatorUris.mapsSearch(query),
+            "navigate_maps_search:$query", fallbackReason,
+        )
         val lat = payload.optDouble("lat", Double.NaN)
         val lon = payload.optDouble("lon", Double.NaN)
         if (lat.isNaN() || lon.isNaN()) return DispatchResult(false, appStrings.get(R.string.dispatch_coords_missing))
@@ -1800,21 +1819,29 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
             val desc = payload.optString("label").takeIf(String::isNotBlank)
             return startMapsIntent(
                 RouteNavigatorUris.MODE_SHOW, RouteNavigatorUris.mapsShowPoint(lat, lon),
-                "navigate_maps_show:$lat,$lon" + (desc?.let { " ($it)" } ?: ""))
+                "navigate_maps_show:$lat,$lon" + (desc?.let { " ($it)" } ?: ""), fallbackReason,
+            )
         }
         return startMapsIntent(
-            RouteNavigatorUris.MODE_ROUTE, RouteNavigatorUris.mapsRoute(lat, lon), "navigate_maps:$lat,$lon")
+            RouteNavigatorUris.MODE_ROUTE, RouteNavigatorUris.mapsRoute(lat, lon),
+            "navigate_maps:$lat,$lon", fallbackReason,
+        )
     }
 
-    /** [startNavigate] for the Maps dialect: no package pin, no 2GIS fallback reason. */
-    private fun startMapsIntent(mode: String, uri: String, label: String): DispatchResult {
+    /** [startNavigate] for the Maps dialect: no package pin, attaches [fallbackReason] when Maps was a fallback. */
+    private fun startMapsIntent(
+        mode: String,
+        uri: String,
+        label: String,
+        fallbackReason: String? = null,
+    ): DispatchResult {
         Log.i(TAG, "navigate app=maps kind=$mode uri=${LinkRedaction.forLog(uri)}")
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val result = tryStartActivity(intent, label)
         Log.i(TAG, "navigate app=maps intent sent label=${LinkRedaction.forLog(label)} ok=${result.success}" +
             (result.reason?.let { " reason=$it" } ?: ""))
-        return result
+        return result.withFallbackNote(fallbackReason)
     }
 
     /**
@@ -1884,7 +1911,8 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         // route itself is one button press away.
         if (result.success && !usesMapsmeRoute) {
             val note = appStrings.get(R.string.dispatch_mapsme_route_note)
-            return result.copy(reason = listOfNotNull(result.reason, note).joinToString(" "))
+            val combined = listOfNotNull(result.reason, note).joinToString(" ")
+            return result.copy(reason = combined, navigatorNote = combined)
         }
         return result
     }
@@ -1928,8 +1956,7 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         }
         val result = tryStartActivity(intent, label)
         Log.i(TAG, "navigate: intent sent label=${LinkRedaction.forLog(label)} ok=${result.success}")
-        return if (result.success && fallbackReason != null) result.copy(reason = fallbackReason)
-        else result
+        return result.withFallbackNote(fallbackReason)
     }
 
     private suspend fun openUrl(action: ActionDef): DispatchResult {

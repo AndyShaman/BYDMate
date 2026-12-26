@@ -90,10 +90,11 @@ class AgentToolsLaunchTest {
         assertEquals(37.61, payload.getDouble("lon"), 0.0001)
     }
 
-    // (a2) Google Maps.me manual-route reason survives alongside rangeAssessment's "note" (PR #600 W4).
+    // (a2) Google Maps.me manual-route caveat survives alongside rangeAssessment's "note" (PR #600 W4).
     @Test fun navigate_to_preserves_navigator_note_alongside_range_assessment_note() = runTest {
         val manualReason = "Maps.me открыл точку, маршрут постройте кнопкой"
-        coEvery { dispatcher.dispatch(any(), any()) } returns DispatchResult(true, manualReason)
+        coEvery { dispatcher.dispatch(any(), any()) } returns
+            DispatchResult(true, manualReason, navigatorNote = manualReason)
         coEvery { places.getAllSnapshot() } returns listOf(
             PlaceEntity(name = "Дача", lat = 55.85, lon = 37.71, radiusM = 100),
         )
@@ -108,10 +109,12 @@ class AgentToolsLaunchTest {
         assertTrue("range note stays intact", out.getString("note").contains("distance_km"))
     }
 
-    // (a3) searchOnMap, showPointOnMap, and routeHomeWork (via Place and via shortcut) carry navigator_note.
+    // (a3) searchOnMap, showPointOnMap, and routeHomeWork carry navigator_note only for real caveats,
+    // never promoting plain split-restored status into navigator_note.
     @Test fun navigate_tools_and_home_work_preserve_navigator_note() = runTest {
         val fallbackNote = "Не установлено: 2ГИС, открыто: Яндекс Навигатор"
-        coEvery { dispatcher.dispatch(any(), any()) } returns DispatchResult(true, fallbackNote)
+        coEvery { dispatcher.dispatch(any(), any()) } returns
+            DispatchResult(true, fallbackNote, navigatorNote = fallbackNote)
         coEvery { places.getAllSnapshot() } returns listOf(
             PlaceEntity(name = "Дом", lat = 55.75, lon = 37.61, radiusM = 100),
         )
@@ -137,6 +140,15 @@ class AgentToolsLaunchTest {
         val homeViaShortcut = t.routeHomeWork("home", go = true)
         assertEquals(fallbackNote, homeViaShortcut.navigatorNote)
         assertEquals(fallbackNote, JSONObject(homeViaShortcut.json).getString("navigator_note"))
+
+        // Plain split-restore status (navigatorNote == null) must NOT leak into navigator_note.
+        coEvery { dispatcher.dispatch(any(), any()) } returns
+            DispatchResult(true, "маршрут построен, сплит восстановлен", navigatorNote = null)
+        val plainSearch = JSONObject(t.execute(
+            AgentToolCall("4", "show_on_map", """{"mode":"search","query":"кафе"}"""),
+        ))
+        assertFalse("split status must not become navigator_note", plainSearch.has("navigator_note"))
+        assertEquals(null, t.routeHomeWork("home", go = true).navigatorNote)
     }
 
     // (b) free-text address with no matching place -> search payload.

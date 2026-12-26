@@ -412,13 +412,20 @@ class NavigateSplitFlowTest {
     @Test
     fun `split restore preserves the navigator reason instead of claiming route built`() = runTest {
         val manualNote = "Maps.me открыл точку: маршрут постройте кнопкой"
-        val env = FakeEnv(pair = pair, sendResult = DispatchResult(true, manualNote))
+        val env = FakeEnv(pair = pair, sendResult = DispatchResult(true, manualNote, navigatorNote = manualNote))
 
         val result = NavigateSplitFlow(env).run(go = true, autoGoSupported = false)
 
         assertTrue(result.success)
         assertEquals("$manualNote, сплит восстановлен", result.reason)
+        assertEquals(manualNote, result.navigatorNote)
         assertEquals(1, env.restores)
+
+        // Plain split restore without caveat keeps navigatorNote null.
+        val plain = NavigateSplitFlow(FakeEnv(pair = pair, sendResult = DispatchResult(true)))
+            .run(go = false, autoGoSupported = false)
+        assertTrue(plain.success)
+        assertEquals(null, plain.navigatorNote)
     }
 
     @Test

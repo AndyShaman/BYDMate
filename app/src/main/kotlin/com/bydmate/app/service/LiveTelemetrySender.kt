@@ -60,7 +60,7 @@ class LiveTelemetrySender(
      * и [WebhookTelemetryClient] (свой URL пользователя). Каждый имеет свой
      * single-flight и таймер: зависший или досылающий архив вебхук никогда не
      * блокирует ABRP, а точки вебхука, подошедшие во время активного запроса,
-     * сразу складываются в [webhookOutbox].
+     * буферизуются во временном staging-списке и переносятся в очередь при сбое.
      */
     fun maybeSendIternioTelemetry(data: DiParsData, nowMs: Long) {
         val state = IternioIntervalPolicy.classifyFromDiPars(data)
