@@ -422,6 +422,19 @@ class NavigateSplitFlowTest {
     }
 
     @Test
+    fun `split restore failure keeps sent reason alongside the restore error`() = runTest {
+        val manualNote = "Maps.me открыл точку: маршрут постройте кнопкой"
+        val env = FakeEnv(pair = pair, sendResult = DispatchResult(true, manualNote)).apply {
+            restoreFailure = "не удалось запустить окна"
+        }
+
+        val result = NavigateSplitFlow(env).run(go = true, autoGoSupported = false)
+
+        assertFalse(result.success)
+        assertEquals("$manualNote; сплит не восстановлен: не удалось запустить окна", result.reason)
+    }
+
+    @Test
     fun `a route failure and a split that does not come back are both named`() = runTest {
         val env = FakeEnv(pair = pair, buttonAfterMs = null).apply { restoreFailure = "не удалось запустить окна" }
 

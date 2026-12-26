@@ -204,6 +204,21 @@ class VoiceControllerLanguageTest {
         }
     }
 
+    @Test fun `route home with navigatorNote speaks the caveat instead of generic Done`() {
+        val (r, agentTools) = navRig(VoiceLanguage.RU, navigatorInstalled = true)
+        val note = "Maps.me открыл точку, маршрут постройте кнопкой"
+        coEvery { agentTools.routeHomeWork("home", true) } returns AgentTools.HomeWorkRoute(
+            error = null,
+            viaPlace = true,
+            placeName = "Дом",
+            json = """{"ok":true,"navigator_note":"$note"}""",
+            navigatorNote = note,
+        )
+        r.say("поехали домой")
+        awaitTrue { r.shown.get() == note }
+        verify(exactly = 1) { r.tts.speak(note) }
+    }
+
     @Test fun `english offline command done shows English overlay without Russian prefix`() {
         val r = rig(diParsData(soc = 72), language = VoiceLanguage.EN)
         r.say("close the sunroof")

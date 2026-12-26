@@ -108,6 +108,37 @@ class AgentToolsLaunchTest {
         assertTrue("range note stays intact", out.getString("note").contains("distance_km"))
     }
 
+    // (a3) searchOnMap, showPointOnMap, and routeHomeWork (via Place and via shortcut) carry navigator_note.
+    @Test fun navigate_tools_and_home_work_preserve_navigator_note() = runTest {
+        val fallbackNote = "Не установлено: 2ГИС, открыто: Яндекс Навигатор"
+        coEvery { dispatcher.dispatch(any(), any()) } returns DispatchResult(true, fallbackNote)
+        coEvery { places.getAllSnapshot() } returns listOf(
+            PlaceEntity(name = "Дом", lat = 55.75, lon = 37.61, radiusM = 100),
+        )
+        val t = tools()
+
+        val fallbackSearchOut = JSONObject(t.execute(AgentToolCall("1", "navigate_to", """{"destination":"кафе"}""")))
+        assertEquals(fallbackNote, fallbackSearchOut.getString("navigator_note"))
+
+        val searchOut = JSONObject(t.execute(
+            AgentToolCall("2", "show_on_map", """{"mode":"search","query":"кафе"}"""),
+        ))
+        assertEquals(fallbackNote, searchOut.getString("navigator_note"))
+
+        val showOut = JSONObject(t.execute(
+            AgentToolCall("3", "show_on_map", """{"lat":55.75,"lon":37.61,"destination":"Точка"}"""),
+        ))
+        assertEquals(fallbackNote, showOut.getString("navigator_note"))
+
+        val homeViaPlace = t.routeHomeWork("home", go = true)
+        assertEquals(fallbackNote, homeViaPlace.navigatorNote)
+
+        coEvery { places.getAllSnapshot() } returns emptyList()
+        val homeViaShortcut = t.routeHomeWork("home", go = true)
+        assertEquals(fallbackNote, homeViaShortcut.navigatorNote)
+        assertEquals(fallbackNote, JSONObject(homeViaShortcut.json).getString("navigator_note"))
+    }
+
     // (b) free-text address with no matching place -> search payload.
     @Test fun navigate_to_free_text_opens_search() = runTest {
         val captured = slot<ActionDef>()

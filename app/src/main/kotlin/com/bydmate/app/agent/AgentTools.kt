@@ -1461,8 +1461,10 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         if (!result.success) return JSONObject()
             .put("error", result.reason ?: "не получилось открыть навигатор").toString()
         routeDestination = null
-        return JSONObject().put("ok", true).put("mode", "search")
-            .put("note", "точку не удалось найти автоматически, открыт поиск на карте").toString()
+        val json = JSONObject().put("ok", true).put("mode", "search")
+            .put("note", "точку не удалось найти автоматически, открыт поиск на карте")
+        result.reason?.takeIf { it.isNotBlank() }?.let { json.put("navigator_note", it) }
+        return json.toString()
     }
 
     private suspend fun showOnMap(args: JSONObject): String =
@@ -1494,8 +1496,10 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         val result = dispatchNavigate("Поиск на карте", JSONObject().put("query", query).putApp(navApp(args)))
         if (!result.success) return JSONObject()
             .put("error", result.reason ?: "не получилось открыть навигатор").toString()
-        return JSONObject().put("ok", true).put("mode", "search")
-            .put("note", "открыта выдача в навигаторе, пользователь выберет точку сам").toString()
+        val json = JSONObject().put("ok", true).put("mode", "search")
+            .put("note", "открыта выдача в навигаторе, пользователь выберет точку сам")
+        result.reason?.takeIf { it.isNotBlank() }?.let { json.put("navigator_note", it) }
+        return json.toString()
     }
 
     private suspend fun showPointOnMap(args: JSONObject): String {
@@ -1520,7 +1524,9 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
                 .put("lon", coords.second).put("label", coords.third).putApp(navApp(args)))
         if (!result.success) return JSONObject()
             .put("error", result.reason ?: "не получилось открыть навигатор").toString()
-        return JSONObject().put("ok", true).put("mode", "show").put("point", coords.third).toString()
+        val json = JSONObject().put("ok", true).put("mode", "show").put("point", coords.third)
+        result.reason?.takeIf { it.isNotBlank() }?.let { json.put("navigator_note", it) }
+        return json.toString()
     }
 
     private data class HomeWork(val placeName: String, val shortcut: String)
@@ -1541,6 +1547,8 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         val error: String?, val viaPlace: Boolean, val placeName: String, val json: String,
         /** The navigator refused its saved point and named no reason of its own. */
         val addressMissing: Boolean = false,
+        /** Extra guidance from the navigator (e.g. Google Maps.me manual route or navigator fallback). */
+        val navigatorNote: String? = null,
     )
 
     private fun currentVoiceLanguage(): VoiceLanguage = runCatching {
@@ -1576,8 +1584,10 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         } ?: allPlaces.firstOrNull { it.name.equals(target.placeName, ignoreCase = true) }
         if (place != null) {
             val json = dispatchRoute(place.lat, place.lon, "place", place.name, opts)
-            val error = JSONObject(json).optString("error").takeIf(String::isNotEmpty)
-            return HomeWorkRoute(error, viaPlace = true, target.placeName, json)
+            val parsed = JSONObject(json)
+            val error = parsed.optString("error").takeIf(String::isNotEmpty)
+            val navigatorNote = parsed.optString("navigator_note").takeIf(String::isNotEmpty)
+            return HomeWorkRoute(error, viaPlace = true, target.placeName, json, navigatorNote = navigatorNote)
         }
         val result = dispatchNavigate("Навигация",
             JSONObject().put("shortcut", target.shortcut).put("go", opts.go).putApp(opts.app))
@@ -1589,10 +1599,13 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         }
         // A new route to a point we do not know: the previous destination is no longer the route.
         routeDestination = null
-        return HomeWorkRoute(null, viaPlace = false, target.placeName, JSONObject().put("ok", true)
+        val note = result.reason?.takeIf { it.isNotBlank() }
+        val json = JSONObject().put("ok", true)
             .put("mode", "route").put("target", target.placeName)
             .put("note", "если адрес \"${target.placeName}\" сохранён в навигаторе, " +
-                "маршрут построится по нему; запас хода не оценивался, координаты неизвестны").toString())
+                "маршрут построится по нему; запас хода не оценивался, координаты неизвестны")
+        note?.let { json.put("navigator_note", it) }
+        return HomeWorkRoute(null, viaPlace = false, target.placeName, json.toString(), navigatorNote = note)
     }
 
     private suspend fun dispatchRoute(

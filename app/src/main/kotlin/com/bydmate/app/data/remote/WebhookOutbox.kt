@@ -20,13 +20,18 @@ internal data class WebhookAcceptOptions(
  *
  * The fresh sample is posted first. Archived samples follow oldest-first in bounded batches
  * ([DEFAULT_FLUSH_BATCH]) only after a fresh post succeeds and while [archiveCooldownUntilMs]
- * has elapsed. Live and archive cooldowns are tracked separately so a rejected archive point
- * never throttles fresh telemetry. Permanent 4xx rejections on archived samples (except
- * 401/403/408/429) are dropped so one poison payload cannot stall the rest of the queue; HTTP 429
- * on an archived sample backs off archive catch-up for [ARCHIVE_RATE_LIMIT_COOLDOWN_MS].
+ * has elapsed. After each accepted fresh sample, at least one archived sample is attempted even on
+ * a slow link before [WebhookAcceptOptions.flushDeadlineMs] stops the rest of the batch. Samples
+ * arriving while a request is in flight are staged and committed to the outage queue only if that
+ * fresh post fails, so a slow-but-healthy server drains backlog instead of overflowing the queue.
+ *
+ * Live and archive cooldowns are tracked separately so a rejected archive point never throttles
+ * fresh telemetry. Permanent 4xx rejections on archived samples (except 401/403/408/429) are
+ * dropped so one poison payload cannot stall the queue; HTTP 429 on any sample backs off archive
+ * catch-up for [ARCHIVE_RATE_LIMIT_COOLDOWN_MS] and caps batch size to [RATE_LIMITED_FLUSH_BATCH].
  *
  * The buffer is bound to [WebhookScope]: disabling the webhook, disabling archive catch-up,
- * changing the URL, or turning off coordinates clears buffered points immediately under
+ * changing the URL, or turning off coordinates clears buffered and staged points immediately under
  * [stateLock], and every enqueue verifies the active scope under the same lock so routes never
  * leak across endpoints or privacy settings.
  */
@@ -34,10 +39,14 @@ internal class WebhookOutbox(
     private val queue: WebhookSendQueue = WebhookSendQueue(),
     private val now: () -> Long = System::currentTimeMillis,
 ) {
+    private data class StagedSample(val payload: String, val tsMs: Long)
+
     private val stateLock = Any()
     private var scope: WebhookScope? = null
     private var liveCooldownUntilMs: Long = 0L
     private var archiveCooldownUntilMs: Long = 0L
+    private var rateLimitedFlushCap: Int? = null
+    private val inFlightStaging = mutableListOf<StagedSample>()
 
     val pendingCount: Int get() = queue.size
 
@@ -56,6 +65,8 @@ internal class WebhookOutbox(
             scope = null
             liveCooldownUntilMs = 0L
             archiveCooldownUntilMs = 0L
+            rateLimitedFlushCap = null
+            inFlightStaging.clear()
             return queue.clear()
         }
         val prev = scope
@@ -66,18 +77,20 @@ internal class WebhookOutbox(
             if (urlChanged) {
                 liveCooldownUntilMs = 0L
                 archiveCooldownUntilMs = 0L
+                rateLimitedFlushCap = null
             } else if (!sendArchive || locationRevoked) {
                 archiveCooldownUntilMs = 0L
             }
+            inFlightStaging.clear()
             return queue.clear()
         }
         0
     }
 
     /**
-     * Enqueues a due sample while a previous webhook request or catch-up batch is still in flight,
-     * verified atomically against [sampleScope] under [stateLock] so a concurrent URL/location
-     * switch can never let a stale payload enter the new server's queue.
+     * Stages a due sample while a previous webhook request is in flight, verified atomically
+     * against [sampleScope] under [stateLock]. Staged samples are committed to the outage queue
+     * only if the in-flight fresh post fails, and discarded when the server confirms it is alive.
      */
     fun enqueueInFlight(
         payload: String,
@@ -86,7 +99,13 @@ internal class WebhookOutbox(
         sampleTimeMs: Long = Long.MAX_VALUE,
     ): Int = synchronized(stateLock) {
         if (!sendArchive || scope != sampleScope) return 0
-        queue.enqueue(payload, sampleTimeMs)
+        var dropped = 0
+        while (inFlightStaging.size >= MAX_IN_FLIGHT_STAGING) {
+            inFlightStaging.removeAt(0)
+            dropped++
+        }
+        inFlightStaging += StagedSample(payload, sampleTimeMs)
+        dropped
     }
 
     /**
@@ -104,11 +123,15 @@ internal class WebhookOutbox(
         val heldDelivery = holdIfCoolingDown(payload, options, currentNow)
         if (heldDelivery != null) return heldDelivery
 
+        synchronized(stateLock) { inFlightStaging.clear() }
         val fresh = send(payload)
         if (fresh.isFailure) {
-            return recordFreshFailure(payload, options, canContinue, fresh.exceptionOrNull()?.message)
+            return recordFreshFailure(payload, options, canContinue, fresh.exceptionOrNull())
         }
-        synchronized(stateLock) { liveCooldownUntilMs = 0L }
+        synchronized(stateLock) {
+            liveCooldownUntilMs = 0L
+            inFlightStaging.clear()
+        }
         if (!options.sendArchive) {
             synchronized(stateLock) { queue.clear() }
             return freshOnly()
@@ -117,22 +140,12 @@ internal class WebhookOutbox(
         if (queue.size == 0 || now() < archiveCooldown) {
             return freshOnly()
         }
-        return flushAfter(options.maxFlushPerTick, options.flushDeadlineMs, canContinue, send)
+        return try {
+            flushAfter(options.maxFlushPerTick, options.flushDeadlineMs, canContinue, send)
+        } finally {
+            synchronized(stateLock) { inFlightStaging.clear() }
+        }
     }
-
-    /** Convenience overload keeping existing tests concise. */
-    suspend fun accept(
-        payload: String,
-        sendArchive: Boolean,
-        maxFlushPerTick: Int = DEFAULT_FLUSH_BATCH,
-        canContinue: suspend () -> Boolean = { true },
-        send: suspend (String) -> Result<Unit>,
-    ): WebhookDelivery = accept(
-        payload = payload,
-        options = WebhookAcceptOptions(sendArchive = sendArchive, maxFlushPerTick = maxFlushPerTick),
-        canContinue = canContinue,
-        send = send,
-    )
 
     private fun holdIfCoolingDown(
         payload: String,
@@ -151,17 +164,29 @@ internal class WebhookOutbox(
         payload: String,
         options: WebhookAcceptOptions,
         canContinue: suspend () -> Boolean,
-        message: String?,
+        error: Throwable?,
     ): WebhookDelivery {
         val stillAllowed = canContinue()
+        val isRateLimit = error is WebhookHttpException && error.isRateLimit
         val (dropped, nextCooldown, pending) = synchronized(stateLock) {
             val scopeMatches = options.sampleScope == null || scope == options.sampleScope
             val sameDestination = options.sampleScope == null || scope?.url == options.sampleScope.url
-            val evicted = if (options.sendArchive && stillAllowed && scopeMatches) {
-                queue.enqueue(payload, options.sampleTimeMs)
-            } else 0
+            var evicted = 0
+            if (options.sendArchive && stillAllowed && scopeMatches) {
+                evicted += queue.enqueue(payload, options.sampleTimeMs)
+                for (staged in inFlightStaging) {
+                    evicted += queue.enqueue(staged.payload, staged.tsMs)
+                }
+            }
+            inFlightStaging.clear()
             val cooldown = if (sameDestination) now() + COOLDOWN_MS else 0L
-            if (sameDestination) liveCooldownUntilMs = cooldown
+            if (sameDestination) {
+                liveCooldownUntilMs = cooldown
+                if (isRateLimit) {
+                    archiveCooldownUntilMs = now() + ARCHIVE_RATE_LIMIT_COOLDOWN_MS
+                    rateLimitedFlushCap = RATE_LIMITED_FLUSH_BATCH
+                }
+            }
             Triple(evicted, cooldown, queue.size)
         }
         return WebhookDelivery(
@@ -171,7 +196,7 @@ internal class WebhookOutbox(
             flushed = 0,
             held = false,
             cooldownUntilMs = nextCooldown,
-            failureMessage = message,
+            failureMessage = error?.message,
         )
     }
 
@@ -215,12 +240,12 @@ internal class WebhookOutbox(
             queue.ack(old)
             return FlushStep.DroppedPermanent
         }
-        val backoffMs = if (err is WebhookHttpException && err.isRateLimit) {
-            ARCHIVE_RATE_LIMIT_COOLDOWN_MS
-        } else {
-            COOLDOWN_MS
+        val isRateLimit = err is WebhookHttpException && err.isRateLimit
+        val backoffMs = if (isRateLimit) ARCHIVE_RATE_LIMIT_COOLDOWN_MS else COOLDOWN_MS
+        synchronized(stateLock) {
+            archiveCooldownUntilMs = now() + backoffMs
+            if (isRateLimit) rateLimitedFlushCap = RATE_LIMITED_FLUSH_BATCH
         }
-        synchronized(stateLock) { archiveCooldownUntilMs = now() + backoffMs }
         return FlushStep.Stopped(err?.message)
     }
 
@@ -233,13 +258,17 @@ internal class WebhookOutbox(
         var flushed = 0
         var droppedPermanent = 0
         var failure: String? = null
-        val budget = maxFlushPerTick.coerceAtLeast(1)
+        val cap = synchronized(stateLock) { rateLimitedFlushCap }
+        val budget = (cap?.let { minOf(maxFlushPerTick, it) } ?: maxFlushPerTick).coerceAtLeast(1)
         val items = queue.pending()
         var idx = 0
         var stop = false
         while (idx < items.size && !stop) {
-            val outOfBudget = flushed + droppedPermanent >= budget || now() >= flushDeadlineMs
-            if (outOfBudget || !canContinue()) {
+            val done = flushed + droppedPermanent
+            // Always attempt at least one archived sample after an accepted fresh sample so slow
+            // mobile links still make monotonic forward progress on the backlog.
+            val timeExceeded = done >= 1 && now() >= flushDeadlineMs
+            if (done >= budget || timeExceeded || !canContinue()) {
                 stop = true
             } else {
                 when (val step = flushOne(items[idx++], send)) {
@@ -253,7 +282,10 @@ internal class WebhookOutbox(
             }
         }
         val archiveCooldown = synchronized(stateLock) {
-            if (failure == null && queue.size == 0) archiveCooldownUntilMs = 0L
+            if (failure == null && queue.size == 0) {
+                archiveCooldownUntilMs = 0L
+                rateLimitedFlushCap = null
+            }
             archiveCooldownUntilMs
         }
         return WebhookDelivery(
@@ -274,6 +306,9 @@ internal class WebhookOutbox(
         const val ARCHIVE_RATE_LIMIT_COOLDOWN_MS = 300_000L
         /** Max archived samples drained per driving tick so catch-up never floods or stalls live data. */
         const val DEFAULT_FLUSH_BATCH = 10
+        /** Gentle archive batch size used after HTTP 429 until the backlog finishes draining. */
+        const val RATE_LIMITED_FLUSH_BATCH = 2
+        private const val MAX_IN_FLIGHT_STAGING = 128
     }
 }
 

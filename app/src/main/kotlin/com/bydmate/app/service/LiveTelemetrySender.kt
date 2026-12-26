@@ -177,7 +177,6 @@ class LiveTelemetrySender(
     ) {
         try {
             val cfg = readWebhookSettings(settingsRepository)
-            webhookOutbox.syncConfig(cfg.enabled, cfg.url, cfg.sendLocation, cfg.sendArchive)
             if (!cfg.enabled || !cfg.sendArchive) return
             val body = buildWebhookBody(data, state, snapshotMs, cfg.sendLocation) ?: return
             val sampleScope = WebhookScope(cfg.url, cfg.sendLocation)
@@ -188,7 +187,7 @@ class LiveTelemetrySender(
                 sampleTimeMs = snapshotMs,
             )
             if (dropped > 0) {
-                Log.w(TAG, "Вебхук: переполнение очереди, вытеснено $dropped (в очереди ${webhookOutbox.pendingCount})")
+                Log.w(TAG, "Вебхук: переполнение буфера ожидания, вытеснено $dropped")
             }
         } catch (e: Exception) {
             Log.w(TAG, "Вебхук буфер: ${e.message}")
@@ -347,7 +346,7 @@ private fun logWebhookDelivery(tag: String, outcome: WebhookDelivery) {
                 tag,
                 "Вебхук: ${outcome.failureMessage}, в очереди ${outcome.pending}" +
                     (if (outcome.dropped > 0) ", вытеснено ${outcome.dropped}" else "") +
-                    ", пауза 60 с",
+                    (if (outcome.cooldownUntilMs > 0L) ", пауза 60 с" else ""),
             )
         outcome.catchUp && (outcome.flushed > 0 || outcome.pending > 0 || outcome.dropped > 0) ->
             Log.i(

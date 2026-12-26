@@ -104,32 +104,26 @@ class LiveTelemetrySenderWebhookTest {
         assertEquals(listOf(10L), abrpSent)
         assertEquals(1, webhookPosts.size)
 
-        // Tick 2 (1 s later) while first webhook POST is blocked: ABRP delivers, due webhook queues.
+        // Tick 2 (1 s later) while first webhook POST is blocked: ABRP still delivers, and the
+        // slow-but-working webhook stages utc:11 rather than dumping it straight into the outage queue.
         clock = 11_000L
         sender.maybeSendIternioTelemetry(drivingData(69), clock)
         scope.advanceUntilIdle()
         assertEquals(listOf(10L, 11L), abrpSent)
-        assertEquals(1, sender.webhookPendingCount)
+        assertEquals(0, sender.webhookPendingCount)
 
-        // Sub-interval poll (11.2 s) must NOT enqueue a duplicate.
-        clock = 11_200L
-        sender.maybeSendIternioTelemetry(drivingData(69), clock)
-        scope.advanceUntilIdle()
-        assertEquals(1, sender.webhookPendingCount)
-
-        // Release first webhook POST: it took >1 s (clock moved past snapshotMs+intervalMs),
-        // so it yields flush to keep live ticks fresh; next tick sends utc:12 and flushes utc:11.
+        // Release first webhook POST as healthy: staged tick is discarded so a slow working link
+        // never builds an unbounded backlog; next tick delivers utc:12 cleanly.
         firstWebhookGate.complete(Result.success(Unit))
         scope.advanceUntilIdle()
-        assertEquals(1, sender.webhookPendingCount)
+        assertEquals(0, sender.webhookPendingCount)
 
         clock = 12_000L
         sender.maybeSendIternioTelemetry(drivingData(68), clock)
         scope.advanceUntilIdle()
         assertEquals(0, sender.webhookPendingCount)
-        assertEquals(3, webhookPosts.size)
+        assertEquals(2, webhookPosts.size)
         assertTrue(webhookPosts[1].contains("\"utc\":12"))
-        assertTrue(webhookPosts[2].contains("\"utc\":11"))
     }
 
     @Test
@@ -301,10 +295,14 @@ class LiveTelemetrySenderWebhookTest {
         }
         val sender = buildSender(settings, scope, buildTelemetryClient(), webhook) { clock }
 
-        // Tick 1 (utc:10) hangs; Tick 2 (utc:11) queues while Tick 1 is in flight.
+        // Tick 1 (utc:10) hangs; Tick 2 (utc:11) stages while Tick 1 is in flight; sub-interval
+        // poll (11.2 s) must NOT stage a duplicate.
         sender.maybeSendIternioTelemetry(drivingData(70), clock)
         scope.advanceUntilIdle()
         clock = 11_000L
+        sender.maybeSendIternioTelemetry(drivingData(69), clock)
+        scope.advanceUntilIdle()
+        clock = 11_200L
         sender.maybeSendIternioTelemetry(drivingData(69), clock)
         scope.advanceUntilIdle()
 
@@ -383,5 +381,89 @@ class LiveTelemetrySenderWebhookTest {
         assertEquals(1, delivered.size)
         assertEquals("https://server-b.example/hook", delivered.single().first)
         assertTrue(delivered.single().second.contains("\"utc\":12"))
+    }
+
+    @Test
+    fun `parked state drains more than 10 archived samples in a single recovery tick`() = runTest {
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        var clock = 10_000L
+        val (settings, _) = fakeSettings(
+            mapOf(
+                SettingsRepository.KEY_WEBHOOK_ENABLED to "true",
+                SettingsRepository.KEY_WEBHOOK_URL to "https://hook.example/a",
+            ),
+        )
+        var serverUp = false
+        val posts = mutableListOf<String>()
+        val webhook = mockk<WebhookTelemetryClient>()
+        coEvery { webhook.sendBody(any(), any(), any()) } coAnswers {
+            if (!serverUp) {
+                Result.failure(IOException("down"))
+            } else {
+                posts += arg<String>(2)
+                Result.success(Unit)
+            }
+        }
+        val sender = buildSender(settings, scope, buildTelemetryClient(), webhook) { clock }
+
+        // Accumulate 15 samples during a 15-second driving outage.
+        for (i in 0 until 15) {
+            sender.maybeSendIternioTelemetry(drivingData(70), clock)
+            scope.advanceUntilIdle()
+            clock += 1_000L
+        }
+        assertEquals(15, sender.webhookPendingCount)
+
+        // Car parks (gear=1, speed=0) after cooldown expires: one parked tick drains all 15 (> 10).
+        serverUp = true
+        clock = 80_000L
+        val parked = diParsData(soc = 70).copy(speed = 0, gear = 1)
+        sender.maybeSendIternioTelemetry(parked, clock)
+        scope.advanceUntilIdle()
+
+        assertEquals("parked tick must drain >10 buffered samples", 0, sender.webhookPendingCount)
+        assertEquals(16, posts.size)
+    }
+
+    @Test
+    fun `slow mobile server after outage still drains buffered points monotonically while driving`() = runTest {
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        var clock = 10_000L
+        val (settings, _) = fakeSettings(
+            mapOf(
+                SettingsRepository.KEY_WEBHOOK_ENABLED to "true",
+                SettingsRepository.KEY_WEBHOOK_URL to "https://hook.example/a",
+            ),
+        )
+        var serverUp = false
+        val webhook = mockk<WebhookTelemetryClient>()
+        coEvery { webhook.sendBody(any(), any(), any()) } coAnswers {
+            if (!serverUp) {
+                Result.failure(IOException("tunnel"))
+            } else {
+                // Slow 1.5 s server response (> 1 s driving interval).
+                clock += 1_500L
+                Result.success(Unit)
+            }
+        }
+        val sender = buildSender(settings, scope, buildTelemetryClient(), webhook) { clock }
+
+        // Outage builds 3 buffered points.
+        for (i in 0 until 3) {
+            sender.maybeSendIternioTelemetry(drivingData(70 - i), clock)
+            scope.advanceUntilIdle()
+            clock += 1_000L
+        }
+        assertEquals(3, sender.webhookPendingCount)
+
+        // Link recovers slowly (1.5 s per POST): 3 ticks drain 3 -> 2 -> 1 -> 0 monotonically.
+        serverUp = true
+        clock = 80_000L
+        for (expectedRemaining in listOf(2, 1, 0)) {
+            sender.maybeSendIternioTelemetry(drivingData(65), clock)
+            scope.advanceUntilIdle()
+            assertEquals(expectedRemaining, sender.webhookPendingCount)
+            clock += 1_000L
+        }
     }
 }
