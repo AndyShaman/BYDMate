@@ -274,7 +274,7 @@
     <string name="settings_widget_left_tap_zoning_label">Zonas de toque</string>
     <string name="settings_widget_left_tap_zoning_description">1/3 esquerdo - abre o app selecionado; o restante - BYDMate.</string>
     <string name="settings_widget_left_tap_label">App para toque à esquerda</string>
-    <string name="settings_widget_left_tap_description">O padrão é o Yandex Navigator. Se o aplicativo for removido, o toque não funcionará.</string>
+    <string name="settings_widget_left_tap_description">O padrão é o Yandex Navigator; se não estiver instalado, abre outro navegador GPS instalado.</string>
     <string name="settings_widget_buttons_label">Botões do widget</string>
     <string name="settings_widget_buttons_description">Um toque exibe 4 botões, dois toques abrem o BYDMate. Um botão executa uma regra com o gatilho «Pressionamento de botão».</string>
     <string name="settings_app_units_header">Unidades e moeda</string>
@@ -501,7 +501,7 @@
     <string name="automation_action_hazard_on_hint">Desliga apenas com a ação “Pisca-alerta: desligar”. Adicione-a depois de uma pausa. A marcha à ré precisa de duas regras: “Marcha = R” e “Marcha não R”.</string>
     <string name="automation_action_yandex_music">Yandex Music</string>
     <string name="automation_action_call">Ligar</string>
-    <string name="automation_action_navigate">Rota no Y.Navigator</string>
+    <string name="automation_action_navigate">Rota no app de navegação</string>
     <string name="automation_action_url">Abrir URL</string>
     <string name="automation_action_delay">Pausa</string>
     <string name="automation_action_media_volume">Volume de mídia</string>
@@ -560,7 +560,7 @@
     <string name="automation_call_phone_label">Número de telefone</string>
     <string name="automation_call_auto_dial_label">Ligar automaticamente</string>
     <string name="automation_call_auto_dial_hint">Sem pressionar o botão verde</string>
-    <string name="automation_navigate_dialog_title">Rota no Y.Navigator</string>
+    <string name="automation_navigate_dialog_title">Rota no app de navegação</string>
     <string name="automation_navigate_no_places_hint">Adicione primeiro um local com o botão Locais no topo</string>
     <string name="automation_navigate_pick_place_placeholder">Escolha um local...</string>
     <string name="automation_url_dialog_title">Abrir URL</string>
@@ -1203,7 +1203,7 @@
     <string name="automation_setting_play_sound">Executar com som</string>
     <string name="auto_act_launch_app">Abrir aplicativo</string>
     <string name="auto_act_call">Ligação</string>
-    <string name="auto_act_navigate">Rota no Y.Navigator</string>
+    <string name="auto_act_navigate">Rota no app de navegação</string>
     <string name="auto_act_open_url">Abrir URL</string>
     <string name="auto_act_yandex_music">Yandex Music</string>
     <string name="auto_msg_media_volume_missing">Ação nº %1$d: nível de volume não definido</string>
@@ -1330,7 +1330,13 @@
     <string name="settings_route_navigator_dgis">2GIS</string>
     <string name="settings_route_navigator_maps">Yandex Maps</string>
     <string name="settings_route_navigator_waze">Waze</string>
+    <string name="settings_route_navigator_mapsme">Maps.me</string>
+    <string name="settings_route_navigator_organic_maps_mapsme">Organic Maps / Maps.me</string>
     <string name="settings_route_navigator_hint">Qual aplicativo abre para rotas e busca no mapa</string>
+    <string name="settings_route_navigator_organic_maps">Organic Maps</string>
+    <string name="settings_route_navigator_status_missing">%1$s não está instalado, não há outros navegadores</string>
+    <string name="settings_route_navigator_status_ok">Instalado: %1$s, será aberto: %2$s</string>
+    <string name="settings_route_navigator_status_fallback">Não instalado: %1$s, será aberto: %2$s</string>
     <string name="settings_agent_memory_title">Memória sobre o motorista</string>
     <string name="settings_agent_memory_hint">O agente memoriza o nome e as preferências constantes quando você lhe diz isso. Diga “esqueça …” para remover um fato</string>
     <string name="settings_agent_memory_empty">Nada memorizado ainda</string>
@@ -1795,10 +1801,13 @@
     <string name="dispatch_media_key_invalid">Comando de player desconhecido</string>
     <string name="dispatch_media_key_failed">O player não aceitou o comando: %1$s</string>
     <string name="dispatch_phone_missing">phone não definido</string>
-    <string name="dispatch_dgis_fallback">2GIS não está instalado, foi aberto o Yandex Navigator</string>
-    <string name="dispatch_maps_fallback">Yandex Maps não está instalado, foi aberto o Yandex Navigator</string>
-    <string name="dispatch_waze_fallback">Waze não está instalado, foi aberto o Yandex Navigator</string>
+    <string name="dispatch_navigator_missing">Nenhuma app de navegação instalada</string>
+    <string name="dispatch_navigator_fallback">%1$s não está instalado, foi aberto o %2$s</string>
+    <string name="dispatch_navigate_mapsme_no_gps">Rota não traçada: o Maps.me exige o ponto de partida no link e não foi possível determinar a posição atual do carro</string>
+    <string name="dispatch_mapsme_route_note">O ponto de destino abriu no Maps.me: trace a rota com o botão na tela</string>
+    <string name="dispatch_mapsme_search_unsupported">O Maps.me não abre a busca de fora: abra o app e digite a consulta manualmente</string>
     <string name="dispatch_shortcut_unknown">shortcut desconhecido: %1$s</string>
+    <string name="dispatch_shortcut_unsupported">%1$s não guarda Casa/Trabalho, adiciona um Local «Casa» ou «Trabalho» no BYDMate</string>
     <string name="dispatch_coords_missing">lat/lon não definidos</string>
     <string name="dispatch_url_missing">url não definida</string>
     <string name="dispatch_query_missing">query não definida</string>

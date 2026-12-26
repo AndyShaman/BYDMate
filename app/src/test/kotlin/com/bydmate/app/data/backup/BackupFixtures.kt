@@ -86,6 +86,11 @@ internal object BackupFixtures {
     fun text(db: SQLiteDatabase, sql: String): String? =
         db.rawQuery(sql, null).use { if (it.moveToFirst() && !it.isNull(0)) it.getString(0) else null }
 
+    /** First column as REAL: numeric assertions stay independent of how the host formats
+     *  REAL → text (Robolectric's native CursorWindow yields commas for some locales). */
+    fun real(db: SQLiteDatabase, sql: String): Double =
+        db.rawQuery(sql, null).use { it.moveToFirst(); it.getDouble(0) }
+
     /** Archive zip in the export format, in a fresh temp file; [parts] null = an old manifest without `parts`. */
     fun archive(
         dbBytes: ByteArray,

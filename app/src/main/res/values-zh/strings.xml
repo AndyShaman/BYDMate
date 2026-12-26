@@ -186,7 +186,7 @@
     <string name="settings_widget_left_tap_zoning_label">点击区域</string>
     <string name="settings_widget_left_tap_zoning_description">左侧 1/3 - 打开选定应用；其余部分 - 打开 BYDMate。</string>
     <string name="settings_widget_left_tap_label">左侧点击的应用</string>
-    <string name="settings_widget_left_tap_description">默认为 Yandex 导航。如果应用已卸载，点击将无效。</string>
+    <string name="settings_widget_left_tap_description">默认为 Yandex 导航；若未安装，则打开另一个已安装的导航应用。</string>
     <string name="settings_widget_buttons_label">小组件按钮</string>
     <string name="settings_widget_buttons_description">单击滑出 4 个按钮，双击打开 BYDMate。按钮运行带有"按钮按下"触发器的规则。</string>
 
@@ -457,7 +457,7 @@
     <string name="automation_action_hazard_on_hint">只能通过“关闭双闪”动作关闭，请在等待之后添加该动作。倒车需要两条规则：“档位 = R”和“档位不等于 R”。</string>
     <string name="automation_action_yandex_music">Yandex 音乐</string>
     <string name="automation_action_call">拨打电话</string>
-    <string name="automation_action_navigate">Yandex 导航路线</string>
+    <string name="automation_action_navigate">在导航应用中规划路线</string>
     <string name="automation_action_url">打开 URL</string>
     <string name="automation_action_delay">等待</string>
 
@@ -486,7 +486,7 @@
     <string name="automation_call_auto_dial_hint">无需按绿色按钮</string>
 
     <!-- Navigate edit dialog -->
-    <string name="automation_navigate_dialog_title">Yandex 导航路线</string>
+    <string name="automation_navigate_dialog_title">在导航应用中规划路线</string>
     <string name="automation_navigate_no_places_hint">请先用顶部的“地点”按钮添加地点</string>
     <string name="automation_navigate_pick_place_placeholder">选择地点...</string>
 
@@ -1278,7 +1278,7 @@
     <string name="automation_setting_play_sound">执行时播放提示音</string>
     <string name="auto_act_launch_app">启动应用</string>
     <string name="auto_act_call">拨打电话</string>
-    <string name="auto_act_navigate">Yandex 导航路线</string>
+    <string name="auto_act_navigate">在导航应用中规划路线</string>
     <string name="auto_act_open_url">打开 URL</string>
     <string name="auto_act_yandex_music">Yandex 音乐</string>
     <!-- sentry (zh was missing) -->
@@ -1445,7 +1445,13 @@
     <string name="settings_route_navigator_dgis">2GIS</string>
     <string name="settings_route_navigator_maps">Yandex 地图</string>
     <string name="settings_route_navigator_waze">Waze</string>
+    <string name="settings_route_navigator_mapsme">Maps.me</string>
+    <string name="settings_route_navigator_organic_maps_mapsme">Organic Maps / Maps.me</string>
     <string name="settings_route_navigator_hint">规划路线和地图搜索时打开哪个应用</string>
+    <string name="settings_route_navigator_organic_maps">Organic Maps</string>
+    <string name="settings_route_navigator_status_missing">未安装 %1$s，没有其他导航应用</string>
+    <string name="settings_route_navigator_status_ok">已安装：%1$s，将打开：%2$s</string>
+    <string name="settings_route_navigator_status_fallback">未安装：%1$s，将打开：%2$s</string>
     <string name="settings_agent_memory_title">驾驶员记忆</string>
     <string name="settings_agent_memory_hint">当你告诉智能体时，它会记住你的名字和长期偏好。说“忘记……”即可删除某一条</string>
     <string name="settings_agent_memory_empty">暂无记忆内容</string>
@@ -1904,10 +1910,13 @@
     <string name="dispatch_media_key_invalid">未知的播放器命令</string>
     <string name="dispatch_media_key_failed">播放器未接受命令：%1$s</string>
     <string name="dispatch_phone_missing">未设置 phone</string>
-    <string name="dispatch_dgis_fallback">未安装 2GIS，已打开 Yandex 导航</string>
-    <string name="dispatch_maps_fallback">未安装 Yandex 地图，已打开 Yandex 导航</string>
-    <string name="dispatch_waze_fallback">未安装 Waze，已打开 Yandex 导航</string>
+    <string name="dispatch_navigator_missing">未安装任何导航应用</string>
+    <string name="dispatch_navigator_fallback">未安装 %1$s，已打开 %2$s</string>
+    <string name="dispatch_navigate_mapsme_no_gps">未规划路线：Maps.me 要求链接中包含起点，但无法确定车辆当前位置</string>
+    <string name="dispatch_mapsme_route_note">已在 Maps.me 中打开目的地：请在屏幕上用按钮规划路线</string>
+    <string name="dispatch_mapsme_search_unsupported">Maps.me 无法从外部打开搜索：请打开应用并手动输入查询</string>
     <string name="dispatch_shortcut_unknown">未知 shortcut：%1$s</string>
+    <string name="dispatch_shortcut_unsupported">%1$s 不保存家和公司地址，请在 BYDMate 中添加“家”或“公司”地点</string>
     <string name="dispatch_coords_missing">未设置 lat/lon</string>
     <string name="dispatch_url_missing">未设置 url</string>
     <string name="dispatch_query_missing">未设置 query</string>

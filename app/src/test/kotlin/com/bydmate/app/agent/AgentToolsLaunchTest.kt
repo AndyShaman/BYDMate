@@ -410,6 +410,20 @@ class AgentToolsLaunchTest {
             // alias "медиацентр" resolves the stock media app.
             AliasCase("mediacenter resolves the stock player", "медиацентр",
                 listOf("多媒体" to "com.byd.mediacenter"), "com.byd.mediacenter"),
+            // Maps.me family: the second spoken spelling resolves the family, Organic Maps first.
+            AliasCase("mapsme: «мэпс ми» picks Organic Maps first", "мэпс ми",
+                listOf("Organic Maps" to "app.organicmaps", "Maps.me" to "com.mapswithme.maps.pro"),
+                "app.organicmaps"),
+            // Organic Maps: the model truncated the spoken name (live 2026-12-25: «органик мап»).
+            AliasCase("organic maps: truncated «органик мап» resolves", "органик мап",
+                listOf("Organic Maps" to "app.organicmaps"), "app.organicmaps"),
+            // Prefix fallback: a name extending an alias key resolves through the longest key.
+            AliasCase("organic maps: inflected «органик мэпса» resolves by prefix", "органик мэпса",
+                listOf("Organic Maps" to "app.organicmaps"), "app.organicmaps"),
+            // Prefix fallback refuses conflicting targets: «яндекс» covers navigator, maps and
+            // music -> no alias guess, the launcher-label match decides (nothing matches here).
+            AliasCase("ambiguous prefix «яндекс» does not pick an alias", "яндекс",
+                listOf("Organic Maps" to "app.organicmaps"), null),
         )
         for (c in cases) {
             clearMocks(dispatcher)
