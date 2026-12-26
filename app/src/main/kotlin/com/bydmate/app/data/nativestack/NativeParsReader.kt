@@ -262,6 +262,10 @@ class NativeParsReader : ParsReader {
             }
         }
 
+        // Falling back to per-fid reads bypasses tieredPoll; drop any cached slow-field snapshot
+        // so the next successful batch poll refreshes slow fields instead of rolling back.
+        tieredPoll.invalidateLastFull()
+
         // Decoded values keyed by FidEntry.field.
         val decoded = mutableMapOf<String, Any?>()
 

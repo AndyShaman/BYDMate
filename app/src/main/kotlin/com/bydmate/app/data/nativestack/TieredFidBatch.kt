@@ -110,6 +110,11 @@ internal class TieredPollState(
     @Volatile private var cachedPlan: TieredFidBatch? = null
     @Volatile private var lastFull: LastFullSnapshot? = null
 
+    /** Drops any cached slow-field snapshot when polling falls back to per-fid reads. */
+    fun invalidateLastFull() {
+        lastFull = null
+    }
+
     fun planFor(table: ResolvedFidTable, hybrid: ResolvedFidTable?): TieredFidBatch {
         cachedPlan?.let { cached ->
             if (cached.table === table && cached.hybrid === hybrid) return cached

@@ -115,7 +115,10 @@ object FidPushApplier {
             if (field in coalesceFields) {
                 state.pendingCoalesced[field] = event
             } else {
-                if (field in evaluateFields) flushPendingCoalesced(state)
+                // Flush pending coalesced window/sunroof events before ANY non-coalesced field
+                // (not only evaluateFields) so ambient fields like exteriorTemp never leak into
+                // an earlier coalesced evaluation snapshot.
+                flushPendingCoalesced(state)
                 applySingleEvent(state, field, event)
             }
         }

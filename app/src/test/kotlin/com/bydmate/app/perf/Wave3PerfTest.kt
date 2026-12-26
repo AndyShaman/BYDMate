@@ -524,6 +524,11 @@ class Wave3PerfTest {
         val twoItems = listOf(BatchReadItem(7, 1014, 100), BatchReadItem(5, 1014, 200))
         assertNull("truncated chunk missing Parcel for @BM:1 must return null", AdbBatchReader.readBatch(adb, twoItems))
 
+        // Mid-line truncated Parcel (e.g. 'Result: Parcel(00000000 0000' without closing paren/word) must also return null.
+        val midLineTruncated = "@BM:0\nResult: Parcel(00000000 42960000 '....')\n@BM:1\nResult: Parcel(00000000 0000"
+        coEvery { adb.execAutoserviceReadBatch(any()) } returns midLineTruncated
+        assertNull("mid-line truncated Parcel must return null", AdbBatchReader.readBatch(adb, twoItems))
+
         val autoservice = AutoserviceClientImpl(adb)
         val gate = mockk<BatchReadGate>(relaxed = true) { coEvery { mode() } returns BatchMode.OFF }
         val settings = mockk<SettingsRepository> { coEvery { getBatteryCapacity() } returns 72.9 }
@@ -533,6 +538,56 @@ class Wave3PerfTest {
         assertNotNull("partially truncated batch must fall back to per-fid reads", snapshot)
         assertEquals(75, snapshot!!.soc)
         assertNotNull("tail fields must still be populated via per-fid fallback", snapshot.gear)
+    }
+
+    @Test
+    fun `NativeParsReader per-fid fallback invalidates cached slow fields so next batch does not roll back`() = runTest {
+        var extTemp = 20
+        var failBatch = false
+        val byAddr = FidMap.entries.associateBy { Triple(it.transact, it.device, it.fid) }
+        val extEntry = FidMap.byField.getValue("exteriorTemp")
+        val adb = mockk<AdbOnDeviceClient>()
+        coEvery { adb.isConnected() } returns true
+        coEvery { adb.execAutoserviceReadBatch(any()) } answers {
+            if (failBatch) return@answers null
+            val chunk = firstArg<List<BatchReadItem>>()
+            buildString {
+                chunk.forEachIndexed { idx, item ->
+                    appendLine("@BM:$idx")
+                    val wordHex = when {
+                        byAddr[Triple(item.tx, item.dev, item.fid)]?.field == "exteriorTemp" -> "%08x".format(extTemp)
+                        item.tx == 7 -> "%08x".format(java.lang.Float.floatToRawIntBits(75.0f))
+                        else -> "00000032"
+                    }
+                    appendLine("Result: Parcel(00000000 $wordHex '....')")
+                }
+            }
+        }
+        coEvery { adb.exec(any()) } answers {
+            val cmd = firstArg<String>()
+            val wordHex = when {
+                cmd.contains(" ${extEntry.fid}") -> "%08x".format(extTemp)
+                cmd.contains("autoservice 7 ") -> "%08x".format(java.lang.Float.floatToRawIntBits(75.0f))
+                else -> "00000032"
+            }
+            "Result: Parcel(00000000 $wordHex '....')"
+        }
+        val autoservice = AutoserviceClientImpl(adb)
+        val gate = mockk<BatchReadGate>(relaxed = true) { coEvery { mode() } returns BatchMode.OFF }
+        val settings = mockk<SettingsRepository> { coEvery { getBatteryCapacity() } returns 72.9 }
+        val reader = NativeParsReader(autoservice, settings, mockk(relaxed = true), gate, kindMonitor())
+        var nowMs = 1_000L
+        reader.elapsedNow = { nowMs }
+
+        assertEquals(20, reader.fetch()!!.exteriorTemp)
+        nowMs += 1_000L
+        extTemp = 25
+        failBatch = true
+        assertEquals("per-fid fallback reads fresh exteriorTemp=25", 25, reader.fetch()!!.exteriorTemp)
+
+        nowMs += 1_000L
+        failBatch = false
+        assertEquals("next batch after per-fid fallback must refresh full and keep 25", 25, reader.fetch()!!.exteriorTemp)
     }
 
     @Test

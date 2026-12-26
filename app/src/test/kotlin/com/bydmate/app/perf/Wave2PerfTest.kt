@@ -69,6 +69,39 @@ class Wave2PerfTest {
     }
 
     @Test
+    fun `patchBatch flushes coalesced window before non-evaluate exteriorTemp so earlier step sees prior temp`() {
+        val state = MutableStateFlow<DiParsData?>(diParsData(doorFL = 0, windowFL = 0, exteriorTemp = 20))
+        val events = listOf(
+            FidPushEvent(fid = 101, intValue = 50, doubleValue = 0.0, tsElapsed = 10L), // windowFL=50
+            FidPushEvent(fid = 301, intValue = 30, doubleValue = 0.0, tsElapsed = 20L), // exteriorTemp=30 (non-evaluate)
+            FidPushEvent(fid = 201, intValue = 1, doubleValue = 0.0, tsElapsed = 30L),  // doorFL=1
+        )
+        val result = FidPushApplier.patchBatch(
+            flow = state,
+            events = events,
+            fieldFor = { fid ->
+                when (fid) {
+                    101 -> "windowFL"
+                    301 -> "exteriorTemp"
+                    201 -> "doorFL"
+                    else -> null
+                }
+            },
+            evaluateFields = TrackingService.PUSH_EVALUATE_FIELDS,
+            coalesceFields = TrackingService.PUSH_COALESCE_FIELDS,
+        )
+
+        assertEquals(2, result.evaluateSteps.size)
+        assertEquals("windowFL", result.evaluateSteps[0].first)
+        assertEquals(50, result.evaluateSteps[0].second.windowFL)
+        assertEquals("windowFL step must see prior exteriorTemp=20, not later 30", 20, result.evaluateSteps[0].second.exteriorTemp)
+        assertEquals("doorFL", result.evaluateSteps[1].first)
+        assertEquals(50, result.evaluateSteps[1].second.windowFL)
+        assertEquals(30, result.evaluateSteps[1].second.exteriorTemp)
+        assertEquals(1, result.evaluateSteps[1].second.doorFL)
+    }
+
+    @Test
     fun `patchBatch preserves every discrete transition in order while coalescing window percent`() {
         val state = MutableStateFlow<DiParsData?>(diParsData(doorFL = 0, windowFL = 0))
         val events = listOf(

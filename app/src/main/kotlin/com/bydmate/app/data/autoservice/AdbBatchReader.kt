@@ -20,7 +20,8 @@ internal object AdbBatchReader {
     /** Commands per single shell invocation (keeps command line well under ARG_MAX and output small). */
     const val CHUNK_SIZE = 24
     private const val MARKER_PREFIX = "@BM:"
-    private val PARCEL_REGEX = Regex("""Parcel\(\s*00000000\s+([0-9a-fA-F]{8})""")
+    private val PARCEL_REGEX = Regex("""Parcel\(\s*00000000\s+([0-9a-fA-F]{8})\b[^)]*\)""")
+    private val ERROR_PARCEL_REGEX = Regex("""Parcel\(\s*(?!00000000\b)[0-9a-fA-F]{8}\b[^)]*\)""")
 
     suspend fun readBatch(
         adb: AdbOnDeviceClient,
@@ -62,9 +63,14 @@ internal object AdbBatchReader {
             if (trimmed.startsWith(MARKER_PREFIX)) {
                 val parsed = trimmed.removePrefix(MARKER_PREFIX).toIntOrNull()
                 currentIndex = if (parsed != null && parsed in 0 until expectedCount) parsed else -1
-            } else if (currentIndex >= 0 && !seenParcel[currentIndex] && trimmed.contains("Parcel(")) {
-                seenParcel[currentIndex] = true
-                parseParcelWord(trimmed)?.let { results[currentIndex] = 0 to it }
+            } else if (currentIndex >= 0 && !seenParcel[currentIndex]) {
+                val okWord = parseParcelWord(trimmed)
+                if (okWord != null) {
+                    seenParcel[currentIndex] = true
+                    results[currentIndex] = 0 to okWord
+                } else if (ERROR_PARCEL_REGEX.containsMatchIn(trimmed)) {
+                    seenParcel[currentIndex] = true
+                }
             }
         }
         if (seenParcel.any { !it }) return null

@@ -203,6 +203,19 @@ class Wave1PerfTest {
         coEvery { throwingSettings.isIdleDrainV2CleanupDone() } returns true
         val afterThrow = throwingImporter.runSync(minIntervalMs = HistoryImporter.STARTUP_SYNC_COALESCE_MS)
         assertEquals("Без изменений", afterThrow.details)
+
+        // 6) Caught failure inside calculateMissingCosts() must not mark sync as completed.
+        val failingTripDao = mockk<com.bydmate.app.data.local.dao.TripDao>(relaxed = true)
+        coEvery { failingTripDao.getTripsWithoutCost() } throws IllegalStateException("cost query failed")
+        val costFailImporter = historyImporter(
+            energyDataReader = reader,
+            tripPointDao = tripPointDao,
+            tripDao = failingTripDao,
+        )
+        costFailImporter.runSync(minIntervalMs = HistoryImporter.STARTUP_SYNC_COALESCE_MS)
+        coEvery { failingTripDao.getTripsWithoutCost() } returns emptyList()
+        val afterCostFail = costFailImporter.runSync(minIntervalMs = HistoryImporter.STARTUP_SYNC_COALESCE_MS)
+        assertEquals("Без изменений", afterCostFail.details)
     }
 
     @Test

@@ -594,14 +594,16 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
      * tariff period covering its own date, so a backfilled import lands at the rate that
      * was in force back then, not at today's one.
      */
-    suspend fun calculateMissingCosts() {
-        try {
+    suspend fun calculateMissingCosts(): Boolean {
+        return try {
             val hybrid = vehicleKind.kind.value == VehicleKind.HYBRID
             val trips = if (hybrid) tripDao.getHybridTripsWithoutCost() else tripDao.getTripsWithoutCost()
             val calculated = costCalculator.priceUncostedTrips(trips)
             Log.d(TAG, "calculateMissingCosts: $calculated trips")
+            true
         } catch (e: Exception) {
             Log.e(TAG, "calculateMissingCosts failed", e)
+            false
         }
     }
 
@@ -615,9 +617,9 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
      * start and end (within ±[COUNTER_EDGE_WINDOW_MS]). No pair, no litres: a snapshot further
      * away is never used and litres are never spread between trips.
      */
-    suspend fun attachCounters() {
-        if (vehicleKind.kind.value != VehicleKind.HYBRID) return
-        try {
+    suspend fun attachCounters(): Boolean {
+        if (vehicleKind.kind.value != VehicleKind.HYBRID) return true
+        return try {
             var attached = 0
             val since = System.currentTimeMillis() - COUNTER_ATTACH_LOOKBACK_MS
             for (trip in tripDao.getEnergyDataTripsWithoutCounters(since)) {
@@ -638,8 +640,10 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
                 attached++
             }
             Log.d(TAG, "attachCounters: $attached trips")
+            true
         } catch (e: Exception) {
             Log.e(TAG, "attachCounters failed", e)
+            false
         }
     }
 
@@ -928,10 +932,11 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
         repairImplausibleKwh()
         fillOdometerFromMarks()
         // Before the costs: a trip priced without its litres is never priced again.
-        attachCounters()
-        calculateMissingCosts()
+        val countersOk = attachCounters()
+        val costsOk = calculateMissingCosts()
         val gpsOk = attachGpsPoints()
-        lastCompletedSyncElapsedMs = if (!r.isError && gpsOk) {
+        val postStepsOk = countersOk && costsOk && gpsOk
+        lastCompletedSyncElapsedMs = if (!r.isError && postStepsOk) {
             com.bydmate.app.diagnostics.PerfMetrics.elapsedMs
         } else {
             -1L
