@@ -385,12 +385,13 @@ internal fun DialogButton(
     accent: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    tinted: Boolean = false,
 ) {
     val colors = BydTheme.colors
     val color = if (accent) colors.accentGreen else colors.textPrimary
-    val containerColor = if (accent) colors.accentGreenBg else colors.cardSurfaceElevated
+    val containerColor = if (accent && tinted) colors.accentGreenBg else colors.cardSurfaceElevated
     val borderColor = if (accent) {
-        if (enabled) colors.accentGreenBorder else color.copy(alpha = DISABLED_ALPHA)
+        if (tinted && enabled) colors.accentGreenBorder else color.copy(alpha = if (enabled) 1f else DISABLED_ALPHA)
     } else {
         colors.cardBorder
     }

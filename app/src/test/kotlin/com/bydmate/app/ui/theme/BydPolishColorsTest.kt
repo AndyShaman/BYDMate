@@ -3,7 +3,17 @@ package com.bydmate.app.ui.theme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.dp
+import com.bydmate.app.ui.components.CapsuleTouchTargetMin
+import com.bydmate.app.ui.components.SocGaugeArcStroke
+import com.bydmate.app.ui.components.SocGaugeStroke
+import com.bydmate.app.ui.components.SocGaugeTrackStroke
+import com.bydmate.app.ui.components.socUsesHealthyGradient
+import com.bydmate.app.ui.trips.chartBarGradientColors
+import com.bydmate.app.ui.trips.isPer100MetricEnabled
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -54,5 +64,50 @@ class BydPolishColorsTest {
         assertReadable("$name accentGreen on pillActiveTop", colors.accentGreen, polish.pillActiveTop, colors.navyDark)
         assertReadable("$name accentGreen on pillActiveBottom", colors.accentGreen, polish.pillActiveBottom, colors.navyDark)
         assertReadable("$name textPrimary on wellBackground", colors.textPrimary, polish.wellBackground, colors.navyDark)
+    }
+
+    @Test
+    fun `chartBarGradientColors preserves vertical fade in dark and light for all bar states`() {
+        val stateAlphas = listOf(0.90f, 1.0f, 0.35f)
+        for (alpha in stateAlphas) {
+            val (darkTop, darkBottom) = chartBarGradientColors(DarkBydPolishColors, alpha)
+            assertNotEquals("Dark bar gradient collapsed at alpha=$alpha", darkTop, darkBottom)
+            assertTrue(
+                "Dark bar top alpha (${darkTop.alpha}) must exceed bottom (${darkBottom.alpha}) at alpha=$alpha",
+                darkTop.alpha > darkBottom.alpha,
+            )
+
+            val (lightTop, lightBottom) = chartBarGradientColors(LightBydPolishColors, alpha)
+            assertNotEquals("Light bar gradient collapsed at alpha=$alpha", lightTop, lightBottom)
+            assertTrue(
+                "Light bar top alpha (${lightTop.alpha}) must be >= bottom (${lightBottom.alpha}) at alpha=$alpha",
+                lightTop.alpha >= lightBottom.alpha,
+            )
+        }
+    }
+
+    @Test
+    fun `socUsesHealthyGradient keeps warning and critical levels pure semantic color`() {
+        assertFalse(socUsesHealthyGradient(-5))
+        assertFalse(socUsesHealthyGradient(0))
+        assertFalse(socUsesHealthyGradient(9))
+        assertFalse(socUsesHealthyGradient(19))
+        assertTrue(socUsesHealthyGradient(20))
+        assertTrue(socUsesHealthyGradient(74))
+        assertTrue(socUsesHealthyGradient(100))
+        assertTrue(socUsesHealthyGradient(120))
+    }
+
+    @Test
+    fun `isPer100MetricEnabled disables per-100 consumption tab for stops-only filter`() {
+        assertFalse(isPer100MetricEnabled(stopsOnly = true))
+        assertTrue(isPer100MetricEnabled(stopsOnly = false))
+    }
+
+    @Test
+    fun `soc gauge track stays within clearance stroke and capsule touch targets meet 48 dp`() {
+        assertEquals(SocGaugeStroke, SocGaugeTrackStroke)
+        assertTrue(SocGaugeArcStroke <= SocGaugeTrackStroke)
+        assertTrue(CapsuleTouchTargetMin >= 48.dp)
     }
 }

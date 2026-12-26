@@ -474,7 +474,7 @@ private fun AppNavigationRail(
         modifier = Modifier
             .width(NavRailWidth)
             .fillMaxHeight()
-            .background(Brush.verticalGradient(listOf(colors.navBarBackground, colors.navyDark)))
+            .background(colors.navBarBackground)
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -509,7 +509,7 @@ private fun AppNavigationRail(
             modifier = Modifier
                 .width(1.dp)
                 .fillMaxHeight()
-                .background(polish.glassBorder)
+                .background(colors.cardBorder)
         )
     }
 }

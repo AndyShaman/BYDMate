@@ -177,7 +177,7 @@ internal fun LimitsAndCellsCard(
                 .fillMaxWidth()
                 .bydRecessedWell(cornerRadius = 10.dp)
                 .clickable(role = Role.Button, onClick = onOpenCells)
-                .padding(horizontal = 9.dp, vertical = 7.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
         ) {
             TechSectionHeaderRow(
                 text = stringResource(R.string.tech_card_cells),
@@ -415,7 +415,7 @@ private fun TyresSection(
             onHint = onHint,
             showChevron = true,
         )
-        TyreTopView(state, onOpenTyres)
+        TyreTopView(state)
     }
     if (state.tpmsDtcFaults.isNotEmpty()) {
         TyresDtcFaultRow(

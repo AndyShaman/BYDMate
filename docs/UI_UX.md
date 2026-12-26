@@ -1,7 +1,7 @@
 # BYDMate · Стандарт UI и UX (Design System v5)
 
 Единые правила интерфейса BYDMate для всех экранов, окон, карточек и HTML-моков.
-Источники в коде: `ui/components/BydComponents.kt`, `ui/theme/Color.kt`, `ui/theme/Type.kt`.
+Источники в коде: `ui/components/BydComponents.kt`, `ui/components/BydPolish.kt`, `ui/theme/Color.kt`, `ui/theme/Type.kt`.
 
 ## 1. Принципы UX
 
@@ -20,12 +20,12 @@
   - главная кнопка действия (`BydPrimaryButton`): минимум `52 dp`;
   - строки перехода в подменю (`SectionMoreRow`): минимум `56 dp`.
 - **Оболочка модального окна:** `Card` с `RoundedCornerShape(18.dp)`, фон `cardSurface`, рамка `1 dp cardBorder`, содержимое внутри `ScaledDialogContent`.
-- **Готовые примитивы из `BydComponents.kt`:** всегда переиспользовать `BydModalHeader`, `BydCloseButton`, `BydBackButton`, `BydPrimaryButton`, `BydSecondaryButton`, `BydSegmentedChip`, `BydDropdownField`, `SectionBackRow`, `SummaryTile`, `SectionMoreRow`, `OptionCardGrid`, а также `bydSwitchColors` из `Components.kt` (ползунок `onAccent` / `cardSurface`).
+- **Готовые примитивы из `BydComponents.kt` и `BydPolish.kt`:** всегда переиспользовать `BydModalHeader`, `BydCloseButton`, `BydBackButton`, `BydPrimaryButton`, `BydSecondaryButton`, `BydSegmentedChip`, `BydDropdownField`, `SectionBackRow`, `SummaryTile`, `SectionMoreRow`, `OptionCardGrid`, стеклянные/утопленные модификаторы и капсульные фильтры `bydGlassSurface`, `bydRecessedWell`, `BydCapsuleTray`, `BydCapsuleTab` (чистые Canvas-градиенты без `RenderEffect` blur для Android 10 DiLink), а также `bydSwitchColors` из `Components.kt` (ползунок `onAccent` / `cardSurface`).
 - **Навигация приложения:** состав, порядок и иконки вкладок не менять без явного запроса.
 
 ## 3. Цвета, темы и типографика
 
-- **Обе темы обязательны:** все цвета брать только из `BydTheme.colors` (`DarkBydColors` и `LightBydColors` в `Color.kt`), никаких захардкоженных hex.
+- **Обе темы обязательны:** все цвета брать только из `BydTheme.colors` (`DarkBydColors` и `LightBydColors` в `Color.kt`) и `BydTheme.polish` (`DarkBydPolishColors` и `LightBydPolishColors`), никаких захардкоженных hex.
 - **Семантика цветов:**
   - `accentGreen` — норма, активно, позитив;
   - `accentBlue` — акцент/инфо/AC;

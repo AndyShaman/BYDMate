@@ -141,11 +141,17 @@ fun bydSwitchColors(): SwitchColors {
 // SocGauge - Premium circular arc gauge with gradient and glow
 // ============================================================================
 
-private val SocGaugeStroke = 14.dp
+internal val SocGaugeStroke = 14.dp
+internal val SocGaugeTrackStroke = SocGaugeStroke
+internal val SocGaugeArcStroke = 12.dp
 private val SocGaugeIconSize = 18.dp
 private val SocGaugeNumberSize = 32.sp
 private val SocGaugeLabelSize = 12.sp
 private const val SOC_GAUGE_LABEL = "SOC %"
+
+/** Healthy SOC (>= warning threshold) renders with the teal-green gradient; warn/crit stay pure semantic color. */
+internal fun socUsesHealthyGradient(soc: Int): Boolean =
+    soc.coerceIn(0, 100) >= BatteryThresholds.SOC_WARN
 
 @Composable
 fun SocGauge(
@@ -157,7 +163,7 @@ fun SocGauge(
     val polish = BydTheme.polish
     val clampedSoc = soc.coerceIn(0, 100)
     val color = socColor(clampedSoc, colors)
-    val isHealthy = clampedSoc >= BatteryThresholds.SOC_WARN
+    val isHealthy = socUsesHealthyGradient(clampedSoc)
     val startAngle = 150f
     val totalSweep = 240f
     val animatedSoc by animateFloatAsState(
@@ -166,21 +172,21 @@ fun SocGauge(
         label = "socSweep"
     )
     val socSweep = totalSweep * animatedSoc
-    val strokeWidth = SocGaugeStroke
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier.size(120.dp)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val strokePx = strokeWidth.toPx()
-            val stroke = Stroke(width = strokePx, cap = StrokeCap.Round)
-            val trackStroke = Stroke(width = strokePx + 2.dp.toPx(), cap = StrokeCap.Round)
+            val trackPx = SocGaugeTrackStroke.toPx()
+            val arcPx = SocGaugeArcStroke.toPx()
+            val stroke = Stroke(width = arcPx, cap = StrokeCap.Round)
+            val trackStroke = Stroke(width = trackPx, cap = StrokeCap.Round)
             val rimStroke = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round)
-            val padding = strokePx / 2f
+            val padding = trackPx / 2f
             val arcSize = Size(
-                width = size.width - strokePx,
-                height = size.height - strokePx
+                width = size.width - trackPx,
+                height = size.height - trackPx
             )
             val topLeft = Offset(padding, padding)
             val center = Offset(size.width / 2f, size.height / 2f)
@@ -218,7 +224,7 @@ fun SocGauge(
 
             // Subtle glow behind arc
             if (clampedSoc > 0) {
-                val glowStroke = Stroke(width = strokePx * 2.4f, cap = StrokeCap.Round)
+                val glowStroke = Stroke(width = trackPx * 2.4f, cap = StrokeCap.Round)
                 drawArc(
                     color = color.copy(alpha = if (colors.isLight) 0.14f else 0.15f),
                     startAngle = startAngle,
@@ -230,7 +236,7 @@ fun SocGauge(
                 )
             }
 
-            // Recessed background track arc + subtle specular rim
+            // Recessed background track arc (keeps exact SocGaugeTrackStroke clearance from center text)
             drawArc(
                 color = polish.gaugeTrack,
                 startAngle = startAngle,
@@ -250,7 +256,7 @@ fun SocGauge(
                 style = rimStroke
             )
 
-            // Foreground SOC arc (teal->green->mint gradient when healthy, pure warning/critical otherwise)
+            // Foreground SOC arc recessed inside the track groove
             if (clampedSoc > 0) {
                 if (isHealthy) {
                     drawArc(

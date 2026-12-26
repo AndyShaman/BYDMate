@@ -607,7 +607,7 @@ private fun TempBar(temp: Int?) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(8.dp)
+            .height(6.dp)
             .bydRecessedWell(cornerRadius = 99.dp)
     ) {
         Row(modifier = Modifier.matchParentSize()) {
@@ -620,7 +620,6 @@ private fun TempBar(temp: Int?) {
                 modifier = Modifier
                     .fillMaxWidth(fraction)
                     .fillMaxHeight()
-                    .padding(vertical = 1.dp)
                     .background(color, CircleShape)
             )
         }

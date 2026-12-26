@@ -20,12 +20,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.bydmate.app.ui.components.AppAlertDialog
 import com.bydmate.app.ui.components.BydCapsuleTab
 import com.bydmate.app.ui.components.BydCapsuleTray
+import com.bydmate.app.ui.components.CapsuleTouchTargetMin
 import com.bydmate.app.ui.components.bydGlassSurface
 import com.bydmate.app.ui.components.bydRecessedWell
+import androidx.compose.ui.semantics.Role
+import com.bydmate.app.ui.theme.BydPolishColors
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
@@ -283,7 +287,8 @@ private fun MonthHeader(month: MonthGroup, expanded: Boolean, currencySymbol: St
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .bydGlassSurface(cornerRadius = 10.dp, subtle = true)
+            .clip(RoundedCornerShape(8.dp))
+            .background(colors.cardSurface.copy(alpha = 0.7f))
             .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -632,6 +637,17 @@ private fun formatDurationHm(startTs: Long, endTs: Long): String {
     return "%d:%02d".format(hours, minutes)
 }
 
+/** Returns whether the `/100` consumption metric tab is meaningful for the current filter. */
+internal fun isPer100MetricEnabled(stopsOnly: Boolean): Boolean = !stopsOnly
+
+/**
+ * Computes top and bottom bar gradient colors by multiplying each endpoint's own alpha by [alpha],
+ * preserving vertical fade in Dark mode where both stops share the same green RGB.
+ */
+internal fun chartBarGradientColors(polish: BydPolishColors, alpha: Float): Pair<Color, Color> =
+    polish.chartBarTop.copy(alpha = polish.chartBarTop.alpha * alpha) to
+        polish.chartBarBottom.copy(alpha = polish.chartBarBottom.alpha * alpha)
+
 /** Pill-shaped glass door chip outlined green so it reads as navigation, not a filter. */
 @Composable
 private fun TemperatureChip(onClick: () -> Unit) {
@@ -639,18 +655,26 @@ private fun TemperatureChip(onClick: () -> Unit) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .heightIn(min = 38.dp)
-            .bydGlassSurface(cornerRadius = 99.dp, borderOverride = colors.accentGreenBorder)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .heightIn(min = CapsuleTouchTargetMin)
+            .widthIn(min = CapsuleTouchTargetMin)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick),
     ) {
-        Text(
-            text = stringResource(R.string.trips_temp_chip),
-            color = colors.accentGreen,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .heightIn(min = 36.dp)
+                .bydGlassSurface(cornerRadius = 99.dp, borderOverride = colors.accentGreenBorder)
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.trips_temp_chip),
+                color = colors.accentGreen,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -680,7 +704,7 @@ private fun ChartPanel(
                     label = "/100",
                     selected = metric == ChartMetric.PER_100,
                     onClick = { onMetricChange(ChartMetric.PER_100) },
-                    enabled = !stopsOnly,
+                    enabled = isPer100MetricEnabled(stopsOnly),
                     fontSize = 11.sp,
                 )
                 BydCapsuleTab(
@@ -853,13 +877,11 @@ private fun BarChart(
 
                 val alpha = if (selectedIndex == null) 0.90f
                 else if (i == selectedIndex) 1.0f else 0.35f
+                val (barTop, barBottom) = chartBarGradientColors(polish, alpha)
 
                 drawRoundRect(
                     brush = Brush.verticalGradient(
-                        colors = listOf(
-                            polish.chartBarTop.copy(alpha = alpha),
-                            polish.chartBarBottom.copy(alpha = alpha),
-                        ),
+                        colors = listOf(barTop, barBottom),
                         startY = y,
                         endY = y + barH,
                     ),

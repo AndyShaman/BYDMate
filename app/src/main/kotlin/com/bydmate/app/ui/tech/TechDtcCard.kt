@@ -190,6 +190,7 @@ private fun ColumnScope.DtcScanBlock(state: TechPanelUiState, onScan: () -> Unit
         icon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(24.dp)) },
         enabled = state.canScan,
         accent = true,
+        tinted = true,
         onClick = onScan,
         modifier = Modifier.padding(top = 6.dp).fillMaxWidth(),
     )

@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -39,6 +40,11 @@ private val AccentBarWidth = 3.dp
 private val AccentBarVerticalInset = 7.dp
 private val WellShadowBandHeight = 4.dp
 private val SpecularStrokeWidth = 1.dp
+internal val CapsuleTouchTargetMin = 48.dp
+private val CapsuleVisualPillMinHeight = 32.dp
+private val CapsuleVisualPillMinWidth = 42.dp
+private val CapsuleTrayVisualMinHeight = 38.dp
+private val CapsuleTrayHorizontalPad = 3.dp
 
 /**
  * Calm top-lit glass surface (Design System v5.2): vertical gradient, subtle neutral border,
@@ -139,6 +145,8 @@ fun Modifier.bydRecessedWell(
 
 /**
  * Recessed glass capsule tray grouping segmented filter or metric tabs.
+ * Reserves a 48 dp vertical touch band (matching M3 FilterChip) while drawing a sleek 38 dp
+ * visual capsule centered vertically so list/chart height stays unchanged.
  */
 @Composable
 fun BydCapsuleTray(
@@ -148,25 +156,46 @@ fun BydCapsuleTray(
     val polish = BydTheme.polish
     Row(
         modifier = modifier
-            .clip(CircleShape)
-            .background(polish.pillTray, CircleShape)
-            .border(1.dp, polish.wellInnerHighlight, CircleShape)
+            .heightIn(min = CapsuleTouchTargetMin)
             .drawWithContent {
-                drawContent()
-                val shadowH = WellShadowBandHeight.toPx().coerceAtMost(size.height * 0.35f)
-                if (shadowH > 0f) {
-                    drawRect(
+                val trayH = maxOf(
+                    CapsuleTrayVisualMinHeight.toPx(),
+                    size.height - (CapsuleTouchTargetMin - CapsuleTrayVisualMinHeight).toPx(),
+                ).coerceAtMost(size.height)
+                val topY = (size.height - trayH) / 2f
+                val corner = CornerRadius(trayH / 2f, trayH / 2f)
+                drawRoundRect(
+                    color = polish.pillTray,
+                    topLeft = Offset(0f, topY),
+                    size = Size(size.width, trayH),
+                    cornerRadius = corner,
+                )
+                val shadowH = WellShadowBandHeight.toPx().coerceAtMost(trayH * 0.35f)
+                if (shadowH > 0f && trayH > 0f) {
+                    val stop = (shadowH / trayH).coerceIn(0.01f, 0.35f)
+                    drawRoundRect(
                         brush = Brush.verticalGradient(
-                            colors = listOf(polish.wellInnerShadow, Color.Transparent),
-                            startY = 0f,
-                            endY = shadowH,
+                            0f to polish.wellInnerShadow,
+                            stop to Color.Transparent,
+                            1f to Color.Transparent,
+                            startY = topY,
+                            endY = topY + trayH,
                         ),
-                        topLeft = Offset.Zero,
-                        size = Size(size.width, shadowH),
+                        topLeft = Offset(0f, topY),
+                        size = Size(size.width, trayH),
+                        cornerRadius = corner,
                     )
                 }
+                drawRoundRect(
+                    color = polish.wellInnerHighlight,
+                    topLeft = Offset(0.5f, topY + 0.5f),
+                    size = Size((size.width - 1f).coerceAtLeast(0f), (trayH - 1f).coerceAtLeast(0f)),
+                    cornerRadius = corner,
+                    style = Stroke(SpecularStrokeWidth.toPx()),
+                )
+                drawContent()
             }
-            .padding(3.dp),
+            .padding(horizontal = CapsuleTrayHorizontalPad),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
@@ -175,7 +204,7 @@ fun BydCapsuleTray(
 
 /**
  * Raised glass pill tab inside [BydCapsuleTray].
- * Keeps a compact visual bar height matching the prior FilterChip row so list/chart space is preserved.
+ * Guarantees a full 48x48 dp independent touch target while rendering a compact 32 dp visual pill.
  */
 @Composable
 fun BydCapsuleTab(
@@ -193,7 +222,7 @@ fun BydCapsuleTab(
         selected -> colors.accentGreen
         else -> colors.textSecondary
     }
-    val tabModifier = if (selected && enabled) {
+    val visualPillModifier = if (selected && enabled) {
         Modifier
             .clip(CircleShape)
             .background(Brush.verticalGradient(listOf(polish.pillActiveTop, polish.pillActiveBottom)), CircleShape)
@@ -218,21 +247,28 @@ fun BydCapsuleTab(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .then(tabModifier)
-            .heightIn(min = 32.dp)
-            .widthIn(min = 44.dp)
+            .heightIn(min = CapsuleTouchTargetMin)
+            .widthIn(min = CapsuleTouchTargetMin)
+            .clip(CircleShape)
             .semantics { this.selected = selected }
-            .clickable(enabled = enabled, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 4.dp),
+            .clickable(enabled = enabled, role = Role.Tab, onClick = onClick),
     ) {
-        Text(
-            text = label,
-            color = textColor,
-            fontSize = fontSize,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = visualPillModifier
+                .heightIn(min = CapsuleVisualPillMinHeight)
+                .widthIn(min = CapsuleVisualPillMinWidth)
+                .padding(horizontal = 13.dp, vertical = 4.dp),
+        ) {
+            Text(
+                text = label,
+                color = textColor,
+                fontSize = fontSize,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }

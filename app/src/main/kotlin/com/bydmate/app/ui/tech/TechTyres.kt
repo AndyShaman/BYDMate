@@ -2,7 +2,6 @@ package com.bydmate.app.ui.tech
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -71,7 +70,7 @@ private val TILE_GAP = 62.dp
  * scale; the block grows when the tiles outgrow the car. A tap opens the tyre-sensor window.
  */
 @Composable
-internal fun TyreTopView(state: TechPanelUiState, onClick: () -> Unit) {
+internal fun TyreTopView(state: TechPanelUiState) {
     val deviates = TechPanelVisuals.tyreDeviates(
         listOf(state.tirePressFL, state.tirePressFR, state.tirePressRL, state.tirePressRR)
     )
@@ -83,7 +82,7 @@ internal fun TyreTopView(state: TechPanelUiState, onClick: () -> Unit) {
             TyreTile(state.tirePressRL, state.tyreTempRL, deviates[2], state.pressureUnit)
             TyreTile(state.tirePressRR, state.tyreTempRR, deviates[3], state.pressureUnit)
         },
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(top = 8.dp, bottom = 2.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
     ) { measurables, constraints ->
         val placeables = measurables.map { it.measure(Constraints()) }
         val car = placeables[0]
