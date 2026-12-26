@@ -1,0 +1,238 @@
+package com.bydmate.app.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.bydmate.app.ui.theme.BydTheme
+
+private val AccentBarWidth = 3.dp
+private val AccentBarVerticalInset = 7.dp
+private val WellShadowBandHeight = 4.dp
+private val SpecularStrokeWidth = 1.dp
+
+/**
+ * Calm top-lit glass surface (Design System v5.2): vertical gradient, subtle neutral border,
+ * crisp 1 dp top specular highlight, and optional left inner status bar / wash.
+ * Uses pure canvas gradients (no blur RenderEffect), so frame times stay flat on Android 10 DiLink.
+ */
+fun Modifier.bydGlassSurface(
+    cornerRadius: Dp = 12.dp,
+    subtle: Boolean = false,
+    accentBarColor: Color? = null,
+    accentWash: Color? = null,
+    borderOverride: Color? = null,
+): Modifier = composed {
+    val polish = BydTheme.polish
+    val shape = RoundedCornerShape(cornerRadius)
+    val topColor = if (subtle) polish.rowGlassTop else polish.glassTop
+    val bottomColor = if (subtle) polish.rowGlassBottom else polish.glassBottom
+    val borderColor = borderOverride ?: if (subtle) polish.rowGlassBorder else polish.glassBorder
+    val highlightColor = if (subtle) polish.rowGlassHighlight else polish.glassHighlight
+
+    this
+        .clip(shape)
+        .background(Brush.verticalGradient(listOf(topColor, bottomColor)), shape)
+        .then(
+            if (accentWash != null) {
+                Modifier.background(
+                    Brush.horizontalGradient(
+                        0f to accentWash,
+                        0.36f to Color.Transparent,
+                    ),
+                    shape,
+                )
+            } else {
+                Modifier
+            },
+        )
+        .border(1.dp, borderColor, shape)
+        .drawWithContent {
+            drawContent()
+            val insetX = cornerRadius.toPx().coerceAtMost(size.width * 0.25f)
+            val strokePx = SpecularStrokeWidth.toPx()
+            if (size.width > insetX * 2f) {
+                drawLine(
+                    color = highlightColor,
+                    start = Offset(insetX, strokePx * 0.5f),
+                    end = Offset(size.width - insetX, strokePx * 0.5f),
+                    strokeWidth = strokePx,
+                )
+            }
+            if (accentBarColor != null) {
+                val barW = AccentBarWidth.toPx()
+                val vInset = AccentBarVerticalInset.toPx().coerceAtMost(size.height * 0.25f)
+                val barH = (size.height - vInset * 2f).coerceAtLeast(0f)
+                if (barH > 0f) {
+                    drawRoundRect(
+                        color = accentBarColor,
+                        topLeft = Offset(0f, vInset),
+                        size = Size(barW, barH),
+                        cornerRadius = CornerRadius(barW, barW),
+                    )
+                }
+            }
+        }
+}
+
+/**
+ * Recessed well surface for bars, cell voltage strips, inset blocks, and charts.
+ * Draws a darker/cooler base with a subtle top inner shadow and bottom inner rim highlight.
+ */
+fun Modifier.bydRecessedWell(
+    cornerRadius: Dp = 10.dp,
+    deep: Boolean = false,
+): Modifier = composed {
+    val polish = BydTheme.polish
+    val shape = RoundedCornerShape(cornerRadius)
+    val bgColor = if (deep) polish.wellTrack else polish.wellBackground
+
+    this
+        .clip(shape)
+        .background(bgColor, shape)
+        .border(1.dp, polish.wellInnerHighlight, shape)
+        .drawWithContent {
+            drawContent()
+            val shadowH = WellShadowBandHeight.toPx().coerceAtMost(size.height * 0.45f)
+            if (shadowH > 0f) {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(polish.wellInnerShadow, Color.Transparent),
+                        startY = 0f,
+                        endY = shadowH,
+                    ),
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, shadowH),
+                )
+            }
+        }
+}
+
+/**
+ * Recessed glass capsule tray grouping segmented filter or metric tabs.
+ */
+@Composable
+fun BydCapsuleTray(
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val polish = BydTheme.polish
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(polish.pillTray, CircleShape)
+            .border(1.dp, polish.wellInnerHighlight, CircleShape)
+            .drawWithContent {
+                drawContent()
+                val shadowH = WellShadowBandHeight.toPx().coerceAtMost(size.height * 0.35f)
+                if (shadowH > 0f) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(polish.wellInnerShadow, Color.Transparent),
+                            startY = 0f,
+                            endY = shadowH,
+                        ),
+                        topLeft = Offset.Zero,
+                        size = Size(size.width, shadowH),
+                    )
+                }
+            }
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+/**
+ * Raised glass pill tab inside [BydCapsuleTray].
+ * Keeps a compact visual bar height matching the prior FilterChip row so list/chart space is preserved.
+ */
+@Composable
+fun BydCapsuleTab(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    fontSize: TextUnit = 12.sp,
+) {
+    val colors = BydTheme.colors
+    val polish = BydTheme.polish
+    val textColor = when {
+        !enabled -> colors.textMuted.copy(alpha = 0.4f)
+        selected -> colors.accentGreen
+        else -> colors.textSecondary
+    }
+    val tabModifier = if (selected && enabled) {
+        Modifier
+            .clip(CircleShape)
+            .background(Brush.verticalGradient(listOf(polish.pillActiveTop, polish.pillActiveBottom)), CircleShape)
+            .border(1.dp, polish.glassBorder, CircleShape)
+            .drawWithContent {
+                drawContent()
+                val insetX = size.height * 0.35f
+                val strokePx = SpecularStrokeWidth.toPx()
+                if (size.width > insetX * 2f) {
+                    drawLine(
+                        color = polish.glassHighlight,
+                        start = Offset(insetX, strokePx * 0.5f),
+                        end = Offset(size.width - insetX, strokePx * 0.5f),
+                        strokeWidth = strokePx,
+                    )
+                }
+            }
+    } else {
+        Modifier.clip(CircleShape)
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .then(tabModifier)
+            .heightIn(min = 32.dp)
+            .widthIn(min = 44.dp)
+            .semantics { this.selected = selected }
+            .clickable(enabled = enabled, role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 4.dp),
+    ) {
+        Text(
+            text = label,
+            color = textColor,
+            fontSize = fontSize,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}

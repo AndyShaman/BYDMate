@@ -1,10 +1,10 @@
 package com.bydmate.app.ui.dashboard
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -15,11 +15,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.bydmate.app.R
 import com.bydmate.app.data.remote.DynamicMetric
 import com.bydmate.app.data.trips.TripCounterUi
+import com.bydmate.app.ui.components.bydGlassSurface
 import com.bydmate.app.ui.theme.BydTheme
 import java.util.Locale
 
@@ -53,16 +52,15 @@ internal fun InsightCard(
     onClick: () -> Unit
 ) {
     val colors = BydTheme.colors
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.cardSurface),
-        border = BorderStroke(
-            1.5.dp,
-            if (title != null) borderColor.copy(alpha = 0.5f) else colors.textMuted.copy(alpha = 0.3f)
-        ),
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .bydGlassSurface(
+                cornerRadius = 12.dp,
+                accentBarColor = if (title != null) borderColor else null,
+                accentWash = if (title != null) borderColor.copy(alpha = 0.14f) else null,
+            )
+            .clickable { onClick() },
     ) {
         Row(
             modifier = Modifier
@@ -84,14 +82,16 @@ internal fun InsightCard(
                         color = borderColor,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     if (summary != null) {
                         Text(
                             summary,
-                            color = borderColor.copy(alpha = 0.8f),
+                            color = colors.textSecondary,
                             fontSize = 12.sp,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -99,9 +99,16 @@ internal fun InsightCard(
                 Text(
                     stringResource(R.string.dashboard_insight_no_data),
                     color = colors.textMuted,
-                    fontSize = 12.sp
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f),
                 )
             }
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = null,
+                tint = colors.textMuted,
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 }
@@ -124,25 +131,24 @@ internal fun TripCounterButton(
     onLongClick: () -> Unit,
 ) {
     val colors = BydTheme.colors
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.cardSurface),
-        border = BorderStroke(1.5.dp, colors.accentGreen.copy(alpha = 0.5f)),
-        modifier = modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    Box(
+        modifier = modifier
+            .bydGlassSurface(cornerRadius = 12.dp)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(label, color = colors.accentGreen, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            Text(label, color = colors.textSecondary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(formatTripCounterKm(ui?.km), color = colors.accentGreen,
+                    Text(formatTripCounterKm(ui?.km), color = colors.textPrimary,
                         fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                     Text(stringResource(R.string.dashboard_unit_km), color = colors.textMuted, fontSize = 10.sp)
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("%.1f".format(ui?.kwh ?: 0.0), color = colors.accentGreen,
+                    Text("%.1f".format(ui?.kwh ?: 0.0), color = colors.textPrimary,
                         fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                     Text(stringResource(R.string.dashboard_unit_kwh), color = colors.textMuted, fontSize = 10.sp)
                 }
@@ -167,13 +173,12 @@ internal fun BatteryCompactCard(
     onClick: () -> Unit,
 ) {
     val colors = BydTheme.colors
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.cardSurface),
-        border = BorderStroke(1.5.dp, borderColor.copy(alpha = 0.5f)),
+    val alertWash = if (borderColor != colors.accentGreen) borderColor.copy(alpha = 0.11f) else null
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .bydGlassSurface(cornerRadius = 12.dp, accentWash = alertWash)
+            .clickable { onClick() },
     ) {
         Row(
             modifier = Modifier
@@ -194,13 +199,15 @@ internal fun BatteryCompactCard(
 @Composable
 internal fun FuelCompactCard(tankText: String, rangeText: String, onClick: () -> Unit) {
     val colors = BydTheme.colors
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.cardSurface),
-        border = BorderStroke(1.5.dp, colors.accentOrange.copy(alpha = 0.5f)),
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .bydGlassSurface(
+                cornerRadius = 12.dp,
+                accentBarColor = colors.accentOrange,
+                accentWash = colors.accentOrange.copy(alpha = 0.10f),
+            )
+            .clickable { onClick() },
     ) {
         Row(
             modifier = Modifier

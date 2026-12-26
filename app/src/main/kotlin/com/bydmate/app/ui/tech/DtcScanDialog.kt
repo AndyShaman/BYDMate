@@ -388,13 +388,19 @@ internal fun DialogButton(
 ) {
     val colors = BydTheme.colors
     val color = if (accent) colors.accentGreen else colors.textPrimary
+    val containerColor = if (accent) colors.accentGreenBg else colors.cardSurfaceElevated
+    val borderColor = if (accent) {
+        if (enabled) colors.accentGreenBorder else color.copy(alpha = DISABLED_ALPHA)
+    } else {
+        colors.cardBorder
+    }
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, if (accent) color.copy(alpha = if (enabled) 1f else DISABLED_ALPHA) else colors.cardBorder),
+        border = BorderStroke(1.dp, borderColor),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = colors.cardSurfaceElevated,
+            containerColor = containerColor,
             contentColor = color,
             disabledContainerColor = colors.cardSurfaceElevated,
             disabledContentColor = color.copy(alpha = DISABLED_ALPHA),

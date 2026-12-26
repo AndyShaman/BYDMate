@@ -28,6 +28,11 @@ object BydTheme {
         @Composable
         @ReadOnlyComposable
         get() = LocalBydColors.current
+
+    val polish: BydPolishColors
+        @Composable
+        @ReadOnlyComposable
+        get() = bydPolishColors(LocalBydColors.current.isLight)
 }
 
 private fun BydColors.toDarkColorScheme(): ColorScheme = darkColorScheme(

@@ -22,8 +22,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.bydmate.app.ui.components.AppAlertDialog
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import com.bydmate.app.ui.components.BydCapsuleTab
+import com.bydmate.app.ui.components.BydCapsuleTray
+import com.bydmate.app.ui.components.bydGlassSurface
+import com.bydmate.app.ui.components.bydRecessedWell
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
@@ -101,17 +103,23 @@ fun TripsScreen(
             .background(Brush.verticalGradient(listOf(colors.navyDark, colors.navyDeep)))
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        // Period chips
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TripsChip(stringResource(R.string.dashboard_period_day), state.period == TripPeriod.TODAY) { viewModel.setPeriod(TripPeriod.TODAY) }
-            TripsChip(stringResource(R.string.dashboard_period_week), state.period == TripPeriod.WEEK) { viewModel.setPeriod(TripPeriod.WEEK) }
-            TripsChip(stringResource(R.string.dashboard_period_month), state.period == TripPeriod.MONTH) { viewModel.setPeriod(TripPeriod.MONTH) }
-            TripsChip(stringResource(R.string.dashboard_period_year), state.period == TripPeriod.YEAR) { viewModel.setPeriod(TripPeriod.YEAR) }
-            TripsChip(stringResource(R.string.dashboard_period_all), state.period == TripPeriod.ALL) { viewModel.setPeriod(TripPeriod.ALL) }
-            Spacer(modifier = Modifier.width(12.dp))
-            TripsChip(stringResource(R.string.trips_filter_all), state.filter == TripFilter.ALL) { viewModel.setFilter(TripFilter.ALL) }
-            TripsChip(stringResource(R.string.trips_filter_trips_only), state.filter == TripFilter.TRIPS_ONLY) { viewModel.setFilter(TripFilter.TRIPS_ONLY) }
-            TripsChip(stringResource(R.string.trips_filter_stops_only), state.filter == TripFilter.STOPS_ONLY) { viewModel.setFilter(TripFilter.STOPS_ONLY) }
+        // Period & filter chips in recessed glass capsule trays
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BydCapsuleTray {
+                BydCapsuleTab(stringResource(R.string.dashboard_period_day), state.period == TripPeriod.TODAY, { viewModel.setPeriod(TripPeriod.TODAY) })
+                BydCapsuleTab(stringResource(R.string.dashboard_period_week), state.period == TripPeriod.WEEK, { viewModel.setPeriod(TripPeriod.WEEK) })
+                BydCapsuleTab(stringResource(R.string.dashboard_period_month), state.period == TripPeriod.MONTH, { viewModel.setPeriod(TripPeriod.MONTH) })
+                BydCapsuleTab(stringResource(R.string.dashboard_period_year), state.period == TripPeriod.YEAR, { viewModel.setPeriod(TripPeriod.YEAR) })
+                BydCapsuleTab(stringResource(R.string.dashboard_period_all), state.period == TripPeriod.ALL, { viewModel.setPeriod(TripPeriod.ALL) })
+            }
+            BydCapsuleTray {
+                BydCapsuleTab(stringResource(R.string.trips_filter_all), state.filter == TripFilter.ALL, { viewModel.setFilter(TripFilter.ALL) })
+                BydCapsuleTab(stringResource(R.string.trips_filter_trips_only), state.filter == TripFilter.TRIPS_ONLY, { viewModel.setFilter(TripFilter.TRIPS_ONLY) })
+                BydCapsuleTab(stringResource(R.string.trips_filter_stops_only), state.filter == TripFilter.STOPS_ONLY, { viewModel.setFilter(TripFilter.STOPS_ONLY) })
+            }
             Spacer(modifier = Modifier.weight(1f))
             // Opens the «Расход и температура» screen; it is not a period, so it never latches.
             TemperatureChip(onOpenTemperature)
@@ -275,8 +283,7 @@ private fun MonthHeader(month: MonthGroup, expanded: Boolean, currencySymbol: St
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.cardSurface.copy(alpha = 0.7f))
+            .bydGlassSurface(cornerRadius = 10.dp, subtle = true)
             .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -625,48 +632,26 @@ private fun formatDurationHm(startTs: Long, endTs: Long): String {
     return "%d:%02d".format(hours, minutes)
 }
 
-@Composable
-private fun TripsChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val colors = BydTheme.colors
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { Text(label, fontSize = 12.sp) },
-        shape = RoundedCornerShape(8.dp),
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = colors.accentGreen,
-            selectedLabelColor = colors.onAccent,
-            containerColor = colors.cardSurface,
-            labelColor = colors.textSecondary
-        ),
-        border = FilterChipDefaults.filterChipBorder(
-            borderColor = Color.Transparent,
-            selectedBorderColor = Color.Transparent,
-            enabled = true,
-            selected = selected
-        )
-    )
-}
-
-/** Same chip shape as the period row, outlined green to read as a door, not a filter. */
+/** Pill-shaped glass door chip outlined green so it reads as navigation, not a filter. */
 @Composable
 private fun TemperatureChip(onClick: () -> Unit) {
     val colors = BydTheme.colors
-    FilterChip(
-        selected = false,
-        onClick = onClick,
-        label = { Text(stringResource(R.string.trips_temp_chip), fontSize = 12.sp) },
-        shape = RoundedCornerShape(8.dp),
-        colors = FilterChipDefaults.filterChipColors(
-            containerColor = colors.cardSurface,
-            labelColor = colors.accentGreen,
-        ),
-        border = FilterChipDefaults.filterChipBorder(
-            borderColor = colors.accentGreen,
-            enabled = true,
-            selected = false
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .heightIn(min = 38.dp)
+            .bydGlassSurface(cornerRadius = 99.dp, borderOverride = colors.accentGreenBorder)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.trips_temp_chip),
+            color = colors.accentGreen,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
         )
-    )
+    }
 }
 
 @Composable
@@ -684,72 +669,62 @@ private fun ChartPanel(
     Column(
         modifier = modifier.padding(start = 12.dp, end = 8.dp, top = 4.dp, bottom = 8.dp)
     ) {
-        // Metric chips
+        // Metric chips in recessed capsule tray
         Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Spacer(modifier = Modifier.weight(1f))
-            MetricChip("/100", ChartMetric.PER_100, metric, enabled = !stopsOnly, onMetricChange)
-            MetricChip(stringResource(R.string.trips_chart_kwh_chip), ChartMetric.KWH, metric, enabled = true, onMetricChange)
-            MetricChip(currencySymbol, ChartMetric.COST, metric, enabled = true, onMetricChange)
-            Spacer(modifier = Modifier.weight(1f))
+            BydCapsuleTray {
+                BydCapsuleTab(
+                    label = "/100",
+                    selected = metric == ChartMetric.PER_100,
+                    onClick = { onMetricChange(ChartMetric.PER_100) },
+                    enabled = !stopsOnly,
+                    fontSize = 11.sp,
+                )
+                BydCapsuleTab(
+                    label = stringResource(R.string.trips_chart_kwh_chip),
+                    selected = metric == ChartMetric.KWH,
+                    onClick = { onMetricChange(ChartMetric.KWH) },
+                    fontSize = 11.sp,
+                )
+                BydCapsuleTab(
+                    label = currencySymbol,
+                    selected = metric == ChartMetric.COST,
+                    onClick = { onMetricChange(ChartMetric.COST) },
+                    fontSize = 11.sp,
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        if (bars.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(stringResource(R.string.trips_chart_no_data), color = colors.textMuted, fontSize = 13.sp)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .bydRecessedWell(cornerRadius = 12.dp)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+        ) {
+            if (bars.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(stringResource(R.string.trips_chart_no_data), color = colors.textMuted, fontSize = 13.sp)
+                }
+            } else {
+                BarChart(
+                    bars = bars,
+                    metric = metric,
+                    selectedIndex = selectedIndex,
+                    currencySymbol = currencySymbol,
+                    onBarSelect = onBarSelect,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
-        } else {
-            BarChart(
-                bars = bars,
-                metric = metric,
-                selectedIndex = selectedIndex,
-                currencySymbol = currencySymbol,
-                onBarSelect = onBarSelect,
-                modifier = Modifier.fillMaxSize()
-            )
         }
     }
-}
-
-@Composable
-private fun MetricChip(
-    label: String,
-    metric: ChartMetric,
-    current: ChartMetric,
-    enabled: Boolean,
-    onClick: (ChartMetric) -> Unit
-) {
-    val colors = BydTheme.colors
-    val selected = metric == current
-    FilterChip(
-        selected = selected,
-        onClick = { if (enabled) onClick(metric) },
-        enabled = enabled,
-        label = { Text(label, fontSize = 11.sp) },
-        shape = RoundedCornerShape(8.dp),
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = colors.accentGreen.copy(alpha = 0.15f),
-            selectedLabelColor = colors.accentGreen,
-            containerColor = colors.cardSurface,
-            labelColor = colors.textSecondary,
-            disabledContainerColor = colors.cardSurface.copy(alpha = 0.3f),
-            disabledLabelColor = colors.textMuted.copy(alpha = 0.4f)
-        ),
-        border = FilterChipDefaults.filterChipBorder(
-            borderColor = Color.Transparent,
-            selectedBorderColor = colors.accentGreen.copy(alpha = 0.5f),
-            enabled = enabled,
-            selected = selected
-        )
-    )
 }
 
 @Composable
@@ -762,6 +737,7 @@ private fun BarChart(
     modifier: Modifier = Modifier
 ) {
     val colors = BydTheme.colors
+    val polish = BydTheme.polish
     val density = LocalDensity.current.density
 
     // Hoist localized strings for use inside Canvas (non-composable scope)
@@ -875,14 +851,21 @@ private fun BarChart(
                 val x = chartLeft + i * barTotalWidth + barOffset
                 val y = topPadding + chartHeight - barH
 
-                val alpha = if (selectedIndex == null) 0.75f
+                val alpha = if (selectedIndex == null) 0.90f
                 else if (i == selectedIndex) 1.0f else 0.35f
 
                 drawRoundRect(
-                    color = colors.accentGreen.copy(alpha = alpha),
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            polish.chartBarTop.copy(alpha = alpha),
+                            polish.chartBarBottom.copy(alpha = alpha),
+                        ),
+                        startY = y,
+                        endY = y + barH,
+                    ),
                     topLeft = Offset(x, y),
                     size = Size(barWidth, barH),
-                    cornerRadius = CornerRadius(3f * d, 3f * d)
+                    cornerRadius = CornerRadius(6f * d, 6f * d)
                 )
 
             }

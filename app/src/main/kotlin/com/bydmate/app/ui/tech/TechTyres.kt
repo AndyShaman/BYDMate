@@ -23,10 +23,12 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.Layout
@@ -38,6 +40,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bydmate.app.R
+import com.bydmate.app.ui.components.bydGlassSurface
 import com.bydmate.app.ui.theme.BydTheme
 import kotlin.math.roundToInt
 
@@ -127,6 +130,7 @@ private class CarTopPaths {
 @Composable
 internal fun CarTopImage(tints: List<WheelTint>, height: Dp = CAR_HEIGHT, leadReach: Float = LEAD_REACH) {
     val colors = BydTheme.colors
+    val polish = BydTheme.polish
     val paths = remember { CarTopPaths() }
     val bodyBrush = remember(colors) {
         Brush.verticalGradient(
@@ -137,6 +141,14 @@ internal fun CarTopImage(tints: List<WheelTint>, height: Dp = CAR_HEIGHT, leadRe
             },
             startY = 2f,
             endY = 258f,
+        )
+    }
+    val hoodSpecularBrush = remember(polish) {
+        Brush.linearGradient(
+            0f to polish.carSpecular,
+            0.55f to Color.Transparent,
+            start = Offset(-56f, 8f),
+            end = Offset(56f, 128f),
         )
     }
     val glassFill = if (colors.isLight) colors.cardBorder else colors.textMuted.copy(alpha = 0.45f)
@@ -156,8 +168,21 @@ internal fun CarTopImage(tints: List<WheelTint>, height: Dp = CAR_HEIGHT, leadRe
             scale(scaleX = k, scaleY = k, pivot = Offset.Zero)
             translate(left = CAR_VIEWPORT_W / 2f, top = 0f)
         }) {
+            // Subtle 2.5D ground drop shadow behind body
+            drawOval(
+                color = polish.carGroundShadow,
+                topLeft = Offset(-62f, 14f),
+                size = Size(124f, 248f),
+            )
             drawPath(paths.body, brush = bodyBrush)
-            drawPath(paths.body, color = colors.cardBorder, style = Stroke(width = 2f, join = StrokeJoin.Round))
+            clipPath(paths.body) {
+                drawRect(
+                    brush = hoodSpecularBrush,
+                    topLeft = Offset(-64f, 2f),
+                    size = Size(128f, 128f),
+                )
+            }
+            drawPath(paths.body, color = polish.glassBorder, style = Stroke(width = 2f, join = StrokeJoin.Round))
             drawPath(paths.windshieldFront, color = glassFill)
             drawPath(paths.windshieldRear, color = glassFill)
             drawPath(paths.roof, color = roofFill)
@@ -224,8 +249,11 @@ private fun TyreTile(pressureKpa: Int?, tempC: Int?, deviates: Boolean, pressure
     Row(
         modifier = Modifier
             .height(IntrinsicSize.Min)
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.cardSurfaceElevated)
+            .bydGlassSurface(
+                cornerRadius = 10.dp,
+                accentWash = if (deviates) colors.socYellowBg else null,
+                borderOverride = if (deviates) colors.socYellowBorder else null,
+            )
     ) {
         Box(
             modifier = Modifier
@@ -236,7 +264,7 @@ private fun TyreTile(pressureKpa: Int?, tempC: Int?, deviates: Boolean, pressure
         Column(modifier = Modifier.padding(start = 8.dp, end = 10.dp, top = 3.dp, bottom = 3.dp)) {
             Text(
                 formatTyrePressure(pressureKpa, pressureUnit),
-                color = colors.textPrimary,
+                color = if (deviates) colors.socYellow else colors.textPrimary,
                 fontSize = 13.sp,
                 // Tight lines as in the mock: the theme's 22sp would push front and rear tiles
                 // into each other at font scale 1,3.

@@ -33,6 +33,7 @@ import com.bydmate.app.data.dtc.DtcKind
 import com.bydmate.app.data.nativestack.MotorSplit
 import com.bydmate.app.data.nativestack.motorSplitPercent
 import com.bydmate.app.domain.battery.BatteryCalibration
+import com.bydmate.app.ui.components.bydRecessedWell
 import com.bydmate.app.ui.theme.BydTheme
 import java.text.SimpleDateFormat
 import java.time.Instant
@@ -169,13 +170,14 @@ internal fun LimitsAndCellsCard(
         )
         Hint(state.openHint, "bmsLimits", R.string.tech_hint_bms_limits)
 
-        // The cells section opens the cells window on a tap; its «?» keeps toggling the hint.
+        // Recessed inset block for cells: opens the cells window on tap, while «?» keeps toggling the hint.
         Column(
             modifier = Modifier
                 .padding(top = 8.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(role = Role.Button, onClick = onOpenCells),
+                .bydRecessedWell(cornerRadius = 10.dp)
+                .clickable(role = Role.Button, onClick = onOpenCells)
+                .padding(horizontal = 9.dp, vertical = 7.dp),
         ) {
             TechSectionHeaderRow(
                 text = stringResource(R.string.tech_card_cells),
@@ -400,13 +402,21 @@ private fun TyresSection(
     onOpenTyres: () -> Unit,
     onOpenDtc: () -> Unit,
 ) {
-    TechSectionHeaderRow(
-        text = stringResource(R.string.tech_card_tyres),
-        hintKey = "tyres",
-        onHint = onHint,
-        modifier = Modifier.padding(top = 8.dp),
-    )
-    TyreTopView(state, onOpenTyres)
+    Column(
+        modifier = Modifier
+            .padding(top = 8.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(role = Role.Button, onClick = onOpenTyres),
+    ) {
+        TechSectionHeaderRow(
+            text = stringResource(R.string.tech_card_tyres),
+            hintKey = "tyres",
+            onHint = onHint,
+            showChevron = true,
+        )
+        TyreTopView(state, onOpenTyres)
+    }
     if (state.tpmsDtcFaults.isNotEmpty()) {
         TyresDtcFaultRow(
             faults = state.tpmsDtcFaults,

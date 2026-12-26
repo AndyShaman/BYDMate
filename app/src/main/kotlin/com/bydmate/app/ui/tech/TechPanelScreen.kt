@@ -25,12 +25,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,6 +65,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bydmate.app.R
 import com.bydmate.app.ui.components.HintBlock
+import com.bydmate.app.ui.components.bydGlassSurface
+import com.bydmate.app.ui.components.bydRecessedWell
 import com.bydmate.app.ui.theme.BydTheme
 
 internal const val DASH = "—"
@@ -364,15 +365,11 @@ internal fun TechCard(
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val colors = BydTheme.colors
-    val shape = RoundedCornerShape(14.dp)
-    Card(
-        shape = shape,
-        colors = CardDefaults.cardColors(containerColor = colors.cardSurface),
-        border = androidx.compose.foundation.BorderStroke(1.dp, colors.cardBorder),
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clip(shape).clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .bydGlassSurface(cornerRadius = 14.dp)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
     ) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             TechSectionHeaderRow(
@@ -560,15 +557,16 @@ internal fun CellRangeStrip(min: Double, max: Double, color: Color) {
             modifier = Modifier
                 .fillMaxWidth()
                 .height(8.dp)
-                .background(colors.cardSurfaceElevated, RoundedCornerShape(4.dp))
+                .bydRecessedWell(cornerRadius = 99.dp, deep = true)
         ) {
             val track = maxWidth
             Box(
                 modifier = Modifier
                     .offset(x = track * start)
-                    .width((track * (end - start)).coerceAtLeast(2.dp))
-                    .height(8.dp)
-                    .background(color, RoundedCornerShape(4.dp))
+                    .width((track * (end - start)).coerceAtLeast(3.dp))
+                    .fillMaxHeight()
+                    .padding(vertical = 1.dp)
+                    .background(color, CircleShape)
             )
         }
         Row(
@@ -609,8 +607,8 @@ private fun TempBar(temp: Int?) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(6.dp)
-            .background(colors.cardSurfaceElevated, RoundedCornerShape(3.dp))
+            .height(8.dp)
+            .bydRecessedWell(cornerRadius = 99.dp)
     ) {
         Row(modifier = Modifier.matchParentSize()) {
             Box(modifier = Modifier.weight(0.6f))
@@ -621,8 +619,9 @@ private fun TempBar(temp: Int?) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(fraction)
-                    .height(6.dp)
-                    .background(color, RoundedCornerShape(3.dp))
+                    .fillMaxHeight()
+                    .padding(vertical = 1.dp)
+                    .background(color, CircleShape)
             )
         }
     }
