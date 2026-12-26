@@ -586,4 +586,35 @@ class LiveTelemetrySenderWebhookTest {
         assertTrue(postedBodies.single().contains("\"soc\":68"))
         assertEquals("outbox must remain empty after mid-flight off -> on", 0, sender.webhookPendingCount)
     }
+
+    @Test
+    fun `off then on before launched webhook coroutine executes drops the pre-reset sample`() = runTest {
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        var clock = 40_000L
+        val settings = SettingsRepository(com.bydmate.app.data.local.dao.FakeSettingsDao(), mockk(relaxed = true))
+        settings.setStrings(
+            mapOf(
+                SettingsRepository.KEY_WEBHOOK_ENABLED to "true",
+                SettingsRepository.KEY_WEBHOOK_URL to "https://hook.example/a",
+                SettingsRepository.KEY_WEBHOOK_SEND_LOCATION to "true",
+                SettingsRepository.KEY_WEBHOOK_SEND_ARCHIVE to "true",
+            ),
+        )
+        val postedBodies = mutableListOf<String>()
+        val webhook = mockk<WebhookTelemetryClient>()
+        coEvery { webhook.sendBody(any(), any(), any()) } answers {
+            postedBodies += arg<String>(2)
+            Result.success(Unit)
+        }
+        val sender = buildSender(settings, scope, buildTelemetryClient(), webhook) { clock }
+
+        // Enqueue coroutine onto StandardTestDispatcher without advancing yet, then toggle OFF -> ON
+        // before the launched coroutine runs.
+        sender.maybeSendIternioTelemetry(drivingData(70), clock)
+        settings.setString(SettingsRepository.KEY_WEBHOOK_SEND_LOCATION, "false")
+        settings.setString(SettingsRepository.KEY_WEBHOOK_SEND_LOCATION, "true")
+        scope.advanceUntilIdle()
+
+        assertTrue("sample accepted before OFF -> ON must be dropped before posting", postedBodies.isEmpty())
+    }
 }

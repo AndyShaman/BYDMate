@@ -168,14 +168,17 @@ class LiveTelemetrySender(
             }
         }
         if (!sampleDue) return
+        // Capture reset epoch synchronously at sample acceptance so an OFF -> ON toggle occurring
+        // before the launched coroutine starts executing still invalidates this sample.
+        val sampleEpoch = settingsRepository.currentWebhookResetEpoch
 
         if (!webhookInFlight.compareAndSet(false, true)) {
-            serviceScope.launch { enqueueWebhookInFlight(data, state, snapshotMs) }
+            serviceScope.launch { enqueueWebhookInFlight(data, state, snapshotMs, sampleEpoch) }
             return
         }
         serviceScope.launch {
             try {
-                sendWebhookTick(data, state, intervalMs, snapshotMs)
+                sendWebhookTick(data, state, intervalMs, snapshotMs, sampleEpoch)
             } catch (e: Exception) {
                 Log.w(TAG, "Вебхук: ${e.message}")
             } finally {
@@ -188,18 +191,19 @@ class LiveTelemetrySender(
         data: DiParsData,
         state: IternioIntervalPolicy.TelemetryState,
         snapshotMs: Long,
+        sampleEpoch: Long,
     ) {
         try {
             syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch)
-            val epochAtStart = settingsRepository.currentWebhookResetEpoch
+            if (settingsRepository.currentWebhookResetEpoch != sampleEpoch) return
             val cfg = readWebhookSettings(settingsRepository)
             if (!cfg.enabled || !cfg.sendArchive) return
             val body = buildWebhookBody(data, state, snapshotMs, cfg.sendLocation) ?: return
-            if (settingsRepository.currentWebhookResetEpoch != epochAtStart) {
+            if (settingsRepository.currentWebhookResetEpoch != sampleEpoch) {
                 syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch)
                 return
             }
-            val sampleScope = WebhookScope(cfg.url, cfg.sendLocation, epochAtStart)
+            val sampleScope = WebhookScope(cfg.url, cfg.sendLocation, sampleEpoch)
             val dropped = webhookOutbox.enqueueInFlight(
                 payload = body,
                 sampleScope = sampleScope,
@@ -219,19 +223,20 @@ class LiveTelemetrySender(
         state: IternioIntervalPolicy.TelemetryState,
         intervalMs: Long,
         snapshotMs: Long,
+        sampleEpoch: Long,
     ) {
         syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch)
-        val epochAtStart = settingsRepository.currentWebhookResetEpoch
+        if (settingsRepository.currentWebhookResetEpoch != sampleEpoch) return
         val cfg = readWebhookSettings(settingsRepository)
-        webhookOutbox.syncConfig(cfg.enabled, cfg.url, cfg.sendLocation, cfg.sendArchive, epochAtStart)
+        webhookOutbox.syncConfig(cfg.enabled, cfg.url, cfg.sendLocation, cfg.sendArchive, sampleEpoch)
         if (!cfg.enabled) return
 
         val body = buildWebhookBody(data, state, snapshotMs, cfg.sendLocation) ?: return
-        if (settingsRepository.currentWebhookResetEpoch != epochAtStart) {
+        if (settingsRepository.currentWebhookResetEpoch != sampleEpoch) {
             syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch)
             return
         }
-        val sampleScope = WebhookScope(cfg.url, cfg.sendLocation, epochAtStart)
+        val sampleScope = WebhookScope(cfg.url, cfg.sendLocation, sampleEpoch)
         val outcome = webhookOutbox.accept(
             payload = body,
             options = WebhookAcceptOptions(
@@ -241,9 +246,9 @@ class LiveTelemetrySender(
                 sampleTimeMs = snapshotMs,
                 flushDeadlineMs = snapshotMs + intervalMs,
             ),
-            canContinue = { webhookStillMatches(cfg, epochAtStart) },
+            canContinue = { webhookStillMatches(cfg, sampleEpoch) },
         ) { raw ->
-            if (settingsRepository.currentWebhookResetEpoch != epochAtStart) {
+            if (settingsRepository.currentWebhookResetEpoch != sampleEpoch) {
                 syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch)
                 Result.failure(java.io.IOException("webhook settings reset"))
             } else {

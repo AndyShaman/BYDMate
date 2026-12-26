@@ -329,12 +329,14 @@ open class SettingsRepository @Inject constructor(
             val prevValue = if (key == KEY_WEBHOOK_URL) cache[key]?.value ?: settingsDao.get(key) else null
             com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
             settingsDao.set(SettingEntity(key, value))
-            if (shouldResetWebhookOutbox(key, prevValue, value)) {
-                webhookResetEpoch.incrementAndGet()
-            }
             val entry = CachedEntry(value)
             cache[key] = entry
             keyFlows[key]?.value = entry
+            // Publish the bumped epoch AFTER cache update so any reader observing the new epoch is
+            // guaranteed (via AtomicLong happens-before) to read the updated setting value too.
+            if (shouldResetWebhookOutbox(key, prevValue, value)) {
+                webhookResetEpoch.incrementAndGet()
+            }
         }
     }
 
@@ -348,15 +350,15 @@ open class SettingsRepository @Inject constructor(
                 } else null
                 com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
                 settingsDao.setAll(values.map { (k, v) -> SettingEntity(k, v) })
+                var shouldBumpEpoch = false
                 for ((k, v) in values) {
-                    val prev = if (k == KEY_WEBHOOK_URL) prevUrl else null
-                    if (shouldResetWebhookOutbox(k, prev, v)) {
-                        webhookResetEpoch.incrementAndGet()
-                    }
                     val entry = CachedEntry(v)
                     cache[k] = entry
                     keyFlows[k]?.value = entry
+                    val prev = if (k == KEY_WEBHOOK_URL) prevUrl else null
+                    if (shouldResetWebhookOutbox(k, prev, v)) shouldBumpEpoch = true
                 }
+                if (shouldBumpEpoch) webhookResetEpoch.incrementAndGet()
             }
         }
     }
