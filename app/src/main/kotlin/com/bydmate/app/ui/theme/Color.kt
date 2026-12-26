@@ -260,3 +260,96 @@ val LightHolidayUnlockColors = HolidayUnlockColors(
 
 fun holidayUnlockColors(isLight: Boolean): HolidayUnlockColors =
     if (isLight) LightHolidayUnlockColors else DarkHolidayUnlockColors
+
+/**
+ * Calm glass, recessed well, capsule pill and subtle 2.5D polish tokens (Design System v5.2).
+ * Flat value-only @Immutable holder so Compose Strong Skipping stays active without bloating [BydColors].
+ */
+@Immutable
+@Suppress("LongParameterList")
+data class BydPolishColors(
+    val glassTop: Color,
+    val glassBottom: Color,
+    val glassBorder: Color,
+    val glassHighlight: Color,
+    val rowGlassTop: Color,
+    val rowGlassBottom: Color,
+    val rowGlassBorder: Color,
+    val rowGlassHighlight: Color,
+    val wellBackground: Color,
+    val wellTrack: Color,
+    val wellInnerShadow: Color,
+    val wellInnerHighlight: Color,
+    val pillTray: Color,
+    val pillActiveTop: Color,
+    val pillActiveBottom: Color,
+    val pillActiveBorder: Color,
+    val gaugeLensCenter: Color,
+    val gaugeLensMid: Color,
+    val gaugeLensEdge: Color,
+    val gaugeTrack: Color,
+    val gaugeArcHighlight: Color,
+    val chartBarTop: Color,
+    val chartBarBottom: Color,
+    val carSpecular: Color,
+    val carGroundShadow: Color,
+)
+
+val DarkBydPolishColors = BydPolishColors(
+    glassTop = Color(0xEB1D2B42),
+    glassBottom = Color(0xF2141E2F),
+    glassBorder = Color(0x2E94A3B8),
+    glassHighlight = Color(0x2BFFFFFF),
+    rowGlassTop = Color(0xD61A263B),
+    rowGlassBottom = Color(0xE0131D2E),
+    rowGlassBorder = Color(0x1F94A3B8),
+    rowGlassHighlight = Color(0x1CFFFFFF),
+    wellBackground = Color(0xA6070E1A),
+    wellTrack = Color(0xBF040912),
+    wellInnerShadow = Color(0x75000000),
+    wellInnerHighlight = Color(0x0AFFFFFF),
+    pillTray = Color(0xBD080F1C),
+    pillActiveTop = Color(0xF2364C6A),
+    pillActiveBottom = Color(0xF221324A),
+    pillActiveBorder = Color(0x594ADE80),
+    gaugeLensCenter = Color(0xB80A1628),
+    gaugeLensMid = Color(0x850D1B2A),
+    gaugeLensEdge = Color(0x140D1B2A),
+    gaugeTrack = Color(0xD1060D18),
+    gaugeArcHighlight = Color(0xFFA7F3D0),
+    chartBarTop = Color(0xFF4ADE80),
+    chartBarBottom = Color(0x8C4ADE80),
+    carSpecular = Color(0x33FFFFFF),
+    carGroundShadow = Color(0x52000000),
+)
+
+val LightBydPolishColors = BydPolishColors(
+    glassTop = Color(0xFAFFFFFF),
+    glassBottom = Color(0xF5F6F9FD),
+    glassBorder = Color(0x5C94A3B8),
+    glassHighlight = Color(0xF5FFFFFF),
+    rowGlassTop = Color(0xF2FFFFFF),
+    rowGlassBottom = Color(0xEDF7FAFD),
+    rowGlassBorder = Color(0x4294A3B8),
+    rowGlassHighlight = Color(0xF2FFFFFF),
+    wellBackground = Color(0xFFF7FAFD),
+    wellTrack = Color(0x4794A3B8),
+    wellInnerShadow = Color(0x1C0F172A),
+    wellInnerHighlight = Color(0x4D94A3B8),
+    pillTray = Color(0xC7D6E0ED),
+    pillActiveTop = Color(0xFFFFFFFF),
+    pillActiveBottom = Color(0xFFF3F7FC),
+    pillActiveBorder = Color(0x4715803D),
+    gaugeLensCenter = Color(0xD6F8FAFC),
+    gaugeLensMid = Color(0x9EF1F5F9),
+    gaugeLensEdge = Color(0x0DF1F5F9),
+    gaugeTrack = Color(0x5C94A3B8),
+    gaugeArcHighlight = Color(0xFF16A34A),
+    chartBarTop = Color(0xFF146C34),
+    chartBarBottom = Color(0xCC16A34A),
+    carSpecular = Color(0xD1FFFFFF),
+    carGroundShadow = Color(0x260F172A),
+)
+
+fun bydPolishColors(isLight: Boolean): BydPolishColors =
+    if (isLight) LightBydPolishColors else DarkBydPolishColors

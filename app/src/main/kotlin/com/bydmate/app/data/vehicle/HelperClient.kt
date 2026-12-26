@@ -837,7 +837,7 @@ interface HelperClient {
 @Singleton
 @Suppress("LargeClass") // every app call into the shell-uid daemon, one transaction each
 open class HelperClientImpl @Inject constructor() : HelperClient {
-    private val mutex = Mutex()
+    private val mutex = PriorityMutex()
     @Volatile private var cached: IBinder? = null
     /** Last transport reported by [noteSource] — kept so the log line is printed only on change. */
     @Volatile private var lastSource: String? = null
@@ -1786,7 +1786,9 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
         withContext(Dispatchers.IO) {
             withTimeoutOrNull(timeoutMs) {
                 onBeforeLock?.invoke()
-                mutex.withLock { transactBodyUnlocked(code, writeArgs, beforeSend, parse = parse) }
+                mutex.withLock(priorityForTransaction(code)) {
+                    transactBodyUnlocked(code, writeArgs, beforeSend, parse = parse)
+                }
             }
         }
 
@@ -2001,3 +2003,26 @@ open class HelperClientImpl @Inject constructor() : HelperClient {
         private const val SPLIT_PRIMARY_MAX_SDK = 29
     }
 }
+
+private val BACKGROUND_HELPER_TRANSACTIONS: Set<Int> = setOf(
+    HelperBinderProtocol.TX_READ_BATCH,
+    HelperBinderProtocol.TX_READ_TOP_PROCS,
+    HelperBinderProtocol.TX_READ_HU_METRICS,
+    HelperBinderProtocol.TX_CELL_STREAM_LISTEN,
+    HelperBinderProtocol.TX_CELL_STREAM_SNAPSHOT,
+    HelperBinderProtocol.TX_CLUSTER_DISPLAY_DIAG,
+    HelperBinderProtocol.TX_CLUSTER_WM_DIAG,
+    HelperBinderProtocol.TX_PUSH_STATUS,
+    HelperBinderProtocol.TX_REC_STATUS,
+    HelperBinderProtocol.TX_DTC_SCAN_STATUS,
+    HelperBinderProtocol.TX_DIAG_JOB_STATUS,
+    HelperBinderProtocol.TX_OFFREPORT_STATUS,
+    HelperBinderProtocol.TX_DUMP_DIAG_EXTRAS,
+)
+
+internal fun priorityForTransaction(code: Int): PriorityMutex.Priority =
+    if (code in BACKGROUND_HELPER_TRANSACTIONS) {
+        PriorityMutex.Priority.BACKGROUND
+    } else {
+        PriorityMutex.Priority.INTERACTIVE
+    }

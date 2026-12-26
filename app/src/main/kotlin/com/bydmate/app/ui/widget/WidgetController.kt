@@ -19,6 +19,7 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.bydmate.app.MainActivity
 import com.bydmate.app.cluster.ClusterEntryPoint
+import com.bydmate.app.data.automation.RouteNavigatorUris
 import com.bydmate.app.data.camera.CameraStateMonitor
 import com.bydmate.app.data.local.LocalePreferences
 import com.bydmate.app.diagnostics.Trace
@@ -83,7 +84,7 @@ private suspend fun collectVehicleKind(appCtx: Context, onKind: (VehicleKind) ->
 // Package not yet confirmed on every car; extend if another variant surfaces.
 private val CAR_SETTINGS_PACKAGES = setOf("com.byd.carsettings")
 
-private data class WidgetSnapshot(
+internal data class WidgetSnapshot(
     val data: com.bydmate.app.data.remote.DiParsData?,
     val range: Double?,
     val sessionStartedAt: Long?,
@@ -258,14 +259,14 @@ object WidgetController {
 
     // Compose state for the widget data
     private var socState = mutableStateOf<Int?>(null)
-    private var rangeState = mutableStateOf<Double?>(null)
+    internal var rangeState = mutableStateOf<Double?>(null)
     private var consumptionState = mutableStateOf<Double?>(null)
     private var trendState = mutableStateOf(Trend.NONE)
     private var sessionStartedAtState = mutableStateOf<Long?>(null)
     private var tripDistanceKmState = mutableStateOf<Double?>(null)
     private var insideTempState = mutableStateOf<Int?>(null)
     private var batTempState = mutableStateOf<Int?>(null)
-    private var voltsState = mutableStateOf<Double?>(null)
+    internal var voltsState = mutableStateOf<Double?>(null)
     private var hybridState = mutableStateOf(WidgetHybrid())
     private var lookState = mutableStateOf(WidgetLook(WidgetTheme.CLASSIC, WidgetTheme.CLASSIC.defaultAlpha))
     private var scaleState = mutableStateOf(1.0f)
@@ -585,23 +586,6 @@ object WidgetController {
                     hideOverlay = bundled.hideOverlay,
                 )
             }.collect { snap ->
-                socState.value = snap.data?.soc
-                rangeState.value = snap.range
-                insideTempState.value = snap.data?.insideTemp
-                batTempState.value = snap.data?.avgBatTemp
-                voltsState.value = snap.data?.voltage12v
-                hybridState.value = hybridState.value.withData(snap.data)
-                sessionStartedAtState.value = snap.sessionStartedAt
-                tripDistanceKmState.value = snap.tripDistanceKm
-                consumptionState.value = snap.consumption.displayValue
-                trendState.value = snap.consumption.trend
-                lookState.value = snap.look
-
-                if (scaleState.value != snap.scale) {
-                    scaleState.value = snap.scale
-                    applyScaleChange(snap.scale)
-                }
-
                 // Hide the widget while the BYD camera or car-settings surface is up, or, when
                 // opted in, over YouTube/a listed app, or one of our own overlays covers it.
                 val reason = snap.hideOverlay
@@ -614,8 +598,19 @@ object WidgetController {
                 // Hide the entire root (panel + button layer) so the buttons
                 // don't stay drawn over the camera view when the panel is expanded.
                 // Re-show is symmetric: same view, VISIBLE.
-                rootContainer?.visibility = if (reason != null) View.GONE else View.VISIBLE
-                if (reason != null) hideTrashZone()
+                if (reason != null) {
+                    rootContainer?.visibility = View.GONE
+                    hideTrashZone()
+                    return@collect
+                }
+
+                applyVisibleSnapshot(snap)
+
+                if (scaleState.value != snap.scale) {
+                    scaleState.value = snap.scale
+                    applyScaleChange(snap.scale)
+                }
+                rootContainer?.visibility = View.VISIBLE
             }
         }
 
@@ -637,6 +632,24 @@ object WidgetController {
                 Log.w(TAG, "listening subscription failed: ${e.message}")
             }
         }
+    }
+
+    /**
+     * Quantize continuous values without shifting BatteryThresholds (12.0 V / 12.5 V)
+     * or range-per-percent precision: voltage stays raw so 11.96 V stays CRIT.
+     */
+    internal fun applyVisibleSnapshot(snap: WidgetSnapshot) {
+        socState.value = snap.data?.soc
+        rangeState.value = quantizeTenths(snap.range)
+        insideTempState.value = snap.data?.insideTemp
+        batTempState.value = snap.data?.avgBatTemp
+        voltsState.value = snap.data?.voltage12v
+        hybridState.value = hybridState.value.withData(snap.data)
+        sessionStartedAtState.value = snap.sessionStartedAt
+        tripDistanceKmState.value = quantizeTenths(snap.tripDistanceKm)
+        consumptionState.value = quantizeTenths(snap.consumption.displayValue)
+        trendState.value = snap.consumption.trend
+        lookState.value = snap.look
     }
 
     @Synchronized
@@ -1158,16 +1171,35 @@ object WidgetController {
         }
 
         private fun launchLeftApp() {
-            try {
-                val intent = context.packageManager
-                    .getLaunchIntentForPackage(prefs.getLeftTapAppPackage())
-                if (intent != null) {
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(intent)
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "launchLeftApp failed: ${e.message}")
+            val pkg = prefs.getLeftTapAppPackage()
+            if (launchFor(pkg)) return
+            // The saved app is gone. Only the untouched default (the Yandex Navigator) retries
+            // down the known-navigator chain in the settings order, Maps.me last (2026-12), so
+            // the tap still opens a navigator on a car without any Yandex app; a package chosen
+            // manually keeps its behaviour.
+            if (pkg != WidgetPreferences.DEFAULT_LEFT_TAP_APP_PKG) return
+            for (candidate in RouteNavigatorUris.launchPackages(pkg, ::launchable)) {
+                if (candidate != pkg && launchFor(candidate)) return
             }
+        }
+
+        private fun launchable(pkg: String): Boolean = try {
+            context.packageManager.getLaunchIntentForPackage(pkg) != null
+        } catch (e: Exception) {
+            Log.w(TAG, "launchLeftApp probe failed: ${e.message}")
+            false
+        }
+
+        private fun launchFor(pkg: String): Boolean = try {
+            val intent = context.packageManager.getLaunchIntentForPackage(pkg)
+            if (intent != null) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+                true
+            } else false
+        } catch (e: Exception) {
+            Log.w(TAG, "launchLeftApp failed: ${e.message}")
+            false
         }
 
         /**
@@ -1180,3 +1212,11 @@ object WidgetController {
         }
     }
 }
+
+/** Rounds a finite value to the nearest integer (matching `"%.0f"` widget formatting). */
+internal fun quantizeWhole(value: Double?): Double? =
+    value?.takeIf { it.isFinite() }?.let { kotlin.math.round(it) }
+
+/** Rounds a finite value to 0.1 steps (matching `"%.1f"` widget formatting). */
+internal fun quantizeTenths(value: Double?): Double? =
+    value?.takeIf { it.isFinite() }?.let { kotlin.math.round(it * 10.0) / 10.0 }

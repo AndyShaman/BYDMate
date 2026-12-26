@@ -35,7 +35,7 @@ object YearInReviewCalculator {
     private const val SUV_ECO_DEFAULT = 16.5
     private const val SUV_HIGH_DEFAULT = 23.0
 
-    private val SEDAN_HATCH_PRESETS = setOf(
+    internal val SEDAN_HATCH_PRESETS = setOf(
         CarPresetId.SEAL,
         CarPresetId.SEAL_06_GT,
         CarPresetId.HAN,

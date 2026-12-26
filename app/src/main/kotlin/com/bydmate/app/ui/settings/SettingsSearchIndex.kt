@@ -324,7 +324,7 @@ object SettingsSearchIndex {
             destination = SettingsDestination(SettingsSection.DATA_SERVICES, SUBPAGE_WEBHOOK),
             titleRu = "Вебхук телеметрии",
             titleEn = "Telemetry webhook",
-            keywords = listOf("вебхук", "webhook", "url", "http", "секрет", "endpoint"),
+            keywords = listOf("вебхук", "webhook", "url", "http", "секрет", "endpoint", "архив", "очередь", "archive"),
         ),
         SettingsSearchEntry(
             id = "data_backup",

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material3.Icon
@@ -141,11 +140,17 @@ fun bydSwitchColors(): SwitchColors {
 // SocGauge - Premium circular arc gauge with gradient and glow
 // ============================================================================
 
-private val SocGaugeStroke = 14.dp
+internal val SocGaugeStroke = 14.dp
+internal val SocGaugeTrackStroke = SocGaugeStroke
+internal val SocGaugeArcStroke = 12.dp
 private val SocGaugeIconSize = 18.dp
 private val SocGaugeNumberSize = 32.sp
 private val SocGaugeLabelSize = 12.sp
 private const val SOC_GAUGE_LABEL = "SOC %"
+
+/** Healthy SOC (>= warning threshold) renders with the teal-green gradient; warn/crit stay pure semantic color. */
+internal fun socUsesHealthyGradient(soc: Int): Boolean =
+    soc.coerceIn(0, 100) >= BatteryThresholds.SOC_WARN
 
 @Composable
 fun SocGauge(
@@ -154,8 +159,10 @@ fun SocGauge(
     isCharging: Boolean = false,
 ) {
     val colors = BydTheme.colors
+    val polish = BydTheme.polish
     val clampedSoc = soc.coerceIn(0, 100)
     val color = socColor(clampedSoc, colors)
+    val isHealthy = socUsesHealthyGradient(clampedSoc)
     val startAngle = 150f
     val totalSweep = 240f
     val animatedSoc by animateFloatAsState(
@@ -164,29 +171,61 @@ fun SocGauge(
         label = "socSweep"
     )
     val socSweep = totalSweep * animatedSoc
-    val strokeWidth = SocGaugeStroke
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier.size(120.dp)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val stroke = Stroke(
-                width = strokeWidth.toPx(),
-                cap = StrokeCap.Round
-            )
-            val padding = strokeWidth.toPx() / 2f
+            val trackPx = SocGaugeTrackStroke.toPx()
+            val arcPx = SocGaugeArcStroke.toPx()
+            val stroke = Stroke(width = arcPx, cap = StrokeCap.Round)
+            val trackStroke = Stroke(width = trackPx, cap = StrokeCap.Round)
+            val rimStroke = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round)
+            val padding = trackPx / 2f
             val arcSize = Size(
-                width = size.width - strokeWidth.toPx(),
-                height = size.height - strokeWidth.toPx()
+                width = size.width - trackPx,
+                height = size.height - trackPx
             )
             val topLeft = Offset(padding, padding)
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val lensRadius = (minOf(size.width, size.height) / 2f - 2.dp.toPx()).coerceAtLeast(0f)
+
+            // 2.5D translucent circular glass lens backdrop separating the ring from the car background
+            if (lensRadius > 0f) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0f to polish.gaugeLensCenter,
+                        0.62f to polish.gaugeLensMid,
+                        1f to polish.gaugeLensEdge,
+                        center = center,
+                        radius = lensRadius,
+                    ),
+                    radius = lensRadius,
+                    center = center,
+                )
+                drawCircle(
+                    color = polish.glassBorder,
+                    radius = lensRadius,
+                    center = center,
+                    style = rimStroke,
+                )
+                drawArc(
+                    color = polish.glassHighlight,
+                    startAngle = 215f,
+                    sweepAngle = 110f,
+                    useCenter = false,
+                    topLeft = Offset(center.x - lensRadius, center.y - lensRadius),
+                    size = Size(lensRadius * 2f, lensRadius * 2f),
+                    style = rimStroke,
+                )
+            }
 
             // Subtle glow behind arc
             if (clampedSoc > 0) {
-                val glowStroke = Stroke(width = strokeWidth.toPx() * 2.5f, cap = StrokeCap.Round)
+                val glowStroke = Stroke(width = trackPx * 2.4f, cap = StrokeCap.Round)
                 drawArc(
-                    color = color.copy(alpha = if (colors.isLight) 0.14f else 0.1f),
+                    color = color.copy(alpha = if (colors.isLight) 0.14f else 0.15f),
                     startAngle = startAngle,
                     sweepAngle = socSweep,
                     useCenter = false,
@@ -196,28 +235,55 @@ fun SocGauge(
                 )
             }
 
-            // Background track arc
+            // Recessed background track arc (keeps exact SocGaugeTrackStroke clearance from center text)
             drawArc(
-                color = colors.barTrack,
+                color = polish.gaugeTrack,
                 startAngle = startAngle,
                 sweepAngle = totalSweep,
                 useCenter = false,
                 topLeft = topLeft,
                 size = arcSize,
-                style = stroke
+                style = trackStroke
+            )
+            drawArc(
+                color = polish.glassHighlight.copy(alpha = if (colors.isLight) 0.65f else 0.16f),
+                startAngle = startAngle,
+                sweepAngle = totalSweep,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = rimStroke
             )
 
-            // Foreground SOC arc
+            // Foreground SOC arc recessed inside the track groove
             if (clampedSoc > 0) {
-                drawArc(
-                    color = color,
-                    startAngle = startAngle,
-                    sweepAngle = socSweep,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = stroke
-                )
+                if (isHealthy) {
+                    drawArc(
+                        brush = Brush.linearGradient(
+                            0f to colors.accentTeal,
+                            0.55f to color,
+                            1f to polish.gaugeArcHighlight,
+                            start = Offset(0f, size.height),
+                            end = Offset(size.width, 0f),
+                        ),
+                        startAngle = startAngle,
+                        sweepAngle = socSweep,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = stroke
+                    )
+                } else {
+                    drawArc(
+                        color = color,
+                        startAngle = startAngle,
+                        sweepAngle = socSweep,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = stroke
+                    )
+                }
             }
         }
 
@@ -339,11 +405,11 @@ fun TripCard(
     val colors = BydTheme.colors
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val tabularStyle = TextStyle(fontFeatureSettings = "tnum")
-    // Compact single-row trip card with weight-based columns
+    // Separate rounded trip row with subtle glass finish (each row stays an individual tappable tile)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.cardSurface, RoundedCornerShape(8.dp))
+            .bydGlassSurface(cornerRadius = 10.dp, subtle = true)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically

@@ -2,7 +2,6 @@ package com.bydmate.app.ui.tech
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,20 +12,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.Layout
@@ -38,6 +37,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bydmate.app.R
+import com.bydmate.app.ui.components.bydGlassSurface
 import com.bydmate.app.ui.theme.BydTheme
 import kotlin.math.roundToInt
 
@@ -65,10 +65,10 @@ private val TILE_GAP = 62.dp
 /**
  * Top view of the car (mock car B): a line runs from each wheel to its tile, so it is plain
  * which wheel each pressure belongs to. Tiles size to their text, so both lines show at any font
- * scale; the block grows when the tiles outgrow the car. A tap opens the tyre-sensor window.
+ * scale; the block grows when the tiles outgrow the car. Click handling lives on the parent section.
  */
 @Composable
-internal fun TyreTopView(state: TechPanelUiState, onClick: () -> Unit) {
+internal fun TyreTopView(state: TechPanelUiState) {
     val deviates = TechPanelVisuals.tyreDeviates(
         listOf(state.tirePressFL, state.tirePressFR, state.tirePressRL, state.tirePressRR)
     )
@@ -80,7 +80,7 @@ internal fun TyreTopView(state: TechPanelUiState, onClick: () -> Unit) {
             TyreTile(state.tirePressRL, state.tyreTempRL, deviates[2], state.pressureUnit)
             TyreTile(state.tirePressRR, state.tyreTempRR, deviates[3], state.pressureUnit)
         },
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(top = 8.dp, bottom = 2.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
     ) { measurables, constraints ->
         val placeables = measurables.map { it.measure(Constraints()) }
         val car = placeables[0]
@@ -127,6 +127,7 @@ private class CarTopPaths {
 @Composable
 internal fun CarTopImage(tints: List<WheelTint>, height: Dp = CAR_HEIGHT, leadReach: Float = LEAD_REACH) {
     val colors = BydTheme.colors
+    val polish = BydTheme.polish
     val paths = remember { CarTopPaths() }
     val bodyBrush = remember(colors) {
         Brush.verticalGradient(
@@ -137,6 +138,14 @@ internal fun CarTopImage(tints: List<WheelTint>, height: Dp = CAR_HEIGHT, leadRe
             },
             startY = 2f,
             endY = 258f,
+        )
+    }
+    val hoodSpecularBrush = remember(polish) {
+        Brush.linearGradient(
+            0f to polish.carSpecular,
+            0.55f to Color.Transparent,
+            start = Offset(-56f, 8f),
+            end = Offset(56f, 128f),
         )
     }
     val glassFill = if (colors.isLight) colors.cardBorder else colors.textMuted.copy(alpha = 0.45f)
@@ -156,8 +165,39 @@ internal fun CarTopImage(tints: List<WheelTint>, height: Dp = CAR_HEIGHT, leadRe
             scale(scaleX = k, scaleY = k, pivot = Offset.Zero)
             translate(left = CAR_VIEWPORT_W / 2f, top = 0f)
         }) {
+            // Two-layer 2.5D ground drop shadow extending visibly past body flanks and rear bumper
+            withTransform({
+                translate(top = CAR_SHADOW_OUTER_OFFSET_Y)
+                scale(
+                    scaleX = CAR_SHADOW_OUTER_SCALE_X,
+                    scaleY = CAR_SHADOW_OUTER_SCALE_Y,
+                    pivot = Offset(0f, CAR_VIEWPORT_H / 2f),
+                )
+            }) {
+                drawPath(
+                    paths.body,
+                    color = polish.carGroundShadow.copy(alpha = polish.carGroundShadow.alpha * CAR_SHADOW_OUTER_ALPHA),
+                )
+            }
+            withTransform({
+                translate(top = CAR_SHADOW_INNER_OFFSET_Y)
+                scale(
+                    scaleX = CAR_SHADOW_INNER_SCALE_X,
+                    scaleY = CAR_SHADOW_INNER_SCALE_Y,
+                    pivot = Offset(0f, CAR_VIEWPORT_H / 2f),
+                )
+            }) {
+                drawPath(paths.body, color = polish.carGroundShadow)
+            }
             drawPath(paths.body, brush = bodyBrush)
-            drawPath(paths.body, color = colors.cardBorder, style = Stroke(width = 2f, join = StrokeJoin.Round))
+            clipPath(paths.body) {
+                drawRect(
+                    brush = hoodSpecularBrush,
+                    topLeft = Offset(-64f, 2f),
+                    size = Size(128f, 128f),
+                )
+            }
+            drawPath(paths.body, color = polish.glassBorder, style = Stroke(width = 2f, join = StrokeJoin.Round))
             drawPath(paths.windshieldFront, color = glassFill)
             drawPath(paths.windshieldRear, color = glassFill)
             drawPath(paths.roof, color = roofFill)
@@ -202,6 +242,13 @@ private const val CAR_PATH_MIRRORS =
     "M-63,92L-74,94C-77,96 -74,101 -70,101L-63,101Z" +
         "M63,92L74,94C77,96 74,101 70,101L63,101Z"
 private const val WHEEL_FILL_ALPHA = 0.45f
+private const val CAR_SHADOW_OUTER_SCALE_X = 1.20f
+private const val CAR_SHADOW_OUTER_SCALE_Y = 1.02f
+private const val CAR_SHADOW_OUTER_OFFSET_Y = 3f
+private const val CAR_SHADOW_OUTER_ALPHA = 0.45f
+private const val CAR_SHADOW_INNER_SCALE_X = 1.11f
+private const val CAR_SHADOW_INNER_SCALE_Y = 1.015f
+private const val CAR_SHADOW_INNER_OFFSET_Y = 2f
 
 private const val KPA_PER_BAR = 100.0
 
@@ -224,8 +271,11 @@ private fun TyreTile(pressureKpa: Int?, tempC: Int?, deviates: Boolean, pressure
     Row(
         modifier = Modifier
             .height(IntrinsicSize.Min)
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.cardSurfaceElevated)
+            .bydGlassSurface(
+                cornerRadius = 10.dp,
+                accentWash = if (deviates) colors.socYellowBg else null,
+                borderOverride = if (deviates) colors.socYellowBorder else null,
+            )
     ) {
         Box(
             modifier = Modifier

@@ -49,6 +49,7 @@ import com.bydmate.app.diagnostics.TraceArea
 import com.bydmate.app.helper.HelperBinderProtocol
 import com.bydmate.app.media.KnobPlayPause
 import com.bydmate.app.media.MediaSessionListenerService
+import com.bydmate.app.media.NaviGoButton
 import com.bydmate.app.navdata.NavPackages
 import com.bydmate.app.service.TrackingService
 import com.bydmate.app.split.MEDIACENTER_PKG
@@ -78,7 +79,12 @@ data class DispatchResult(
     val reason: String? = null,
     val daemonRestarting: Boolean = false,
     val errorCode: String? = null,
+    /** User-facing caveat on a successful dispatch (e.g. navigator fallback or Google Maps.me manual route). */
+    val navigatorNote: String? = null,
 )
+
+private fun DispatchResult.withFallbackNote(note: String?): DispatchResult =
+    if (success && note != null) copy(reason = note, navigatorNote = note) else this
 
 @Singleton
 @Suppress("LargeClass") // the one entry point for every automation action kind
@@ -1467,6 +1473,15 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         val payload = parsePayload(action.payload)
             ?: return DispatchResult(false, appStrings.get(R.string.dispatch_payload_missing))
         val shortcut = payload.optString("shortcut").takeIf(String::isNotBlank)
+        // Explicit app="maps" targets Maps itself (#200) and is not a settings choice: it never
+        // walks the navigator chain, so an uninstalled default navigator does not block it.
+        val resolved = if (isMapsRequest(payload)) ResolvedNavigator(RouteNavigatorUris.MAPS, null)
+        else resolveNavigator()
+        // No known navigator installed at all: honest refusal before the split is torn down
+        // for nothing. The chain (Maps.me last, 2026-12) guarantees a navigator otherwise.
+        if (resolved.navigator == null) {
+            return DispatchResult(false, resolved.reason ?: appStrings.get(R.string.dispatch_navigator_missing))
+        }
         val flow = NavigateSplitFlow(object : NavigateSplitFlow.Env {
             override fun activeSplitPair(): SplitPair? =
                 (splitSessionManager.state.value as? SplitSessionState.Active)?.pair
@@ -1485,7 +1500,7 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
                 }
 
             override suspend fun sendIntent(): DispatchResult = try {
-                sendNavigateIntent(payload, shortcut)
+                sendNavigateIntent(payload, shortcut, resolved)
             } catch (e: CancellationException) {
                 throw e
             } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
@@ -1502,11 +1517,32 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
             override fun a11yConnected(): Boolean =
                 com.bydmate.app.cluster.SteeringWheelKeyService.isConnected
 
+            val a11yPackages = if (shortcut != null && resolved.navigator == RouteNavigatorUris.DGIS) {
+                NavPackages.YANDEX_NAVI
+            } else {
+                RouteNavigatorUris.packagesOf(resolved.navigator).toSet()
+            }
+
             override fun goButtonVisible(): Boolean =
-                withNavigatorRoot { com.bydmate.app.media.NaviGoButton.visible(it) }
+                withNavigatorRoot(a11yPackages) {
+                    com.bydmate.app.media.NaviGoButton.visible(it, NaviGoButton.textsFor(resolved.navigator))
+                } ?: false
 
             override fun clickGo(): Boolean =
-                withNavigatorRoot { com.bydmate.app.media.NaviGoButton.click(it) }
+                withNavigatorRoot(a11yPackages) {
+                    com.bydmate.app.media.NaviGoButton.click(it, NaviGoButton.textsFor(resolved.navigator))
+                } ?: false
+
+            override fun dialogStep(canAccept: Boolean): NavigatorDialogStep {
+                if (resolved.navigator != RouteNavigatorUris.MAPSME) return NavigatorDialogStep.NONE
+                return withNavigatorRoot(NavPackages.ORGANIC_MAPS) { root ->
+                    when {
+                        canAccept && NaviGoButton.acceptDialog(root) -> NavigatorDialogStep.ACCEPTED
+                        NaviGoButton.dialogVisible(root) -> NavigatorDialogStep.BLOCKED
+                        else -> NavigatorDialogStep.NONE
+                    }
+                } ?: NavigatorDialogStep.NONE
+            }
 
             override suspend fun wait(ms: Long) = delay(ms)
 
@@ -1518,38 +1554,56 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
 
             override fun text(id: Int, vararg args: Any): String = appStrings.get(id, *args)
         })
-        return flow.run(go = autoGoRequested(payload), autoGoSupported = autoGoSupported(payload))
+        return flow.run(
+            go = autoGoRequested(payload),
+            autoGoSupported = autoGoSupported(payload),
+            expectDialogs = resolved.navigator == RouteNavigatorUris.MAPSME,
+        )
     }
 
     /**
-     * Whether [navigate] can find and press «Поехали» for [payload] on this head unit.
-     * Only a Yandex ROUTE ends on a «Поехали» screen: show-only drops a pin, search opens a
-     * result list, and 2GIS has no such node at all. Maps is excluded too, whether by
-     * app="maps" or as the settings default (#200, willOpenMaps): the a11y read that finds
-     * and presses «Поехали» looks at the Navigator's window, not Maps' - including for the
-     * Home/Work shortcut, which now can land on Maps as well.
+     * Whether [navigate] can find and press the start button for [payload] on this head unit.
+     * Only the Yandex Navigator ROUTE ends on a «Поехали» screen and the Organic Maps route
+     * screen carries its own «Начать»/"Start" button (the Google Maps.me builds open the point
+     * only — the driver builds the route himself): show-only drops a pin, search opens a result
+     * list, and 2GIS has no such node at all. Maps is excluded too, whether by app="maps" or
+     * as the settings default (#200, willOpenMaps): the a11y read looks at the Navigator's
+     * window, not Maps' - including for the Home/Work shortcut, which now can land on Maps.
+     * The navigator is the one the chain resolved to (Maps.me last, 2026-12), so a choice that
+     * is not installed gives the resolved app's answer, not the chosen one's.
      */
     fun autoGoSupported(payload: JSONObject): Boolean =
         !payload.optBoolean("show", false) && payload.optString("query").isBlank() && !willOpenMaps(payload) &&
-            when (resolveNavigator().first) {
+            when (resolveNavigator().navigator) {
                 RouteNavigatorUris.YANDEX -> true
-                // Waze's favorite link starts the route itself; other apps' Home/Work go to the Navigator.
+                // Only Organic Maps takes the route link and lands on its start button; the
+                // Google builds open the point, and the Home/Work shortcut refuses anyway.
+                RouteNavigatorUris.MAPSME -> payload.optString("shortcut").isBlank() &&
+                    RouteNavigatorUris.supportsMapsmeDialect(
+                        RouteNavigatorUris.firstInstalledPackage(RouteNavigatorUris.MAPSME, ::isPackageInstalled),
+                    )
+                // Waze's favorite link starts the route itself; 2GIS Home/Work falls back to Yandex
+                // Navigator when Yandex is installed (legacy behavior preserved).
                 RouteNavigatorUris.WAZE -> false
-                else -> payload.optString("shortcut").isNotBlank()
+                null -> false
+                else -> payload.optString("shortcut").isNotBlank() &&
+                    RouteNavigatorUris.packagesOf(RouteNavigatorUris.YANDEX).any(::isPackageInstalled)
             }
 
     /** Whether [navigate] will press «Поехали» itself for [payload]: asked for, and possible here. */
     fun autoGoWillRun(payload: JSONObject): Boolean = autoGoRequested(payload) && autoGoSupported(payload)
 
     /**
-     * Runs [block] on the Navigator's a11y window — the same read the HUD uses, including the
-     * minimized and cluster-projected cases — and recycles the node afterwards.
+     * Runs [block] on the target navigate app's a11y window — scoped to [packages] so another
+     * navigator sitting in the background never interferes — and recycles the node afterwards.
      */
-    private fun withNavigatorRoot(
-        block: (android.view.accessibility.AccessibilityNodeInfo?) -> Boolean,
-    ): Boolean {
-        val root = com.bydmate.app.cluster.SteeringWheelKeyService.instance?.findNavigatorRoot()
-            ?: return false
+    private fun <T> withNavigatorRoot(
+        packages: Set<String>,
+        block: (android.view.accessibility.AccessibilityNodeInfo) -> T,
+    ): T? {
+        val root = com.bydmate.app.cluster.SteeringWheelKeyService.instance
+            ?.findNavigatorRoot(packages)
+            ?: return null
         return try {
             block(root)
         } finally {
@@ -1557,69 +1611,56 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         }
     }
 
+    /** The navigator the chain resolved to plus the localized reason when the choice was missing. */
+    private data class ResolvedNavigator(val navigator: String?, val reason: String?)
+
     /**
-     * Which map app routes go to, plus the reason text when 2GIS, Maps or Waze was replaced by
-     * Yandex Navigator because it is not installed (#190, #200, #305).
+     * Which map app routes go to after the one shared chain ([RouteNavigatorUris.resolve]): the
+     * chosen app, else the first installed known navigator in the UI order — Maps.me last
+     * (2026-12) — so a car without any Yandex app still navigates. [ResolvedNavigator.reason]
+     * carries the localized fallback notice, or the honest none-installed error
+     * (navigator == null), replacing the old per-app fallback strings (#190, #200, #305).
      */
-    private fun resolveNavigator(): Pair<String, String?> {
-        val chosen = RouteNavigatorUris.normalize(
-            context.getSharedPreferences(RouteNavigatorUris.PREFS_NAME, Context.MODE_PRIVATE)
-                .getString(RouteNavigatorUris.KEY_ROUTE_NAVIGATOR, null))
-        Log.i(TAG, "navigate: navigator=$chosen")
-        val dgisFellBack = chosen == RouteNavigatorUris.DGIS &&
-            !isPackageInstalled(RouteNavigatorUris.DGIS_PACKAGE)
-        if (dgisFellBack) {
-            Log.i(TAG, "navigate: 2gis not installed, falling back to yandex")
-            return RouteNavigatorUris.YANDEX to appStrings.get(R.string.dispatch_dgis_fallback)
+    private fun resolveNavigator(): ResolvedNavigator {
+        val chosen = context.getSharedPreferences(RouteNavigatorUris.PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(RouteNavigatorUris.KEY_ROUTE_NAVIGATOR, null)
+        val (resolved, requested) = RouteNavigatorUris.resolve(chosen, ::isPackageInstalled)
+        Log.i(TAG, "navigate: chosen=${RouteNavigatorUris.normalize(chosen)} resolved=$resolved")
+        return when {
+            resolved == null -> ResolvedNavigator(null, appStrings.get(R.string.dispatch_navigator_missing))
+            requested != null -> ResolvedNavigator(
+                resolved,
+                appStrings.get(R.string.dispatch_navigator_fallback, navigatorName(requested), navigatorName(resolved)),
+            )
+            else -> ResolvedNavigator(resolved, null)
         }
-        val mapsFellBack = chosen == RouteNavigatorUris.MAPS &&
-            NavPackages.YANDEX_MAPS.none { isPackageInstalled(it) }
-        if (mapsFellBack) {
-            Log.i(TAG, "navigate: yandex maps not installed, falling back to yandex")
-            return RouteNavigatorUris.YANDEX to appStrings.get(R.string.dispatch_maps_fallback)
-        }
-        val wazeFellBack = chosen == RouteNavigatorUris.WAZE &&
-            !isPackageInstalled(RouteNavigatorUris.WAZE_PACKAGE)
-        if (wazeFellBack) {
-            Log.i(TAG, "navigate: waze not installed, falling back to yandex")
-            return RouteNavigatorUris.YANDEX to appStrings.get(R.string.dispatch_waze_fallback)
-        }
-        return chosen to null
     }
 
-    private fun sendNavigateIntent(payload: JSONObject, shortcut: String?): DispatchResult {
-        // #190/#200: which map app the user picked for routes and map search. 2GIS or Maps that
-        // is not installed falls back to Yandex Navigator for this action, and says so in the
-        // result reason.
-        val (navigator, fallbackReason) = resolveNavigator()
+    /** Localized display name of a navigator id — the settings labels double as it. */
+    private fun navigatorName(id: String): String = when (id) {
+        RouteNavigatorUris.DGIS -> appStrings.get(R.string.settings_route_navigator_dgis)
+        RouteNavigatorUris.MAPS -> appStrings.get(R.string.settings_route_navigator_maps)
+        RouteNavigatorUris.WAZE -> appStrings.get(R.string.settings_route_navigator_waze)
+        // The family label matches the settings chip: Organic Maps resolves first inside it.
+        RouteNavigatorUris.MAPSME -> appStrings.get(R.string.settings_route_navigator_organic_maps_mapsme)
+        else -> appStrings.get(R.string.settings_route_navigator_yandex)
+    }
+
+    private fun sendNavigateIntent(payload: JSONObject, shortcut: String?, resolved: ResolvedNavigator): DispatchResult {
+        // #190/#200/#305 + Maps.me (2026-12): the chain already picked the app and produced the
+        // fallback notice, if any; [navigate] refused early when nothing at all is installed.
+        val navigator = requireNotNull(resolved.navigator)
+        val fallbackReason = resolved.reason
         // app="maps" (voice: «…в Яндекс Картах») or Maps as the settings default mirror the
         // whole command set, Home/Work shortcut included, into Yandex Maps.
         if (isMapsRequest(payload) || navigator == RouteNavigatorUris.MAPS) {
-            return navigateMaps(payload, shortcut)
+            return navigateMaps(payload, shortcut, if (isMapsRequest(payload)) null else fallbackReason)
         }
-        // Navigator's own saved Home/Work: exported shortcut actions on its MapActivity
-        // resolve the address internally, so no coordinates are needed. Undocumented
-        // (launcher-shortcut contract); tryStartActivity degrades to a clear error if
-        // a Navigator update drops them.
-        if (shortcut != null) {
-            val intentAction = when (shortcut) {
-                "home" -> "ru.yandex.yandexmaps.action.ROUTE_TO_HOME_SHORTCUT"
-                "work" -> "ru.yandex.yandexmaps.action.ROUTE_TO_WORK_SHORTCUT"
-                else -> return DispatchResult(false, appStrings.get(R.string.dispatch_shortcut_unknown, shortcut))
-            }
-            // #334: Waze has its own saved Home/Work; resolveNavigator already fell back to
-            // Yandex when Waze is not installed.
-            if (navigator == RouteNavigatorUris.WAZE) {
-                return startNavigate(
-                    navigator, RouteNavigatorUris.MODE_ROUTE, RouteNavigatorUris.wazeFavorite(shortcut),
-                    "navigate_shortcut:$shortcut", fallbackReason,
-                )
-            }
-            val intent = Intent(intentAction)
-                .setPackage(NAVI_PACKAGE)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            return tryStartActivity(intent, "navigate_shortcut:$shortcut")
+        // Maps.me speaks its own mapsme:// dialect: strict parameter order, package-pinned intent.
+        if (navigator == RouteNavigatorUris.MAPSME) {
+            return navigateMapsme(payload, shortcut, fallbackReason)
         }
+        if (shortcut != null) return sendNavigateShortcut(navigator, shortcut, fallbackReason)
         // Free-text destination: open the map search (route needs coordinates,
         // which the agent does not have for arbitrary addresses).
         val query = payload.optString("query").takeIf(String::isNotBlank)
@@ -1633,7 +1674,59 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         val lat = payload.optDouble("lat", Double.NaN)
         val lon = payload.optDouble("lon", Double.NaN)
         if (lat.isNaN() || lon.isNaN()) return DispatchResult(false, appStrings.get(R.string.dispatch_coords_missing))
-        // Show-only mode: drop a pin instead of building a route ("где находится X").
+        return sendNavigatePoint(navigator, payload, lat, lon, fallbackReason)
+    }
+
+    /** Home/Work for the navigators that resolve by the chain (Maps and Maps.me branched off earlier). */
+    private fun sendNavigateShortcut(navigator: String, shortcut: String, fallbackReason: String?): DispatchResult {
+        if (shortcut != "home" && shortcut != "work") {
+            return DispatchResult(false, appStrings.get(R.string.dispatch_shortcut_unknown, shortcut))
+        }
+        // #334: Waze has its own saved Home/Work; the chain resolved here means it is installed.
+        if (navigator == RouteNavigatorUris.WAZE) {
+            return startNavigate(
+                navigator, RouteNavigatorUris.MODE_ROUTE, RouteNavigatorUris.wazeFavorite(shortcut),
+                "navigate_shortcut:$shortcut", fallbackReason,
+            )
+        }
+        // 2GIS has no saved Home/Work of its own: keep falling back to Yandex Navigator's
+        // shortcut when Yandex Navigator is installed (fleet behavior before PR #600), and
+        // refuse honestly naming BYDMate Places only when Yandex Navigator is absent.
+        if (navigator != RouteNavigatorUris.YANDEX &&
+            RouteNavigatorUris.packagesOf(RouteNavigatorUris.YANDEX).none(::isPackageInstalled)
+        ) {
+            return DispatchResult(
+                false,
+                appStrings.get(R.string.dispatch_shortcut_unsupported, navigatorName(navigator)),
+            )
+        }
+        // Navigator's own saved Home/Work: exported shortcut actions on its MapActivity
+        // resolve the address internally, so no coordinates are needed. Undocumented
+        // (launcher-shortcut contract); tryStartActivity degrades to a clear error if
+        // a Navigator update drops them.
+        val intentAction = if (shortcut == "home") {
+            "ru.yandex.yandexmaps.action.ROUTE_TO_HOME_SHORTCUT"
+        } else {
+            "ru.yandex.yandexmaps.action.ROUTE_TO_WORK_SHORTCUT"
+        }
+        val intent = Intent(intentAction)
+            .setPackage(NAVI_PACKAGE)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val result = tryStartActivity(intent, "navigate_shortcut:$shortcut")
+        val effectiveFallback = fallbackReason ?: if (navigator != RouteNavigatorUris.YANDEX) {
+            appStrings.get(
+                R.string.dispatch_navigator_shortcut_fallback,
+                navigatorName(navigator),
+                navigatorName(RouteNavigatorUris.YANDEX),
+            )
+        } else null
+        return result.withFallbackNote(effectiveFallback)
+    }
+
+    /** Show-only pin ("где находится X") or the car route to [lat],[lon]. */
+    private fun sendNavigatePoint(
+        navigator: String, payload: JSONObject, lat: Double, lon: Double, fallbackReason: String?,
+    ): DispatchResult {
         if (payload.optBoolean("show", false)) {
             val desc = payload.optString("label").takeIf(String::isNotBlank)
             return startNavigate(
@@ -1660,21 +1753,25 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
      * foreground-verification app. Mirrors [sendNavigateIntent]'s own routing exactly.
      */
     fun willOpenMaps(payload: JSONObject): Boolean =
-        isMapsRequest(payload) || resolveNavigator().first == RouteNavigatorUris.MAPS
+        isMapsRequest(payload) || resolveNavigator().navigator == RouteNavigatorUris.MAPS
 
     /**
      * The package [startNavigate] will pin the intent to for this payload (#305): 2GIS or Waze
-     * chosen and installed. Null when the route goes to Maps, to Yandex Navigator (chosen or as
-     * the fallback), or to the Home/Work shortcut, which always opens Yandex Navigator's own
-     * action. Mirrors [sendNavigateIntent]'s routing exactly, like [willOpenMaps].
+     * chosen and installed, or Maps.me (2026-12) resolved by the chain — its intent is always
+     * pinned, whichever of its packages is on the car. Null when the route goes to Maps, to
+     * Yandex Navigator (chosen or as the fallback), or to the Home/Work shortcut, which opens
+     * Yandex Navigator's own action. Mirrors [sendNavigateIntent]'s routing exactly, like
+     * [willOpenMaps].
      */
     fun willOpenPinned(payload: JSONObject): String? {
         if (isMapsRequest(payload)) return null
-        val navigator = resolveNavigator().first
+        val navigator = resolveNavigator().navigator ?: return null
         if (payload.optString("shortcut").isNotBlank() && navigator != RouteNavigatorUris.WAZE) return null
-        return if (navigator == RouteNavigatorUris.DGIS || navigator == RouteNavigatorUris.WAZE) {
-            RouteNavigatorUris.packageOf(navigator)
-        } else null
+        return when (navigator) {
+            RouteNavigatorUris.DGIS, RouteNavigatorUris.WAZE -> RouteNavigatorUris.packageOf(navigator)
+            RouteNavigatorUris.MAPSME -> RouteNavigatorUris.firstInstalledPackage(navigator, ::isPackageInstalled)
+            else -> null
+        }
     }
 
     /**
@@ -1682,7 +1779,11 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
      * (#200, from a user patch). URI intents are not package-pinned — the scheme resolves to
      * whichever store variant of Maps is installed.
      */
-    private fun navigateMaps(payload: JSONObject, shortcut: String?): DispatchResult {
+    private fun navigateMaps(
+        payload: JSONObject,
+        shortcut: String?,
+        fallbackReason: String? = null,
+    ): DispatchResult {
         // Home/Work: the shortcut actions carry the yandexmaps prefix even in the Navigator
         // (shared engine), so Maps plausibly exports them too — try each store variant, then
         // fall through to the honest "save a BYDMate Place" advice.
@@ -1698,7 +1799,7 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
                 val intent = Intent(intentAction).setPackage(pkg)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 val result = tryStartActivity(intent, "navigate_maps_shortcut:$shortcut")
-                if (result.success) return result
+                if (result.success) return result.withFallbackNote(fallbackReason)
                 failure = result
             }
             Log.w(TAG, "navigate app=maps kind=shortcut target=$shortcut -> no package accepted it")
@@ -1708,7 +1809,9 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         // for an arbitrary street-level address.
         val query = payload.optString("query").takeIf(String::isNotBlank)
         if (query != null) return startMapsIntent(
-            RouteNavigatorUris.MODE_SEARCH, RouteNavigatorUris.mapsSearch(query), "navigate_maps_search:$query")
+            RouteNavigatorUris.MODE_SEARCH, RouteNavigatorUris.mapsSearch(query),
+            "navigate_maps_search:$query", fallbackReason,
+        )
         val lat = payload.optDouble("lat", Double.NaN)
         val lon = payload.optDouble("lon", Double.NaN)
         if (lat.isNaN() || lon.isNaN()) return DispatchResult(false, appStrings.get(R.string.dispatch_coords_missing))
@@ -1716,29 +1819,116 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
             val desc = payload.optString("label").takeIf(String::isNotBlank)
             return startMapsIntent(
                 RouteNavigatorUris.MODE_SHOW, RouteNavigatorUris.mapsShowPoint(lat, lon),
-                "navigate_maps_show:$lat,$lon" + (desc?.let { " ($it)" } ?: ""))
+                "navigate_maps_show:$lat,$lon" + (desc?.let { " ($it)" } ?: ""), fallbackReason,
+            )
         }
         return startMapsIntent(
-            RouteNavigatorUris.MODE_ROUTE, RouteNavigatorUris.mapsRoute(lat, lon), "navigate_maps:$lat,$lon")
+            RouteNavigatorUris.MODE_ROUTE, RouteNavigatorUris.mapsRoute(lat, lon),
+            "navigate_maps:$lat,$lon", fallbackReason,
+        )
     }
 
-    /** [startNavigate] for the Maps dialect: no package pin, no 2GIS fallback reason. */
-    private fun startMapsIntent(mode: String, uri: String, label: String): DispatchResult {
+    /** [startNavigate] for the Maps dialect: no package pin, attaches [fallbackReason] when Maps was a fallback. */
+    private fun startMapsIntent(
+        mode: String,
+        uri: String,
+        label: String,
+        fallbackReason: String? = null,
+    ): DispatchResult {
         Log.i(TAG, "navigate app=maps kind=$mode uri=${LinkRedaction.forLog(uri)}")
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val result = tryStartActivity(intent, label)
         Log.i(TAG, "navigate app=maps intent sent label=${LinkRedaction.forLog(label)} ok=${result.success}" +
             (result.reason?.let { " reason=$it" } ?: ""))
+        return result.withFallbackNote(fallbackReason)
+    }
+
+    /**
+     * The Maps.me mirror of [navigateMaps] (2026-12), dialect by the pinned package
+     * ([RouteNavigatorUris.supportsMapsmeDialect]): Organic Maps takes the strict five-parameter
+     * mapsme:// route link — it carries the car's own position (sll), so without a GPS point
+     * the route refuses honestly — and the geo: text search. The Google builds (v18.1.3)
+     * dropped custom schemes entirely: pins ride geo:, the destination point opens and the
+     * driver builds the route with the button (the success reason says so), while the text
+     * search is dead there (verified live 2026-12-23) — honest refusal. Home/Work has no
+     * shortcut contract in the family: the working way on this car is a BYDMate Place, which
+     * the agent already routes by coordinates.
+     */
+    private fun navigateMapsme(payload: JSONObject, shortcut: String?, fallbackReason: String?): DispatchResult {
+        if (shortcut != null) {
+            return DispatchResult(
+                false,
+                appStrings.get(R.string.dispatch_shortcut_unsupported, navigatorName(RouteNavigatorUris.MAPSME)),
+            )
+        }
+        val query = payload.optString("query").takeIf(String::isNotBlank)
+        val lat = payload.optDouble("lat", Double.NaN)
+        val lon = payload.optDouble("lon", Double.NaN)
+        if (query == null && (lat.isNaN() || lon.isNaN())) {
+            return DispatchResult(false, appStrings.get(R.string.dispatch_coords_missing))
+        }
+        // A pin needs coordinates (not a bare query) and needs no "from me".
+        if (payload.optBoolean("show", false)) {
+            if (lat.isNaN() || lon.isNaN()) {
+                return DispatchResult(false, appStrings.get(R.string.dispatch_coords_missing))
+            }
+            val desc = payload.optString("label").takeIf(String::isNotBlank)
+            return startNavigate(
+                RouteNavigatorUris.MAPSME, RouteNavigatorUris.MODE_SHOW,
+                RouteNavigatorUris.mapsmePoint(lat, lon, desc),
+                "navigate_show:$lat,$lon", fallbackReason,
+            )
+        }
+        // Search and route are dialect-dependent: the Google build speaks geo: only, and its
+        // geo: text search is dead too (verified live 2026-12-23: both raw and percent-encoded
+        // Cyrillic just open the map) — only Organic Maps can search from outside.
+        val usesMapsmeRoute = RouteNavigatorUris.supportsMapsmeDialect(
+            RouteNavigatorUris.firstInstalledPackage(RouteNavigatorUris.MAPSME, ::isPackageInstalled),
+        )
+        if (query != null) {
+            if (!usesMapsmeRoute) {
+                return DispatchResult(false, appStrings.get(R.string.dispatch_mapsme_search_unsupported))
+            }
+            return startNavigate(
+                RouteNavigatorUris.MAPSME, RouteNavigatorUris.MODE_SEARCH,
+                RouteNavigatorUris.mapsmeSearch(query),
+                "navigate_search:$query", fallbackReason,
+            )
+        }
+        val uri = if (usesMapsmeRoute) {
+            val (fromLat, fromLon) = currentGpsPoint()
+                ?: return DispatchResult(false, appStrings.get(R.string.dispatch_navigate_mapsme_no_gps))
+            RouteNavigatorUris.mapsmeRoute(lat, lon, fromLat, fromLon)
+        } else {
+            RouteNavigatorUris.mapsmePoint(lat, lon, null)
+        }
+        val result = startNavigate(
+            RouteNavigatorUris.MAPSME, RouteNavigatorUris.MODE_ROUTE,
+            uri, "navigate:$lat,$lon", fallbackReason,
+        )
+        // The Google builds only open the destination point: on success tell the driver the
+        // route itself is one button press away.
+        if (result.success && !usesMapsmeRoute) {
+            val note = appStrings.get(R.string.dispatch_mapsme_route_note)
+            val combined = listOfNotNull(result.reason, note).joinToString(" ")
+            return result.copy(reason = combined, navigatorNote = combined)
+        }
         return result
+    }
+
+    /** Test seam — the car's own GPS point, which the Organic Maps route link carries (sll). */
+    internal var currentGpsPoint: () -> Pair<Double, Double>? = {
+        TrackingService.lastLocation.value?.let { it.latitude to it.longitude }
     }
 
     /**
      * Fires one navigation deep link and journals which app it went to (#190).
      *
-     * The package is pinned for 2GIS and Waze only: the Yandex links have always resolved by
-     * scheme, and pinning them now would break any head unit whose navigator ships under another
-     * package.
+     * The package is pinned for 2GIS, Waze and Maps.me: the Yandex links have always resolved
+     * by scheme, and pinning them now would break any head unit whose navigator ships under
+     * another package. Maps.me is pinned because Organic Maps registers the same mapsme://
+     * scheme, and an unpinned link would open a chooser on the head unit.
      */
     private fun startNavigate(
         navigator: String, mode: String, uri: String, label: String, fallbackReason: String?,
@@ -1749,10 +1939,24 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         if (navigator == RouteNavigatorUris.DGIS || navigator == RouteNavigatorUris.WAZE) {
             intent.setPackage(RouteNavigatorUris.packageOf(navigator))
         }
+        // Maps.me's scheme is shared with Organic Maps: unpinned, the head unit would show a
+        // chooser between them. Pin whichever Maps.me package the chain found on the car.
+        if (navigator == RouteNavigatorUris.MAPSME) {
+            val pkg = RouteNavigatorUris.firstInstalledPackage(navigator, ::isPackageInstalled)
+                ?: RouteNavigatorUris.MAPSME_PACKAGE
+            intent.setPackage(pkg)
+            if (mode == RouteNavigatorUris.MODE_ROUTE && RouteNavigatorUris.supportsMapsmeDialect(pkg)) {
+                // Organic Maps with a live task: the system answers a route VIEW intent with
+                // task-to-front and hands it straight to the existing MwmActivity, whose
+                // onNewIntent drops the route link (live 2026-12-26). Clearing the task only
+                // on MODE_ROUTE sends it through cold-start Splash without killing guidance on
+                // show/search.
+                intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            }
+        }
         val result = tryStartActivity(intent, label)
         Log.i(TAG, "navigate: intent sent label=${LinkRedaction.forLog(label)} ok=${result.success}")
-        return if (result.success && fallbackReason != null) result.copy(reason = fallbackReason)
-        else result
+        return result.withFallbackNote(fallbackReason)
     }
 
     private suspend fun openUrl(action: ActionDef): DispatchResult {

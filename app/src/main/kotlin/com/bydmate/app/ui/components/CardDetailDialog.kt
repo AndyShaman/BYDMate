@@ -1,6 +1,5 @@
 package com.bydmate.app.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -11,10 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -52,13 +48,14 @@ internal fun CardDetailDialog(
                     ) { onDismiss() },
                 contentAlignment = Alignment.CenterStart,
             ) {
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = colors.cardSurface),
-                    border = BorderStroke(2.dp, borderColor.copy(alpha = 0.6f)),
+                Box(
                     modifier = Modifier
                         .padding(start = 22.dp, end = 16.dp, top = 16.dp, bottom = 16.dp)
                         .fillMaxWidth(0.4f)
+                        .bydGlassSurface(
+                            cornerRadius = 18.dp,
+                            borderOverride = if (borderColor != colors.cardBorder) borderColor.copy(alpha = 0.35f) else null,
+                        )
                         .clickable(
                             indication = null,
                             interactionSource = remember { MutableInteractionSource() },

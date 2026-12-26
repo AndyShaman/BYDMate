@@ -12,10 +12,17 @@ import com.bydmate.app.data.trips.TripAutoResetMode
 import com.bydmate.app.data.trips.TripResetState
 import com.bydmate.app.ui.tech.TyrePressureUnit
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -114,6 +121,11 @@ open class SettingsRepository @Inject constructor(
         const val KEY_WEBHOOK_SECRET = "webhook_secret"
         /** Отправлять GPS-координаты и курс на вебхук (opt-in, по умолчанию выкл). */
         const val KEY_WEBHOOK_SEND_LOCATION = "webhook_send_location"
+        /**
+         * После обрыва досылать точки, которые не дошли (по умолчанию вкл).
+         * Выкл: очередь очищается, новые недошедшие точки не копятся, уходит только свежая.
+         */
+        const val KEY_WEBHOOK_SEND_ARCHIVE = "webhook_send_archive"
         // Automatic backup (#237). Period = AutoBackupPeriod.key; last_ts = 0 until the first export.
         const val KEY_AUTO_BACKUP_PERIOD = "auto_backup_period"
         const val KEY_AUTO_BACKUP_LAST_TS = "auto_backup_last_ts"
@@ -265,17 +277,91 @@ open class SettingsRepository @Inject constructor(
         val rangeKmAt100Soc: Double? = null,
     )
 
+    private class CachedEntry(val value: String?)
+
+    private val cache = ConcurrentHashMap<String, CachedEntry>()
+    private val keyFlows = ConcurrentHashMap<String, MutableStateFlow<CachedEntry?>>()
+    private val writeMutex = Mutex()
+    // Monotonic counter bumped whenever a privacy/destination webhook setting is revoked or
+    // changed, so off -> on toggles between 30 s parked ticks still clear buffered GPS points.
+    private val webhookResetEpoch = java.util.concurrent.atomic.AtomicLong(0L)
+
+    val currentWebhookResetEpoch: Long get() = webhookResetEpoch.get()
+
+    private suspend fun getRaw(key: String): String? {
+        cache[key]?.let { return it.value }
+        com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
+        val loaded = settingsDao.get(key)
+        val entry = CachedEntry(loaded)
+        val existing = cache.putIfAbsent(key, entry)
+        val effective = existing ?: entry
+        keyFlows[key]?.compareAndSet(null, effective)
+        return effective.value
+    }
+
+    /** Non-suspending cache peek: returns null if [key] has not been loaded/written yet. */
+    fun peekCachedString(key: String): String? = cache[key]?.value
+
+    /** True when [key] is present in the in-memory cache (even if its stored value is null). */
+    fun isKeyCached(key: String): Boolean = cache.containsKey(key)
+
     suspend fun getString(key: String, default: String): String =
-        settingsDao.get(key) ?: default
+        getRaw(key) ?: default
 
-    fun observeString(key: String): Flow<String?> = settingsDao.observe(key)
+    fun observeString(key: String): Flow<String?> {
+        val state = keyFlows.computeIfAbsent(key) { MutableStateFlow(cache[key]) }
+        return state
+            .onStart {
+                if (state.value == null) {
+                    val loaded = getRaw(key)
+                    state.compareAndSet(null, CachedEntry(loaded))
+                }
+            }
+            .filterNotNull()
+            .map { it.value }
+            .distinctUntilChanged()
+    }
 
-    suspend fun setString(key: String, value: String) =
-        settingsDao.set(SettingEntity(key, value))
+    suspend fun setString(key: String, value: String) = writeMutex.withLock {
+        // NonCancellable keeps Room commit and in-memory cache/flow publication atomic even if the
+        // caller's scope (e.g. viewModelScope on screen exit) is cancelled mid-write.
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+            val prevValue = if (key == KEY_WEBHOOK_URL) cache[key]?.value ?: settingsDao.get(key) else null
+            com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
+            settingsDao.set(SettingEntity(key, value))
+            val entry = CachedEntry(value)
+            cache[key] = entry
+            keyFlows[key]?.value = entry
+            // Publish the bumped epoch AFTER cache update so any reader observing the new epoch is
+            // guaranteed (via AtomicLong happens-before) to read the updated setting value too.
+            if (shouldResetWebhookOutbox(key, prevValue, value)) {
+                webhookResetEpoch.incrementAndGet()
+            }
+        }
+    }
 
     /** Writes all key/value pairs in one Room transaction (all or nothing). */
-    suspend fun setStrings(values: Map<String, String>) =
-        settingsDao.setAll(values.map { (k, v) -> SettingEntity(k, v) })
+    suspend fun setStrings(values: Map<String, String>) {
+        if (values.isEmpty()) return
+        writeMutex.withLock {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                val prevUrl = if (KEY_WEBHOOK_URL in values) {
+                    cache[KEY_WEBHOOK_URL]?.value ?: settingsDao.get(KEY_WEBHOOK_URL)
+                } else null
+                com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
+                settingsDao.setAll(values.map { (k, v) -> SettingEntity(k, v) })
+                var shouldBumpEpoch = false
+                for ((k, v) in values) {
+                    val entry = CachedEntry(v)
+                    cache[k] = entry
+                    keyFlows[k]?.value = entry
+                    val prev = if (k == KEY_WEBHOOK_URL) prevUrl else null
+                    if (shouldResetWebhookOutbox(k, prev, v)) shouldBumpEpoch = true
+                }
+                if (shouldBumpEpoch) webhookResetEpoch.incrementAndGet()
+            }
+        }
+    }
 
     suspend fun getBatteryCapacity(): Double =
         getString(KEY_BATTERY_CAPACITY, DEFAULT_BATTERY_CAPACITY).parseNumericSetting() ?: 72.9
@@ -334,10 +420,10 @@ open class SettingsRepository @Inject constructor(
     ) { good, bad -> good to bad }
 
     suspend fun getCustomConsumptionGoodThreshold(): Double? =
-        settingsDao.get(KEY_CONSUMPTION_GOOD)?.parseNumericSetting()
+        getRaw(KEY_CONSUMPTION_GOOD)?.parseNumericSetting()
 
     suspend fun getCustomConsumptionBadThreshold(): Double? =
-        settingsDao.get(KEY_CONSUMPTION_BAD)?.parseNumericSetting()
+        getRaw(KEY_CONSUMPTION_BAD)?.parseNumericSetting()
 
     suspend fun getRangeCalcMethod(): String =
         getString(KEY_RANGE_CALC_METHOD, DEFAULT_RANGE_CALC_METHOD)
@@ -507,7 +593,7 @@ open class SettingsRepository @Inject constructor(
 
     /** Trip 1/2 auto-reset after charging (#235); unknown or absent value = OFF. */
     suspend fun getTripAutoResetMode(n: Int): TripAutoResetMode =
-        TripAutoResetMode.fromKey(settingsDao.get("trip${n}_auto_reset"))
+        TripAutoResetMode.fromKey(getRaw("trip${n}_auto_reset"))
 
     suspend fun setTripAutoResetMode(n: Int, mode: TripAutoResetMode) =
         setString("trip${n}_auto_reset", mode.key)
@@ -517,7 +603,7 @@ open class SettingsRepository @Inject constructor(
 
     /** «Разъём для зарядки»; unknown or absent value = GB/T. */
     suspend fun getChargeConnector(): ChargeConnector =
-        ChargeConnector.fromKey(settingsDao.get(KEY_CHARGE_CONNECTOR))
+        ChargeConnector.fromKey(getRaw(KEY_CHARGE_CONNECTOR))
 
     suspend fun setChargeConnector(connector: ChargeConnector) =
         setString(KEY_CHARGE_CONNECTOR, connector.key)
@@ -525,7 +611,7 @@ open class SettingsRepository @Inject constructor(
     // --- Automatic backup (#237) ---
 
     suspend fun getAutoBackupPeriod(): AutoBackupPeriod =
-        AutoBackupPeriod.fromKey(settingsDao.get(KEY_AUTO_BACKUP_PERIOD))
+        AutoBackupPeriod.fromKey(getRaw(KEY_AUTO_BACKUP_PERIOD))
 
     suspend fun setAutoBackupPeriod(period: AutoBackupPeriod) =
         setString(KEY_AUTO_BACKUP_PERIOD, period.key)
@@ -558,7 +644,7 @@ open class SettingsRepository @Inject constructor(
         setString(KEY_AUTO_BACKUP_PENDING_UPLOAD, path)
 
     suspend fun getAutoBackupParts(): Set<BackupPart> =
-        BackupPart.parseCsv(settingsDao.get(KEY_AUTO_BACKUP_PARTS))
+        BackupPart.parseCsv(getRaw(KEY_AUTO_BACKUP_PARTS))
 
     suspend fun setAutoBackupParts(parts: Set<BackupPart>) =
         setString(KEY_AUTO_BACKUP_PARTS, BackupPart.toCsv(parts))
@@ -567,7 +653,7 @@ open class SettingsRepository @Inject constructor(
         observeString(KEY_AUTO_BACKUP_PARTS).map { BackupPart.parseCsv(it) }
 
     suspend fun getManualBackupParts(): Set<BackupPart> =
-        BackupPart.parseCsv(settingsDao.get(KEY_MANUAL_BACKUP_PARTS))
+        BackupPart.parseCsv(getRaw(KEY_MANUAL_BACKUP_PARTS))
 
     suspend fun setManualBackupParts(parts: Set<BackupPart>) =
         setString(KEY_MANUAL_BACKUP_PARTS, BackupPart.toCsv(parts))
@@ -584,6 +670,9 @@ open class SettingsRepository @Inject constructor(
     /** Token, chat and names read in one query, so a run never pairs a new token with an old chat. */
     suspend fun getTgBackupConfig(): TgBackupConfig {
         val keys = listOf(KEY_TG_BACKUP_TOKEN, KEY_TG_BACKUP_CHAT_ID, KEY_TG_BACKUP_BOT_NAME, KEY_TG_BACKUP_CHAT_NAME)
+        // Always read atomically from SQLite via getMany so a concurrent saveTgBackup can never
+        // yield a mixed (new token + old chatId) pair from per-key cache updates.
+        com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
         val values = settingsDao.getMany(keys).associate { it.key to it.value.orEmpty() }
         return TgBackupConfig(
             token = values[KEY_TG_BACKUP_TOKEN].orEmpty(),
@@ -610,7 +699,7 @@ open class SettingsRepository @Inject constructor(
 
     fun observeTgReportOffEnabled(): Flow<Boolean> = observeString(KEY_TG_REPORT_OFF_ENABLED).map { it == "true" }
 
-    suspend fun getTgReportOffFields(): Set<ReportField> = ReportField.parseCsv(settingsDao.get(KEY_TG_REPORT_OFF_FIELDS))
+    suspend fun getTgReportOffFields(): Set<ReportField> = ReportField.parseCsv(getRaw(KEY_TG_REPORT_OFF_FIELDS))
 
     suspend fun setTgReportOffFields(fields: Set<ReportField>) =
         setString(KEY_TG_REPORT_OFF_FIELDS, ReportField.toCsv(fields))
@@ -624,7 +713,7 @@ open class SettingsRepository @Inject constructor(
      */
     suspend fun addTgReportOdometerOnce() {
         if (getString(KEY_TG_REPORT_ODOMETER_ADDED, "false") == "true") return
-        settingsDao.get(KEY_TG_REPORT_OFF_FIELDS)?.let { setTgReportOffFields(ReportField.parseCsv(it) + ReportField.ODOMETER) }
+        getRaw(KEY_TG_REPORT_OFF_FIELDS)?.let { setTgReportOffFields(ReportField.parseCsv(it) + ReportField.ODOMETER) }
         setString(KEY_TG_REPORT_ODOMETER_ADDED, "true")
     }
 
@@ -711,4 +800,12 @@ open class SettingsRepository @Inject constructor(
         }
         setString(KEY_MIGRATION_V281_DATA_SOURCE, "true")
     }
+}
+
+private fun shouldResetWebhookOutbox(key: String, prevValue: String?, newValue: String): Boolean = when (key) {
+    SettingsRepository.KEY_WEBHOOK_ENABLED,
+    SettingsRepository.KEY_WEBHOOK_SEND_ARCHIVE,
+    SettingsRepository.KEY_WEBHOOK_SEND_LOCATION -> newValue != "true"
+    SettingsRepository.KEY_WEBHOOK_URL -> prevValue != null && prevValue.trim() != newValue.trim()
+    else -> false
 }

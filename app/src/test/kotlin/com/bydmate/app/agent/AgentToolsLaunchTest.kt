@@ -90,6 +90,67 @@ class AgentToolsLaunchTest {
         assertEquals(37.61, payload.getDouble("lon"), 0.0001)
     }
 
+    // (a2) Google Maps.me manual-route caveat survives alongside rangeAssessment's "note" (PR #600 W4).
+    @Test fun navigate_to_preserves_navigator_note_alongside_range_assessment_note() = runTest {
+        val manualReason = "Maps.me открыл точку, маршрут постройте кнопкой"
+        coEvery { dispatcher.dispatch(any(), any()) } returns
+            DispatchResult(true, manualReason, navigatorNote = manualReason)
+        coEvery { places.getAllSnapshot() } returns listOf(
+            PlaceEntity(name = "Дача", lat = 55.85, lon = 37.71, radiusM = 100),
+        )
+        coEvery { gate.vehicleSnapshot() } returns com.bydmate.app.data.remote.diParsData(soc = 80)
+        coEvery { range.estimate(any(), any(), any(), any()) } returns 320.0
+        val t = tools().apply { locationProvider = { 55.75 to 37.61 } }
+
+        val out = JSONObject(t.execute(AgentToolCall("1", "navigate_to", """{"destination":"Дача"}""")))
+
+        assertTrue(out.getBoolean("ok"))
+        assertEquals(manualReason, out.getString("navigator_note"))
+        assertTrue("range note stays intact", out.getString("note").contains("distance_km"))
+    }
+
+    // (a3) searchOnMap, showPointOnMap, and routeHomeWork carry navigator_note only for real caveats,
+    // never promoting plain split-restored status into navigator_note.
+    @Test fun navigate_tools_and_home_work_preserve_navigator_note() = runTest {
+        val fallbackNote = "Не установлено: 2ГИС, открыто: Яндекс Навигатор"
+        coEvery { dispatcher.dispatch(any(), any()) } returns
+            DispatchResult(true, fallbackNote, navigatorNote = fallbackNote)
+        coEvery { places.getAllSnapshot() } returns listOf(
+            PlaceEntity(name = "Дом", lat = 55.75, lon = 37.61, radiusM = 100),
+        )
+        val t = tools()
+
+        val fallbackSearchOut = JSONObject(t.execute(AgentToolCall("1", "navigate_to", """{"destination":"кафе"}""")))
+        assertEquals(fallbackNote, fallbackSearchOut.getString("navigator_note"))
+
+        val searchOut = JSONObject(t.execute(
+            AgentToolCall("2", "show_on_map", """{"mode":"search","query":"кафе"}"""),
+        ))
+        assertEquals(fallbackNote, searchOut.getString("navigator_note"))
+
+        val showOut = JSONObject(t.execute(
+            AgentToolCall("3", "show_on_map", """{"lat":55.75,"lon":37.61,"destination":"Точка"}"""),
+        ))
+        assertEquals(fallbackNote, showOut.getString("navigator_note"))
+
+        val homeViaPlace = t.routeHomeWork("home", go = true)
+        assertEquals(fallbackNote, homeViaPlace.navigatorNote)
+
+        coEvery { places.getAllSnapshot() } returns emptyList()
+        val homeViaShortcut = t.routeHomeWork("home", go = true)
+        assertEquals(fallbackNote, homeViaShortcut.navigatorNote)
+        assertEquals(fallbackNote, JSONObject(homeViaShortcut.json).getString("navigator_note"))
+
+        // Plain split-restore status (navigatorNote == null) must NOT leak into navigator_note.
+        coEvery { dispatcher.dispatch(any(), any()) } returns
+            DispatchResult(true, "маршрут построен, сплит восстановлен", navigatorNote = null)
+        val plainSearch = JSONObject(t.execute(
+            AgentToolCall("4", "show_on_map", """{"mode":"search","query":"кафе"}"""),
+        ))
+        assertFalse("split status must not become navigator_note", plainSearch.has("navigator_note"))
+        assertEquals(null, t.routeHomeWork("home", go = true).navigatorNote)
+    }
+
     // (b) free-text address with no matching place -> search payload.
     @Test fun navigate_to_free_text_opens_search() = runTest {
         val captured = slot<ActionDef>()
@@ -410,6 +471,29 @@ class AgentToolsLaunchTest {
             // alias "медиацентр" resolves the stock media app.
             AliasCase("mediacenter resolves the stock player", "медиацентр",
                 listOf("多媒体" to "com.byd.mediacenter"), "com.byd.mediacenter"),
+            // Maps.me family: the second spoken spelling resolves the family, Organic Maps first.
+            AliasCase("mapsme: «мэпс ми» picks Organic Maps first", "мэпс ми",
+                listOf("Organic Maps" to "app.organicmaps", "Maps.me" to "com.mapswithme.maps.pro"),
+                "app.organicmaps"),
+            // Organic Maps: the model truncated the spoken name (live 2026-12-25: «органик мап»).
+            AliasCase("organic maps: truncated «органик мап» resolves", "органик мап",
+                listOf("Organic Maps" to "app.organicmaps"), "app.organicmaps"),
+            // Prefix fallback: a name extending an alias key resolves through the longest key.
+            AliasCase("organic maps: inflected «органик мэпса» resolves by prefix", "органик мэпса",
+                listOf("Organic Maps" to "app.organicmaps"), "app.organicmaps"),
+            // Non-Maps.me aliases never match by prefix: «яндекс плюс» is not hijacked into Yandex apps.
+            AliasCase("non-Mapsme prefix «яндекс плюс» does not hijack Yandex aliases", "яндекс плюс",
+                listOf("Яндекс Карты" to "ru.yandex.yandexmaps", "Organic Maps" to "app.organicmaps"), null),
+            // PR #600 B2: prefix fallback applies ONLY to Maps.me/Organic Maps, never hijacking
+            // exact labels or other apps starting with non-Maps.me aliases («музыка», «карты», «камера»).
+            AliasCase("«музыка вк» launches exact launcher label, not Yandex Music", "музыка вк",
+                listOf("Яндекс Музыка" to "ru.yandex.music", "Музыка ВК" to "com.vk.music"),
+                "com.vk.music"),
+            AliasCase("«карты гугл» launches exact launcher label, not Yandex Maps", "карты гугл",
+                listOf("Яндекс Карты" to "ru.yandex.yandexmaps", "Карты Гугл" to "com.google.android.apps.maps"),
+                "com.google.android.apps.maps"),
+            AliasCase("unknown «камера 360» does not hijack to stock BYD camera", "камера 360",
+                listOf("360" to "com.byd.avc"), null),
         )
         for (c in cases) {
             clearMocks(dispatcher)

@@ -42,6 +42,13 @@ class FidPushChannel @Inject constructor(
     )
     val events: SharedFlow<FidPushEvent> = _events.asSharedFlow()
 
+    /** Whole 200 ms daemon flushes so snapshot patching folds a burst in one DiParsData copy. */
+    private val _batches = MutableSharedFlow<List<FidPushEvent>>(
+        extraBufferCapacity = BATCH_BUFFER,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val batches: SharedFlow<List<FidPushEvent>> = _batches.asSharedFlow()
+
     /**
      * The binder the daemon pushes into. Never registered anywhere: the daemon only ever gets it
      * through TX_PUSH_SUBSCRIBE, and the interface token keeps anything else out.
@@ -50,12 +57,15 @@ class FidPushChannel @Inject constructor(
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             if (code != HelperBinderProtocol.TX_PUSH_EVENT) return super.onTransact(code, data, reply, flags)
             data.enforceInterface(HelperBinderProtocol.PUSH_CALLBACK_DESCRIPTOR)
-            // One transact carries a whole flush of the daemon's buffer; consumers still see
-            // one event at a time.
             val now = System.currentTimeMillis()
-            for (event in readPushEvents(data, now)) {
-                states.onEvent(event.fid, fieldByFid[event.fid], event.intValue)
-                _events.tryEmit(event)
+            val events = readPushEvents(data, now)
+            com.bydmate.app.diagnostics.PerfMetrics.recordPushBurst(events.size)
+            if (events.isNotEmpty()) {
+                for (event in events) {
+                    states.onEvent(event.fid, fieldByFid[event.fid], event.intValue)
+                    _events.tryEmit(event)
+                }
+                _batches.tryEmit(events)
             }
             return true
         }
@@ -233,6 +243,7 @@ class FidPushChannel @Inject constructor(
 
     private companion object {
         const val TAG = "FidPush"
+        const val BATCH_BUFFER = 256
 
         /** Installs per [resubscribe] call: the first, and one more when the catalog moved during it. */
         const val MAX_PASSES = 2

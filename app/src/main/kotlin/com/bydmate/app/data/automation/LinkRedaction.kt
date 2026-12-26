@@ -10,11 +10,12 @@ import java.net.URISyntaxException
  */
 internal object LinkRedaction {
 
-    // A link (scheme://…), a bare navigator, map or phone URI (geo:, yandexnavi:, tel:…) or an
-    // intent's data (dat=…).
+    // A link (scheme://…), a bare navigator, map or phone URI (geo:, yandexnavi:, mapsme:, tel:…)
+    // or an intent's data (dat=…). The mapsme:// links are caught by the generic scheme branch
+    // already; the bare alternation lists the opaque forms.
     private val URI_LIKE = Regex(
         """\bdat=\S+|[A-Za-z][A-Za-z0-9+.\-]*://\S+|""" +
-            """\b(?:geo|yandexnavi|yandexmaps|dgis|tel|sms|smsto|mailto|intent|content|file):\S+""",
+            """\b(?:geo|yandexnavi|yandexmaps|dgis|mapsme|tel|sms|smsto|mailto|intent|content|file):\S+""",
         RegexOption.IGNORE_CASE,
     )
 

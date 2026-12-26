@@ -309,6 +309,97 @@ class AdbOnDeviceClientTest {
         assertEquals(1, fake.connectCalls)
     }
 
+    @Test
+    fun `execAutoserviceReadBatch permits typed tx 5 and 7 reads and rejects write tx 6`() = runTest {
+        val fake = FakeProtocol(
+            connectResult = true,
+            execResult = "@BM:0\nResult: Parcel(00000000 42960000 '...B')\n@BM:1\nResult: Parcel(00000000 000003e8 '....')\n",
+        )
+        val client = newClient(fake)
+        client.connect()
+
+        val items = listOf(
+            com.bydmate.app.data.vehicle.BatchReadItem(tx = 7, dev = 1014, fid = 1246777400),
+            com.bydmate.app.data.vehicle.BatchReadItem(tx = 5, dev = 1014, fid = 1246765072),
+        )
+        val autoservice = AutoserviceClientImpl(client)
+        val pairs = autoservice.readBatch(items)
+
+        assertNotNull(pairs)
+        assertEquals(2, pairs!!.size)
+        assertEquals(0 to 0x42960000, pairs[0])
+        assertEquals(0 to 0x000003e8, pairs[1])
+        assertEquals(1, fake.execCalls.size)
+        assertTrue("tx=7 must be preserved in command: ${fake.execCalls[0]}", fake.execCalls[0].contains("service call autoservice 7 i32 1014 i32 1246777400"))
+        assertTrue("tx=5 must be preserved in command: ${fake.execCalls[0]}", fake.execCalls[0].contains("service call autoservice 5 i32 1014 i32 1246765072"))
+
+        // Write tx=6 must still be rejected by the typed write barrier, even inside a mixed batch.
+        val badBatches = listOf(
+            listOf(com.bydmate.app.data.vehicle.BatchReadItem(tx = 6, dev = 1001, fid = 123)),
+            listOf(
+                com.bydmate.app.data.vehicle.BatchReadItem(tx = 5, dev = 1001, fid = 100),
+                com.bydmate.app.data.vehicle.BatchReadItem(tx = 6, dev = 1001, fid = 123),
+            ),
+            listOf(com.bydmate.app.data.vehicle.BatchReadItem(tx = 5, dev = -1, fid = 100)),
+            (0 until 25).map { com.bydmate.app.data.vehicle.BatchReadItem(tx = 5, dev = 1001, fid = it) },
+        )
+        for (bad in badBatches) {
+            try {
+                client.execAutoserviceReadBatch(bad)
+                fail("Invalid batch must be rejected: size=${bad.size}")
+            } catch (_: IllegalArgumentException) {
+                // expected
+            }
+        }
+
+        // tx=9 read item is permitted.
+        assertNotNull(client.execAutoserviceReadBatch(listOf(com.bydmate.app.data.vehicle.BatchReadItem(tx = 9, dev = 1001, fid = 77))))
+    }
+
+    @Test
+    fun `real AdbOnDeviceClientImpl works end-to-end with NativeParsReader fetchViaAdb without tripping write barrier`() = runTest {
+        val fake = FakeProtocol(connectResult = true)
+        val client = newClient(fake)
+        client.connect()
+        // Custom protocol responder returning valid SOC float (75.0f) and mileage int (1000) for
+        // both single probes (isAvailable) and chunked @BM: batches.
+        val smartProto = object : AdbProtocol by fake {
+            override fun exec(cmd: String): String {
+                fake.execCalls += cmd
+                if (!cmd.contains("@BM:")) return "Result: Parcel(00000000 00000062 '...b')"
+                val calls = Regex("""@BM:(\d+);\s*service call autoservice (\d+) i32 (\d+) i32 (-?\d+)""").findAll(cmd)
+                return buildString {
+                    for (m in calls) {
+                        val idx = m.groupValues[1]
+                        val tx = m.groupValues[2].toInt()
+                        val wordHex = if (tx == 7) "%08x".format(java.lang.Float.floatToRawIntBits(75.0f)) else "000003e8"
+                        appendLine("@BM:$idx")
+                        appendLine("Result: Parcel(00000000 $wordHex '....')")
+                    }
+                }
+            }
+        }
+        val realClient = newClient(smartProto)
+        realClient.connect()
+        val autoservice = AutoserviceClientImpl(realClient)
+        val gate = io.mockk.mockk<com.bydmate.app.data.nativestack.BatchReadGate> {
+            io.mockk.coEvery { mode() } returns com.bydmate.app.data.nativestack.BatchMode.OFF
+        }
+        val settings = io.mockk.mockk<com.bydmate.app.data.repository.SettingsRepository> {
+            io.mockk.coEvery { getBatteryCapacity() } returns 72.9
+        }
+        val reader = com.bydmate.app.data.nativestack.NativeParsReader(
+            autoservice, settings, io.mockk.mockk(relaxed = true), gate,
+            com.bydmate.app.data.nativestack.kindMonitor(),
+        )
+
+        val snapshot = reader.fetch()
+        assertNotNull("real ADB client batch fetch must succeed", snapshot)
+        assertEquals(75, snapshot!!.soc)
+        assertTrue("must use chunked batch calls (<= 6), saw ${fake.execCalls.size}", fake.execCalls.size <= 6)
+        assertTrue("batch commands must include tx=7 float reads", fake.execCalls.any { it.contains("service call autoservice 7 ") })
+    }
+
     private companion object {
         const val TOKEN = "0123456789abcdef0123456789abcdef"
     }

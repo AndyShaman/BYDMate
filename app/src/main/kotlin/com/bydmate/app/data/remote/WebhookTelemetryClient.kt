@@ -13,14 +13,27 @@ import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** Non-2xx webhook response with its HTTP status so [WebhookOutbox] can distinguish permanent 4xx rejections. */
+internal class WebhookHttpException(val code: Int) : IllegalStateException("HTTP $code") {
+    /** True for 4xx responses that will never succeed on retry (keeps 401/403/408/429 retryable). */
+    fun isPermanentClientError(): Boolean = code in 400..499 && code !in RETRYABLE_4XX
+
+    /** True when the server asked us to slow down (HTTP 429). */
+    val isRateLimit: Boolean get() = code == HTTP_TOO_MANY_REQUESTS
+
+    private companion object {
+        const val HTTP_TOO_MANY_REQUESTS = 429
+        val RETRYABLE_4XX = setOf(401, 403, 408, HTTP_TOO_MANY_REQUESTS)
+    }
+}
+
 /**
  * Отправляет ту же телеметрию, что уходит в ABRP (см.
  * [IternioTelemetryClient.buildTelemetry]), POST-запросом на произвольный URL
  * пользователя.
  *
- * Никаких очередей и ретраев: телеметрия живая, пропущенный сэмпл
- * бессмысленно досылать через минуту — следующий тик всё равно свежее.
- * Пауза после ошибки — забота вызывающего ([com.bydmate.app.service.TrackingService]).
+ * Один POST, без своей очереди. Недошедшие точки копит вызывающий
+ * ([WebhookOutbox]): свежая уходит первой, принятая сервером тянет за собой буфер.
  */
 @Singleton
 class WebhookTelemetryClient @Inject constructor(
@@ -45,6 +58,10 @@ class WebhookTelemetryClient @Inject constructor(
      * @param telemetry Готовый JSON — тот же объект, что уходит в Iternio.
      */
     suspend fun send(url: String, secret: String?, telemetry: JSONObject): Result<Unit> =
+        sendBody(url, secret, telemetry.toString())
+
+    /** Posts [body] as already serialized JSON, so a retried sample leaves as the same bytes. */
+    internal suspend fun sendBody(url: String, secret: String?, body: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             val httpUrl = url.trim().toHttpUrlOrNull()
             if (httpUrl == null || !isAllowedWebhookUrl(httpUrl)) {
@@ -53,7 +70,7 @@ class WebhookTelemetryClient @Inject constructor(
             try {
                 val request = Request.Builder()
                     .url(httpUrl)
-                    .post(telemetry.toString().toRequestBody(JSON_MEDIA_TYPE))
+                    .post(body.toRequestBody(JSON_MEDIA_TYPE))
                     .apply {
                         secret?.trim()?.takeIf { it.isNotEmpty() }?.let {
                             header("Authorization", "Bearer $it")
@@ -65,7 +82,7 @@ class WebhookTelemetryClient @Inject constructor(
                     if (!response.isSuccessful) {
                         // Never log the body: a user endpoint may echo the secret back.
                         Log.w(TAG, "HTTP ${response.code}")
-                        return@withContext Result.failure(IllegalStateException("HTTP ${response.code}"))
+                        return@withContext Result.failure(WebhookHttpException(response.code))
                     }
                 }
                 Result.success(Unit)

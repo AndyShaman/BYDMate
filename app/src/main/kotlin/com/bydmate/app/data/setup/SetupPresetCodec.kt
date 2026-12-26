@@ -513,9 +513,9 @@ private object SetupPreviewGuards {
             if (NavPackages.YANDEX_NAVI.any { env.isPackageInstalled(it) }) null
             else SetupWarning.MissingPackage(SetupField.SYSTEM_ROUTE_NAVIGATOR, RouteNavigatorUris.YANDEX_PACKAGE)
         else -> {
-            val pkg = RouteNavigatorUris.packageOf(nav)
-            if (env.isPackageInstalled(pkg)) null
-            else SetupWarning.MissingPackage(SetupField.SYSTEM_ROUTE_NAVIGATOR, pkg)
+            // Maps.me ships under two packages (pro first, legacy second); any of them counts.
+            if (RouteNavigatorUris.packagesOf(nav).any { env.isPackageInstalled(it) }) null
+            else SetupWarning.MissingPackage(SetupField.SYSTEM_ROUTE_NAVIGATOR, RouteNavigatorUris.packageOf(nav))
         }
     }
 
@@ -670,6 +670,7 @@ private object SetupFieldValidators {
             RouteNavigatorUris.DGIS,
             RouteNavigatorUris.MAPS,
             RouteNavigatorUris.WAZE,
+            RouteNavigatorUris.MAPSME,
         )
         val voiceLanguages = VoiceLanguage.entries.map { it.code }.toSet()
         val personas = AgentPersona.entries.map { it.id }.toSet()

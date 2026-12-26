@@ -49,6 +49,109 @@ object FidPushApplier {
         return null
     }
 
+    /** Result of folding a push burst into the live [DiParsData] snapshot. */
+    data class BatchPatchResult(
+        val appliedFields: List<Pair<String, com.bydmate.app.helper.push.FidPushEvent>>,
+        /**
+         * Snapshots to feed to [com.bydmate.app.data.automation.AutomationEngine.evaluate]:
+         * every discrete transition is preserved in order, while continuous/moving fields
+         * (e.g. window travel percent) coalesce to at most one evaluation on the final state.
+         */
+        val evaluateSteps: List<Pair<String, DiParsData>>,
+    )
+
+    /**
+     * Folds a whole daemon flush burst into [flow] with a single [MutableStateFlow.update] emission.
+     * Preserves exact relative ordering of discrete [evaluateFields] (doors, gears, locks, belts)
+     * and preceding [coalesceFields] (moving windows / sunroof): consecutive coalesced events
+     * between discrete transitions collapse to a single [apply] call before each discrete step
+     * and at the end of the burst, so automation never observes a phantom state combination.
+     */
+    fun patchBatch(
+        flow: MutableStateFlow<DiParsData?>,
+        events: List<com.bydmate.app.helper.push.FidPushEvent>,
+        fieldFor: (Int) -> String?,
+        evaluateFields: Set<String>,
+        coalesceFields: Set<String> = emptySet(),
+    ): BatchPatchResult {
+        if (events.isEmpty()) return BatchPatchResult(emptyList(), emptyList())
+        var result = BatchPatchResult(emptyList(), emptyList())
+        flow.update { current ->
+            if (current == null) {
+                result = BatchPatchResult(emptyList(), emptyList())
+                return@update null
+            }
+            val (next, batchResult) = foldBatch(current, events, fieldFor, evaluateFields, coalesceFields)
+            result = batchResult
+            next
+        }
+        return result
+    }
+
+    private class BatchFoldState(
+        var snapshot: DiParsData,
+        val evaluateFields: Set<String>,
+        val appliedAcc: ArrayList<Pair<String, com.bydmate.app.helper.push.FidPushEvent>>,
+        val evalSteps: ArrayList<Pair<String, DiParsData>>,
+        val pendingCoalesced: LinkedHashMap<String, com.bydmate.app.helper.push.FidPushEvent>,
+    )
+
+    private fun foldBatch(
+        initial: DiParsData,
+        events: List<com.bydmate.app.helper.push.FidPushEvent>,
+        fieldFor: (Int) -> String?,
+        evaluateFields: Set<String>,
+        coalesceFields: Set<String>,
+    ): Pair<DiParsData, BatchPatchResult> {
+        val state = BatchFoldState(
+            snapshot = initial,
+            evaluateFields = evaluateFields,
+            appliedAcc = ArrayList(events.size),
+            evalSteps = ArrayList(),
+            pendingCoalesced = LinkedHashMap(),
+        )
+        for (event in events) {
+            val field = fieldFor(event.fid) ?: continue
+            if (field in coalesceFields) {
+                state.pendingCoalesced[field] = event
+            } else {
+                // Flush pending coalesced window/sunroof events before ANY non-coalesced field
+                // (not only evaluateFields) so ambient fields like exteriorTemp never leak into
+                // an earlier coalesced evaluation snapshot.
+                flushPendingCoalesced(state)
+                applySingleEvent(state, field, event)
+            }
+        }
+        flushPendingCoalesced(state)
+        return state.snapshot to BatchPatchResult(state.appliedAcc, state.evalSteps)
+    }
+
+    private fun applySingleEvent(
+        state: BatchFoldState,
+        field: String,
+        event: com.bydmate.app.helper.push.FidPushEvent,
+    ) {
+        val patched = apply(state.snapshot, field, event.intValue, event.doubleValue) ?: return
+        state.snapshot = patched
+        state.appliedAcc.add(field to event)
+        if (field in state.evaluateFields) state.evalSteps.add(field to patched)
+    }
+
+    private fun flushPendingCoalesced(state: BatchFoldState) {
+        if (state.pendingCoalesced.isEmpty()) return
+        var lastEvalField: String? = null
+        for ((field, event) in state.pendingCoalesced) {
+            val patched = apply(state.snapshot, field, event.intValue, event.doubleValue)
+            if (patched != null) {
+                state.snapshot = patched
+                state.appliedAcc.add(field to event)
+                if (field in state.evaluateFields) lastEvalField = field
+            }
+        }
+        state.pendingCoalesced.clear()
+        if (lastEvalField != null) state.evalSteps.add(lastEvalField to state.snapshot)
+    }
+
     /**
      * Folds a pushed value into the live snapshot and reports whether it changed anything. The
      * patch is built inside [MutableStateFlow.update], so a poll publishing a fresher snapshot

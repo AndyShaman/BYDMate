@@ -5,6 +5,7 @@ import android.app.usage.UsageStatsManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.PowerManager
 import android.util.Log
 import com.bydmate.app.cluster.ForegroundHintFilter
 import com.bydmate.app.cluster.SteeringWheelKeyService
@@ -16,12 +17,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -41,6 +44,7 @@ class CameraStateMonitor @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
     private val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+    private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
 
     private val _active = MutableStateFlow(false)
     val active: StateFlow<Boolean> = _active.asStateFlow()
@@ -64,6 +68,12 @@ class CameraStateMonitor @Inject constructor(
 
     private var scope: CoroutineScope? = null
     private var job: Job? = null
+    private val wakeSignal = Channel<Unit>(Channel.CONFLATED)
+
+    /** Wakes the poller immediately when the head unit screen turns back on (ACTION_SCREEN_ON). */
+    fun onScreenWake() {
+        wakeSignal.trySend(Unit)
+    }
 
     // Tail-the-event-stream state: remember the most recent ACTIVITY_RESUMED
     // we have already consumed so each poll queries only the delta since then.
@@ -110,6 +120,10 @@ class CameraStateMonitor @Inject constructor(
         scope = s
         job = s.launch {
             while (true) {
+                if (powerManager?.isInteractive == false) {
+                    withTimeoutOrNull(SCREEN_OFF_POLL_INTERVAL_MS) { wakeSignal.receive() }
+                    continue
+                }
                 refreshForegroundPackage()
                 recheckForegroundCandidate()
                 // queryEvents is blocking; check we weren't cancelled mid-IO
@@ -151,7 +165,7 @@ class CameraStateMonitor @Inject constructor(
     fun onForegroundHint(packageName: String, className: String?, displayId: Int? = null) {
         if (packageName == context.packageName || packageName in HINT_IGNORED_PACKAGES) return
         if (packageName.contains(INPUT_METHOD_MARKER)) return
-        if (!isActivity(packageName, className)) {
+        if (!isActivityClass(context.packageManager, activityClasses, packageName, className)) {
             val key = "$packageName/$className"
             // Same dedup as the log line: a popup firing on every gesture is one event per run.
             if (key != lastIgnoredHint) {
@@ -170,18 +184,6 @@ class CameraStateMonitor @Inject constructor(
         publish()
         lastIgnoredHint = null
         Log.i(TAG, "foreground hint: $packageName class=$className (a11y)")
-    }
-
-    private fun isActivity(packageName: String, className: String?): Boolean {
-        if (className.isNullOrBlank()) return false
-        return activityClasses.getOrPut("$packageName/$className") {
-            try {
-                context.packageManager.getActivityInfo(ComponentName(packageName, className), 0)
-                true
-            } catch (_: PackageManager.NameNotFoundException) {
-                false
-            }
-        }
     }
 
     /**
@@ -294,6 +296,9 @@ class CameraStateMonitor @Inject constructor(
         // taking the screen (#183 feedback: a 2 s lag reads as a bug). Each poll is a delta
         // UsageStats query since the last consumed event, so the extra ticks are cheap.
         private const val POLL_INTERVAL_MS = 500L
+        // While the head unit screen is off, no foreground app switch is visible; sleep gently
+        // instead of querying UsageStatsManager twice per second.
+        private const val SCREEN_OFF_POLL_INTERVAL_MS = 5_000L
         // How long a package display 0 denies may take to show its window there (cold start).
         private const val CONFIRM_WINDOW_MS = 2_000L
         // First-poll window — wide enough to catch the camera ACTIVITY_RESUMED
@@ -333,6 +338,23 @@ class CameraStateMonitor @Inject constructor(
                 }
             }
             return latestPkg?.let { it to latestTs }
+        }
+    }
+}
+
+private fun isActivityClass(
+    pm: PackageManager,
+    cache: ConcurrentHashMap<String, Boolean>,
+    packageName: String,
+    className: String?,
+): Boolean {
+    if (className.isNullOrBlank()) return false
+    return cache.getOrPut("$packageName/$className") {
+        try {
+            pm.getActivityInfo(ComponentName(packageName, className), 0)
+            true
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
         }
     }
 }

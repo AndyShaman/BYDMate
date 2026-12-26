@@ -6,13 +6,19 @@ import com.bydmate.app.data.remote.DiParsData
 import com.bydmate.app.data.remote.IternioIntervalPolicy
 import com.bydmate.app.data.remote.IternioRateLimitException
 import com.bydmate.app.data.remote.IternioServerErrorException
-import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.data.remote.IternioTelemetryClient
+import com.bydmate.app.data.remote.WebhookAcceptOptions
+import com.bydmate.app.data.remote.WebhookDelivery
+import com.bydmate.app.data.remote.WebhookOutbox
+import com.bydmate.app.data.remote.WebhookScope
 import com.bydmate.app.data.remote.WebhookTelemetryClient
+import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.service.TrackingService.Companion.locationForTelemetry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicBoolean
 
 class LiveTelemetrySender(
     private val settingsRepository: SettingsRepository,
@@ -21,237 +27,83 @@ class LiveTelemetrySender(
     private val iternioTelemetryClient: IternioTelemetryClient,
     private val webhookTelemetryClient: WebhookTelemetryClient,
 ) {
-    // Shared by both telemetry sinks (Iternio + custom webhook): they ride the
-    // same snapshot and the same cadence, so one timestamp gates both.
-    private val telemetryLock = Any()
-    @Volatile private var lastTelemetryMs: Long = 0L
-    // Prevents two telemetry sends from overlapping: a slow ADB read can take
-    // hundreds of ms, and stacking sends would burn the same in-flight ENG_POW
-    // read across two parallel coroutines.
-    private val iternioInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
-    // Upstream cooldown: bumped when Iternio returns 429 (Retry-After) or 5xx
-    // (exponential backoff). We refuse to send until `now >= iternioCooldownUntilMs`.
+    /** Test seam for deterministic clock in unit tests. */
+    internal var nowMs: () -> Long = System::currentTimeMillis
+
+    /** Test seam for the service's GPS location flow. */
+    internal var locationFlow: StateFlow<Location?> = TrackingService.lastLocation
+
+    // Separate cadence clocks and single-flight guards so a slow/flushing webhook never stalls ABRP
+    // and a slow ABRP request never drops due webhook samples.
+    private val abrpLock = Any()
+    @Volatile private var lastAbrpMs: Long = 0L
+    private val iternioInFlight = AtomicBoolean(false)
     @Volatile private var iternioCooldownUntilMs: Long = 0L
     @Volatile private var iternioConsecutive5xx: Int = 0
-    // Sends between two summary lines, and the 10-min sample of a send's contents.
     private val iternioTally = com.bydmate.app.data.remote.SendTally()
     private val iternioLogThrottle = com.bydmate.app.data.autoservice.LogThrottle(com.bydmate.app.data.remote.SendTally.WINDOW_MS)
-    // Last cadence state we logged. A trip log has to show the moment the app decided
-    // «стоим» — the interval change is otherwise invisible from the outside.
     @Volatile private var lastTelemetryState: IternioIntervalPolicy.TelemetryState? = null
-    // Webhook cooldown: user endpoints go down for days (VPS off, tunnel gone).
-    // Flat 60 s after any failure — a dead URL then costs one request per minute
-    // instead of one per second while driving.
-    @Volatile private var webhookCooldownUntilMs: Long = 0L
-    // The service's location bus: the same flow TrackingService.lastLocation exposes.
-    private val _lastLocation: StateFlow<Location?> = TrackingService.lastLocation
+
+    private val webhookLock = Any()
+    @Volatile private var lastWebhookSampleMs: Long = 0L
+    private val webhookInFlight = AtomicBoolean(false)
+    private val webhookOutbox = WebhookOutbox(now = { nowMs() })
+    private val observedWebhookResetEpoch = java.util.concurrent.atomic.AtomicLong(
+        settingsRepository.currentWebhookResetEpoch,
+    )
+
+    internal val webhookPendingCount: Int
+        get() {
+            syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch)
+            return webhookOutbox.pendingCount
+        }
 
     /**
      * Отправка живой телеметрии с адаптивной частотой (см.
      * [IternioIntervalPolicy]): 1 с в движении, 8 с при зарядке, 30 с на
-     * парковке. Бессмысленно слать с одинаковым ритмом — ABRP калибрует
-     * точность по плотности сэмплов за 10 секунд, и единственное окно где
-     * нам нужен 1 Гц — это движение.
+     * парковке.
      *
-     * Получателей два и они независимы: [IternioTelemetryClient] (ABRP) и
-     * [WebhookTelemetryClient] (свой URL пользователя). Включены могут быть
-     * оба, один или ни одного. JSON строится ОДИН раз на тик; координаты
-     * подмешиваются копией на того получателя, у кого включён свой тумблер.
-     *
-     * Single-flight на [iternioInFlight] не даёт двум tick'ам пересекаться:
-     * сетевая отправка (и, в CHARGING-окне, autoservice-снапшоты battery/charging)
-     * может занять несколько сотен мс, а очередь параллельных отправок забила бы
-     * канал и спутала throttle. Остывание раздельное: на 429/5xx взводим
-     * [iternioCooldownUntilMs], на любую ошибку вебхука — [webhookCooldownUntilMs],
-     * и тихо пропускаем тики пока не остынет.
+     * Получателей два и они полностью независимы: [IternioTelemetryClient] (ABRP)
+     * и [WebhookTelemetryClient] (свой URL пользователя). Каждый имеет свой
+     * single-flight и таймер: зависший или досылающий архив вебхук никогда не
+     * блокирует ABRP, а точки вебхука, подошедшие во время активного запроса,
+     * буферизуются во временном staging-списке и переносятся в очередь при сбое.
      */
     fun maybeSendIternioTelemetry(data: DiParsData, nowMs: Long) {
+        val state = IternioIntervalPolicy.classifyFromDiPars(data)
+        val intervalSec = IternioIntervalPolicy.intervalSec(state)
+        val intervalMs = intervalSec * 1000L
+        if (state != lastTelemetryState) {
+            Log.i(
+                TAG,
+                "Iternio state: ${lastTelemetryState ?: "-"} -> $state " +
+                    "(gear=${data.gear} speed=${data.speed} gun=${data.chargeGunState})",
+            )
+            lastTelemetryState = state
+        }
+
+        launchAbrpIfDue(data, state, intervalSec, intervalMs, nowMs)
+        launchWebhookIfDue(data, state, intervalMs, nowMs)
+    }
+
+    private fun launchAbrpIfDue(
+        data: DiParsData,
+        state: IternioIntervalPolicy.TelemetryState,
+        intervalSec: Int,
+        intervalMs: Long,
+        snapshotMs: Long,
+    ) {
+        if (settingsRepository.isKeyCached(SettingsRepository.KEY_ABRP_ENABLED) &&
+            settingsRepository.peekCachedString(SettingsRepository.KEY_ABRP_ENABLED) != "true"
+        ) return
+        synchronized(abrpLock) {
+            if (snapshotMs - lastAbrpMs < intervalMs) return
+        }
+        if (snapshotMs < iternioCooldownUntilMs) return
         if (!iternioInFlight.compareAndSet(false, true)) return
-        // Capture the snapshot timestamp BEFORE the network round-trip so the
-        // `utc` field upstream matches the moment of sampling, not delivery.
-        val snapshotMs = nowMs
         serviceScope.launch {
             try {
-                val token = settingsRepository.getString(
-                    com.bydmate.app.data.repository.SettingsRepository.KEY_ABRP_USER_TOKEN,
-                    ""
-                ).trim()
-                val abrpOn = settingsRepository.getString(
-                    com.bydmate.app.data.repository.SettingsRepository.KEY_ABRP_ENABLED,
-                    "false"
-                ) == "true" && token.isNotEmpty()
-
-                val webhookUrl = settingsRepository.getString(
-                    com.bydmate.app.data.repository.SettingsRepository.KEY_WEBHOOK_URL,
-                    ""
-                ).trim()
-                // Snapshot URL and secret together: the Iternio round-trip below can take
-                // seconds, and a settings edit mid-tick must not pair a stale URL with a fresh secret.
-                val webhookSecret = settingsRepository.getString(
-                    com.bydmate.app.data.repository.SettingsRepository.KEY_WEBHOOK_SECRET,
-                    ""
-                )
-                val webhookOn = settingsRepository.getString(
-                    com.bydmate.app.data.repository.SettingsRepository.KEY_WEBHOOK_ENABLED,
-                    "false"
-                ) == "true" && webhookUrl.isNotEmpty()
-
-                if (!abrpOn && !webhookOn) return@launch
-
-                val state = IternioIntervalPolicy.classifyFromDiPars(data)
-                val intervalSec = IternioIntervalPolicy.intervalSec(state)
-                val intervalMs = intervalSec * 1000L
-                if (state != lastTelemetryState) {
-                    Log.i(TAG, "Iternio state: ${lastTelemetryState ?: "-"} -> $state " +
-                        "(gear=${data.gear} speed=${data.speed} gun=${data.chargeGunState})")
-                    lastTelemetryState = state
-                }
-                synchronized(telemetryLock) {
-                    if (snapshotMs - lastTelemetryMs < intervalMs) return@launch
-                }
-
-                // Cooldowns are per-target: a dead webhook must not silence ABRP.
-                val sendToIternio = abrpOn && snapshotMs >= iternioCooldownUntilMs
-                if (abrpOn && !sendToIternio) {
-                    Log.d(TAG, "Iternio cooldown active, skip (until ${iternioCooldownUntilMs - snapshotMs}ms)")
-                }
-                val sendToWebhook = webhookOn && snapshotMs >= webhookCooldownUntilMs
-                if (!sendToIternio && !sendToWebhook) return@launch
-
-                val apiKey = settingsRepository.getString(
-                    com.bydmate.app.data.repository.SettingsRepository.KEY_ABRP_API_KEY,
-                    ""
-                )
-                val carModel = settingsRepository.getString(
-                    com.bydmate.app.data.repository.SettingsRepository.KEY_ABRP_CAR_MODEL,
-                    ""
-                ).trim().takeIf { it.isNotEmpty() }
-
-                val abrpSendLocation = settingsRepository.getString(
-                    com.bydmate.app.data.repository.SettingsRepository.KEY_ABRP_SEND_LOCATION,
-                    "false"
-                ) == "true"
-                val webhookSendLocation = settingsRepository.getString(
-                    com.bydmate.app.data.repository.SettingsRepository.KEY_WEBHOOK_SEND_LOCATION,
-                    "false"
-                ) == "true"
-
-                // Best-effort autoservice enrichment. Snapshots are heavier
-                // (multiple fids) — only read them in CHARGING window where
-                // is_dcfc / kwh_charged actually matter. In DRIVING we still
-                // want ENG_POW every tick.
-                val readSnapshots = state == IternioIntervalPolicy.TelemetryState.CHARGING
-                val battery = if (readSnapshots) {
-                    runCatching { autoserviceClient.readBatterySnapshot() }.getOrNull()
-                } else null
-                val charging = if (readSnapshots) {
-                    runCatching { autoserviceClient.readChargingSnapshot() }.getOrNull()
-                } else null
-                // ENG_POW: reused from this tick's already-fetched snapshot instead of
-                // a dedicated ADB read per send (FidMap "power" = dev 1012 / fid 339738656).
-                // May be up to one poll tick stale, fine at
-                // 1 Hz. Null → client falls back to DiPars power.
-                val enginePowerKw: Int? = data.power?.toInt()
-
-                // Built once per tick and shared: each target's own GPS toggle is the only
-                // per-target difference, so those fields go into a copy (see [withLocation]).
-                val telemetry = iternioTelemetryClient.buildTelemetry(
-                    data = data,
-                    nominalCapacityKwh = settingsRepository.getBatteryCapacity(),
-                    battery = battery,
-                    charging = charging,
-                    carModel = carModel,
-                    enginePowerKw = enginePowerKw,
-                    sampleTimeMs = snapshotMs,
-                ) ?: return@launch
-
-                // Throttle advances only when at least one sink actually took the
-                // sample, so a failed send still retries on the next tick.
-                var delivered = false
-
-                if (sendToIternio) {
-                    // Position goes to ABRP only behind its own opt-in toggle, off by default.
-                    // ABRP open on the head unit reads GPS itself and merges it with the telemetry
-                    // position, so two sources make the car marker jump (ABRP tickets, June 2026).
-                    // The toggle is for the narrow case of watching the car from ABRP on a phone
-                    // while ABRP in the car is not running (@ptuchik, #302).
-                    // Gate against the clock now, not snapshotMs: the settings and autoservice reads
-                    // above suspend, and a fix that arrived meanwhile is newer than the snapshot.
-                    val abrpLocation = locationForTelemetry(
-                        abrpSendLocation, _lastLocation.value, System.currentTimeMillis(),
-                    )
-                    // A sample send every 10 min plus the tally below: without them a trip log shows
-                    // nothing between two ABRP failures, and «данных нет» has no diagnosis. A line
-                    // per send was thousands an hour.
-                    if (iternioLogThrottle.shouldLog("send")) {
-                        Log.i(TAG, "Iternio send: state=$state interval=${intervalSec}s " +
-                            "gear=${data.gear} speed=${data.speed} soc=${data.soc} " +
-                            "hv=${data.hvVoltage ?: "-"}/${data.hvCurrent ?: "-"} " +
-                            "setpoint=${data.acTemp ?: "-"} gps=${abrpLocation != null}")
-                    }
-                    val sentAtMs = System.currentTimeMillis()
-                    iternioTelemetryClient.sendTelemetry(
-                        apiKey = apiKey,
-                        userToken = token,
-                        telemetry = withLocation(telemetry, abrpLocation),
-                    ).onSuccess {
-                        delivered = true
-                        iternioConsecutive5xx = 0
-                        val nowMs = System.currentTimeMillis()
-                        iternioTally.record(true, nowMs - sentAtMs, nowMs)?.let { Log.i(TAG, "Iternio $it") }
-                    }.onFailure { e ->
-                        val nowMs = System.currentTimeMillis()
-                        iternioTally.record(false, nowMs - sentAtMs, nowMs)?.let { Log.i(TAG, "Iternio $it") }
-                        when (e) {
-                            is IternioRateLimitException -> {
-                                // Upstream said wait. Honor Retry-After if present;
-                                // fall back to 5 min when the header was missing —
-                                // long enough that we're not part of the storm,
-                                // short enough that the user gets data back once
-                                // the burst clears.
-                                val backoffSec = e.retryAfterSec ?: 300
-                                iternioCooldownUntilMs = snapshotMs + backoffSec * 1000L
-                                Log.w(TAG, "Iternio 429, cooldown ${backoffSec}s")
-                            }
-                            is IternioServerErrorException -> {
-                                // 5xx exponential backoff: 8 → 16 → 32 → 64 → 128 → 256 s
-                                // (capped at 300 s). We don't bump throttle on success
-                                // failures the user can't influence — wait for the
-                                // CDN to recover.
-                                iternioConsecutive5xx = (iternioConsecutive5xx + 1).coerceAtMost(6)
-                                val backoffSec = (8 shl (iternioConsecutive5xx - 1)).coerceAtMost(300)
-                                iternioCooldownUntilMs = snapshotMs + backoffSec * 1000L
-                                Log.w(TAG, "Iternio ${e.httpStatus}, cooldown ${backoffSec}s (n=$iternioConsecutive5xx)")
-                            }
-                            else -> Log.w(TAG, "Телеметрия Iternio: ${e.message}")
-                        }
-                    }
-                }
-
-                if (sendToWebhook) {
-                    val location = locationForTelemetry(
-                        webhookSendLocation, _lastLocation.value, System.currentTimeMillis(),
-                    )
-                    webhookTelemetryClient.send(
-                        url = webhookUrl,
-                        secret = webhookSecret,
-                        telemetry = WebhookHybridFields.addTo(withLocation(telemetry, location), data),
-                    ).onSuccess {
-                        delivered = true
-                        webhookCooldownUntilMs = 0L
-                    }.onFailure { e ->
-                        // Flat 60 s: a user endpoint is either up or down, and
-                        // growing backoff would just hide it coming back.
-                        webhookCooldownUntilMs = System.currentTimeMillis() + 60_000L
-                        Log.w(TAG, "Вебхук: ${e.message}, пауза 60 с")
-                    }
-                }
-
-                if (delivered) {
-                    synchronized(telemetryLock) {
-                        lastTelemetryMs = snapshotMs
-                    }
-                }
+                sendAbrpTick(data, state, intervalSec, snapshotMs)
             } catch (e: Exception) {
                 Log.w(TAG, "Телеметрия Iternio: ${e.message}")
             } finally {
@@ -260,7 +112,310 @@ class LiveTelemetrySender(
         }
     }
 
+    private suspend fun sendAbrpTick(
+        data: DiParsData,
+        state: IternioIntervalPolicy.TelemetryState,
+        intervalSec: Int,
+        snapshotMs: Long,
+    ) {
+        if (settingsRepository.getString(SettingsRepository.KEY_ABRP_ENABLED, "false") != "true") return
+        val token = settingsRepository.getString(SettingsRepository.KEY_ABRP_USER_TOKEN, "").trim()
+        if (token.isEmpty() || snapshotMs < iternioCooldownUntilMs) return
+
+        val apiKey = settingsRepository.getString(SettingsRepository.KEY_ABRP_API_KEY, "")
+        val abrpSendLocation =
+            settingsRepository.getString(SettingsRepository.KEY_ABRP_SEND_LOCATION, "false") == "true"
+        val telemetry = buildTelemetrySnapshot(data, state, snapshotMs) ?: return
+        val abrpLocation = locationForTelemetry(abrpSendLocation, locationFlow.value, nowMs())
+        if (iternioLogThrottle.shouldLog("send")) {
+            logAbrpSample(TAG, data, state, intervalSec, abrpLocation != null)
+        }
+
+        val sentAtMs = nowMs()
+        iternioTelemetryClient.sendTelemetry(
+            apiKey = apiKey,
+            userToken = token,
+            telemetry = withLocation(telemetry, abrpLocation),
+        ).onSuccess {
+            synchronized(abrpLock) { lastAbrpMs = snapshotMs }
+            iternioConsecutive5xx = 0
+            val doneMs = nowMs()
+            iternioTally.record(true, doneMs - sentAtMs, doneMs)?.let { Log.i(TAG, "Iternio $it") }
+        }.onFailure { e ->
+            val doneMs = nowMs()
+            iternioTally.record(false, doneMs - sentAtMs, doneMs)?.let { Log.i(TAG, "Iternio $it") }
+            handleAbrpFailure(e, snapshotMs)
+        }
+    }
+
+    private fun launchWebhookIfDue(
+        data: DiParsData,
+        state: IternioIntervalPolicy.TelemetryState,
+        intervalMs: Long,
+        snapshotMs: Long,
+    ) {
+        syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch)
+        if (webhookOutbox.pendingCount == 0 &&
+            settingsRepository.isKeyCached(SettingsRepository.KEY_WEBHOOK_ENABLED) &&
+            settingsRepository.peekCachedString(SettingsRepository.KEY_WEBHOOK_ENABLED) != "true"
+        ) return
+        val sampleDue = synchronized(webhookLock) {
+            if (snapshotMs - lastWebhookSampleMs < intervalMs) {
+                false
+            } else {
+                lastWebhookSampleMs = snapshotMs
+                true
+            }
+        }
+        if (!sampleDue) return
+        // Capture reset epoch synchronously at sample acceptance so an OFF -> ON toggle occurring
+        // before the launched coroutine starts executing still invalidates this sample.
+        val sampleEpoch = settingsRepository.currentWebhookResetEpoch
+
+        if (!webhookInFlight.compareAndSet(false, true)) {
+            serviceScope.launch { enqueueWebhookInFlight(data, state, snapshotMs, sampleEpoch) }
+            return
+        }
+        serviceScope.launch {
+            try {
+                sendWebhookTick(data, state, intervalMs, snapshotMs, sampleEpoch)
+            } catch (e: Exception) {
+                Log.w(TAG, "Вебхук: ${e.message}")
+            } finally {
+                webhookInFlight.set(false)
+            }
+        }
+    }
+
+    private suspend fun enqueueWebhookInFlight(
+        data: DiParsData,
+        state: IternioIntervalPolicy.TelemetryState,
+        snapshotMs: Long,
+        sampleEpoch: Long,
+    ) {
+        try {
+            syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch)
+            if (settingsRepository.currentWebhookResetEpoch != sampleEpoch) return
+            val cfg = readWebhookSettings(settingsRepository)
+            if (!cfg.enabled || !cfg.sendArchive) return
+            val body = buildWebhookBody(data, state, snapshotMs, cfg.sendLocation) ?: return
+            if (settingsRepository.currentWebhookResetEpoch != sampleEpoch) {
+                syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch)
+                return
+            }
+            val sampleScope = WebhookScope(cfg.url, cfg.sendLocation, sampleEpoch)
+            val dropped = webhookOutbox.enqueueInFlight(
+                payload = body,
+                sampleScope = sampleScope,
+                sendArchive = true,
+                sampleTimeMs = snapshotMs,
+            )
+            if (dropped > 0) {
+                Log.w(TAG, "Вебхук: переполнение буфера ожидания, вытеснено $dropped")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Вебхук буфер: ${e.message}")
+        }
+    }
+
+    private suspend fun sendWebhookTick(
+        data: DiParsData,
+        state: IternioIntervalPolicy.TelemetryState,
+        intervalMs: Long,
+        snapshotMs: Long,
+        sampleEpoch: Long,
+    ) {
+        syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch)
+        if (settingsRepository.currentWebhookResetEpoch != sampleEpoch) return
+        val cfg = readWebhookSettings(settingsRepository)
+        webhookOutbox.syncConfig(cfg.enabled, cfg.url, cfg.sendLocation, cfg.sendArchive, sampleEpoch)
+        if (!cfg.enabled) return
+
+        val body = buildWebhookBody(data, state, snapshotMs, cfg.sendLocation) ?: return
+        if (settingsRepository.currentWebhookResetEpoch != sampleEpoch) {
+            syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch)
+            return
+        }
+        val sampleScope = WebhookScope(cfg.url, cfg.sendLocation, sampleEpoch)
+        val outcome = webhookOutbox.accept(
+            payload = body,
+            options = WebhookAcceptOptions(
+                sendArchive = cfg.sendArchive,
+                maxFlushPerTick = flushBudgetFor(state),
+                sampleScope = sampleScope,
+                sampleTimeMs = snapshotMs,
+                flushDeadlineMs = snapshotMs + intervalMs,
+            ),
+            canContinue = { webhookStillMatches(cfg, sampleEpoch) },
+        ) { raw ->
+            if (settingsRepository.currentWebhookResetEpoch != sampleEpoch) {
+                syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch)
+                Result.failure(java.io.IOException("webhook settings reset"))
+            } else {
+                webhookTelemetryClient.sendBody(cfg.url, cfg.secret, raw)
+            }
+        }
+        logWebhookDelivery(TAG, outcome)
+    }
+
+    private suspend fun webhookStillMatches(cfg: WebhookSettings, epochAtStart: Long): Boolean {
+        val live = readWebhookSettings(settingsRepository)
+        val liveEpoch = settingsRepository.currentWebhookResetEpoch
+        observedWebhookResetEpoch.set(liveEpoch)
+        val cleared = webhookOutbox.syncConfig(
+            live.enabled, live.url, live.sendLocation, live.sendArchive, liveEpoch,
+        )
+        val locationSafe = !cfg.sendLocation || live.sendLocation
+        val epochUnchanged = cleared == 0 && liveEpoch == epochAtStart
+        val activeAndSameUrl = live.enabled && live.sendArchive && live.url == cfg.url
+        return epochUnchanged && activeAndSameUrl && locationSafe
+    }
+
+    private suspend fun buildWebhookBody(
+        data: DiParsData,
+        state: IternioIntervalPolicy.TelemetryState,
+        snapshotMs: Long,
+        sendLocation: Boolean,
+    ): String? {
+        val telemetry = buildTelemetrySnapshot(data, state, snapshotMs) ?: return null
+        val location = locationForTelemetry(sendLocation, locationFlow.value, nowMs())
+        return WebhookHybridFields.addTo(withLocation(telemetry, location), data).toString()
+    }
+
+    private suspend fun buildTelemetrySnapshot(
+        data: DiParsData,
+        state: IternioIntervalPolicy.TelemetryState,
+        snapshotMs: Long,
+    ): JSONObject? {
+        val carModel = settingsRepository.getString(SettingsRepository.KEY_ABRP_CAR_MODEL, "")
+            .trim().takeIf { it.isNotEmpty() }
+        val readSnapshots = state == IternioIntervalPolicy.TelemetryState.CHARGING
+        val battery = if (readSnapshots) {
+            runCatching { autoserviceClient.readBatterySnapshot() }.getOrNull()
+        } else null
+        val charging = if (readSnapshots) {
+            runCatching { autoserviceClient.readChargingSnapshot() }.getOrNull()
+        } else null
+        return iternioTelemetryClient.buildTelemetry(
+            data = data,
+            nominalCapacityKwh = settingsRepository.getBatteryCapacity(),
+            battery = battery,
+            charging = charging,
+            carModel = carModel,
+            enginePowerKw = data.power?.toInt(),
+            sampleTimeMs = snapshotMs,
+        )
+    }
+
+    private fun handleAbrpFailure(e: Throwable, snapshotMs: Long) {
+        when (e) {
+            is IternioRateLimitException -> {
+                val backoffSec = e.retryAfterSec ?: 300
+                iternioCooldownUntilMs = snapshotMs + backoffSec * 1000L
+                Log.w(TAG, "Iternio 429, cooldown ${backoffSec}s")
+            }
+            is IternioServerErrorException -> {
+                iternioConsecutive5xx = (iternioConsecutive5xx + 1).coerceAtMost(6)
+                val backoffSec = (8 shl (iternioConsecutive5xx - 1)).coerceAtMost(300)
+                iternioCooldownUntilMs = snapshotMs + backoffSec * 1000L
+                Log.w(TAG, "Iternio ${e.httpStatus}, cooldown ${backoffSec}s (n=$iternioConsecutive5xx)")
+            }
+            else -> Log.w(TAG, "Телеметрия Iternio: ${e.message}")
+        }
+    }
+
     companion object {
         private const val TAG = "TrackingService"
+    }
+}
+
+private fun syncWebhookResetEpoch(
+    settingsRepository: SettingsRepository,
+    outbox: WebhookOutbox,
+    observedEpoch: java.util.concurrent.atomic.AtomicLong,
+): Boolean {
+    val live = settingsRepository.currentWebhookResetEpoch
+    val prev = observedEpoch.getAndSet(live)
+    if (live == prev) return false
+    outbox.syncConfig(enabled = false, url = "", sendLocation = false, sendArchive = false)
+    return true
+}
+
+private const val FLUSH_BATCH_CHARGING = 25
+private const val FLUSH_BATCH_PARKED = 50
+
+private fun flushBudgetFor(state: IternioIntervalPolicy.TelemetryState): Int = when (state) {
+    IternioIntervalPolicy.TelemetryState.DRIVING -> WebhookOutbox.DEFAULT_FLUSH_BATCH
+    IternioIntervalPolicy.TelemetryState.CHARGING -> FLUSH_BATCH_CHARGING
+    IternioIntervalPolicy.TelemetryState.PARKED -> FLUSH_BATCH_PARKED
+}
+
+private data class WebhookSettings(
+    val enabled: Boolean,
+    val url: String,
+    val secret: String,
+    val sendLocation: Boolean,
+    val sendArchive: Boolean,
+)
+
+private suspend fun readWebhookSettings(settingsRepository: SettingsRepository): WebhookSettings {
+    if (settingsRepository.getString(SettingsRepository.KEY_WEBHOOK_ENABLED, "false") != "true") {
+        return WebhookSettings(
+            enabled = false,
+            url = "",
+            secret = "",
+            sendLocation = false,
+            sendArchive = false,
+        )
+    }
+    val url = settingsRepository.getString(SettingsRepository.KEY_WEBHOOK_URL, "").trim()
+    val secret = settingsRepository.getString(SettingsRepository.KEY_WEBHOOK_SECRET, "")
+    val enabled = url.isNotEmpty()
+    val sendLocation = settingsRepository.getString(SettingsRepository.KEY_WEBHOOK_SEND_LOCATION, "false") == "true"
+    val sendArchive = settingsRepository.getString(SettingsRepository.KEY_WEBHOOK_SEND_ARCHIVE, "true") == "true"
+    return WebhookSettings(
+        enabled = enabled,
+        url = url,
+        secret = secret,
+        sendLocation = sendLocation,
+        sendArchive = sendArchive,
+    )
+}
+
+private fun logAbrpSample(
+    tag: String,
+    data: DiParsData,
+    state: IternioIntervalPolicy.TelemetryState,
+    intervalSec: Int,
+    hasGps: Boolean,
+) {
+    Log.i(
+        tag,
+        "Iternio send: state=$state interval=${intervalSec}s " +
+            "gear=${data.gear} speed=${data.speed} soc=${data.soc} " +
+            "hv=${data.hvVoltage ?: "-"}/${data.hvCurrent ?: "-"} " +
+            "setpoint=${data.acTemp ?: "-"} gps=$hasGps",
+    )
+}
+
+private fun logWebhookDelivery(tag: String, outcome: WebhookDelivery) {
+    when {
+        outcome.held && outcome.dropped > 0 ->
+            Log.w(tag, "Вебхук: переполнение очереди, вытеснено ${outcome.dropped} (в очереди ${outcome.pending})")
+        outcome.held -> Unit
+        !outcome.freshAccepted ->
+            Log.w(
+                tag,
+                "Вебхук: ${outcome.failureMessage}, в очереди ${outcome.pending}" +
+                    (if (outcome.dropped > 0) ", вытеснено ${outcome.dropped}" else "") +
+                    (if (outcome.cooldownUntilMs > 0L) ", пауза 60 с" else ""),
+            )
+        outcome.catchUp && (outcome.flushed > 0 || outcome.pending > 0 || outcome.dropped > 0) ->
+            Log.i(
+                tag,
+                "Вебхук: дослано ${outcome.flushed}, в очереди ${outcome.pending}" +
+                    (if (outcome.dropped > 0) ", отброшено ${outcome.dropped}" else "") +
+                    (outcome.failureMessage?.let { ", стоп: $it" } ?: ""),
+            )
     }
 }

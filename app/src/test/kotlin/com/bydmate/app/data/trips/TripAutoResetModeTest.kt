@@ -60,7 +60,7 @@ class TripAutoResetModeTest {
         assertEquals(TripAutoResetMode.DC, repo.observeTripAutoResetMode(1).first())
         assertEquals(TripAutoResetMode.FULL, repo.observeTripAutoResetMode(2).first())
 
-        dao.map["trip1_auto_reset"] = "weekly"
+        repo.setString("trip1_auto_reset", "weekly")
         assertEquals(TripAutoResetMode.OFF, repo.getTripAutoResetMode(1))
         assertEquals(TripAutoResetMode.OFF, repo.observeTripAutoResetMode(1).first())
     }

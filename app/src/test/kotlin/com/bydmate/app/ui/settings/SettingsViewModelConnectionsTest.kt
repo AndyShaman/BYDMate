@@ -139,6 +139,7 @@ class SettingsViewModelConnectionsTest {
         override suspend fun insertAll(points: List<TripPointEntity>) {}
         override suspend fun getByTripId(tripId: Long): List<TripPointEntity> = emptyList()
         override suspend fun getCount(): Int = 0
+        override suspend fun unattachedRange(): com.bydmate.app.data.local.dao.UnattachedPointRange? = null
         override suspend fun thinOldPoints(cutoff: Long, intervalMs: Long): Int = 0
         override suspend fun attachToTrip(tripId: Long, from: Long, to: Long): Int = 0
         override suspend fun deleteByTripId(tripId: Long): Int = 0
@@ -662,7 +663,7 @@ class SettingsViewModelConnectionsTest {
         testDispatcher.scheduler.advanceUntilIdle()
         assertFalse(vm.uiState.value.googleConfigured)
 
-        settingsDao.map[SettingsRepository.KEY_GOOGLE_API_KEY] = "g"
+        settingsRepo.setString(SettingsRepository.KEY_GOOGLE_API_KEY, "g")
         vm.reloadConnections()
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -738,8 +739,8 @@ class SettingsViewModelConnectionsTest {
         testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(CheckStatus.Ok(oldAt), vm.uiState.value.connChecks[LlmConnectionResolver.ID_OPENROUTER])
 
-        // Key changes in storage behind the ViewModel's back (as KeyIntake does).
-        settingsDao.map[SettingsRepository.KEY_OPENROUTER_API_KEY] = "sk-or-new"
+        // Key changes in storage behind the ViewModel's back (as KeyIntake does via SettingsRepository).
+        settingsRepo.setString(SettingsRepository.KEY_OPENROUTER_API_KEY, "sk-or-new")
         vm.reloadConnections()
         testDispatcher.scheduler.advanceUntilIdle()
 

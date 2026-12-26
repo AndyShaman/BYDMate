@@ -5,6 +5,11 @@ import androidx.room.Insert
 import androidx.room.Query
 import com.bydmate.app.data.local.entity.TripPointEntity
 
+data class UnattachedPointRange(
+    val minTs: Long?,
+    val maxTs: Long?,
+)
+
 @Dao
 interface TripPointDao {
     @Insert
@@ -15,6 +20,10 @@ interface TripPointDao {
 
     @Query("SELECT COUNT(*) FROM trip_points")
     suspend fun getCount(): Int
+
+    /** Timestamp bounds of unattached GPS points (trip_id = 0), or null min/max when none exist. */
+    @Query("SELECT MIN(timestamp) AS minTs, MAX(timestamp) AS maxTs FROM trip_points WHERE trip_id = 0")
+    suspend fun unattachedRange(): UnattachedPointRange?
 
     /**
      * Delete old points keeping every Nth one per trip.

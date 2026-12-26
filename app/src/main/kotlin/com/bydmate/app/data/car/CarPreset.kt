@@ -29,6 +29,7 @@ enum class CarPresetId(
     SEAGULL("seagull", R.drawable.car_preset_seagull, "Seagull"),
     DENZA_D9("denza_d9", R.drawable.car_preset_denza_d9, "Denza D9"),
     DENZA_Z9GT("denza_z9gt", R.drawable.car_preset_denza_z9gt, "Denza Z9GT"),
+    DENZA_N9("denza_n9", R.drawable.car_preset_denza_n9, "Denza N9"),
     GENERIC_SUV("generic_suv", R.drawable.car_preset_generic_suv, "Generic SUV"),
     ;
 

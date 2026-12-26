@@ -80,6 +80,7 @@ class TripsLocaleDateOrderTest {
             tripPointDao,
             settingsRepository,
             vehicleKindMonitor,
+            testDispatcher,
         )
     }
 
@@ -191,5 +192,73 @@ class TripsLocaleDateOrderTest {
             "TripsScreen.kt must call toggleDay(day.key)",
             source.contains("toggleDay(day.key)"),
         )
+    }
+
+    @Test
+    fun `switching chartMetric while loadTrips computes never leaves stale metric bars`() = runTest(testDispatcher) {
+        LocalePreferences(ctx).setLanguage("en")
+        val pendingTasks = mutableListOf<Runnable>()
+        var holdFirstDispatch = true
+        val pausingCompute = object : kotlinx.coroutines.CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                if (holdFirstDispatch) {
+                    holdFirstDispatch = false
+                    pendingTasks += block
+                } else {
+                    testDispatcher.dispatch(context, block)
+                }
+            }
+        }
+        val tripRepository = mockk<TripRepository> {
+            every { getTripsByDateRange(any(), any()) } returns flowOf(twoDateTrips())
+        }
+        val vm = TripsViewModel(
+            appContext = ctx,
+            tripRepository = tripRepository,
+            tripPointDao = mockk(relaxed = true),
+            settingsRepository = mockk {
+                coEvery { getCurrencySymbol() } returns "BYN"
+                coEvery { getMapTileSource() } returns SettingsRepository.DEFAULT_MAP_TILE_SOURCE
+            },
+            vehicleKindMonitor = mockk { every { kind } returns MutableStateFlow(VehicleKind.EV) },
+            computeDispatcher = pausingCompute,
+        )
+        // Let loadTrips start and pause inside its background compute (for initial PER_100 metric).
+        advanceUntilIdle()
+        assertEquals("loadTrips compute should be paused mid-flight", 1, pendingTasks.size)
+
+        // User switches metric to COST while loadTrips is still computing PER_100 bars.
+        vm.setChartMetric(ChartMetric.COST)
+        advanceUntilIdle()
+
+        // Now let the earlier loadTrips computation finish.
+        pendingTasks.removeAt(0).run()
+        advanceUntilIdle()
+
+        assertEquals(ChartMetric.COST, vm.uiState.value.chartMetric)
+        assertEquals(
+            "bars must reflect COST (1.0, 1.5), not stale PER_100 (20.0, 20.0)",
+            listOf(1.0, 1.5),
+            vm.uiState.value.chartBars.map { it.value },
+        )
+    }
+
+    @Test
+    fun `switching chartMetric does not cancel in-flight locale refresh so list and chart stay in the same language`() = runTest(testDispatcher) {
+        LocalePreferences(ctx).setLanguage("zh")
+        val vm = buildViewModel(twoDateTrips())
+        advanceUntilIdle()
+        assertEquals("12.05", vm.uiState.value.months.first { it.yearMonth == "2026-12" }.days.single().date)
+
+        // Trigger locale change (schedules localeJob + rebuildChart), then immediately switch chart metric.
+        LocalePreferences(ctx).setLanguage("en")
+        vm.setChartMetric(ChartMetric.COST)
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertEquals(ChartMetric.COST, state.chartMetric)
+        assertEquals("05.12", state.months.first { it.yearMonth == "2026-12" }.days.single().date)
+        assertEquals(listOf("12.05", "05.12"), state.chartBars.map { it.label })
+        assertEquals(listOf(1.0, 1.5), state.chartBars.map { it.value })
     }
 }

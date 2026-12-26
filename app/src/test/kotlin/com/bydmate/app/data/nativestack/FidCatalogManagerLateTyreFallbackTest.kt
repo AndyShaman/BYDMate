@@ -76,7 +76,9 @@ class FidCatalogManagerLateTyreFallbackTest {
         ): List<FidPushResult> = subs.map { FidPushResult(it.fid, it.device, FID_PUSH_OK) }
 
         override suspend fun readBatch(items: List<BatchReadItem>): List<Pair<Int, Int>>? {
-            if (items.size < FidMap.entries.size) {
+            // Poll batches carry the full or fast-tier FidMap set (80+ items); re-probe batches only
+            // carry the handful of tyre candidate fids (<= 8 items).
+            if (items.size < FidMap.entries.size - TieredFidBatch.SLOW_FIELDS.size) {
                 probeBatchCalls++
             }
             return items.map(::readItem)

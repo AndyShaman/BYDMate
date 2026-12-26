@@ -450,12 +450,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             pinned != null -> { since -> pinnedForegroundCheck(since, pinned) }
             else -> naviForegroundCheck
         }
-        val appName = when {
-            maps -> "Яндекс Карты"
-            pinned == RouteNavigatorUris.DGIS_PACKAGE -> "2ГИС"
-            pinned == RouteNavigatorUris.WAZE_PACKAGE -> "Waze"
-            else -> "Навигатор"
-        }
+        val appName = appNameFor(maps, pinned)
         val result = actionDispatcher.dispatch(
             ActionDef(command = "", displayName = displayName, kind = "navigate",
                 payload = payload.toString()), data = null)
@@ -467,6 +462,18 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         return DispatchResult(false,
             "интент отправлен, но $appName не вышел на передний план: маршрут скорее всего " +
                 "не построен, предложи пользователю открыть приложение вручную")
+    }
+
+    /** The app the driver should look for in the failure notice of a navigate dispatch. */
+    private fun appNameFor(maps: Boolean, pinned: String?): String {
+        val pkg = pinned ?: return if (maps) "Яндекс Карты" else "Навигатор"
+        return when (pkg) {
+            RouteNavigatorUris.DGIS_PACKAGE -> "2ГИС"
+            RouteNavigatorUris.WAZE_PACKAGE -> "Waze"
+            in NavPackages.ORGANIC_MAPS -> "Organic Maps"
+            in NavPackages.MAPSME -> "Maps.me"
+            else -> "Навигатор"
+        }
     }
 
     private fun queryLauncherApps(): List<Pair<String, String>> {
@@ -1452,10 +1459,12 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         if (geo != null) return dispatchRoute(geo.lat, geo.lon, "destination", geo.name, opts)
         val result = dispatchNavigate("Навигация", JSONObject().put("query", destination).putApp(opts.app))
         if (!result.success) return JSONObject()
-            .put("error", result.reason ?: "не получилось открыть Навигатор").toString()
+            .put("error", result.reason ?: "не получилось открыть навигатор").toString()
         routeDestination = null
-        return JSONObject().put("ok", true).put("mode", "search")
-            .put("note", "точку не удалось найти автоматически, открыт поиск на карте").toString()
+        val json = JSONObject().put("ok", true).put("mode", "search")
+            .put("note", "точку не удалось найти автоматически, открыт поиск на карте")
+        result.navigatorNote?.takeIf { it.isNotBlank() }?.let { json.put("navigator_note", it) }
+        return json.toString()
     }
 
     private suspend fun showOnMap(args: JSONObject): String =
@@ -1486,9 +1495,11 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         if (query.isEmpty()) return """{"error":"не указано, что искать"}"""
         val result = dispatchNavigate("Поиск на карте", JSONObject().put("query", query).putApp(navApp(args)))
         if (!result.success) return JSONObject()
-            .put("error", result.reason ?: "не получилось открыть Навигатор").toString()
-        return JSONObject().put("ok", true).put("mode", "search")
-            .put("note", "открыта выдача в Навигаторе, пользователь выберет точку сам").toString()
+            .put("error", result.reason ?: "не получилось открыть навигатор").toString()
+        val json = JSONObject().put("ok", true).put("mode", "search")
+            .put("note", "открыта выдача в навигаторе, пользователь выберет точку сам")
+        result.navigatorNote?.takeIf { it.isNotBlank() }?.let { json.put("navigator_note", it) }
+        return json.toString()
     }
 
     private suspend fun showPointOnMap(args: JSONObject): String {
@@ -1512,8 +1523,10 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             JSONObject().put("show", true).put("lat", coords.first)
                 .put("lon", coords.second).put("label", coords.third).putApp(navApp(args)))
         if (!result.success) return JSONObject()
-            .put("error", result.reason ?: "не получилось открыть Навигатор").toString()
-        return JSONObject().put("ok", true).put("mode", "show").put("point", coords.third).toString()
+            .put("error", result.reason ?: "не получилось открыть навигатор").toString()
+        val json = JSONObject().put("ok", true).put("mode", "show").put("point", coords.third)
+        result.navigatorNote?.takeIf { it.isNotBlank() }?.let { json.put("navigator_note", it) }
+        return json.toString()
     }
 
     private data class HomeWork(val placeName: String, val shortcut: String)
@@ -1534,6 +1547,8 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         val error: String?, val viaPlace: Boolean, val placeName: String, val json: String,
         /** The navigator refused its saved point and named no reason of its own. */
         val addressMissing: Boolean = false,
+        /** Extra guidance from the navigator (e.g. Google Maps.me manual route or navigator fallback). */
+        val navigatorNote: String? = null,
     )
 
     private fun currentVoiceLanguage(): VoiceLanguage = runCatching {
@@ -1569,23 +1584,28 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         } ?: allPlaces.firstOrNull { it.name.equals(target.placeName, ignoreCase = true) }
         if (place != null) {
             val json = dispatchRoute(place.lat, place.lon, "place", place.name, opts)
-            val error = JSONObject(json).optString("error").takeIf(String::isNotEmpty)
-            return HomeWorkRoute(error, viaPlace = true, target.placeName, json)
+            val parsed = JSONObject(json)
+            val error = parsed.optString("error").takeIf(String::isNotEmpty)
+            val navigatorNote = parsed.optString("navigator_note").takeIf(String::isNotEmpty)
+            return HomeWorkRoute(error, viaPlace = true, target.placeName, json, navigatorNote = navigatorNote)
         }
         val result = dispatchNavigate("Навигация",
             JSONObject().put("shortcut", target.shortcut).put("go", opts.go).putApp(opts.app))
         if (!result.success) {
             val error = result.reason ?: ("адрес не найден: добавь Место \"${target.placeName}\" в BYDMate " +
-                "или сохрани точку \"${target.placeName}\" в Навигаторе")
+                "или сохрани точку \"${target.placeName}\" в навигаторе")
             return HomeWorkRoute(error, viaPlace = false, target.placeName,
                 JSONObject().put("error", error).toString(), addressMissing = result.reason == null)
         }
         // A new route to a point we do not know: the previous destination is no longer the route.
         routeDestination = null
-        return HomeWorkRoute(null, viaPlace = false, target.placeName, JSONObject().put("ok", true)
+        val note = result.navigatorNote?.takeIf { it.isNotBlank() }
+        val json = JSONObject().put("ok", true)
             .put("mode", "route").put("target", target.placeName)
-            .put("note", "если адрес \"${target.placeName}\" сохранён в Навигаторе, " +
-                "маршрут построится по нему; запас хода не оценивался, координаты неизвестны").toString())
+            .put("note", "если адрес \"${target.placeName}\" сохранён в навигаторе, " +
+                "маршрут построится по нему; запас хода не оценивался, координаты неизвестны")
+        note?.let { json.put("navigator_note", it) }
+        return HomeWorkRoute(null, viaPlace = false, target.placeName, json.toString(), navigatorNote = note)
     }
 
     private suspend fun dispatchRoute(
@@ -1594,9 +1614,10 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         val result = dispatchNavigate("Навигация",
             JSONObject().put("lat", lat).put("lon", lon).put("go", opts.go).putApp(opts.app))
         if (!result.success) return JSONObject()
-            .put("error", result.reason ?: "не получилось открыть Навигатор").toString()
+            .put("error", result.reason ?: "не получилось открыть навигатор").toString()
         rememberRoute(lat, lon)
         val json = JSONObject().put("ok", true).put("mode", "route").put(labelKey, label)
+        result.navigatorNote?.takeIf { it.isNotBlank() }?.let { json.put("navigator_note", it) }
         rangeAssessment(lat, lon)?.let { ra ->
             ra.keys().forEach { k -> json.put(k, ra.get(k)) }
         }
@@ -2004,7 +2025,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         val screen = runCatching { naviScreenProvider() }.getOrNull()
         val hub = com.bydmate.app.navdata.NavGuidanceHub.snapshot(nowMs())
         if (snap == null && screen == null && !hub.active)
-            return """{"error":"Навигатор не ведёт маршрут, или данных нет: нет уведомления, окно Навигатора не найдено и свежих данных ведения нет"}"""
+            return """{"error":"Яндекс Навигатор не ведёт маршрут, или данных нет: нет уведомления, окно Яндекс Навигатора не найдено и свежих данных ведения нет"}"""
         return JSONObject().apply {
             snap?.maneuver?.let { put("maneuver", it) }
             if (snap?.maneuver == null) snap?.maneuverIcon?.let { put("maneuver_icon", it) }
@@ -2066,7 +2087,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             }
             // Screen values are live; notification age matters only when it is the source.
             put("age_min", if (snap != null) ((nowMs() - snap.postedAtMs) / 60_000L) else 0L)
-            put("note", "данные из уведомления Навигатора, его окна (включая приборку и " +
+            put("note", "данные из уведомления Яндекс Навигатора, его окна (включая приборку и " +
                 "свёрнутый режим) и накопленных данных ведения (hub_age_sec = их возраст)")
         }.toString()
     }
@@ -2178,15 +2199,29 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         val apps = runCatchingCancellable { launcherAppsProvider() }.getOrNull()
             ?: return Built.Error("список приложений недоступен")
         val needle = name.lowercase()
-        // Alias hit: resolve to the first candidate package present in the launcher list, so an
-        // alias never launches an app this car does not have; miss falls through to label match.
-        val candidates = if (needle == NAVIGATOR_ALIAS) chosenNavigatorPackages() else APP_ALIASES[needle]
-        val aliasMatch = candidates?.firstNotNullOfOrNull { pkg ->
+        // Exact alias hit first so stock DiLink aliases stay crisp without hijacking other apps.
+        val exactCandidates = if (needle == NAVIGATOR_ALIAS) chosenNavigatorPackages() else APP_ALIASES[needle]
+        val exactAliasMatch = exactCandidates?.firstNotNullOfOrNull { pkg ->
             apps.firstOrNull { it.second == pkg }
         }
-        if (aliasMatch != null) return Built.Value(aliasMatch)
+        if (exactAliasMatch != null) return Built.Value(exactAliasMatch)
+        // Exact launcher label match before inflected prefix fallback («Музыка ВК» must not be
+        // hijacked by an alias prefix).
         val exact = apps.filter { it.first.lowercase() == needle }
-        val matches = exact.ifEmpty { apps.filter { it.first.lowercase().contains(needle) } }
+        if (exact.size == 1) return Built.Value(exact.single())
+        if (exact.size > 1) {
+            return Built.Error(
+                "несколько совпадений: ${exact.take(5).joinToString(", ") { it.first }}. Уточни название",
+            )
+        }
+        // Inflected prefix fallback applies strictly to Maps.me / Organic Maps aliases
+        // («органик мэпса» -> «органик мэпс») so «музыка вк» / «карты гугл» / «камера 360»
+        // never jump to Yandex Music, Yandex Maps, or the stock camera.
+        val inflectedMatch = mapsmeInflectedCandidates(needle)?.firstNotNullOfOrNull { pkg ->
+            apps.firstOrNull { it.second == pkg }
+        }
+        if (inflectedMatch != null) return Built.Value(inflectedMatch)
+        val matches = apps.filter { it.first.lowercase().contains(needle) }
         return when {
             matches.isEmpty() -> Built.Error("приложение не найдено: $name")
             matches.size > 1 -> Built.Error(
@@ -2195,13 +2230,32 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         }
     }
 
+    /**
+     * Inflected prefix fallback limited to Maps.me / Organic Maps spoken keys (the LLM often
+     * inflects «органик мэпс» -> «органик мэпса», live 2026-12-25).
+     */
+    private fun mapsmeInflectedCandidates(needle: String): List<String>? {
+        if (needle.length < ALIAS_PREFIX_MIN) return null
+        val longestKey = MAPSME_INFLECTED_KEYS.filter { needle.startsWith(it) }.maxByOrNull { it.length }
+            ?: return null
+        return APP_ALIASES.getValue(longestKey)
+    }
+
+    /** Test seam — is a package on the car: the navigator chain probes its candidates with it. */
+    internal var isPackageInstalled: (String) -> Boolean = { pkg ->
+        runCatching { context.packageManager.getLaunchIntentForPackage(pkg) != null }.getOrDefault(false)
+    }
+
     /** "навигатор" = the app chosen in «Навигатор для маршрутов» (#334), also for the offline
-     *  «открой навигатор» (#416); see [RouteNavigatorUris.launchPackages]. */
+     *  «открой навигатор» (#416); the chain extends the list with the installed known
+     *  navigators in the UI order (Maps.me last, 2026-12), so the launch works on cars without
+     *  any Yandex app; see [RouteNavigatorUris.launchPackages]. */
     internal fun chosenNavigatorPackages(): List<String> = RouteNavigatorUris.launchPackages(
         runCatching {
             context.getSharedPreferences(RouteNavigatorUris.PREFS_NAME, Context.MODE_PRIVATE)
                 .getString(RouteNavigatorUris.KEY_ROUTE_NAVIGATOR, null)
-        }.getOrNull())
+        }.getOrNull(),
+        isPackageInstalled)
 
     private suspend fun launchAppTool(args: JSONObject): String {
         val name = args.optString("name").trim()
@@ -3060,8 +3114,23 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         // alias never drifts from the guidance-source set.
         private val YANDEX_MAPS_PACKAGES = NavPackages.YANDEX_MAPS.toList()
 
+        /** The Maps.me family under one choice: Organic Maps first (it keeps the mapsme://
+         *  route dialect), then the Google store/legacy builds (fleet cars differ). */
+        private val MAPSME_PACKAGES = NavPackages.MAPSME_FAMILY.toList()
+
+        /** Organic Maps on its own: a distinct alias for a distinct app. */
+        private val ORGANIC_MAPS_PACKAGES = NavPackages.ORGANIC_MAPS.toList()
+
         // Bare "навигатор" is not in APP_ALIASES: it follows the route-navigator setting.
         private const val NAVIGATOR_ALIAS = "навигатор"
+
+        /** Shortest spoken name the prefix fallback applies to; shorter ones must match exactly. */
+        private const val ALIAS_PREFIX_MIN = 4
+
+        /** Maps.me / Organic Maps keys eligible for inflected prefix matching. */
+        private val MAPSME_INFLECTED_KEYS: Set<String> by lazy {
+            APP_ALIASES.filterValues { it === MAPSME_PACKAGES || it === ORGANIC_MAPS_PACKAGES }.keys
+        }
 
         // RU aliases for stock DiLink apps whose launcher labels are Chinese/English and thus
         // unreachable by label match. Values are candidate packages in priority order; an alias
@@ -3071,6 +3140,31 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             "яндекс навигатор" to listOf("ru.yandex.yandexnavi"),
             "яндекс карты" to YANDEX_MAPS_PACKAGES,
             "карты" to YANDEX_MAPS_PACKAGES,
+            "мапс ми" to MAPSME_PACKAGES,
+            "мапс.ми" to MAPSME_PACKAGES,
+            "мапсми" to MAPSME_PACKAGES,
+            "мэпс ми" to MAPSME_PACKAGES,
+            "мэпс.ми" to MAPSME_PACKAGES,
+            "мэпсми" to MAPSME_PACKAGES,
+            "maps.me" to MAPSME_PACKAGES,
+            "maps me" to MAPSME_PACKAGES,
+            "mapsme" to MAPSME_PACKAGES,
+            "мапс" to MAPSME_PACKAGES,
+            "мэпс" to MAPSME_PACKAGES,
+            "органик мап" to ORGANIC_MAPS_PACKAGES,
+            "органик мапс" to ORGANIC_MAPS_PACKAGES,
+            "органик мэп" to ORGANIC_MAPS_PACKAGES,
+            "органик мэпс" to ORGANIC_MAPS_PACKAGES,
+            "органикмап" to ORGANIC_MAPS_PACKAGES,
+            "органикмапс" to ORGANIC_MAPS_PACKAGES,
+            "органикмэп" to ORGANIC_MAPS_PACKAGES,
+            "органикмэпс" to ORGANIC_MAPS_PACKAGES,
+            "органик" to ORGANIC_MAPS_PACKAGES,
+            "organic" to ORGANIC_MAPS_PACKAGES,
+            "organicmap" to ORGANIC_MAPS_PACKAGES,
+            "organic map" to ORGANIC_MAPS_PACKAGES,
+            "organic maps" to ORGANIC_MAPS_PACKAGES,
+            "organicmaps" to ORGANIC_MAPS_PACKAGES,
             "музыка" to listOf("ru.yandex.music"),
             "яндекс музыка" to listOf("ru.yandex.music"),
             "камера" to listOf("com.byd.avc"),

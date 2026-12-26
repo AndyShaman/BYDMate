@@ -31,13 +31,11 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.TrendingDown
 import androidx.compose.material.icons.outlined.TrendingFlat
 import androidx.compose.material.icons.outlined.TrendingUp
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -85,11 +83,14 @@ import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.domain.calculator.Trend
 import com.bydmate.app.ui.components.AdbVerdictDialog
 import com.bydmate.app.ui.components.AppAlertDialog
+import com.bydmate.app.ui.components.BydCapsuleTab
+import com.bydmate.app.ui.components.BydCapsuleTray
 import com.bydmate.app.ui.components.CardDetailDialog
 import com.bydmate.app.ui.components.SocGauge
 import com.bydmate.app.ui.components.TripCard
 import com.bydmate.app.ui.components.adbVerdictColor
 import com.bydmate.app.ui.components.adbVerdictText
+import com.bydmate.app.ui.components.bydGlassSurface
 import com.bydmate.app.ui.components.consumptionColor
 import com.bydmate.app.ui.components.rememberSocGaugeMinSize
 import com.bydmate.app.ui.theme.BydTheme
@@ -128,6 +129,21 @@ fun DashboardScreen(
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> viewModel.setScreenVisible(true)
+                Lifecycle.Event.ON_STOP -> viewModel.setScreenVisible(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        viewModel.setScreenVisible(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.setScreenVisible(false)
+        }
+    }
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             viewModel.refresh()
@@ -423,7 +439,7 @@ fun DashboardScreen(
                                 onClick = { fuelExpanded = true },
                             )
                         }
-                        // TRIP 1 / TRIP 2 resettable counters row
+                        // TRIP 1 / TRIP 2 resettable counters row (long-press resets immediately without confirmation)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -431,11 +447,11 @@ fun DashboardScreen(
                             TripCounterButton(stringResource(R.string.dashboard_trip1_label), state.trip1,
                                 Modifier.weight(1f),
                                 onClick = { viewModel.toggleTripExpanded(1) },
-                                onLongClick = { confirmResetTrip = 1 })
+                                onLongClick = { viewModel.resetTripCounter(1) })
                             TripCounterButton(stringResource(R.string.dashboard_trip2_label), state.trip2,
                                 Modifier.weight(1f),
                                 onClick = { viewModel.toggleTripExpanded(2) },
-                                onLongClick = { confirmResetTrip = 2 })
+                                onLongClick = { viewModel.resetTripCounter(2) })
                         }
                     }
 
@@ -462,26 +478,16 @@ fun DashboardScreen(
                             val insights = state.insightInsights
                             val hasContent = dynamics.isNotEmpty() || insights.isNotEmpty()
                             if (hasContent) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(
+                                BydCapsuleTray {
+                                    BydCapsuleTab(
+                                        label = stringResource(R.string.insight_period_week),
                                         selected = state.insightPeriodDays == 7,
                                         onClick = { viewModel.setInsightPeriod(7) },
-                                        label = { Text(stringResource(R.string.insight_period_week), fontSize = 12.sp) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = colors.accentGreenBg,
-                                            selectedLabelColor = colors.accentGreen,
-                                            labelColor = colors.textSecondary,
-                                        ),
                                     )
-                                    FilterChip(
+                                    BydCapsuleTab(
+                                        label = stringResource(R.string.insight_period_month),
                                         selected = state.insightPeriodDays == 30,
                                         onClick = { viewModel.setInsightPeriod(30) },
-                                        label = { Text(stringResource(R.string.insight_period_month), fontSize = 12.sp) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = colors.accentGreenBg,
-                                            selectedLabelColor = colors.accentGreen,
-                                            labelColor = colors.textSecondary,
-                                        ),
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(6.dp))
@@ -586,13 +592,13 @@ fun DashboardScreen(
                 modifier = Modifier.weight(0.6f),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Period chips
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DashboardPeriodChip(stringResource(R.string.dashboard_period_day), state.period == DashboardPeriod.TODAY) { viewModel.setPeriod(DashboardPeriod.TODAY) }
-                    DashboardPeriodChip(stringResource(R.string.dashboard_period_week), state.period == DashboardPeriod.WEEK) { viewModel.setPeriod(DashboardPeriod.WEEK) }
-                    DashboardPeriodChip(stringResource(R.string.dashboard_period_month), state.period == DashboardPeriod.MONTH) { viewModel.setPeriod(DashboardPeriod.MONTH) }
-                    DashboardPeriodChip(stringResource(R.string.dashboard_period_year), state.period == DashboardPeriod.YEAR) { viewModel.setPeriod(DashboardPeriod.YEAR) }
-                    DashboardPeriodChip(stringResource(R.string.dashboard_period_all), state.period == DashboardPeriod.ALL) { viewModel.setPeriod(DashboardPeriod.ALL) }
+                // Period chips in recessed glass capsule tray
+                BydCapsuleTray {
+                    BydCapsuleTab(stringResource(R.string.dashboard_period_day), state.period == DashboardPeriod.TODAY, { viewModel.setPeriod(DashboardPeriod.TODAY) })
+                    BydCapsuleTab(stringResource(R.string.dashboard_period_week), state.period == DashboardPeriod.WEEK, { viewModel.setPeriod(DashboardPeriod.WEEK) })
+                    BydCapsuleTab(stringResource(R.string.dashboard_period_month), state.period == DashboardPeriod.MONTH, { viewModel.setPeriod(DashboardPeriod.MONTH) })
+                    BydCapsuleTab(stringResource(R.string.dashboard_period_year), state.period == DashboardPeriod.YEAR, { viewModel.setPeriod(DashboardPeriod.YEAR) })
+                    BydCapsuleTab(stringResource(R.string.dashboard_period_all), state.period == DashboardPeriod.ALL, { viewModel.setPeriod(DashboardPeriod.ALL) })
                 }
 
                 // 4 stat cards
@@ -1017,33 +1023,39 @@ private fun TopBar(
                 DashboardHeaderStatus.DATA_OFFLINE -> stringResource(R.string.dashboard_vehicle_data_offline)
                 DashboardHeaderStatus.OFFLINE -> stringResource(R.string.dashboard_status_offline)
             }
-            val statusTextColor = if (headerStatus == DashboardHeaderStatus.DATA_OFFLINE) {
-                colors.socYellow
-            } else {
-                colors.textSecondary
+            val statusTextColor = when (headerStatus) {
+                DashboardHeaderStatus.DATA_OFFLINE -> colors.socYellow
+                DashboardHeaderStatus.ONLINE -> colors.textPrimary
+                DashboardHeaderStatus.OFFLINE -> colors.textSecondary
             }
-            Row(
+            Box(
                 modifier = Modifier
                     .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(role = Role.Button, onClick = onStatusTap)
-                    .padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onStatusTap),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(12.dp)
-                        .clip(CircleShape)
-                        .background(statusDotColor)
-                )
-                Text(
-                    text = statusText,
-                    color = statusTextColor,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                        .bydGlassSurface(cornerRadius = 99.dp)
+                        .padding(horizontal = 11.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(statusDotColor)
+                    )
+                    Text(
+                        text = statusText,
+                        color = statusTextColor,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
@@ -1065,9 +1077,30 @@ internal fun dashboardHeaderStatus(
     else -> DashboardHeaderStatus.DATA_OFFLINE
 }
 
+private const val CUSTOM_BG_MAX_DIMENSION_PX = 1280
+
+/** Power-of-two [BitmapFactory.Options.inSampleSize] capping the longest edge near [maxEdgePx]. */
+internal fun computeBitmapSampleSize(width: Int, height: Int, maxEdgePx: Int = CUSTOM_BG_MAX_DIMENSION_PX): Int {
+    if (width <= 0 || height <= 0 || maxEdgePx <= 0) return 1
+    var sample = 1
+    var halfW = width / 2
+    var halfH = height / 2
+    while (halfW >= maxEdgePx || halfH >= maxEdgePx) {
+        sample *= 2
+        halfW /= 2
+        halfH /= 2
+    }
+    return sample
+}
+
 @Suppress("TooGenericExceptionCaught") // corrupted or huge files must degrade to null, never crash Dashboard
 private fun decodeCustomBackground(path: String): ImageBitmap? = try {
-    BitmapFactory.decodeFile(path)?.asImageBitmap()
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    val opts = BitmapFactory.Options().apply {
+        inSampleSize = computeBitmapSampleSize(bounds.outWidth, bounds.outHeight)
+    }
+    BitmapFactory.decodeFile(path, opts)?.asImageBitmap()
 } catch (e: CancellationException) {
     throw e
 } catch (_: OutOfMemoryError) {
@@ -1092,29 +1125,6 @@ private fun SectionHeader(text: String) {
 }
 
 @Composable
-private fun DashboardPeriodChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val colors = BydTheme.colors
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { Text(label, fontSize = 12.sp) },
-        shape = RoundedCornerShape(8.dp),
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = colors.accentGreen,
-            selectedLabelColor = colors.onAccent,
-            containerColor = colors.cardSurface,
-            labelColor = colors.textSecondary
-        ),
-        border = FilterChipDefaults.filterChipBorder(
-            borderColor = Color.Transparent,
-            selectedBorderColor = Color.Transparent,
-            enabled = true,
-            selected = selected
-        )
-    )
-}
-
-@Composable
 internal fun StatCard(
     title: String,
     value: String,
@@ -1125,47 +1135,38 @@ internal fun StatCard(
     onClick: (() -> Unit)? = null,
 ) {
     val colors = BydTheme.colors
-    val cardModifier = if (onClick != null) {
-        modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-    } else {
-        modifier
-    }
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = colors.cardSurface,
-        modifier = cardModifier,
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .bydGlassSurface(cornerRadius = 12.dp)
+            .then(
+                if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier
+            )
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .padding(horizontal = 12.dp),
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 64.dp)
-                .padding(horizontal = 12.dp),
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(title, color = colors.textSecondary, fontSize = 11.sp)
-                Text(
-                    value,
-                    color = accentColor,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    maxLines = valueMaxLines,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    subtitle ?: "",
-                    color = colors.textMuted,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(title, color = colors.textSecondary, fontSize = 11.sp)
+            Text(
+                value,
+                color = accentColor,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                maxLines = valueMaxLines,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                subtitle ?: "",
+                color = colors.textMuted,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

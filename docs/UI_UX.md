@@ -1,7 +1,7 @@
 # BYDMate · Стандарт UI и UX (Design System v5)
 
 Единые правила интерфейса BYDMate для всех экранов, окон, карточек и HTML-моков.
-Источники в коде: `ui/components/BydComponents.kt`, `ui/theme/Color.kt`, `ui/theme/Type.kt`.
+Источники в коде: `ui/components/BydComponents.kt`, `ui/components/BydPolish.kt`, `ui/theme/Color.kt`, `ui/theme/Type.kt`.
 
 ## 1. Принципы UX
 
@@ -15,17 +15,17 @@
 
 - **Кнопка закрытия (`BydCloseButton`) и кнопка назад (`BydBackButton`) ВСЕГДА СЛЕВА.** Использовать `BydModalHeader` во всех новых окнах. Справа (`trailing`) — только действительно нужные действия.
 - **Размеры тач-зон (для пальца в машине):**
-  - закрытие окна (`BydCloseButton`): зона касания `56 dp`, круг `48 dp`, фон `cardSurfaceElevated`, рамка `1 dp cardBorder`, иконка `Icons.Outlined.Close` `24 dp`;
+  - закрытие окна (`BydCloseButton`): зона касания `56 dp`, круг `48 dp` со стеклянной поверхностью `bydGlassSurface(cornerRadius = 99.dp)` (`BydTheme.polish`), иконка `Icons.Outlined.Close` `24 dp`;
   - обычные кнопки, чипы, строки выбора: минимум `48 dp`;
   - главная кнопка действия (`BydPrimaryButton`): минимум `52 dp`;
   - строки перехода в подменю (`SectionMoreRow`): минимум `56 dp`.
-- **Оболочка модального окна:** `Card` с `RoundedCornerShape(18.dp)`, фон `cardSurface`, рамка `1 dp cardBorder`, содержимое внутри `ScaledDialogContent`.
-- **Готовые примитивы из `BydComponents.kt`:** всегда переиспользовать `BydModalHeader`, `BydCloseButton`, `BydBackButton`, `BydPrimaryButton`, `BydSecondaryButton`, `BydSegmentedChip`, `BydDropdownField`, `SectionBackRow`, `SummaryTile`, `SectionMoreRow`, `OptionCardGrid`, а также `bydSwitchColors` из `Components.kt` (ползунок `onAccent` / `cardSurface`).
+- **Оболочка модального окна:** `CardDetailDialog` использует `Box` со стеклянной поверхностью `bydGlassSurface(cornerRadius = 18.dp)` (`BydTheme.polish`), содержимое внутри `ScaledDialogContent`. Для стандартных Material 3 диалогов/пикеров допускается `Card` с `RoundedCornerShape(18.dp)`, фоном `cardSurface` и рамкой `1 dp cardBorder`.
+- **Готовые примитивы из `BydComponents.kt` и `BydPolish.kt`:** всегда переиспользовать `BydModalHeader`, `BydCloseButton`, `BydBackButton`, `BydPrimaryButton`, `BydSecondaryButton`, `BydSegmentedChip`, `BydDropdownField`, `SectionBackRow`, `SummaryTile`, `SectionMoreRow`, `OptionCardGrid`, стеклянные/утопленные модификаторы и капсульные фильтры `bydGlassSurface`, `bydRecessedWell`, `BydCapsuleTray`, `BydCapsuleTab` (чистые Canvas-градиенты без `RenderEffect` blur для Android 10 DiLink), а также `bydSwitchColors` из `Components.kt` (ползунок `onAccent` / `cardSurface`).
 - **Навигация приложения:** состав, порядок и иконки вкладок не менять без явного запроса.
 
 ## 3. Цвета, темы и типографика
 
-- **Обе темы обязательны:** все цвета брать только из `BydTheme.colors` (`DarkBydColors` и `LightBydColors` в `Color.kt`), никаких захардкоженных hex.
+- **Обе темы обязательны:** все цвета брать только из `BydTheme.colors` (`DarkBydColors` и `LightBydColors` в `Color.kt`) и `BydTheme.polish` (`DarkBydPolishColors` и `LightBydPolishColors`), никаких захардкоженных hex.
 - **Семантика цветов:**
   - `accentGreen` — норма, активно, позитив;
   - `accentBlue` — акцент/инфо/AC;

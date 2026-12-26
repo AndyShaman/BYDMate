@@ -25,7 +25,14 @@ enum class BatchMode { VALIDATING, ACTIVE, OFF }
  * change invalidates it and forces re-validation.
  */
 @Singleton
-class BatchReadGate @Inject constructor(private val settings: SettingsRepository) {
+class BatchReadGate(
+    private val settings: SettingsRepository,
+    private val elapsedNow: () -> Long = { com.bydmate.app.diagnostics.PerfMetrics.elapsedMs },
+) {
+    @Inject constructor(settings: SettingsRepository) : this(
+        settings = settings,
+        elapsedNow = { com.bydmate.app.diagnostics.PerfMetrics.elapsedMs },
+    )
 
     private val mutex = Mutex()
 
@@ -34,15 +41,21 @@ class BatchReadGate @Inject constructor(private val settings: SettingsRepository
     @Volatile private var ok = 0
     @Volatile private var mm = 0
 
-    // Session-only: consecutive readBatch()==null ticks. Never persisted — an old daemon
-    // (or one mid-restart) must not burn the on-disk VALIDATING budget; the next process
-    // restart (APK/daemon update) gets a fresh session and retries the batch transport.
+    // Session-only cooldown after consecutive readBatch()==null ticks: avoids hammering a missing
+    // daemon on every 1 Hz tick, while still re-probing every UNAVAILABLE_RETRY_COOLDOWN_MS so a
+    // slow-starting daemon on DiLink 3.0 can promote without a process restart.
     @Volatile private var consecutiveUnavailable = 0
-    @Volatile private var sessionOff = false
+    @Volatile private var sessionOffUntilMs = 0L
 
     suspend fun mode(): BatchMode {
         ensureLoaded()
-        return if (sessionOff) BatchMode.OFF else state
+        val offUntil = sessionOffUntilMs
+        if (offUntil > 0L) {
+            if (elapsedNow() < offUntil) return BatchMode.OFF
+            sessionOffUntilMs = 0L
+            consecutiveUnavailable = 0
+        }
+        return state
     }
 
     /** Called on VALIDATING ticks after reading both transports. */
@@ -56,6 +69,7 @@ class BatchReadGate @Inject constructor(private val settings: SettingsRepository
         mutex.withLock {
             if (matched) {
                 consecutiveUnavailable = 0
+                sessionOffUntilMs = 0L
                 ok += 1
                 if (ok >= OK_TARGET) persistState(BatchMode.ACTIVE) else persistCounters()
             } else {
@@ -75,7 +89,8 @@ class BatchReadGate @Inject constructor(private val settings: SettingsRepository
     fun recordBatchUnavailable() {
         consecutiveUnavailable += 1
         if (consecutiveUnavailable >= UNAVAILABLE_SESSION_LIMIT) {
-            sessionOff = true
+            sessionOffUntilMs = elapsedNow() + UNAVAILABLE_RETRY_COOLDOWN_MS
+            consecutiveUnavailable = 0
         }
     }
 
@@ -139,7 +154,8 @@ class BatchReadGate @Inject constructor(private val settings: SettingsRepository
     companion object {
         const val OK_TARGET = 3            // clean matches to promote VALIDATING -> ACTIVE
         const val MISMATCH_LIMIT = 3       // total mismatches to demote -> OFF (sticky per fingerprint)
-        const val UNAVAILABLE_SESSION_LIMIT = 5   // consecutive nulls -> stop trying until next process
+        const val UNAVAILABLE_SESSION_LIMIT = 5   // consecutive nulls -> pause batch validation for cooldown
+        const val UNAVAILABLE_RETRY_COOLDOWN_MS = 60_000L // retry once a minute in case daemon starts late
         const val KEY_STATE = "batch_read_state"   // "validating" | "active" | "off"
         const val KEY_FP = "batch_read_fp"          // Build.FINGERPRINT at last state write
         const val KEY_OK = "batch_read_ok"          // Int

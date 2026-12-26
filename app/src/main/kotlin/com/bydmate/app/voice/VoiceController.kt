@@ -1007,7 +1007,22 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             })
         }
         val via = if (route.viaPlace) "place" else "navigator"
-        report("navigate=$shortcut", "cmd=navigate shortcut=$shortcut go=$go via=$via", failure, transcript, decodeMs)
+        val what = "cmd=navigate shortcut=$shortcut go=$go via=$via"
+        val note = route.navigatorNote?.takeIf { it.isNotBlank() }
+        if (failure == null && note != null) {
+            earcon.ok()
+            _state.value = VoiceUiState.Done(transcript)
+            record(
+                nluEntry(transcript, decodeMs, "navigate=$shortcut", VoiceJournalEntry.Outcome.OK).copy(answer = note),
+                "NLU dispatched: $what transcript=\"$transcript\" note=\"$note\"",
+            )
+            val appLang = appStrings.languageTag.substringBefore('-')
+            val spoken = if (lang.code.equals(appLang, ignoreCase = true)) note else "Готово"
+            announce(note, spoken, done = true)
+            scope.launch { runCatching { agentOrchestrator.noteAction(transcript) } }
+        } else {
+            report("navigate=$shortcut", what, failure, transcript, decodeMs)
+        }
     }
 
     /** «открой навигатор»: the app chosen for routes, launched like the agent's launch_app does for

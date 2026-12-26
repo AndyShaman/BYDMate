@@ -315,6 +315,32 @@ class CameraForegroundHintTest {
         }
     }
 
+    @Test
+    fun `onScreenWake interrupts screen-off sleep and detects camera without waiting 5s`() {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as android.app.usage.UsageStatsManager
+        shadowOf(pm).setIsInteractive(false)
+        monitor.mainDisplayPresence = { true }
+        try {
+            monitor.start()
+            Thread.sleep(100L)
+            assertFalse(monitor.active.value)
+
+            val now = System.currentTimeMillis()
+            shadowOf(usm).addEvent(NATIVE_CAMERA, now, android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED)
+            shadowOf(pm).setIsInteractive(true)
+            monitor.onScreenWake()
+
+            val deadline = System.currentTimeMillis() + 1_200L
+            while (!monitor.active.value && System.currentTimeMillis() < deadline) {
+                Thread.sleep(20L)
+            }
+            assertTrue("camera must be detected promptly on screen wake", monitor.active.value)
+        } finally {
+            monitor.stop()
+        }
+    }
+
     private companion object {
         const val NATIVE_CAMERA = "com.byd.avc"
         const val CAMERA_ACTIVITY = "com.byd.avc.AutoVideoActivity"

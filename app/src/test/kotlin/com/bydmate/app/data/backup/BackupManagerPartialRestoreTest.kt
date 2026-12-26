@@ -7,6 +7,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.bydmate.app.data.backup.BackupFixtures.count
+import com.bydmate.app.data.backup.BackupFixtures.real
 import com.bydmate.app.data.backup.BackupFixtures.setting
 import com.bydmate.app.data.backup.BackupFixtures.text
 import com.bydmate.app.data.local.database.AppDatabase
@@ -82,8 +83,8 @@ class BackupManagerPartialRestoreTest {
         live { db ->
             for (table in BackupParts.TABLES_TABLES) assertEquals(table, 1, count(db, table))
             assertEquals("archive", text(db, "SELECT source FROM trips WHERE id = 7"))
-            assertEquals(11042.4, text(db, "SELECT odometer_start_km FROM trips WHERE id = 7")!!.toDouble(), 1e-9)
-            assertEquals(11092.9, text(db, "SELECT odometer_end_km FROM trips WHERE id = 7")!!.toDouble(), 1e-9)
+            assertEquals(11042.4, real(db, "SELECT odometer_start_km FROM trips WHERE id = 7"), 1e-9)
+            assertEquals(11092.9, real(db, "SELECT odometer_end_km FROM trips WHERE id = 7"), 1e-9)
             assertEquals(7L, text(db, "SELECT trip_id FROM trip_points")!!.toLong())
             assertEquals("archive", text(db, "SELECT detection_source FROM charges WHERE id = 7"))
             assertEquals("archive", setting(db, "trip1_reset_ts"))
@@ -161,7 +162,7 @@ class BackupManagerPartialRestoreTest {
             assertNull(text(db, "SELECT meter_kwh FROM charges WHERE id = 7"))
             // MIGRATION_19_20 seeded the first tariff period from the archive's own tariff, and
             // both arrive together with Settings.
-            assertEquals("0.31", text(db, "SELECT home_rate FROM tariff_periods"))
+            assertEquals(0.31, real(db, "SELECT home_rate FROM tariff_periods"), 1e-9)
             assertEquals("0.31", setting(db, "home_tariff"))
             assertEquals(0, count(db, "automation_rules"))
             // Keys were not chosen: the live token stays.

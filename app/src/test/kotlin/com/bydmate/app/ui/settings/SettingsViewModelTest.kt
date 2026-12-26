@@ -168,6 +168,7 @@ class SettingsViewModelTest {
         override suspend fun insertAll(points: List<TripPointEntity>) {}
         override suspend fun getByTripId(tripId: Long): List<TripPointEntity> = emptyList()
         override suspend fun getCount(): Int = 0
+        override suspend fun unattachedRange(): com.bydmate.app.data.local.dao.UnattachedPointRange? = null
         override suspend fun thinOldPoints(cutoff: Long, intervalMs: Long): Int = 0
         override suspend fun attachToTrip(tripId: Long, from: Long, to: Long): Int = 0
         override suspend fun deleteByTripId(tripId: Long): Int = 0
@@ -1179,6 +1180,25 @@ class SettingsViewModelTest {
         assertEquals("waze", reread.uiState.value.routeNavigator)
     }
 
+    /** Maps.me (2026-12): the fifth value persists and a fresh view model reads it back. */
+    @Test fun `route navigator mapsme persists and reads back`() = runTest {
+        val vm = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.setRouteNavigator(RouteNavigatorUris.MAPSME)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("mapsme", vm.uiState.value.routeNavigator)
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        assertEquals(
+            "mapsme",
+            ctx.getSharedPreferences(RouteNavigatorUris.PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(RouteNavigatorUris.KEY_ROUTE_NAVIGATOR, "")
+        )
+        val reread = buildViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("mapsme", reread.uiState.value.routeNavigator)
+    }
+
     /** The dump header must carry the choice: it is the only place a user log shows it. */
     @Test fun `the diagnostic header reports the chosen route navigator`() = runTest {
         val vm = buildViewModel()
@@ -1230,8 +1250,12 @@ class SettingsViewModelTest {
     @Test fun `the diagnostic header never contains the telegram token`() = runTest {
         val vm = buildViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
-        settingsDao.map[SettingsRepository.KEY_TG_BACKUP_TOKEN] = "123456:SECRET-token-value"
-        settingsDao.map[SettingsRepository.KEY_TG_BACKUP_CHAT_ID] = "987654321"
+        settingsRepo.setStrings(
+            mapOf(
+                SettingsRepository.KEY_TG_BACKUP_TOKEN to "123456:SECRET-token-value",
+                SettingsRepository.KEY_TG_BACKUP_CHAT_ID to "987654321",
+            )
+        )
 
         vm.startLogRecording()
         testDispatcher.scheduler.advanceUntilIdle()
@@ -1246,7 +1270,7 @@ class SettingsViewModelTest {
     @Test fun `the diagnostic header reports the backup parts`() = runTest {
         val vm = buildViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
-        settingsDao.map[SettingsRepository.KEY_AUTO_BACKUP_PARTS] = "keys,tables"
+        settingsRepo.setString(SettingsRepository.KEY_AUTO_BACKUP_PARTS, "keys,tables")
 
         vm.startLogRecording()
         testDispatcher.scheduler.advanceUntilIdle()
@@ -1351,8 +1375,8 @@ class SettingsViewModelTest {
         )
 
     /** The stored settings the pinned header prints; fixed values only. */
-    private fun fillHeaderSettings() {
-        settingsDao.map.putAll(
+    private suspend fun fillHeaderSettings() {
+        settingsRepo.setStrings(
             mapOf(
                 SettingsRepository.KEY_BATTERY_CAPACITY to "72,9",
                 SettingsRepository.KEY_ABRP_ENABLED to "true",
@@ -2053,9 +2077,13 @@ class SettingsViewModelTest {
         coEvery { sink.sendMessage("123:abc", 777L, any()) } returns Result.success(Unit)
         val vm = buildViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
-        settingsDao.map[SettingsRepository.KEY_TG_BACKUP_TOKEN] = "123:abc"
-        settingsDao.map[SettingsRepository.KEY_TG_BACKUP_CHAT_ID] = "777"
-        settingsDao.map[SettingsRepository.KEY_TG_BACKUP_CHAT_NAME] = "Andy"
+        settingsRepo.setStrings(
+            mapOf(
+                SettingsRepository.KEY_TG_BACKUP_TOKEN to "123:abc",
+                SettingsRepository.KEY_TG_BACKUP_CHAT_ID to "777",
+                SettingsRepository.KEY_TG_BACKUP_CHAT_NAME to "Andy",
+            )
+        )
 
         checkToken(vm, "123:abc")
 

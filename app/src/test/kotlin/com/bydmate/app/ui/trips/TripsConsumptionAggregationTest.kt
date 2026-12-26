@@ -71,6 +71,7 @@ class TripsConsumptionAggregationTest {
             tripPointDao,
             settingsRepository,
             vehicleKindMonitor,
+            testDispatcher,
         )
     }
 

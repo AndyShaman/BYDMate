@@ -60,24 +60,12 @@ class NativeParsReader : ParsReader {
         this.fidCatalogManager = null
     }
 
-    /**
-     * Batch request for one poll tick, built against [table] — the snapshot of
-     * [FidAddresses] this fetch works from. Same entries in the same order, so the reply
-     * still lines up with [FidMap.entries] index by index. A HYBRID car gets [FidMap.hybrid]
-     * appended at the addresses of [hybrid] (null on any other car); the EV part is untouched
-     * either way.
-     */
-    private fun batchItems(table: ResolvedFidTable, hybrid: ResolvedFidTable?): List<BatchReadItem> {
-        val items = FidMap.entries.map {
-            val address = table.address(it.field)
-            BatchReadItem(it.transact, address.device, address.fid)
-        }
-        if (hybrid == null) return items
-        return items + FidMap.hybrid.map {
-            val address = hybrid.address(it.field)
-            BatchReadItem(it.transact, address.device, address.fid)
-        }
-    }
+    private val tieredPoll = TieredPollState()
+
+    /** Monotonic clock seam for deterministic tiered-polling tests. */
+    internal var elapsedNow: () -> Long
+        get() = tieredPoll.elapsedNow
+        set(value) { tieredPoll.elapsedNow = value }
 
     /**
      * Last driveMode the car actually reported. The fid answers 0 while a mode switch is in
@@ -96,16 +84,38 @@ class NativeParsReader : ParsReader {
      * the new scale (a 10x odometer glitch for one tick).
      */
     override suspend fun fetch(): DiParsData? {
+        val startedMs = com.bydmate.app.diagnostics.PerfMetrics.elapsedMs
         val table = FidAddresses.table
         // One read of the kind per fetch, so the request and its decoding agree; the hybrid
         // table is snapshotted with it for the same reason.
         val hybrid = FidAddresses.hybrid.takeIf { vehicleKind.kind.value == VehicleKind.HYBRID }
-        return when (gate.mode()) {
-            BatchMode.ACTIVE -> fetchViaBatch(table, hybrid) ?: fetchViaAdb(table, hybrid)
-            BatchMode.OFF -> fetchViaAdb(table, hybrid)
+        val (snapshot, transport) = when (gate.mode()) {
+            BatchMode.ACTIVE -> {
+                val batch = fetchViaBatch(table, hybrid)
+                if (batch != null) {
+                    batch to com.bydmate.app.diagnostics.PerfMetrics.PollTransport.BATCH
+                } else {
+                    val adb = fetchViaAdb(table, hybrid)
+                    val kind = if (adb != null) {
+                        com.bydmate.app.diagnostics.PerfMetrics.PollTransport.ADB
+                    } else {
+                        com.bydmate.app.diagnostics.PerfMetrics.PollTransport.NONE
+                    }
+                    adb to kind
+                }
+            }
+            BatchMode.OFF -> {
+                val adb = fetchViaAdb(table, hybrid)
+                val kind = if (adb != null) {
+                    com.bydmate.app.diagnostics.PerfMetrics.PollTransport.ADB
+                } else {
+                    com.bydmate.app.diagnostics.PerfMetrics.PollTransport.NONE
+                }
+                adb to kind
+            }
             BatchMode.VALIDATING -> {
                 val adb = fetchViaAdb(table, hybrid)
-                val batchRaw = helperClient.readBatch(batchItems(table, hybrid))
+                val batchRaw = helperClient.readBatch(tieredPoll.planFor(table, hybrid).fullItems)
                 if (batchRaw == null) {
                     gate.recordBatchUnavailable()
                 } else {
@@ -122,13 +132,23 @@ class NativeParsReader : ParsReader {
                         ),
                     )
                 }
-                adb // the proven path stays primary until promotion
+                val kind = if (adb != null) {
+                    com.bydmate.app.diagnostics.PerfMetrics.PollTransport.VALIDATING
+                } else {
+                    com.bydmate.app.diagnostics.PerfMetrics.PollTransport.NONE
+                }
+                adb to kind // the proven path stays primary until promotion
             }
         }
+        com.bydmate.app.diagnostics.PerfMetrics.recordPollFetch(
+            com.bydmate.app.diagnostics.PerfMetrics.elapsedMs - startedMs,
+            transport,
+        )
+        return snapshot
     }
 
     private suspend fun fetchViaBatch(table: ResolvedFidTable, hybrid: ResolvedFidTable?): DiParsData? {
-        val pairs = helperClient.readBatch(batchItems(table, hybrid)) ?: return null
+        val pairs = tieredPoll.readTiered(table, hybrid) { items -> helperClient.readBatch(items) } ?: return null
         val decoded = decodeBatch(pairs, table, hybrid != null)
         resolveHvCurrentFromBatch(helperClient, pairs, decoded, table, hvCurrentIndex, rememberMode = true)
         val snapshot = assembleSnapshot(decoded, windowRrRawFromBatch(pairs))
@@ -221,6 +241,30 @@ class NativeParsReader : ParsReader {
 
     private suspend fun fetchViaAdb(table: ResolvedFidTable, hybrid: ResolvedFidTable?): DiParsData? {
         if (!autoservice.isAvailable()) return null
+
+        // Fast ADB path: chunked shell batching (~4-5 shell calls instead of 95-106) when
+        // backed by AutoserviceClientImpl; falls back to per-fid reads if unavailable.
+        val batchAdb = autoservice as? com.bydmate.app.data.autoservice.BatchCapableAutoservice
+        if (batchAdb != null) {
+            val pairs = tieredPoll.readTiered(table, hybrid) { items -> batchAdb.readBatch(items) }
+            if (pairs != null) {
+                val decoded = decodeBatch(pairs, table, hybrid != null)
+                if (decoded["hvCurrent"] != null) {
+                    HvCurrent.setIntMode(false)
+                } else {
+                    decoded["hvCurrent"] = readFloatViaAdb(
+                        autoservice, hvCurrentEntry, table.address("hvCurrent"), isHvCurrent = true,
+                    )
+                }
+                val snapshot = assembleSnapshot(decoded, windowRrRawFromBatch(pairs))
+                if (snapshot != null) checkCorruptedPrimaryTyre(fidCatalogManager, decoded, table)
+                return snapshot
+            }
+        }
+
+        // Falling back to per-fid reads bypasses tieredPoll; drop any cached slow-field snapshot
+        // so the next successful batch poll refreshes slow fields instead of rolling back.
+        tieredPoll.invalidateLastFull()
 
         // Decoded values keyed by FidEntry.field.
         val decoded = mutableMapOf<String, Any?>()

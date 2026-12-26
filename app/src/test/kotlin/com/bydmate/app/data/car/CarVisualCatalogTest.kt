@@ -29,11 +29,11 @@ class CarVisualCatalogTest {
     }
 
     @Test
-    fun `CarPresetId defines 19 valid entries with unique keys and drawables`() {
+    fun `CarPresetId defines 20 valid entries with unique keys and drawables`() {
         val entries = CarPresetId.entries
-        assertEquals(19, entries.size)
-        assertEquals(19, entries.map { it.key }.toSet().size)
-        assertEquals(19, entries.map { it.drawableRes }.toSet().size)
+        assertEquals(20, entries.size)
+        assertEquals(20, entries.map { it.key }.toSet().size)
+        assertEquals(20, entries.map { it.drawableRes }.toSet().size)
 
         for (preset in entries) {
             assertTrue("blank key for $preset", preset.key.isNotBlank())
@@ -44,6 +44,12 @@ class CarVisualCatalogTest {
 
         assertEquals(CarPresetId.SEAL_06_GT, CarPresetId.fromKey("seal_06_gt"))
         assertEquals("Seal 06 GT", CarPresetId.SEAL_06_GT.displayName)
+        assertEquals(CarPresetId.DENZA_N9, CarPresetId.fromKey("denza_n9"))
+        assertEquals("Denza N9", CarPresetId.DENZA_N9.displayName)
+        assertFalse(
+            "Denza N9 is an SUV, not a sedan/hatch",
+            CarPresetId.DENZA_N9 in com.bydmate.app.domain.yearinreview.YearInReviewCalculator.SEDAN_HATCH_PRESETS,
+        )
         assertNull(CarPresetId.fromKey(null))
         assertNull(CarPresetId.fromKey("unknown"))
     }

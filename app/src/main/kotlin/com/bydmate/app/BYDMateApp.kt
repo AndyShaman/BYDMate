@@ -73,6 +73,7 @@ class BYDMateApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        com.bydmate.app.diagnostics.PerfMetrics.markProcessStart()
         Trace.install(traceJournal)
         Trace.event(TraceArea.APP, "start", "version" to BuildConfig.VERSION_CODE, "name" to BuildConfig.VERSION_NAME)
         // Rarely runs on Android (a killed process gets no hooks), but costs nothing when it does.
@@ -96,7 +97,7 @@ class BYDMateApp : Application(), Configuration.Provider {
         installCrashHandler()
         bootstrapLocale()
         themeModeController.start(appScope)
-        initOsmdroid()
+        appScope.launch { initOsmdroid() }
         appScope.launch {
             // Migrate legacy z.ai key into the custom slot (also runs after restoring an older backup).
             llmConnectionMigration.run()
@@ -127,7 +128,7 @@ class BYDMateApp : Application(), Configuration.Provider {
             historyImporter.cleanupDuplicates()
             // Only sync if setup is completed (prevents duplicates during first wizard run)
             if (settingsRepository.isSetupCompleted()) {
-                historyImporter.runSync()
+                historyImporter.runSync(minIntervalMs = HistoryImporter.STARTUP_SYNC_COALESCE_MS)
             }
         }
         scheduleDataThinning()

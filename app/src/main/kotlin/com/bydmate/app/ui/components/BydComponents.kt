@@ -100,8 +100,7 @@ fun BydCloseButton(
         Box(
             modifier = Modifier
                 .size(CloseCircle)
-                .background(colors.cardSurfaceElevated, CircleShape)
-                .border(1.dp, colors.cardBorder, CircleShape),
+                .bydGlassSurface(cornerRadius = CloseCircle / 2),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

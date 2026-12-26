@@ -61,13 +61,32 @@ class WebhookTelemetryClientTest {
         assertNull(server.takeRequest().getHeader("Authorization"))
     }
 
-    @Test fun `non-2xx response returns failure`() = runTest {
+    @Test fun `non-2xx response returns WebhookHttpException with status code`() = runTest {
         server.enqueue(MockResponse().setResponseCode(503).setBody("upstream down"))
 
         val result = client.send(server.url("/tlm").toString(), null, telemetry())
 
         assertTrue(result.isFailure)
-        assertEquals("HTTP 503", result.exceptionOrNull()?.message)
+        val err = result.exceptionOrNull() as WebhookHttpException
+        assertEquals(503, err.code)
+        assertEquals("HTTP 503", err.message)
+        assertEquals(false, err.isPermanentClientError())
+        assertEquals(false, err.isRateLimit)
+    }
+
+    @Test fun `422 is classified as permanent client error and 429 as rate limit`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(422))
+        server.enqueue(MockResponse().setResponseCode(429))
+
+        val err422 = client.send(server.url("/tlm").toString(), null, telemetry())
+            .exceptionOrNull() as WebhookHttpException
+        val err429 = client.send(server.url("/tlm").toString(), null, telemetry())
+            .exceptionOrNull() as WebhookHttpException
+
+        assertTrue(err422.isPermanentClientError())
+        assertEquals(false, err422.isRateLimit)
+        assertEquals(false, err429.isPermanentClientError())
+        assertTrue(err429.isRateLimit)
     }
 
     @Test fun `invalid url fails without a network call`() = runTest {
