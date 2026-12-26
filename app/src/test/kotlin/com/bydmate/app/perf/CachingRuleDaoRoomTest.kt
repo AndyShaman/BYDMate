@@ -105,7 +105,8 @@ class CachingRuleDaoRoomTest {
 
     @Test fun `getEnabled inside an outer transaction bypasses warm cache even for direct DAO writes`() = runBlocking {
         cachingDao.insert(RuleEntity(name = "keep", triggers = "[]", actions = "[]", enabled = true))
-        // Populate warm cache before entering the outer transaction.
+        // Drain Room's async invalidation from the seed insert so the warm cache below stays populated.
+        db.invalidationTracker.refreshVersionsSync()
         assertEquals(listOf("keep"), cachingDao.getEnabled().map { it.name })
 
         var insideTxNames: List<String> = emptyList()
