@@ -8,8 +8,20 @@ Full releases with APK builds: <https://github.com/AndyShaman/BYDMate/releases>.
 
 ## [Unreleased]
 
+## [5.2.1] - 2026-12-26
+
+### Added
+- Organic Maps and Maps.me navigation: the voice assistant and Automations can now build routes and search places in Organic Maps or Maps.me, with clear fallback prompts when a chosen navigator is not installed (PR #600, thanks @goghAta).
+- Added the Denza N9 silhouette to the Home screen appearance presets (#602).
+
+### Changed
+- Home and Car screens visual polish: softer translucent cards, sculpted SOC ring, capsule period chips and navigation rail highlight, recessed gauge wells and trip chart card, and sculpted tyre tiles.
+- TRIP 1 and TRIP 2 counters on the Home screen now reset immediately on long-press without a confirmation dialog.
+- Performance improvements for weaker head units (including DiLink 3.0 on Android 10): faster cold start, much lower database and background work on Home, Trips, and the floating widget, batched vehicle polling, and priority for driver commands over background polling.
+
 ### Fixed
-- Telemetry webhook: a sample the server did not accept is no longer dropped. It stays in a buffer of up to 1000 and catches up in bounded batches oldest-first after the next sample the server accepts, without stalling live telemetry or ABRP. While the server is not answering, a retry is at most once a minute. The webhook settings toggle "Send archived samples if the connection was lost" turns this catch-up off.
+- Telemetry webhook: a sample the server did not accept is no longer dropped - it stays in a queue of up to 1000 samples and catches up oldest-first in batches after the next accepted sample, without stalling live telemetry or ABRP. Can be disabled in webhook settings via "Send archived samples if the connection was lost" (PR #599, thanks @BASM).
+- Hybrid diagnostics: recorded logs now include engine coolant temperature candidate readings to help verify hybrid models (#587).
 
 ## [5.2.0] - 2026-12-23
 
@@ -409,7 +421,8 @@ Full releases with APK builds: <https://github.com/AndyShaman/BYDMate/releases>.
 - Maneuver arrow on HUD and cluster: clears properly after passing a turn and no longer disappears while stopped when the navigator is quiet (#294, #301).
 - Floating widget on cars where the cluster and projection displays run as separate apps (Leopard 8, DiLink 5.1): their background windows are no longer treated as foreground app switches on the center screen (#303).
 
-[Unreleased]: https://github.com/AndyShaman/BYDMate/compare/v5.2.0...HEAD
+[Unreleased]: https://github.com/AndyShaman/BYDMate/compare/v5.2.1...HEAD
+[5.2.1]: https://github.com/AndyShaman/BYDMate/compare/v5.2.0...v5.2.1
 [5.2.0]: https://github.com/AndyShaman/BYDMate/compare/v5.1.1...v5.2.0
 [5.1.1]: https://github.com/AndyShaman/BYDMate/compare/v5.1.0...v5.1.1
 [5.1.0]: https://github.com/AndyShaman/BYDMate/compare/v5.0.1...v5.1.0
