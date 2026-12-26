@@ -282,6 +282,11 @@ open class SettingsRepository @Inject constructor(
     private val cache = ConcurrentHashMap<String, CachedEntry>()
     private val keyFlows = ConcurrentHashMap<String, MutableStateFlow<CachedEntry?>>()
     private val writeMutex = Mutex()
+    // Monotonic counter bumped whenever a privacy/destination webhook setting is revoked or
+    // changed, so off -> on toggles between 30 s parked ticks still clear buffered GPS points.
+    private val webhookResetEpoch = java.util.concurrent.atomic.AtomicLong(0L)
+
+    val currentWebhookResetEpoch: Long get() = webhookResetEpoch.get()
 
     private suspend fun getRaw(key: String): String? {
         cache[key]?.let { return it.value }
@@ -321,8 +326,12 @@ open class SettingsRepository @Inject constructor(
         // NonCancellable keeps Room commit and in-memory cache/flow publication atomic even if the
         // caller's scope (e.g. viewModelScope on screen exit) is cancelled mid-write.
         kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+            val prevValue = if (key == KEY_WEBHOOK_URL) cache[key]?.value ?: settingsDao.get(key) else null
             com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
             settingsDao.set(SettingEntity(key, value))
+            if (shouldResetWebhookOutbox(key, prevValue, value)) {
+                webhookResetEpoch.incrementAndGet()
+            }
             val entry = CachedEntry(value)
             cache[key] = entry
             keyFlows[key]?.value = entry
@@ -334,9 +343,16 @@ open class SettingsRepository @Inject constructor(
         if (values.isEmpty()) return
         writeMutex.withLock {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                val prevUrl = if (KEY_WEBHOOK_URL in values) {
+                    cache[KEY_WEBHOOK_URL]?.value ?: settingsDao.get(KEY_WEBHOOK_URL)
+                } else null
                 com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
                 settingsDao.setAll(values.map { (k, v) -> SettingEntity(k, v) })
                 for ((k, v) in values) {
+                    val prev = if (k == KEY_WEBHOOK_URL) prevUrl else null
+                    if (shouldResetWebhookOutbox(k, prev, v)) {
+                        webhookResetEpoch.incrementAndGet()
+                    }
                     val entry = CachedEntry(v)
                     cache[k] = entry
                     keyFlows[k]?.value = entry
@@ -782,4 +798,12 @@ open class SettingsRepository @Inject constructor(
         }
         setString(KEY_MIGRATION_V281_DATA_SOURCE, "true")
     }
+}
+
+private fun shouldResetWebhookOutbox(key: String, prevValue: String?, newValue: String): Boolean = when (key) {
+    SettingsRepository.KEY_WEBHOOK_ENABLED,
+    SettingsRepository.KEY_WEBHOOK_SEND_ARCHIVE,
+    SettingsRepository.KEY_WEBHOOK_SEND_LOCATION -> newValue != "true"
+    SettingsRepository.KEY_WEBHOOK_URL -> prevValue != null && prevValue.trim() != newValue.trim()
+    else -> false
 }

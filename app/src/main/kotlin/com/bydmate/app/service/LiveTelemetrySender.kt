@@ -48,8 +48,15 @@ class LiveTelemetrySender(
     @Volatile private var lastWebhookSampleMs: Long = 0L
     private val webhookInFlight = AtomicBoolean(false)
     private val webhookOutbox = WebhookOutbox(now = { nowMs() })
+    private val observedWebhookResetEpoch = java.util.concurrent.atomic.AtomicLong(
+        settingsRepository.currentWebhookResetEpoch,
+    )
 
-    internal val webhookPendingCount: Int get() = webhookOutbox.pendingCount
+    internal val webhookPendingCount: Int
+        get() {
+            syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch)
+            return webhookOutbox.pendingCount
+        }
 
     /**
      * Отправка живой телеметрии с адаптивной частотой (см.
@@ -147,6 +154,7 @@ class LiveTelemetrySender(
         intervalMs: Long,
         snapshotMs: Long,
     ) {
+        syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch)
         if (webhookOutbox.pendingCount == 0 &&
             settingsRepository.isKeyCached(SettingsRepository.KEY_WEBHOOK_ENABLED) &&
             settingsRepository.peekCachedString(SettingsRepository.KEY_WEBHOOK_ENABLED) != "true"
@@ -182,6 +190,7 @@ class LiveTelemetrySender(
         snapshotMs: Long,
     ) {
         try {
+            syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch)
             val cfg = readWebhookSettings(settingsRepository)
             if (!cfg.enabled || !cfg.sendArchive) return
             val body = buildWebhookBody(data, state, snapshotMs, cfg.sendLocation) ?: return
@@ -206,11 +215,16 @@ class LiveTelemetrySender(
         intervalMs: Long,
         snapshotMs: Long,
     ) {
+        syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch)
+        val epochAtStart = observedWebhookResetEpoch.get()
         val cfg = readWebhookSettings(settingsRepository)
         webhookOutbox.syncConfig(cfg.enabled, cfg.url, cfg.sendLocation, cfg.sendArchive)
         if (!cfg.enabled) return
 
         val body = buildWebhookBody(data, state, snapshotMs, cfg.sendLocation) ?: return
+        if (syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch) ||
+            observedWebhookResetEpoch.get() != epochAtStart
+        ) return
         val sampleScope = WebhookScope(cfg.url, cfg.sendLocation)
         val outcome = webhookOutbox.accept(
             payload = body,
@@ -221,14 +235,16 @@ class LiveTelemetrySender(
                 sampleTimeMs = snapshotMs,
                 flushDeadlineMs = snapshotMs + intervalMs,
             ),
-            canContinue = { webhookStillMatches(cfg) },
+            canContinue = { webhookStillMatches(cfg, epochAtStart) },
         ) { raw ->
             webhookTelemetryClient.sendBody(cfg.url, cfg.secret, raw)
         }
         logWebhookDelivery(TAG, outcome)
     }
 
-    private suspend fun webhookStillMatches(cfg: WebhookSettings): Boolean {
+    private suspend fun webhookStillMatches(cfg: WebhookSettings, epochAtStart: Long): Boolean {
+        val reset = syncWebhookResetEpoch(settingsRepository, webhookOutbox, observedWebhookResetEpoch)
+        if (reset || observedWebhookResetEpoch.get() != epochAtStart) return false
         val live = readWebhookSettings(settingsRepository)
         val cleared = webhookOutbox.syncConfig(live.enabled, live.url, live.sendLocation, live.sendArchive)
         val locationSafe = !cfg.sendLocation || live.sendLocation
@@ -291,6 +307,18 @@ class LiveTelemetrySender(
     companion object {
         private const val TAG = "TrackingService"
     }
+}
+
+private fun syncWebhookResetEpoch(
+    settingsRepository: SettingsRepository,
+    outbox: WebhookOutbox,
+    observedEpoch: java.util.concurrent.atomic.AtomicLong,
+): Boolean {
+    val live = settingsRepository.currentWebhookResetEpoch
+    val prev = observedEpoch.getAndSet(live)
+    if (live == prev) return false
+    outbox.syncConfig(enabled = false, url = "", sendLocation = false, sendArchive = false)
+    return true
 }
 
 private const val FLUSH_BATCH_CHARGING = 25
