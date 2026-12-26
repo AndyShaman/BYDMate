@@ -67,8 +67,9 @@ internal class NavigateSplitFlow(
         /** Start presses: the first one, and one more after a dialog replanned the route. */
         val startClickLimit: Int = 2,
         /** Once a dialog was accepted the planner re-appears after the route is rebuilt —
-         *  no button and no dialog for longer than this is the guidance screen. */
-        val dialogSettleMs: Long = 3_000L,
+         *  wait long enough for a multi-second offline recalculation before treating silence
+         *  as active guidance. */
+        val dialogSettleMs: Long = 7_000L,
         /** How long a preview that was already on screen gets to give way to the new route. */
         val staleGoneTimeoutMs: Long = 5_000L,
         /** Settle time after exiting split so DiLink finishes relaunching the wide app fullscreen. */
@@ -86,7 +87,11 @@ internal class NavigateSplitFlow(
      *                        Maps.me builds open the point only, and 2GIS/search/show have no
      *                        such node to wait for).
      */
-    suspend fun run(go: Boolean, autoGoSupported: Boolean): DispatchResult {
+    suspend fun run(
+        go: Boolean,
+        autoGoSupported: Boolean,
+        expectDialogs: Boolean = false,
+    ): DispatchResult {
         val pair = env.activeSplitPair()
         // The driver's split must not be a casualty of anything below: a failed intent, an
         // unexpected Binder/ActivityStarter exception, or the voice session being cancelled —
@@ -104,7 +109,7 @@ internal class NavigateSplitFlow(
                 false
             }
             if (pair != null && exitOk && cfg.postExitSettleMs > 0L) env.wait(cfg.postExitSettleMs)
-            return sendAndAwait(go, autoGoSupported, pair, exitOk) { restored = true }
+            return sendAndAwait(GoOptions(go, autoGoSupported, expectDialogs), pair, exitOk) { restored = true }
         } catch (e: CancellationException) {
             if (!restored && pair != null) {
                 env.log("navigate split: cancelled, restoring the pair")
@@ -130,15 +135,16 @@ internal class NavigateSplitFlow(
         return env.sendIntent()
     }
 
+    private data class GoOptions(val go: Boolean, val autoGoSupported: Boolean, val expectDialogs: Boolean)
+
     /** The intent, the route screen and the restore; [onRestore] fires before the pair is put back. */
     private suspend fun sendAndAwait(
-        go: Boolean,
-        autoGoSupported: Boolean,
+        options: GoOptions,
         pair: SplitPair?,
         exitOk: Boolean,
         onRestore: () -> Unit,
     ): DispatchResult {
-        val stale = autoGoSupported && env.a11yConnected() && env.goButtonVisible()
+        val stale = options.autoGoSupported && env.a11yConnected() && env.goButtonVisible()
         if (stale) env.log("auto-go: preview already on screen before the intent")
         val sent = sendIntentWithRetry(pair, exitOk)
         if (!sent.success) {
@@ -155,8 +161,10 @@ internal class NavigateSplitFlow(
             }
             return sent
         }
-        if (go && !autoGoSupported) env.log("auto-go: 2gis не поддерживается")
-        val failure = if (autoGoSupported && (go || pair != null)) awaitRoute(go, stale) else null
+        if (options.go && !options.autoGoSupported) env.log("auto-go: 2gis не поддерживается")
+        val failure = if (options.autoGoSupported && (options.go || pair != null)) {
+            awaitRoute(options.go, stale, options.expectDialogs)
+        } else null
         if (pair == null) return if (failure == null) sent else DispatchResult(false, failure)
         env.wait(cfg.restoreDelayMs)
         onRestore()
@@ -178,7 +186,7 @@ internal class NavigateSplitFlow(
     }
 
     /** Waits for the route screen and, when [go], presses it. Returns the reason it did not work. */
-    private suspend fun awaitRoute(go: Boolean, stale: Boolean): String? {
+    private suspend fun awaitRoute(go: Boolean, stale: Boolean, expectDialogs: Boolean): String? {
         if (!env.a11yConnected()) {
             env.log("auto-go: служба специальных возможностей выключена")
             return env.text(R.string.dispatch_navigate_a11y_off)
@@ -197,7 +205,7 @@ internal class NavigateSplitFlow(
             return env.text(R.string.dispatch_navigate_go_not_found, cfg.buttonTimeoutMs / 1000)
         }
         env.log("auto-go: go=$go button seen after ${waited}ms")
-        return if (go) pressGo() else null
+        return if (go) pressGo(expectDialogs) else null
     }
 
     /** A preview was on screen before the intent: wait for it to give way. False = it never did. */
@@ -225,12 +233,12 @@ internal class NavigateSplitFlow(
      * disclaimer: the dialog's positive button is accepted and the start button is pressed
      * again once the planner comes back, until the guidance screen replaces both (2026-12-26).
      */
-    private suspend fun pressGo(): String? {
+    private suspend fun pressGo(expectDialogs: Boolean): String? {
         if (!clickStartWithRetry()) {
             env.log("auto-go: click=fail gone_after=-")
             return env.text(R.string.dispatch_navigate_go_click_failed)
         }
-        val outcome = awaitGuidance()
+        val outcome = awaitGuidance(expectDialogs)
         env.log("auto-go: click=ok gone_after=${if (outcome.gone) "${outcome.waited}ms" else "-"}")
         return if (outcome.gone) null else env.text(R.string.dispatch_navigate_go_no_guidance)
     }
@@ -248,27 +256,31 @@ internal class NavigateSplitFlow(
     }
 
     /**
-     * Polls after the first start press: accepts blocking dialogs, presses the start button
-     * again once the planner comes back, and calls the screen guidance once the button is gone
-     * for good. A dialog just accepted gets [Config.dialogSettleMs] of silence first — the
-     * planner re-appears after the route is rebuilt.
+     * Polls after the first start press. Navigators without dialogs (Yandex) keep the short
+     * [Config.clickGoneTimeoutMs] window; navigators with blocking dialogs (Organic Maps) use
+     * [Config.guidanceTimeoutMs], accept up to [Config.dialogAcceptLimit] dialogs, and wait
+     * [Config.dialogSettleMs] after an accepted dialog so multi-second route recalculations are
+     * not mistaken for active guidance.
      */
-    private suspend fun awaitGuidance(): GuidanceOutcome {
+    private suspend fun awaitGuidance(expectDialogs: Boolean): GuidanceOutcome {
+        val timeoutMs = if (expectDialogs) cfg.guidanceTimeoutMs else cfg.clickGoneTimeoutMs
         var clicks = 1
         var dialogs = 0
         var waited = 0L
         var sinceDialog = 0L
-        while (waited < cfg.guidanceTimeoutMs) {
+        while (waited < timeoutMs) {
             env.wait(cfg.pollMs)
             waited += cfg.pollMs
             sinceDialog += cfg.pollMs
             if (env.goButtonVisible()) {
-                if (dialogs > 0 && clicks < cfg.startClickLimit && env.clickGo()) {
+                val canRetryStart = expectDialogs && dialogs > 0 && clicks < cfg.startClickLimit
+                if (canRetryStart && env.clickGo()) {
                     clicks++
                     env.log("auto-go: start pressed again after the dialog ($clicks/${cfg.startClickLimit})")
                 }
                 continue
             }
+            if (!expectDialogs) return GuidanceOutcome(gone = true, waited = waited)
             val step = env.dialogStep(canAccept = dialogs < cfg.dialogAcceptLimit)
             if (step == NavigatorDialogStep.ACCEPTED) {
                 dialogs++

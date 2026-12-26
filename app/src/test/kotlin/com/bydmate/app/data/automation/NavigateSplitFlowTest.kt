@@ -277,13 +277,40 @@ class NavigateSplitFlowTest {
             postClickScreens = listOf("dialog", "button", "guidance")
         }
 
-        val result = NavigateSplitFlow(env).run(go = true, autoGoSupported = true)
+        val result = NavigateSplitFlow(env).run(go = true, autoGoSupported = true, expectDialogs = true)
 
         assertTrue(result.success)
         assertEquals(2, env.clicks)
         assertEquals(1, env.dialogsAccepted)
         assertTrue(env.log.any { it == "auto-go: dialog accepted (1/2)" })
         assertTrue(env.log.any { it == "auto-go: start pressed again after the dialog (2/2)" })
+    }
+
+    /** Multi-second offline route recalculation after the rebuild dialog (e.g. 4.5 s silence)
+     *  must NOT be mistaken for active guidance before the start button reappears. */
+    @Test
+    fun `recalculation silence over 3s after dialog still catches the returning start button`() = runTest {
+        val env = FakeEnv(pair = null).apply {
+            // 1 dialog + 9 polls (4.5 s) of recalculation silence + returning button + guidance
+            postClickScreens = listOf("dialog") + List(9) { "guidance" } + listOf("button", "guidance")
+        }
+
+        val result = NavigateSplitFlow(env).run(go = true, autoGoSupported = true, expectDialogs = true)
+
+        assertTrue(result.success)
+        assertEquals(2, env.clicks)
+        assertEquals(1, env.dialogsAccepted)
+    }
+
+    /** Yandex routes (expectDialogs = false) keep the original 5 s clickGoneTimeoutMs. */
+    @Test
+    fun `yandex failed click still times out after 5s rather than 15s`() = runTest {
+        val env = FakeEnv(pair = null, goneAfterMs = null)
+
+        val result = NavigateSplitFlow(env).run(go = true, autoGoSupported = true, expectDialogs = false)
+
+        assertFalse(result.success)
+        assertEquals(5_000L, env.elapsed)
     }
 
     /** Two dialogs in a row: the rebuild confirm and the one-time navigation disclaimer. */
@@ -293,7 +320,7 @@ class NavigateSplitFlowTest {
             postClickScreens = listOf("dialog", "button", "dialog", "guidance")
         }
 
-        val result = NavigateSplitFlow(env).run(go = true, autoGoSupported = true)
+        val result = NavigateSplitFlow(env).run(go = true, autoGoSupported = true, expectDialogs = true)
 
         assertTrue(result.success)
         assertEquals(2, env.clicks)
@@ -311,7 +338,7 @@ class NavigateSplitFlowTest {
             dialogAcceptWorks = false
         }
 
-        val result = NavigateSplitFlow(env).run(go = true, autoGoSupported = true)
+        val result = NavigateSplitFlow(env).run(go = true, autoGoSupported = true, expectDialogs = true)
 
         assertFalse(result.success)
         assertEquals("нажал Поехали, но ведение не началось", result.reason)

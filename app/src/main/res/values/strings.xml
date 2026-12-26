@@ -1490,7 +1490,7 @@
     <string name="settings_route_navigator_organic_maps_mapsme">Organic Maps / Maps.me</string>
     <string name="settings_route_navigator_hint">Какое приложение открывать для маршрутов и поиска на карте</string>
     <string name="settings_route_navigator_organic_maps">Organic Maps</string>
-    <string name="settings_route_navigator_status_missing">%1$s не установлен, других навигаторов нет</string>
+    <string name="settings_route_navigator_status_missing">Не установлено: %1$s, других навигаторов нет</string>
     <string name="settings_route_navigator_status_ok">Установлено: %1$s, откроется: %2$s</string>
     <string name="settings_route_navigator_status_fallback">Не установлено: %1$s, откроется: %2$s</string>
     <string name="settings_agent_memory_title">Память о водителе</string>
@@ -1964,7 +1964,7 @@
     <string name="dispatch_media_key_failed">Плеер не принял команду: %1$s</string>
     <string name="dispatch_phone_missing">phone не задан</string>
     <string name="dispatch_navigator_missing">Навигатор не установлен</string>
-    <string name="dispatch_navigator_fallback">%1$s не установлен, открыт %2$s</string>
+    <string name="dispatch_navigator_fallback">Не установлено: %1$s, открыто: %2$s</string>
     <string name="dispatch_navigate_mapsme_no_gps">Маршрут не построен: Maps.me требует стартовую точку в ссылке, а текущее место машины определить не удалось</string>
     <string name="dispatch_mapsme_route_note">Точка назначения открыта в Maps.me: маршрут постройте кнопкой на экране</string>
     <string name="dispatch_mapsme_search_unsupported">Maps.me не умеет открывать поиск извне: откройте приложение и введите запрос вручную</string>

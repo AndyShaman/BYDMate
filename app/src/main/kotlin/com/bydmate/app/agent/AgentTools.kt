@@ -1604,6 +1604,7 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
             .put("error", result.reason ?: "не получилось открыть навигатор").toString()
         rememberRoute(lat, lon)
         val json = JSONObject().put("ok", true).put("mode", "route").put(labelKey, label)
+        result.reason?.takeIf { it.isNotBlank() }?.let { json.put("note", it) }
         rangeAssessment(lat, lon)?.let { ra ->
             ra.keys().forEach { k -> json.put(k, ra.get(k)) }
         }
@@ -2185,15 +2186,29 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
         val apps = runCatchingCancellable { launcherAppsProvider() }.getOrNull()
             ?: return Built.Error("список приложений недоступен")
         val needle = name.lowercase()
-        // Alias hit: resolve to the first candidate package present in the launcher list, so an
-        // alias never launches an app this car does not have; miss falls through to label match.
-        val candidates = if (needle == NAVIGATOR_ALIAS) chosenNavigatorPackages() else aliasCandidates(needle)
-        val aliasMatch = candidates?.firstNotNullOfOrNull { pkg ->
+        // Exact alias hit first so stock DiLink aliases stay crisp without hijacking other apps.
+        val exactCandidates = if (needle == NAVIGATOR_ALIAS) chosenNavigatorPackages() else APP_ALIASES[needle]
+        val exactAliasMatch = exactCandidates?.firstNotNullOfOrNull { pkg ->
             apps.firstOrNull { it.second == pkg }
         }
-        if (aliasMatch != null) return Built.Value(aliasMatch)
+        if (exactAliasMatch != null) return Built.Value(exactAliasMatch)
+        // Exact launcher label match before inflected prefix fallback («Музыка ВК» must not be
+        // hijacked by an alias prefix).
         val exact = apps.filter { it.first.lowercase() == needle }
-        val matches = exact.ifEmpty { apps.filter { it.first.lowercase().contains(needle) } }
+        if (exact.size == 1) return Built.Value(exact.single())
+        if (exact.size > 1) {
+            return Built.Error(
+                "несколько совпадений: ${exact.take(5).joinToString(", ") { it.first }}. Уточни название",
+            )
+        }
+        // Inflected prefix fallback applies strictly to Maps.me / Organic Maps aliases
+        // («органик мэпса» -> «органик мэпс») so «музыка вк» / «карты гугл» / «камера 360»
+        // never jump to Yandex Music, Yandex Maps, or the stock camera.
+        val inflectedMatch = mapsmeInflectedCandidates(needle)?.firstNotNullOfOrNull { pkg ->
+            apps.firstOrNull { it.second == pkg }
+        }
+        if (inflectedMatch != null) return Built.Value(inflectedMatch)
+        val matches = apps.filter { it.first.lowercase().contains(needle) }
         return when {
             matches.isEmpty() -> Built.Error("приложение не найдено: $name")
             matches.size > 1 -> Built.Error(
@@ -2203,16 +2218,12 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
     }
 
     /**
-     * Alias candidates for a normalized spoken name: the exact key first, else the longest
-     * alias key the name extends — the model often inflects a spoken name («органик мэпса»
-     * extends «органик мэпс», live 2026-12-25). A name that is only a prefix of a key is NOT
-     * resolved: «карт» is a prefix of the «карты» alias and of ordinary launcher labels
-     * «Карты»/«Карточки» — that must stay the ambiguity the label match reports.
+     * Inflected prefix fallback limited to Maps.me / Organic Maps spoken keys (the LLM often
+     * inflects «органик мэпс» -> «органик мэпса», live 2026-12-25).
      */
-    private fun aliasCandidates(needle: String): List<String>? {
-        APP_ALIASES[needle]?.let { return it }
+    private fun mapsmeInflectedCandidates(needle: String): List<String>? {
         if (needle.length < ALIAS_PREFIX_MIN) return null
-        val longestKey = APP_ALIASES.keys.filter { needle.startsWith(it) }.maxByOrNull { it.length }
+        val longestKey = MAPSME_INFLECTED_KEYS.filter { needle.startsWith(it) }.maxByOrNull { it.length }
             ?: return null
         return APP_ALIASES.getValue(longestKey)
     }
@@ -3102,6 +3113,11 @@ class AgentTools @Inject @Suppress("LongParameterList") constructor( // Hilt-inj
 
         /** Shortest spoken name the prefix fallback applies to; shorter ones must match exactly. */
         private const val ALIAS_PREFIX_MIN = 4
+
+        /** Maps.me / Organic Maps keys eligible for inflected prefix matching. */
+        private val MAPSME_INFLECTED_KEYS: Set<String> by lazy {
+            APP_ALIASES.filterValues { it === MAPSME_PACKAGES || it === ORGANIC_MAPS_PACKAGES }.keys
+        }
 
         // RU aliases for stock DiLink apps whose launcher labels are Chinese/English and thus
         // unreachable by label match. Values are candidate packages in priority order; an alias

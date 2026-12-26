@@ -1512,24 +1512,32 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
             override fun a11yConnected(): Boolean =
                 com.bydmate.app.cluster.SteeringWheelKeyService.isConnected
 
+            val a11yPackages = if (shortcut != null && resolved.navigator == RouteNavigatorUris.DGIS) {
+                NavPackages.YANDEX_NAVI
+            } else {
+                RouteNavigatorUris.packagesOf(resolved.navigator).toSet()
+            }
+
             override fun goButtonVisible(): Boolean =
-                withNavigatorRoot {
+                withNavigatorRoot(a11yPackages) {
                     com.bydmate.app.media.NaviGoButton.visible(it, NaviGoButton.textsFor(resolved.navigator))
                 } ?: false
 
             override fun clickGo(): Boolean =
-                withNavigatorRoot {
+                withNavigatorRoot(a11yPackages) {
                     com.bydmate.app.media.NaviGoButton.click(it, NaviGoButton.textsFor(resolved.navigator))
                 } ?: false
 
-            override fun dialogStep(canAccept: Boolean): NavigatorDialogStep =
-                withNavigatorRoot { root ->
+            override fun dialogStep(canAccept: Boolean): NavigatorDialogStep {
+                if (resolved.navigator != RouteNavigatorUris.MAPSME) return NavigatorDialogStep.NONE
+                return withNavigatorRoot(NavPackages.ORGANIC_MAPS) { root ->
                     when {
                         canAccept && NaviGoButton.acceptDialog(root) -> NavigatorDialogStep.ACCEPTED
                         NaviGoButton.dialogVisible(root) -> NavigatorDialogStep.BLOCKED
                         else -> NavigatorDialogStep.NONE
                     }
                 } ?: NavigatorDialogStep.NONE
+            }
 
             override suspend fun wait(ms: Long) = delay(ms)
 
@@ -1541,7 +1549,11 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
 
             override fun text(id: Int, vararg args: Any): String = appStrings.get(id, *args)
         })
-        return flow.run(go = autoGoRequested(payload), autoGoSupported = autoGoSupported(payload))
+        return flow.run(
+            go = autoGoRequested(payload),
+            autoGoSupported = autoGoSupported(payload),
+            expectDialogs = resolved.navigator == RouteNavigatorUris.MAPSME,
+        )
     }
 
     /**
@@ -1565,26 +1577,27 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
                     RouteNavigatorUris.supportsMapsmeDialect(
                         RouteNavigatorUris.firstInstalledPackage(RouteNavigatorUris.MAPSME, ::isPackageInstalled),
                     )
-                // Waze's favorite link starts the route itself; other apps' Home/Work go to the Navigator.
+                // Waze's favorite link starts the route itself; 2GIS Home/Work falls back to Yandex
+                // Navigator when Yandex is installed (legacy behavior preserved).
                 RouteNavigatorUris.WAZE -> false
                 null -> false
-                else -> payload.optString("shortcut").isNotBlank()
+                else -> payload.optString("shortcut").isNotBlank() &&
+                    RouteNavigatorUris.packagesOf(RouteNavigatorUris.YANDEX).any(::isPackageInstalled)
             }
 
     /** Whether [navigate] will press «Поехали» itself for [payload]: asked for, and possible here. */
     fun autoGoWillRun(payload: JSONObject): Boolean = autoGoRequested(payload) && autoGoSupported(payload)
 
     /**
-     * Runs [block] on the navigate app's a11y window — the same read the HUD uses, including
-     * the minimized and cluster-projected cases — and recycles the node afterwards. The window
-     * set is the navigate one ([NavPackages.NAVIGATE_A11Y_PACKAGES]), not the cluster mirror's
-     * stricter GUIDANCE_SOURCES: the start button must be found on Maps.me's route screen too.
+     * Runs [block] on the target navigate app's a11y window — scoped to [packages] so another
+     * navigator sitting in the background never interferes — and recycles the node afterwards.
      */
     private fun <T> withNavigatorRoot(
+        packages: Set<String>,
         block: (android.view.accessibility.AccessibilityNodeInfo) -> T,
     ): T? {
         val root = com.bydmate.app.cluster.SteeringWheelKeyService.instance
-            ?.findNavigatorRoot(NavPackages.NAVIGATE_A11Y_PACKAGES)
+            ?.findNavigatorRoot(packages)
             ?: return null
         return try {
             block(root)
@@ -1671,11 +1684,12 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
                 "navigate_shortcut:$shortcut", fallbackReason,
             )
         }
-        // The Yandex Navigator is the only app here with saved Home/Work. 2GIS (the only
-        // other id that can still stand in [navigator]) has none: the old code pushed the
-        // Yandex shortcut intent regardless — with the chain that is an honest refusal
-        // naming the way that does work on this car, a BYDMate Place.
-        if (navigator != RouteNavigatorUris.YANDEX) {
+        // 2GIS has no saved Home/Work of its own: keep falling back to Yandex Navigator's
+        // shortcut when Yandex Navigator is installed (fleet behavior before PR #600), and
+        // refuse honestly naming BYDMate Places only when Yandex Navigator is absent.
+        if (navigator != RouteNavigatorUris.YANDEX &&
+            RouteNavigatorUris.packagesOf(RouteNavigatorUris.YANDEX).none(::isPackageInstalled)
+        ) {
             return DispatchResult(
                 false,
                 appStrings.get(R.string.dispatch_shortcut_unsupported, navigatorName(navigator)),
@@ -1827,8 +1841,11 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
         if (query == null && (lat.isNaN() || lon.isNaN())) {
             return DispatchResult(false, appStrings.get(R.string.dispatch_coords_missing))
         }
-        // A pin needs no "from me"; the Organic Maps route does.
+        // A pin needs coordinates (not a bare query) and needs no "from me".
         if (payload.optBoolean("show", false)) {
+            if (lat.isNaN() || lon.isNaN()) {
+                return DispatchResult(false, appStrings.get(R.string.dispatch_coords_missing))
+            }
             val desc = payload.optString("label").takeIf(String::isNotBlank)
             return startNavigate(
                 RouteNavigatorUris.MAPSME, RouteNavigatorUris.MODE_SHOW,
@@ -1900,11 +1917,12 @@ class ActionDispatcher @Inject @Suppress("LongParameterList") constructor( // Hi
             val pkg = RouteNavigatorUris.firstInstalledPackage(navigator, ::isPackageInstalled)
                 ?: RouteNavigatorUris.MAPSME_PACKAGE
             intent.setPackage(pkg)
-            if (RouteNavigatorUris.supportsMapsmeDialect(pkg)) {
-                // Organic Maps with a live task: the system answers a VIEW intent with
+            if (mode == RouteNavigatorUris.MODE_ROUTE && RouteNavigatorUris.supportsMapsmeDialect(pkg)) {
+                // Organic Maps with a live task: the system answers a route VIEW intent with
                 // task-to-front and hands it straight to the existing MwmActivity, whose
-                // onNewIntent drops the route link (live 2026-12-26). Clearing the task
-                // makes the link take the cold-start Splash path, which builds the route.
+                // onNewIntent drops the route link (live 2026-12-26). Clearing the task only
+                // on MODE_ROUTE sends it through cold-start Splash without killing guidance on
+                // show/search.
                 intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
             }
         }

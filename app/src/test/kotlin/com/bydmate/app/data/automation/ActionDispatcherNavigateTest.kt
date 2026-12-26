@@ -284,9 +284,18 @@ class ActionDispatcherNavigateTest {
                 intent.flags and Intent.FLAG_ACTIVITY_CLEAR_TASK != 0,
             )
         }
-        // Search and pins stay on geo: for the whole family.
+        // Search and pins stay on geo: for the whole family and must NOT clear a live OM task.
         open("""{"query":"кафе"}""").let { (_, intent) ->
             assertEquals("search: uri", "geo:0,0?q=%D0%BA%D0%B0%D1%84%D0%B5", intent!!.dataString)
+            assertEquals("search: no clear-task flag", 0, intent.flags and Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        }
+        open("""{"show":true,"lat":55.75,"lon":37.62}""").let { (_, intent) ->
+            assertEquals("show: no clear-task flag", 0, intent!!.flags and Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        }
+        // show:true without coordinates must refuse honestly instead of building geo:0,0?q=NaN,NaN.
+        open("""{"show":true,"query":"кафе"}""").let { (res, intent) ->
+            assertFalse("show without coords fails", res.success)
+            assertEquals("show without coords sends no activity", null, intent)
         }
         // Only the route needs the car's own point.
         dispatcher.currentGpsPoint = { null }
@@ -361,6 +370,33 @@ class ActionDispatcherNavigateTest {
 
         selectNavigator(RouteNavigatorUris.DGIS)
         assertFalse("dgis route: no auto go", dispatcher.autoGoSupported(org.json.JSONObject(route)))
+        assertTrue(
+            "dgis shortcut with Yandex installed falls back to Yandex: auto go",
+            dispatcher.autoGoSupported(org.json.JSONObject(shortcut)),
+        )
+    }
+
+    /** PR #600 B1: with 2GIS selected and Yandex Navigator installed, Home/Work keeps routing
+     *  through Yandex Navigator as before; without Yandex installed it refuses honestly. */
+    @Test fun `2GIS Home shortcut keeps using Yandex Navigator when installed and refuses when absent`() = runTest {
+        installDgis()
+        selectNavigator(RouteNavigatorUris.DGIS)
+
+        // Without Yandex installed: honest refusal and autoGoSupported == false.
+        assertFalse(dispatcher.autoGoSupported(org.json.JSONObject("""{"shortcut":"home"}""")))
+        open("""{"shortcut":"home"}""").let { (res, intent) ->
+            assertFalse("dgis shortcut without yandex fails", res.success)
+            assertEquals("dgis shortcut without yandex sends no intent", null, intent)
+        }
+
+        // With Yandex installed: legacy shortcut intent goes to Yandex Navigator.
+        installYandex()
+        assertTrue(dispatcher.autoGoSupported(org.json.JSONObject("""{"shortcut":"home"}""")))
+        open("""{"shortcut":"home"}""").let { (res, intent) ->
+            assertTrue("dgis shortcut with yandex succeeds", res.success)
+            assertEquals("ru.yandex.yandexmaps.action.ROUTE_TO_HOME_SHORTCUT", intent!!.action)
+            assertEquals("ru.yandex.yandexnavi", intent.`package`)
+        }
     }
 
     // --- willOpenMaps: what AgentTools asks to pick the right foreground-verification app ---

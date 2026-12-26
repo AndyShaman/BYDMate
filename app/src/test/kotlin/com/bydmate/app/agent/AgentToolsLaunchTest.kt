@@ -424,6 +424,16 @@ class AgentToolsLaunchTest {
             // music -> no alias guess, the launcher-label match decides (nothing matches here).
             AliasCase("ambiguous prefix «яндекс» does not pick an alias", "яндекс",
                 listOf("Organic Maps" to "app.organicmaps"), null),
+            // PR #600 B2: prefix fallback applies ONLY to Maps.me/Organic Maps, never hijacking
+            // exact labels or other apps starting with non-Maps.me aliases («музыка», «карты», «камера»).
+            AliasCase("«музыка вк» launches exact launcher label, not Yandex Music", "музыка вк",
+                listOf("Яндекс Музыка" to "ru.yandex.music", "Музыка ВК" to "com.vk.music"),
+                "com.vk.music"),
+            AliasCase("«карты гугл» launches exact launcher label, not Yandex Maps", "карты гугл",
+                listOf("Яндекс Карты" to "ru.yandex.yandexmaps", "Карты Гугл" to "com.google.android.apps.maps"),
+                "com.google.android.apps.maps"),
+            AliasCase("unknown «камера 360» does not hijack to stock BYD camera", "камера 360",
+                listOf("360" to "com.byd.avc"), null),
         )
         for (c in cases) {
             clearMocks(dispatcher)
