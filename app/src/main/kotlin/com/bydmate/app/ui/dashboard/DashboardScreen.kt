@@ -423,7 +423,7 @@ fun DashboardScreen(
                                 onClick = { fuelExpanded = true },
                             )
                         }
-                        // TRIP 1 / TRIP 2 resettable counters row
+                        // TRIP 1 / TRIP 2 resettable counters row (long-press resets immediately without confirmation)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -431,11 +431,11 @@ fun DashboardScreen(
                             TripCounterButton(stringResource(R.string.dashboard_trip1_label), state.trip1,
                                 Modifier.weight(1f),
                                 onClick = { viewModel.toggleTripExpanded(1) },
-                                onLongClick = { confirmResetTrip = 1 })
+                                onLongClick = { viewModel.resetTripCounter(1) })
                             TripCounterButton(stringResource(R.string.dashboard_trip2_label), state.trip2,
                                 Modifier.weight(1f),
                                 onClick = { viewModel.toggleTripExpanded(2) },
-                                onLongClick = { confirmResetTrip = 2 })
+                                onLongClick = { viewModel.resetTripCounter(2) })
                         }
                     }
 
