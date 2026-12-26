@@ -29,7 +29,7 @@ class Wave2PerfTest {
             coalesceFields = TrackingService.PUSH_COALESCE_FIELDS,
         )
 
-        assertEquals(20, result.appliedFields.size)
+        assertEquals("moving window burst must coalesce before apply (1 copy, not 20)", 1, result.appliedFields.size)
         assertEquals(100, state.value?.windowFL)
         assertEquals("moving window burst must coalesce to 1 automation evaluate", 1, result.evaluateSteps.size)
         assertEquals("windowFL", result.evaluateSteps.single().first)

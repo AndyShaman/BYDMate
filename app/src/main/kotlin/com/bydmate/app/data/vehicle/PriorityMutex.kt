@@ -1,15 +1,21 @@
 package com.bydmate.app.data.vehicle
 
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.ArrayDeque
-import kotlin.coroutines.resume
 
 /**
  * Two-tier non-reentrant coroutine lock where [Priority.INTERACTIVE] waiters (driver commands:
  * writes, steering keys, split/HUD actions) always preempt queued [Priority.BACKGROUND] waiters
  * (1 Hz poll batches, process monitor, diagnostics). FIFO is preserved within each tier.
+ *
+ * Cancellation safety: ownership handoff uses [CancellableContinuation.tryResume] with an
+ * `onCancellation` handler that calls [unlock] if the resumed coroutine is cancelled before
+ * entering its critical section. Queue cancellation only removes un-popped waiters and never
+ * calls [unlock], guaranteeing a single owner at all times.
  */
+@OptIn(InternalCoroutinesApi::class)
 internal class PriorityMutex {
 
     enum class Priority { INTERACTIVE, BACKGROUND }
@@ -17,7 +23,6 @@ internal class PriorityMutex {
     private class Waiter(
         val priority: Priority,
         val cont: CancellableContinuation<Unit>,
-        var granted: Boolean = false,
     )
 
     private val guard = Any()
@@ -26,15 +31,6 @@ internal class PriorityMutex {
     private val normalWaiters = ArrayDeque<Waiter>()
 
     val isLocked: Boolean get() = locked
-
-    suspend fun <T> withLock(priority: Priority = Priority.INTERACTIVE, action: suspend () -> T): T {
-        lock(priority)
-        try {
-            return action()
-        } finally {
-            unlock()
-        }
-    }
 
     fun tryLock(): Boolean = synchronized(guard) {
         if (!locked) {
@@ -45,43 +41,43 @@ internal class PriorityMutex {
         }
     }
 
-    suspend fun lock(priority: Priority = Priority.INTERACTIVE) {
-        val acquiredImmediately = synchronized(guard) {
-            if (!locked) {
-                locked = true
-                true
-            } else {
-                false
-            }
+    suspend fun <T> withLock(priority: Priority = Priority.INTERACTIVE, action: suspend () -> T): T {
+        lock(priority)
+        try {
+            return action()
+        } finally {
+            unlock()
         }
-        if (acquiredImmediately) return
+    }
+
+    suspend fun lock(priority: Priority = Priority.INTERACTIVE) {
+        if (tryLock()) return
 
         suspendCancellableCoroutine { cont ->
             val waiter = Waiter(priority, cont)
-            var immediate = false
+            // Register cancellation cleanup BEFORE publishing waiter into the queue so unlock()
+            // can never race ahead of invokeOnCancellation. Never calls unlock(): ownership is
+            // never granted to an un-popped waiter.
+            cont.invokeOnCancellation {
+                synchronized(guard) { queueOf(priority).remove(waiter) }
+            }
+            var acquiredHere = false
             synchronized(guard) {
+                if (!cont.isActive) return@suspendCancellableCoroutine
                 if (!locked) {
                     locked = true
-                    waiter.granted = true
-                    immediate = true
+                    acquiredHere = true
                 } else {
                     queueOf(priority).addLast(waiter)
                 }
             }
-            if (immediate) {
-                cont.resume(Unit)
-                return@suspendCancellableCoroutine
-            }
-            cont.invokeOnCancellation {
-                val mustHandOff = synchronized(guard) {
-                    if (waiter.granted) {
-                        true
-                    } else {
-                        queueOf(priority).remove(waiter)
-                        false
-                    }
+            if (acquiredHere) {
+                val token = cont.tryResume(Unit, null) { _, _, _ -> unlock() }
+                if (token != null) {
+                    cont.completeResume(token)
+                } else {
+                    unlock()
                 }
-                if (mustHandOff) unlock()
             }
         }
     }
@@ -94,16 +90,18 @@ internal class PriorityMutex {
                     locked = false
                     null
                 } else {
-                    candidate.granted = true
                     candidate
                 }
             } ?: return
 
-            if (next.cont.isActive) {
-                next.cont.resume(Unit)
+            // Atomically transfer ownership only if the continuation is still active. If cancelled
+            // after tryResume succeeds (before dispatch executes), onCancellation releases the lock.
+            val token = next.cont.tryResume(Unit, null) { _, _, _ -> unlock() }
+            if (token != null) {
+                next.cont.completeResume(token)
                 return
             }
-            // Waiter was already cancelled between grant and resume; pass ownership to the next one.
+            // Candidate was already cancelled before grant; loop to hand off to the next waiter.
         }
     }
 

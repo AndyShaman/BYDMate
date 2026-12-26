@@ -646,18 +646,10 @@ open class SettingsRepository @Inject constructor(
     /** Token, chat and names read in one query, so a run never pairs a new token with an old chat. */
     suspend fun getTgBackupConfig(): TgBackupConfig {
         val keys = listOf(KEY_TG_BACKUP_TOKEN, KEY_TG_BACKUP_CHAT_ID, KEY_TG_BACKUP_BOT_NAME, KEY_TG_BACKUP_CHAT_NAME)
-        val values = if (keys.all { cache.containsKey(it) }) {
-            keys.associateWith { cache[it]?.value.orEmpty() }
-        } else {
-            com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
-            val rows = settingsDao.getMany(keys).associate { it.key to it.value }
-            for (k in keys) {
-                val entry = CachedEntry(rows[k])
-                val existing = cache.putIfAbsent(k, entry)
-                keyFlows[k]?.compareAndSet(null, existing ?: entry)
-            }
-            keys.associateWith { cache[it]?.value.orEmpty() }
-        }
+        // Always read atomically from SQLite via getMany so a concurrent saveTgBackup can never
+        // yield a mixed (new token + old chatId) pair from per-key cache updates.
+        com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
+        val values = settingsDao.getMany(keys).associate { it.key to it.value.orEmpty() }
         return TgBackupConfig(
             token = values[KEY_TG_BACKUP_TOKEN].orEmpty(),
             chatId = values[KEY_TG_BACKUP_CHAT_ID]?.toLongOrNull(),

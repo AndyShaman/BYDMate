@@ -928,7 +928,9 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
         attachCounters()
         calculateMissingCosts()
         attachGpsPoints()
-        lastCompletedSyncElapsedMs = com.bydmate.app.diagnostics.PerfMetrics.elapsedMs
+        if (!r.isError) {
+            lastCompletedSyncElapsedMs = com.bydmate.app.diagnostics.PerfMetrics.elapsedMs
+        }
         r
     }
 

@@ -84,24 +84,37 @@ object FidPushApplier {
             var next: DiParsData = current
             val appliedAcc = ArrayList<Pair<String, com.bydmate.app.helper.push.FidPushEvent>>(events.size)
             val discreteSteps = ArrayList<Pair<String, DiParsData>>()
-            var coalescedField: String? = null
+            // Coalesce repeated moving-window/sunroof events within one burst before applying so
+            // 20 intermediate window percentages incur 1 DiParsData copy instead of 20.
+            val deferredCoalesced = LinkedHashMap<String, com.bydmate.app.helper.push.FidPushEvent>()
             for (event in events) {
                 val field = fieldFor(event.fid)
-                val patched = if (field != null) apply(next, field, event.intValue, event.doubleValue) else null
-                if (field != null && patched != null) {
-                    next = patched
-                    appliedAcc.add(field to event)
-                    if (field in evaluateFields) {
-                        if (field in coalesceFields) {
-                            coalescedField = field
-                        } else {
+                if (field != null && field in coalesceFields) {
+                    deferredCoalesced[field] = event
+                } else if (field != null) {
+                    val patched = apply(next, field, event.intValue, event.doubleValue)
+                    if (patched != null) {
+                        next = patched
+                        appliedAcc.add(field to event)
+                        if (field in evaluateFields) {
                             discreteSteps.add(field to next)
                         }
                     }
                 }
             }
-            if (coalescedField != null) {
-                discreteSteps.add(coalescedField to next)
+            var lastCoalescedEvalField: String? = null
+            for ((field, event) in deferredCoalesced) {
+                val patched = apply(next, field, event.intValue, event.doubleValue)
+                if (patched != null) {
+                    next = patched
+                    appliedAcc.add(field to event)
+                    if (field in evaluateFields) {
+                        lastCoalescedEvalField = field
+                    }
+                }
+            }
+            if (lastCoalescedEvalField != null) {
+                discreteSteps.add(lastCoalescedEvalField to next)
             }
             applied = appliedAcc
             steps = discreteSteps

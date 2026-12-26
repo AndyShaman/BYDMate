@@ -81,10 +81,18 @@ class SharedAdaptiveLoop constructor(
         while (true) {
             // Taken before the read: the snapshot is never younger than this.
             val readStartedAt = elapsedNow()
-            val data = runCatching { parsReader.fetch() }.getOrNull()
+            val data = runCatching { parsReader.fetch() }
+                .onFailure {
+                    com.bydmate.app.diagnostics.PerfMetrics.recordPollFetch(
+                        durationMs = 0L,
+                        transport = com.bydmate.app.diagnostics.PerfMetrics.PollTransport.NONE,
+                    )
+                }
+                .getOrNull()
             if (data == null) {
                 consecutiveNull++
                 _connected.value = false
+                com.bydmate.app.diagnostics.PerfMetrics.maybeEmitSummary()
                 val backoff = (cadence.intervalFor(LoopState.IDLE) * pow15(consecutiveNull))
                     .coerceAtMost(CadenceConfig.MAX_POLL_INTERVAL_MS)
                 delay(backoff)
@@ -102,6 +110,7 @@ class SharedAdaptiveLoop constructor(
 
     private suspend fun persistSnapshot(data: DiParsData) {
         val now = System.currentTimeMillis()
+        com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
         val prev = lastStateDao.getCurrent()
         val ignition = data.powerState
         // Skip the fsync write when nothing changed and the heartbeat is fresh.
@@ -117,6 +126,7 @@ class SharedAdaptiveLoop constructor(
         // owns. A whole-row upsert() here raced with TripRecorder's openTrip()/clearOpenTrip()
         // between getCurrent() above and the write, and could wipe a trip opened or closed
         // concurrently with this tick.
+        com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
         lastStateDao.writeSnapshot(
             ts = now,
             soc = data.soc,

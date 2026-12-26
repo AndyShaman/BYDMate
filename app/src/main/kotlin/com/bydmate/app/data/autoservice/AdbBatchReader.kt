@@ -32,7 +32,7 @@ internal object AdbBatchReader {
         while (offset < items.size) {
             val end = minOf(offset + CHUNK_SIZE, items.size)
             val chunk = items.subList(offset, end)
-            val raw = adb.exec(buildCommand(chunk)) ?: return null
+            val raw = adb.execAutoserviceReadBatch(chunk) ?: return null
             out.addAll(parseChunk(raw, chunk.size))
             offset = end
         }

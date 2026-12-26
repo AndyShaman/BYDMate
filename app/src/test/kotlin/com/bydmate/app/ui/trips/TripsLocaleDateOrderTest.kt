@@ -193,4 +193,53 @@ class TripsLocaleDateOrderTest {
             source.contains("toggleDay(day.key)"),
         )
     }
+
+    @Test
+    fun `switching chartMetric while loadTrips computes never leaves stale metric bars`() = runTest(testDispatcher) {
+        LocalePreferences(ctx).setLanguage("en")
+        val pendingTasks = mutableListOf<Runnable>()
+        var holdFirstDispatch = true
+        val pausingCompute = object : kotlinx.coroutines.CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                if (holdFirstDispatch) {
+                    holdFirstDispatch = false
+                    pendingTasks += block
+                } else {
+                    testDispatcher.dispatch(context, block)
+                }
+            }
+        }
+        val tripRepository = mockk<TripRepository> {
+            every { getTripsByDateRange(any(), any()) } returns flowOf(twoDateTrips())
+        }
+        val vm = TripsViewModel(
+            appContext = ctx,
+            tripRepository = tripRepository,
+            tripPointDao = mockk(relaxed = true),
+            settingsRepository = mockk {
+                coEvery { getCurrencySymbol() } returns "BYN"
+                coEvery { getMapTileSource() } returns SettingsRepository.DEFAULT_MAP_TILE_SOURCE
+            },
+            vehicleKindMonitor = mockk { every { kind } returns MutableStateFlow(VehicleKind.EV) },
+            computeDispatcher = pausingCompute,
+        )
+        // Let loadTrips start and pause inside its background compute (for initial PER_100 metric).
+        advanceUntilIdle()
+        assertEquals("loadTrips compute should be paused mid-flight", 1, pendingTasks.size)
+
+        // User switches metric to COST while loadTrips is still computing PER_100 bars.
+        vm.setChartMetric(ChartMetric.COST)
+        advanceUntilIdle()
+
+        // Now let the earlier loadTrips computation finish.
+        pendingTasks.removeAt(0).run()
+        advanceUntilIdle()
+
+        assertEquals(ChartMetric.COST, vm.uiState.value.chartMetric)
+        assertEquals(
+            "bars must reflect COST (1.0, 1.5), not stale PER_100 (20.0, 20.0)",
+            listOf(1.0, 1.5),
+            vm.uiState.value.chartBars.map { it.value },
+        )
+    }
 }

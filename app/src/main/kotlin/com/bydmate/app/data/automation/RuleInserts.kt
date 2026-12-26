@@ -2,6 +2,7 @@ package com.bydmate.app.data.automation
 
 import androidx.room.RoomDatabase
 import androidx.room.withTransaction
+import com.bydmate.app.data.local.dao.CachingRuleDao
 import com.bydmate.app.data.local.dao.RuleDao
 import com.bydmate.app.data.local.entity.RuleEntity
 import kotlinx.coroutines.sync.Mutex
@@ -43,8 +44,12 @@ object RuleInserts {
         val binding = bindingOf(ruleDao)
         return binding.lock.withLock {
             val db = binding.db?.get()
-            if (db == null) countAndInsert(ruleDao, rules, limit)
+            val inserted = if (db == null) countAndInsert(ruleDao, rules, limit)
             else db.withTransaction { countAndInsert(ruleDao, rules, limit) }
+            // Synchronously drop any snapshot cached by a concurrent reader mid-transaction,
+            // without waiting for Room's async InvalidationTracker callback.
+            (ruleDao as? CachingRuleDao)?.invalidate()
+            inserted
         }
     }
 

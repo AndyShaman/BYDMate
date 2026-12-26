@@ -249,7 +249,9 @@ class NativeParsReader : ParsReader {
             val pairs = tieredPoll.readTiered(table, hybrid) { items -> batchAdb.readBatch(items) }
             if (pairs != null) {
                 val decoded = decodeBatch(pairs, table, hybrid != null)
-                if (decoded["hvCurrent"] == null) {
+                if (decoded["hvCurrent"] != null) {
+                    HvCurrent.setIntMode(false)
+                } else {
                     decoded["hvCurrent"] = readFloatViaAdb(
                         autoservice, hvCurrentEntry, table.address("hvCurrent"), isHvCurrent = true,
                     )

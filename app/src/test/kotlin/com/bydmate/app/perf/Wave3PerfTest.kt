@@ -20,7 +20,11 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,6 +32,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicInteger
 
 class Wave3PerfTest {
 
@@ -64,32 +69,70 @@ class Wave3PerfTest {
     }
 
     @Test
-    fun `PriorityMutex handles waiter cancellation without stalling subsequent waiters`() = runTest {
+    fun `PriorityMutex preserves strict mutual exclusion under heavy concurrent cancellation`() = runBlocking(Dispatchers.Default) {
         val mutex = PriorityMutex()
-        val holdGate = CompletableDeferred<Unit>()
-        val holderEntered = CompletableDeferred<Unit>()
-        val ran = CompletableDeferred<Boolean>()
+        val activeOwners = AtomicInteger(0)
+        val maxConcurrent = AtomicInteger(0)
 
-        val holder = launch {
-            mutex.withLock(PriorityMutex.Priority.BACKGROUND) {
-                holderEntered.complete(Unit)
-                holdGate.await()
+        repeat(100) { round ->
+            coroutineScope {
+                val jobs = (0 until 12).map { idx ->
+                    val prio = if (idx % 3 == 0) PriorityMutex.Priority.INTERACTIVE else PriorityMutex.Priority.BACKGROUND
+                    launch {
+                        mutex.withLock(prio) {
+                            val now = activeOwners.incrementAndGet()
+                            maxConcurrent.accumulateAndGet(now, ::maxOf)
+                            try {
+                                delay((idx % 3).toLong())
+                            } finally {
+                                activeOwners.decrementAndGet()
+                            }
+                        }
+                    }
+                }
+                // Cancel a subset of waiters mid-flight across different phases (queued, handing off, resuming).
+                delay(1L)
+                jobs[(round + 1) % jobs.size].cancel()
+                jobs[(round + 4) % jobs.size].cancel()
+                jobs[(round + 7) % jobs.size].cancel()
+                jobs.forEach { it.join() }
             }
         }
-        holderEntered.await()
 
-        val cancelled = launch { mutex.withLock(PriorityMutex.Priority.INTERACTIVE) { error("cancelled") } }
-        val survivor = launch { mutex.withLock(PriorityMutex.Priority.BACKGROUND) { ran.complete(true) } }
+        assertEquals("never more than one concurrent owner", 1, maxConcurrent.get())
+        assertEquals(0, activeOwners.get())
+        assertFalse("mutex must be cleanly unlocked after cancellations", mutex.isLocked)
+    }
+
+    @Test
+    fun `PriorityMutex releases lock when resumed waiter is cancelled before dispatch executes`() = runTest {
+        val mutex = PriorityMutex()
+        var cancelledWaiterEntered = false
+        var thirdWaiterEntered = false
+
+        mutex.lock(PriorityMutex.Priority.BACKGROUND)
+        val w1 = launch {
+            mutex.withLock(PriorityMutex.Priority.INTERACTIVE) {
+                cancelledWaiterEntered = true
+            }
+        }
+        val w2 = launch {
+            mutex.withLock(PriorityMutex.Priority.BACKGROUND) {
+                thirdWaiterEntered = true
+            }
+        }
         testScheduler.runCurrent()
 
-        cancelled.cancel()
-        testScheduler.runCurrent()
-        holdGate.complete(Unit)
+        // Unlock directly -> w1 is resumed (queued on testScheduler, not yet dispatched) ->
+        // cancel w1 before dispatch -> w1's onCancellation must release the lock to w2.
+        mutex.unlock()
+        w1.cancel()
+        testScheduler.advanceUntilIdle()
+        w2.join()
 
-        holder.join()
-        survivor.join()
-        assertTrue(ran.await())
-        assertFalse(mutex.isLocked)
+        assertFalse("cancelled waiter must not enter critical section", cancelledWaiterEntered)
+        assertTrue("next waiter must receive lock after pre-dispatch cancellation", thirdWaiterEntered)
+        assertFalse("mutex must be unlocked at the end", mutex.isLocked)
     }
 
     @Test
@@ -101,21 +144,32 @@ class Wave3PerfTest {
     }
 
     @Test
-    fun `AdbBatchReader chunks 50 reads into 3 shell calls and parses Android 10 and 14 Parcel formats`() = runTest {
+    fun `AdbBatchReader buildCommand preserves per-item tx codes and readBatch chunks 50 reads into 3 calls`() = runTest {
+        val mixedItems = listOf(
+            BatchReadItem(tx = 5, dev = 1014, fid = 100),
+            BatchReadItem(tx = 7, dev = 1014, fid = 200),
+            BatchReadItem(tx = 9, dev = 1001, fid = 300),
+        )
+        val cmd = AdbBatchReader.buildCommand(mixedItems)
+        assertTrue(cmd.contains("service call autoservice 5 i32 1014 i32 100"))
+        assertTrue(cmd.contains("service call autoservice 7 i32 1014 i32 200"))
+        assertTrue(cmd.contains("service call autoservice 9 i32 1001 i32 300"))
+
         val adb = mockk<AdbOnDeviceClient>()
-        val items = (0 until 50).map { i -> BatchReadItem(tx = 5, dev = 1001, fid = 1000 + i) }
-        var execCalls = 0
-        coEvery { adb.exec(any()) } answers {
-            execCalls++
-            val cmd = firstArg<String>()
-            val indices = Regex("""@BM:(\d+)""").findAll(cmd).map { it.groupValues[1].toInt() }.toList()
+        val items = (0 until 50).map { i ->
+            BatchReadItem(tx = if (i % 2 == 0) 5 else 7, dev = 1001, fid = 1000 + i)
+        }
+        var batchCalls = 0
+        coEvery { adb.execAutoserviceReadBatch(any()) } answers {
+            batchCalls++
+            val chunk = firstArg<List<BatchReadItem>>()
             buildString {
-                for (idx in indices) {
+                chunk.forEachIndexed { idx, _ ->
                     appendLine("@BM:$idx")
                     when {
-                        idx == 3 -> appendLine("Result: Parcel(ffffffff 00000000 '....')") // failed item
-                        idx % 2 == 0 -> appendLine("Result: Parcel(00000000 0000002a   '....*...')") // Android 10
-                        else -> appendLine("Result: Parcel(    00000000 00000064   '....d...')") // Android 14
+                        idx == 3 -> appendLine("Result: Parcel(ffffffff 00000000 '....')")
+                        idx % 2 == 0 -> appendLine("Result: Parcel(00000000 0000002a   '....*...')")
+                        else -> appendLine("Result: Parcel(    00000000 00000064   '....d...')")
                     }
                 }
             }
@@ -123,7 +177,7 @@ class Wave3PerfTest {
 
         val results = AdbBatchReader.readBatch(adb, items)
         assertNotNull(results)
-        assertEquals("50 items / 24 per chunk = 3 exec calls", 3, execCalls)
+        assertEquals("50 items / 24 per chunk = 3 batch calls", 3, batchCalls)
         assertEquals(50, results!!.size)
         assertEquals(0 to 0x2a, results[0])
         assertEquals(0 to 0x64, results[1])
@@ -131,15 +185,16 @@ class Wave3PerfTest {
     }
 
     @Test
-    fun `AdbBatchReader returns null when adb exec fails`() = runTest {
+    fun `AdbBatchReader returns null when adb batch exec fails`() = runTest {
         val adb = mockk<AdbOnDeviceClient>()
-        coEvery { adb.exec(any()) } returns null
+        coEvery { adb.execAutoserviceReadBatch(any()) } returns null
         val items = listOf(BatchReadItem(5, 1001, 100))
         assertNull(AdbBatchReader.readBatch(adb, items))
     }
 
     @Test
-    fun `NativeParsReader tiered polling reads slow fields every 15s and preserves them on intermediate fast ticks`() = runTest {
+    fun `NativeParsReader tiered polling reads slow fields every 15s and refreshes immediately after slow push`() = runTest {
+        assertFalse("keyBatteryStatus is an automation trigger and must stay fast", "keyBatteryStatus" in TieredFidBatch.SLOW_FIELDS)
         val requestedSizes = mutableListOf<Int>()
         var extTempWord = 21
         val helper = mockk<HelperClient>()
@@ -168,45 +223,48 @@ class Wave3PerfTest {
         assertEquals(FidMap.entries.size, requestedSizes[0])
         assertEquals(21, t1!!.exteriorTemp)
 
-        // Tick 2 (+1s): fast batch only (fewer items), still carries exteriorTemp=21 from last full tick.
+        // Tick 2 (+1s): fast batch only, still carries exteriorTemp=21 from last full tick.
         nowMs += 1_000L
         extTempWord = 24
         val t2 = reader.fetch()
         assertNotNull(t2)
-        assertTrue("fast tick must poll fewer items than full", requestedSizes[1] < FidMap.entries.size)
         assertEquals(FidMap.entries.size - TieredFidBatch.SLOW_FIELDS.size, requestedSizes[1])
         assertEquals("slow field preserved from last full tick", 21, t2!!.exteriorTemp)
 
-        // Tick 3 (+15s): full batch again, picks up updated exteriorTemp=24.
-        nowMs += TieredFidBatch.SLOW_POLL_INTERVAL_MS
-        val t3 = reader.fetch()
-        assertNotNull(t3)
+        // Push arrives for a slow field: next tick (+1s) must force a full poll so it never rolls push back.
+        nowMs += 1_000L
+        TieredFidBatch.notifySlowFieldPushed("exteriorTemp")
+        val tPushRefresh = reader.fetch()
+        assertNotNull(tPushRefresh)
         assertEquals(FidMap.entries.size, requestedSizes[2])
-        assertEquals(24, t3!!.exteriorTemp)
+        assertEquals(24, tPushRefresh!!.exteriorTemp)
+
+        // Tick 4 (+15s): full batch again on timer, picks up updated exteriorTemp=27.
+        nowMs += TieredFidBatch.SLOW_POLL_INTERVAL_MS
+        extTempWord = 27
+        val t4 = reader.fetch()
+        assertNotNull(t4)
+        assertEquals(FidMap.entries.size, requestedSizes[3])
+        assertEquals(27, t4!!.exteriorTemp)
     }
 
     @Test
-    fun `NativeParsReader fetchViaAdb uses chunked batch transport on AutoserviceClientImpl`() = runTest {
+    fun `NativeParsReader fetchViaAdb uses typed chunked batch transport on AutoserviceClientImpl`() = runTest {
         val adb = mockk<AdbOnDeviceClient>()
         coEvery { adb.isConnected() } returns true
-        coEvery { adb.exec(any()) } answers {
-            val cmd = firstArg<String>()
-            if (cmd.contains("@BM:")) {
-                val indices = Regex("""@BM:(\d+)""").findAll(cmd).map { it.groupValues[1].toInt() }.toList()
-                buildString {
-                    for (idx in indices) {
-                        appendLine("@BM:$idx")
-                        val wordHex = if (cmd.contains("service call autoservice 7")) {
-                            "%08x".format(java.lang.Float.floatToRawIntBits(75.0f))
-                        } else {
-                            "00000032"
-                        }
-                        appendLine("Result: Parcel(00000000 $wordHex   '....')")
+        coEvery { adb.exec(any()) } returns "Result: Parcel(00000000 00000062   '...b')"
+        coEvery { adb.execAutoserviceReadBatch(any()) } answers {
+            val chunk = firstArg<List<BatchReadItem>>()
+            buildString {
+                chunk.forEachIndexed { idx, item ->
+                    appendLine("@BM:$idx")
+                    val wordHex = if (item.tx == 7) {
+                        "%08x".format(java.lang.Float.floatToRawIntBits(75.0f))
+                    } else {
+                        "00000032"
                     }
+                    appendLine("Result: Parcel(00000000 $wordHex   '....')")
                 }
-            } else {
-                // isAvailable probe (SoH)
-                "Result: Parcel(00000000 00000062   '...b')"
             }
         }
         val autoservice = AutoserviceClientImpl(adb)
@@ -216,7 +274,66 @@ class Wave3PerfTest {
 
         val data = reader.fetch()
         assertNotNull(data)
-        // 1 probe (isAvailable) + 4 chunks (95 / 24 = 4) + at most 1 hvCurrent fallback = <= 6 execs (vs 95+ before!)
-        coVerify(atMost = 6) { adb.exec(any()) }
+        assertEquals(75, data!!.soc)
+        coVerify(exactly = 4) { adb.execAutoserviceReadBatch(any()) }
+        coVerify(atMost = 2) { adb.exec(any()) }
+    }
+
+    @Test
+    fun `PushBatchDispatcher evaluates multiple bursts strictly in arrival order without interleaving`() = runBlocking {
+        val channel = mockk<com.bydmate.app.data.push.FidPushChannel>()
+        io.mockk.every { channel.fieldFor(201) } returns "doorFL"
+        val evalMutex = kotlinx.coroutines.sync.Mutex()
+        val observed = mutableListOf<Int?>()
+        val firstEntered = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        val allDone = CompletableDeferred<Unit>()
+        val engine = mockk<com.bydmate.app.data.automation.AutomationEngine>()
+        io.mockk.every { engine.evaluateMutex } returns evalMutex
+        coEvery { engine.evaluate(any(), any()) } coAnswers {
+            val door = firstArg<com.bydmate.app.data.remote.DiParsData>().doorFL
+            synchronized(observed) {
+                observed += door
+                if (observed.size == 1) firstEntered.complete(Unit)
+            }
+            if (observed.size == 1) releaseFirst.await()
+            if (synchronized(observed) { observed.size } == 3) allDone.complete(Unit)
+        }
+        val scope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + Dispatchers.Default,
+        )
+        try {
+            val lastData = kotlinx.coroutines.flow.MutableStateFlow<com.bydmate.app.data.remote.DiParsData?>(
+                com.bydmate.app.data.remote.diParsData(doorFL = 0),
+            )
+            val dispatcher = com.bydmate.app.service.PushBatchDispatcher(
+                fidPushChannel = channel,
+                automationEngine = engine,
+                beltProbeLog = mockk(relaxed = true),
+                lastData = lastData,
+                sessionStartedAt = kotlinx.coroutines.flow.MutableStateFlow(1L),
+                scope = scope,
+            )
+
+            // Burst A: door open then door close. Burst B arrives while Burst A step 1 is suspended.
+            dispatcher.onBatch(
+                listOf(
+                    com.bydmate.app.helper.push.FidPushEvent(201, 1, 0.0, 10L),
+                    com.bydmate.app.helper.push.FidPushEvent(201, 0, 0.0, 20L),
+                ),
+            )
+            firstEntered.await()
+            dispatcher.onBatch(
+                listOf(
+                    com.bydmate.app.helper.push.FidPushEvent(201, 1, 0.0, 30L),
+                ),
+            )
+            releaseFirst.complete(Unit)
+            kotlinx.coroutines.withTimeout(3_000L) { allDone.await() }
+
+            assertEquals("burst B must not interleave inside burst A", listOf(1, 0, 1), observed)
+        } finally {
+            scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        }
     }
 }

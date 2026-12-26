@@ -33,6 +33,15 @@ interface AdbOnDeviceClient {
     fun lastConnectFailure(): AdbConnectFailure?
     /** Executes a one-shot shell command and returns stdout, or null on failure. */
     suspend fun exec(cmd: String): String?
+
+    /**
+     * Executes a typed read-only batch of `service call autoservice` commands in one shell call.
+     * Enforces the same read-only transaction barrier (`tx in {5, 7, 9}`, non-negative `dev`) on
+     * every item without weakening [exec]'s single-command write barrier.
+     */
+    suspend fun execAutoserviceReadBatch(
+        items: List<com.bydmate.app.data.vehicle.BatchReadItem>,
+    ): String? = null
     /**
      * Grants PACKAGE_USAGE_STATS appop to our own package via shell uid. The
      * only non-autoservice write we permit through this client — needed so
@@ -144,6 +153,28 @@ class AdbOnDeviceClientImpl @Inject constructor(
             kotlinx.coroutines.runInterruptible { p.exec(cmd) }
         } catch (e: Exception) {
             Log.w(TAG, "exec failed: ${e.message}")
+            null
+        }
+    }
+
+    override suspend fun execAutoserviceReadBatch(
+        items: List<com.bydmate.app.data.vehicle.BatchReadItem>,
+    ): String? = withContext(Dispatchers.IO) {
+        if (items.isEmpty()) return@withContext ""
+        require(items.size <= AdbBatchReader.CHUNK_SIZE) {
+            "AdbOnDeviceClient: batch size ${items.size} exceeds ${AdbBatchReader.CHUNK_SIZE}"
+        }
+        for (item in items) {
+            require(item.tx in ALLOWED_READ_TX && item.dev >= 0) {
+                "AdbOnDeviceClient: refused batch item (write barrier): tx=${item.tx} dev=${item.dev}"
+            }
+        }
+        val cmd = AdbBatchReader.buildCommand(items)
+        val p = protocol ?: return@withContext null
+        try {
+            kotlinx.coroutines.runInterruptible { p.exec(cmd) }
+        } catch (e: Exception) {
+            Log.w(TAG, "execAutoserviceReadBatch failed: ${e.message}")
             null
         }
     }
@@ -287,6 +318,7 @@ class AdbOnDeviceClientImpl @Inject constructor(
         // Allow only: service call autoservice <5|7|9> i32 <dev> i32 <fid>
         // Rejects tx=6 (setInt), tx=8 (setBuffer), and arbitrary shell.
         private val WRITE_BARRIER_REGEX = Regex("""^service call autoservice [579] i32 \d+ i32 -?\d+$""")
+        private val ALLOWED_READ_TX = setOf(5, 7, 9)
 
         // The exact commands of CloudOverWifiManager (#310) and nothing around them: reads of the
         // listed properties, the cloud status, the cloud start/stop, and the BYD data-profile

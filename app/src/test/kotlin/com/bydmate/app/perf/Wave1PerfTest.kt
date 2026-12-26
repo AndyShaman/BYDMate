@@ -158,6 +158,40 @@ class Wave1PerfTest {
     }
 
     @Test
+    fun `HistoryImporter runSync does not throttle retry when the previous sync returned an error`() = runTest {
+        val reader = mockk<com.bydmate.app.data.local.EnergyDataReader>(relaxed = true)
+        io.mockk.every { reader.peekSourceChanged(any()) } throws IllegalStateException("storage not mounted")
+        val tripPointDao = mockk<TripPointDao>(relaxed = true)
+        coEvery { tripPointDao.unattachedRange() } returns null
+        val importer = historyImporter(energyDataReader = reader, tripPointDao = tripPointDao)
+
+        val first = importer.runSync(minIntervalMs = HistoryImporter.STARTUP_SYNC_COALESCE_MS)
+        assertEquals(true, first.isError)
+
+        // Second call within 30 s must NOT be skipped after an error.
+        io.mockk.every { reader.peekSourceChanged(any()) } returns false
+        val second = importer.runSync(minIntervalMs = HistoryImporter.STARTUP_SYNC_COALESCE_MS)
+        assertEquals(false, second.isError)
+        assertEquals("Без изменений", second.details)
+    }
+
+    @Test
+    fun `SettingsRepository getTgBackupConfig always reads an atomic getMany snapshot from DAO`() = runTest {
+        val dao = mockk<com.bydmate.app.data.local.dao.SettingsDao>(relaxed = true)
+        coEvery { dao.getMany(any()) } returns listOf(
+            com.bydmate.app.data.local.entity.SettingEntity(SettingsRepository.KEY_TG_BACKUP_TOKEN, "tok1"),
+            com.bydmate.app.data.local.entity.SettingEntity(SettingsRepository.KEY_TG_BACKUP_CHAT_ID, "111"),
+        )
+        val repo = SettingsRepository(dao, mockk<LocalePreferences>(relaxed = true))
+        repo.saveTgBackup("tok1", "bot1", 111L, "chat1")
+
+        val cfg = repo.getTgBackupConfig()
+        assertEquals("tok1", cfg.token)
+        assertEquals(111L, cfg.chatId)
+        coVerify(exactly = 1) { dao.getMany(any()) }
+    }
+
+    @Test
     fun `widget quantization rounds to display precision and rejects non-finite values`() {
         assertEquals(384.0, quantizeWhole(384.12)!!, 0.0)
         assertEquals(385.0, quantizeWhole(384.6)!!, 0.0)

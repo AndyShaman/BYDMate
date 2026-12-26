@@ -123,6 +123,8 @@ class TripsViewModel @Suppress("LongParameterList") constructor(
     private val _uiState = MutableStateFlow(TripsUiState())
     val uiState: StateFlow<TripsUiState> = _uiState.asStateFlow()
     private var loadJob: Job? = null
+    private var chartJob: Job? = null
+    private val chartRevision = java.util.concurrent.atomic.AtomicLong(0L)
     private val localePrefs = appContext.getSharedPreferences(LocalePreferences.FILE, Context.MODE_PRIVATE)
     private val localeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == LocalePreferences.KEY_LANG) refreshLocalizedDates()
@@ -216,6 +218,7 @@ class TripsViewModel @Suppress("LongParameterList") constructor(
     }
 
     fun setChartMetric(metric: ChartMetric) {
+        chartRevision.incrementAndGet()
         _uiState.update { it.copy(chartMetric = metric, selectedBarIndex = null) }
         rebuildChart()
     }
@@ -224,85 +227,58 @@ class TripsViewModel @Suppress("LongParameterList") constructor(
         _uiState.update { it.copy(selectedBarIndex = index) }
     }
 
-    private data class ComputedTripsState(
-        val months: List<MonthGroup>,
-        val filtered: List<TripEntity>,
-        val totalKm: Double,
-        val totalKwh: Double,
-        val avgConsumption: Double,
-        val totalCost: Double,
-        val chartBars: List<ChartBar>,
-        val autoExpandMonth: String?,
-        val autoExpandDay: String?,
-    )
-
     private fun loadTrips() {
         loadJob?.cancel()
+        chartJob?.cancel()
         loadJob = viewModelScope.launch {
             val period = _uiState.value.period
             val (from, to) = dateRangeFor(period)
 
             tripRepository.getTripsByDateRange(from, to).collect { allTrips ->
+                chartJob?.cancel()
                 val stateSnap = _uiState.value
+                val revBefore = chartRevision.get()
                 val computed = kotlinx.coroutines.withContext(computeDispatcher) {
-                    val filtered = when (stateSnap.filter) {
-                        TripFilter.ALL -> allTrips
-                        TripFilter.TRIPS_ONLY -> allTrips.filter { (it.distanceKm ?: 0.0) > 0 }
-                        TripFilter.STOPS_ONLY -> allTrips.filter { it.distanceKm != null && it.distanceKm <= 0.0 }
-                    }
+                    val filtered = filterTripsByType(allTrips, stateSnap.filter)
                     val months = groupIntoMonths(filtered)
-                    val totalKm = filtered.sumOf { it.distanceKm ?: 0.0 }
-                    val totalKwh = filtered.sumOf { it.kwhConsumed ?: 0.0 }
-                    val avgConsumption = periodKwhPer100(filtered) ?: 0.0
-                    val totalCost = filtered.sumOf { it.cost ?: 0.0 }
                     val bars = buildChartBars(filtered, period, stateSnap.chartMetric, stateSnap.filter)
-                    ComputedTripsState(
-                        months = months,
-                        filtered = filtered,
-                        totalKm = totalKm,
-                        totalKwh = totalKwh,
-                        avgConsumption = avgConsumption,
-                        totalCost = totalCost,
-                        chartBars = bars,
-                        autoExpandMonth = months.firstOrNull()?.yearMonth,
-                        autoExpandDay = months.firstOrNull()?.days?.firstOrNull()?.key,
-                    )
+                    buildComputedTripsState(filtered, months, bars)
                 }
 
-                _uiState.update { s ->
-                    s.copy(
-                        months = computed.months,
-                        hasTripsBeforeFilter = allTrips.isNotEmpty(),
-                        trips = computed.filtered,
-                        totalKm = computed.totalKm,
-                        totalKwh = computed.totalKwh,
-                        avgConsumption = computed.avgConsumption,
-                        totalCost = computed.totalCost,
-                        chartBars = computed.chartBars,
-                        selectedBarIndex = null,
-                        expandedMonths = if (s.expandedMonths.isEmpty() && computed.autoExpandMonth != null)
-                            setOf(computed.autoExpandMonth) else s.expandedMonths,
-                        expandedDays = if (s.expandedDays.isEmpty() && computed.autoExpandDay != null)
-                            setOf(computed.autoExpandDay) else s.expandedDays,
-                    )
-                }
+                val chartStale = chartRevision.get() != revBefore
+                _uiState.update { applyComputedTripsState(it, computed, allTrips.isNotEmpty(), chartStale) }
+                if (chartStale) rebuildChart()
             }
         }
     }
 
     private fun rebuildChart() {
+        chartJob?.cancel()
+        val rev = chartRevision.incrementAndGet()
         val state = _uiState.value
-        val bars = buildChartBars(state.trips, state.period, state.chartMetric, state.filter)
-        _uiState.update { it.copy(chartBars = bars, selectedBarIndex = null) }
+        chartJob = viewModelScope.launch {
+            val bars = kotlinx.coroutines.withContext(computeDispatcher) {
+                buildChartBars(state.trips, state.period, state.chartMetric, state.filter)
+            }
+            if (chartRevision.get() == rev) {
+                _uiState.update { it.copy(chartBars = bars, selectedBarIndex = null) }
+            }
+        }
     }
 
     private fun refreshLocalizedDates() {
-        _uiState.update { state ->
-            if (state.trips.isEmpty()) state
-            else state.copy(
-                months = groupIntoMonths(state.trips),
-                chartBars = buildChartBars(state.trips, state.period, state.chartMetric, state.filter),
-            )
+        chartJob?.cancel()
+        val rev = chartRevision.incrementAndGet()
+        val state = _uiState.value
+        if (state.trips.isEmpty()) return
+        chartJob = viewModelScope.launch {
+            val (months, bars) = kotlinx.coroutines.withContext(computeDispatcher) {
+                groupIntoMonths(state.trips) to
+                    buildChartBars(state.trips, state.period, state.chartMetric, state.filter)
+            }
+            if (chartRevision.get() == rev) {
+                _uiState.update { it.copy(months = months, chartBars = bars) }
+            }
         }
     }
 
@@ -470,3 +446,59 @@ fun emptyTripsStringRes(period: TripPeriod, hasTripsBeforeFilter: Boolean): Int 
         TripPeriod.MONTH, TripPeriod.YEAR, TripPeriod.ALL -> R.string.trips_empty
     }
 }
+
+private data class ComputedTripsState(
+    val months: List<MonthGroup>,
+    val filtered: List<TripEntity>,
+    val totalKm: Double,
+    val totalKwh: Double,
+    val avgConsumption: Double,
+    val totalCost: Double,
+    val chartBars: List<ChartBar>,
+    val autoExpandMonth: String?,
+    val autoExpandDay: String?,
+)
+
+private fun filterTripsByType(allTrips: List<TripEntity>, filter: TripFilter): List<TripEntity> =
+    when (filter) {
+        TripFilter.ALL -> allTrips
+        TripFilter.TRIPS_ONLY -> allTrips.filter { (it.distanceKm ?: 0.0) > 0 }
+        TripFilter.STOPS_ONLY -> allTrips.filter { it.distanceKm != null && it.distanceKm <= 0.0 }
+    }
+
+private fun buildComputedTripsState(
+    filtered: List<TripEntity>,
+    months: List<MonthGroup>,
+    bars: List<ChartBar>,
+): ComputedTripsState = ComputedTripsState(
+    months = months,
+    filtered = filtered,
+    totalKm = filtered.sumOf { it.distanceKm ?: 0.0 },
+    totalKwh = filtered.sumOf { it.kwhConsumed ?: 0.0 },
+    avgConsumption = periodKwhPer100(filtered) ?: 0.0,
+    totalCost = filtered.sumOf { it.cost ?: 0.0 },
+    chartBars = bars,
+    autoExpandMonth = months.firstOrNull()?.yearMonth,
+    autoExpandDay = months.firstOrNull()?.days?.firstOrNull()?.key,
+)
+
+private fun applyComputedTripsState(
+    s: TripsUiState,
+    computed: ComputedTripsState,
+    hasTripsBeforeFilter: Boolean,
+    chartStale: Boolean,
+): TripsUiState = s.copy(
+    months = computed.months,
+    hasTripsBeforeFilter = hasTripsBeforeFilter,
+    trips = computed.filtered,
+    totalKm = computed.totalKm,
+    totalKwh = computed.totalKwh,
+    avgConsumption = computed.avgConsumption,
+    totalCost = computed.totalCost,
+    chartBars = if (chartStale) s.chartBars else computed.chartBars,
+    selectedBarIndex = if (chartStale) s.selectedBarIndex else null,
+    expandedMonths = if (s.expandedMonths.isEmpty() && computed.autoExpandMonth != null)
+        setOf(computed.autoExpandMonth) else s.expandedMonths,
+    expandedDays = if (s.expandedDays.isEmpty() && computed.autoExpandDay != null)
+        setOf(computed.autoExpandDay) else s.expandedDays,
+)

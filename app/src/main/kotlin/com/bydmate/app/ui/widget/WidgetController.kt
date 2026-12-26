@@ -604,13 +604,13 @@ object WidgetController {
                     return@collect
                 }
 
-                // Quantize continuous values to the widget's displayed precision so sub-pixel /
-                // sub-digit jitter does not trigger Compose recomposition and SubcomposeLayout.
+                // Quantize continuous values without shifting BatteryThresholds (12.0 V / 12.5 V)
+                // or range-per-percent precision: voltage stays raw so 11.96 V stays CRIT.
                 socState.value = snap.data?.soc
-                rangeState.value = quantizeWhole(snap.range)
+                rangeState.value = quantizeTenths(snap.range)
                 insideTempState.value = snap.data?.insideTemp
                 batTempState.value = snap.data?.avgBatTemp
-                voltsState.value = quantizeTenths(snap.data?.voltage12v)
+                voltsState.value = snap.data?.voltage12v
                 hybridState.value = hybridState.value.withData(snap.data)
                 sessionStartedAtState.value = snap.sessionStartedAt
                 tripDistanceKmState.value = quantizeTenths(snap.tripDistanceKm)

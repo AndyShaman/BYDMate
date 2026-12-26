@@ -816,9 +816,9 @@ class TrackingService : Service(), LocationListener {
         // Fire-and-forget, gated on the voice toggle so we don't load the model for drivers who
         // never enabled voice.
         serviceScope.launch(Dispatchers.IO) {
-            // Defer heavy ONNX pre-warm until the first vehicle snapshot arrives (bounded wait)
-            // so cold start, first Dashboard frame, and widget attach never contend with model load.
-            withTimeoutOrNull(VOICE_PREWARM_WAIT_MS) { _lastData.first { it != null } }
+            // Defer heavy ONNX pre-warm until this service instance receives its first fresh
+            // vehicle snapshot (bounded wait) so cold start never contends with model load.
+            withTimeoutOrNull(VOICE_PREWARM_WAIT_MS) { firstFreshTickReady.await() }
             runCatching {
                 val voiceLang = com.bydmate.app.voice.VoiceLanguage.fromCode(
                     getSharedPreferences("voice", Context.MODE_PRIVATE)
@@ -994,7 +994,7 @@ class TrackingService : Service(), LocationListener {
         // v2.0: event-based sync on service start, staged after the first vehicle snapshot so
         // cold-start SQLite/disk I/O never competes with the first UI frame and first poll.
         serviceScope.launch {
-            withTimeoutOrNull(STARTUP_FIRST_DATA_WAIT_MS) { _lastData.first { it != null } }
+            withTimeoutOrNull(STARTUP_FIRST_DATA_WAIT_MS) { firstFreshTickReady.await() }
             try {
                 val result = historyImporter.runSync(
                     minIntervalMs = com.bydmate.app.data.local.HistoryImporter.STARTUP_SYNC_COALESCE_MS,
@@ -1019,7 +1019,7 @@ class TrackingService : Service(), LocationListener {
 
         // Automatic backup (#237): due check at ignition, staged behind first vehicle data.
         serviceScope.launch {
-            withTimeoutOrNull(STARTUP_FIRST_DATA_WAIT_MS) { _lastData.first { it != null } }
+            withTimeoutOrNull(STARTUP_FIRST_DATA_WAIT_MS) { firstFreshTickReady.await() }
             try {
                 autoBackupScheduler.enqueueIfDue(this@TrackingService)
             } catch (e: Exception) {
@@ -1503,6 +1503,9 @@ class TrackingService : Service(), LocationListener {
     @Deprecated("Deprecated in Java")
     override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) { /* no-op */ }
 
+    /** Completes once the first fresh poll sample lands for THIS service instance. */
+    private val firstFreshTickReady = kotlinx.coroutines.CompletableDeferred<Unit>()
+
     private fun startPolling() {
         Log.i(TAG, "Starting polling via SharedAdaptiveLoop")
         pollingJob = serviceScope.launch {
@@ -1529,6 +1532,7 @@ class TrackingService : Service(), LocationListener {
             }
 
             sharedAdaptiveLoop.samples.collect { sample ->
+                firstFreshTickReady.complete(Unit)
                 val tickStartedMs = com.bydmate.app.diagnostics.PerfMetrics.elapsedMs
                 val data = sample.data
                 try {
@@ -2047,6 +2051,7 @@ class TrackingService : Service(), LocationListener {
     // so a healthy service is never disturbed.
     private val screenWakeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            cameraStateMonitor.onScreenWake()
             serviceScope.launch { ensureStarServiceRunning("wake:${intent?.action}") }
             serviceScope.launch { notificationListenerGrant.ensure("wake:${intent?.action}") }
             // Trigger 4: the wireless-debugging dialog can only be confirmed on an awake screen,

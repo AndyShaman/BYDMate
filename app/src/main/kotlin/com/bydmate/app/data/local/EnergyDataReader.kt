@@ -43,7 +43,7 @@ open class EnergyDataReader @Inject constructor(
         private const val TAG = "EnergyDataReader"
         private const val ENERGY_DIR_PATH = "/storage/emulated/0/energydata"
         private const val LOCAL_DB_NAME = "vehicle_ec.db"
-        private const val AVAILABILITY_CACHE_TTL_MS = 30_000L
+        private const val AVAILABILITY_CACHE_TTL_MS = 5_000L
         // Known BYD energy database filenames
         private val KNOWN_DB_NAMES = listOf(
             "EC_database.db",
@@ -59,6 +59,7 @@ open class EnergyDataReader @Inject constructor(
      * does not silently skip the next event.
      */
     fun peekSourceChanged(context: Context): Boolean {
+        availabilityCache = null
         val prefs = context.getSharedPreferences("energydata_sync", Context.MODE_PRIVATE)
         val dir = energyDataDir()
         if (!dir.exists()) return false
@@ -79,6 +80,7 @@ open class EnergyDataReader @Inject constructor(
 
     /** Persist current source-file fingerprint. Call only after successful import. */
     fun markSourceProcessed(context: Context) {
+        availabilityCache = null
         val dir = energyDataDir()
         if (!dir.exists()) return
         val sourceDb = findSourceDb(dir) ?: return

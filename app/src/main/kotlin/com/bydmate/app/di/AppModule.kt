@@ -503,7 +503,7 @@ object AppModule {
     @Provides fun provideCellSnapshotDao(db: AppDatabase): CellSnapshotDao = db.cellSnapshotDao()
     @Provides @Singleton
     fun provideRuleDao(db: AppDatabase): RuleDao =
-        com.bydmate.app.data.local.dao.CachingRuleDao(db.ruleDao()).also { RuleInserts.bind(it, db) }
+        com.bydmate.app.data.local.dao.CachingRuleDao(db.ruleDao(), db).also { RuleInserts.bind(it, db) }
     @Provides fun provideRuleLogDao(db: AppDatabase): RuleLogDao = db.ruleLogDao()
     @Provides fun providePlaceDao(db: AppDatabase): PlaceDao = db.placeDao()
     @Provides fun provideOdometerSampleDao(db: AppDatabase): OdometerSampleDao = db.odometerSampleDao()

@@ -17,12 +17,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -66,6 +68,12 @@ class CameraStateMonitor @Inject constructor(
 
     private var scope: CoroutineScope? = null
     private var job: Job? = null
+    private val wakeSignal = Channel<Unit>(Channel.CONFLATED)
+
+    /** Wakes the poller immediately when the head unit screen turns back on (ACTION_SCREEN_ON). */
+    fun onScreenWake() {
+        wakeSignal.trySend(Unit)
+    }
 
     // Tail-the-event-stream state: remember the most recent ACTIVITY_RESUMED
     // we have already consumed so each poll queries only the delta since then.
@@ -113,7 +121,7 @@ class CameraStateMonitor @Inject constructor(
         job = s.launch {
             while (true) {
                 if (powerManager?.isInteractive == false) {
-                    delay(SCREEN_OFF_POLL_INTERVAL_MS)
+                    withTimeoutOrNull(SCREEN_OFF_POLL_INTERVAL_MS) { wakeSignal.receive() }
                     continue
                 }
                 refreshForegroundPackage()
@@ -157,7 +165,7 @@ class CameraStateMonitor @Inject constructor(
     fun onForegroundHint(packageName: String, className: String?, displayId: Int? = null) {
         if (packageName == context.packageName || packageName in HINT_IGNORED_PACKAGES) return
         if (packageName.contains(INPUT_METHOD_MARKER)) return
-        if (!isActivity(packageName, className)) {
+        if (!isActivityClass(context.packageManager, activityClasses, packageName, className)) {
             val key = "$packageName/$className"
             // Same dedup as the log line: a popup firing on every gesture is one event per run.
             if (key != lastIgnoredHint) {
@@ -176,18 +184,6 @@ class CameraStateMonitor @Inject constructor(
         publish()
         lastIgnoredHint = null
         Log.i(TAG, "foreground hint: $packageName class=$className (a11y)")
-    }
-
-    private fun isActivity(packageName: String, className: String?): Boolean {
-        if (className.isNullOrBlank()) return false
-        return activityClasses.getOrPut("$packageName/$className") {
-            try {
-                context.packageManager.getActivityInfo(ComponentName(packageName, className), 0)
-                true
-            } catch (_: PackageManager.NameNotFoundException) {
-                false
-            }
-        }
     }
 
     /**
@@ -342,6 +338,23 @@ class CameraStateMonitor @Inject constructor(
                 }
             }
             return latestPkg?.let { it to latestTs }
+        }
+    }
+}
+
+private fun isActivityClass(
+    pm: PackageManager,
+    cache: ConcurrentHashMap<String, Boolean>,
+    packageName: String,
+    className: String?,
+): Boolean {
+    if (className.isNullOrBlank()) return false
+    return cache.getOrPut("$packageName/$className") {
+        try {
+            pm.getActivityInfo(ComponentName(packageName, className), 0)
+            true
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
         }
     }
 }
