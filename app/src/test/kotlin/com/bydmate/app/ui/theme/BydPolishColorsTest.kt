@@ -63,25 +63,46 @@ class BydPolishColorsTest {
         assertReadable("$name accentGreen on glassBottom", colors.accentGreen, polish.glassBottom, colors.navyDeep)
         assertReadable("$name accentGreen on pillActiveTop", colors.accentGreen, polish.pillActiveTop, colors.navyDark)
         assertReadable("$name accentGreen on pillActiveBottom", colors.accentGreen, polish.pillActiveBottom, colors.navyDark)
-        assertReadable("$name textPrimary on wellBackground", colors.textPrimary, polish.wellBackground, colors.navyDark)
+
+        val cardBg = polish.glassBottom.compositeOver(colors.navyDeep)
+        assertReadable("$name textPrimary on wellBackground", colors.textPrimary, polish.wellBackground, cardBg)
+        assertReadable("$name textSecondary on wellBackground", colors.textSecondary, polish.wellBackground, cardBg)
+        assertReadable("$name accentGreen on wellBackground", colors.accentGreen, polish.wellBackground, cardBg)
+        assertReadable("$name socYellow on wellBackground", colors.socYellow, polish.wellBackground, cardBg)
+        if (colors.isLight) {
+            assertReadable("$name textMuted on wellBackground", colors.textMuted, polish.wellBackground, cardBg)
+        }
+        assertReadable("$name textPrimary on warning TyreTile", colors.textPrimary, colors.socYellowBg, cardBg)
     }
 
     @Test
-    fun `chartBarGradientColors preserves vertical fade in dark and light for all bar states`() {
+    fun `chartBarGradientColors preserves vertical fade and readable top contrast in dark and light`() {
+        assertChartBarGradient("Dark", DarkBydColors, DarkBydPolishColors)
+        assertChartBarGradient("Light", LightBydColors, LightBydPolishColors)
+    }
+
+    private fun assertChartBarGradient(name: String, colors: BydColors, polish: BydPolishColors) {
+        val wellBg = polish.wellBackground.compositeOver(colors.navyDeep)
         val stateAlphas = listOf(0.90f, 1.0f, 0.35f)
         for (alpha in stateAlphas) {
-            val (darkTop, darkBottom) = chartBarGradientColors(DarkBydPolishColors, alpha)
-            assertNotEquals("Dark bar gradient collapsed at alpha=$alpha", darkTop, darkBottom)
+            val (top, bottom) = chartBarGradientColors(polish, alpha)
+            assertNotEquals("$name bar gradient collapsed at alpha=$alpha", top, bottom)
+            if (colors.isLight) {
+                assertTrue(
+                    "$name bar top alpha (${top.alpha}) must be >= bottom (${bottom.alpha}) at alpha=$alpha",
+                    top.alpha >= bottom.alpha,
+                )
+            } else {
+                assertTrue(
+                    "$name bar top alpha (${top.alpha}) must exceed bottom (${bottom.alpha}) at alpha=$alpha",
+                    top.alpha > bottom.alpha,
+                )
+            }
+            val minTopContrast = if (alpha >= 0.90f) 3.0f else 1.6f
+            val topRatio = contrastRatio(top.compositeOver(wellBg), wellBg)
             assertTrue(
-                "Dark bar top alpha (${darkTop.alpha}) must exceed bottom (${darkBottom.alpha}) at alpha=$alpha",
-                darkTop.alpha > darkBottom.alpha,
-            )
-
-            val (lightTop, lightBottom) = chartBarGradientColors(LightBydPolishColors, alpha)
-            assertNotEquals("Light bar gradient collapsed at alpha=$alpha", lightTop, lightBottom)
-            assertTrue(
-                "Light bar top alpha (${lightTop.alpha}) must be >= bottom (${lightBottom.alpha}) at alpha=$alpha",
-                lightTop.alpha >= lightBottom.alpha,
+                "$name bar top contrast $topRatio < $minTopContrast at alpha=$alpha",
+                topRatio >= minTopContrast,
             )
         }
     }

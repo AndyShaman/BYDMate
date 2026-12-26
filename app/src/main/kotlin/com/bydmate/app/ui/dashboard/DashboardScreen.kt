@@ -1015,6 +1015,7 @@ private fun TopBar(
             Box(
                 modifier = Modifier
                     .heightIn(min = 48.dp)
+                    .clip(CircleShape)
                     .clickable(role = Role.Button, onClick = onStatusTap),
                 contentAlignment = Alignment.Center,
             ) {

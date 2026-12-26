@@ -12,12 +12,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -67,7 +65,7 @@ private val TILE_GAP = 62.dp
 /**
  * Top view of the car (mock car B): a line runs from each wheel to its tile, so it is plain
  * which wheel each pressure belongs to. Tiles size to their text, so both lines show at any font
- * scale; the block grows when the tiles outgrow the car. A tap opens the tyre-sensor window.
+ * scale; the block grows when the tiles outgrow the car. Click handling lives on the parent section.
  */
 @Composable
 internal fun TyreTopView(state: TechPanelUiState) {
@@ -167,12 +165,30 @@ internal fun CarTopImage(tints: List<WheelTint>, height: Dp = CAR_HEIGHT, leadRe
             scale(scaleX = k, scaleY = k, pivot = Offset.Zero)
             translate(left = CAR_VIEWPORT_W / 2f, top = 0f)
         }) {
-            // Subtle 2.5D ground drop shadow behind body
-            drawOval(
-                color = polish.carGroundShadow,
-                topLeft = Offset(-62f, 14f),
-                size = Size(124f, 248f),
-            )
+            // Two-layer 2.5D ground drop shadow extending visibly past body flanks and rear bumper
+            withTransform({
+                translate(top = CAR_SHADOW_OUTER_OFFSET_Y)
+                scale(
+                    scaleX = CAR_SHADOW_OUTER_SCALE_X,
+                    scaleY = CAR_SHADOW_OUTER_SCALE_Y,
+                    pivot = Offset(0f, CAR_VIEWPORT_H / 2f),
+                )
+            }) {
+                drawPath(
+                    paths.body,
+                    color = polish.carGroundShadow.copy(alpha = polish.carGroundShadow.alpha * CAR_SHADOW_OUTER_ALPHA),
+                )
+            }
+            withTransform({
+                translate(top = CAR_SHADOW_INNER_OFFSET_Y)
+                scale(
+                    scaleX = CAR_SHADOW_INNER_SCALE_X,
+                    scaleY = CAR_SHADOW_INNER_SCALE_Y,
+                    pivot = Offset(0f, CAR_VIEWPORT_H / 2f),
+                )
+            }) {
+                drawPath(paths.body, color = polish.carGroundShadow)
+            }
             drawPath(paths.body, brush = bodyBrush)
             clipPath(paths.body) {
                 drawRect(
@@ -226,6 +242,13 @@ private const val CAR_PATH_MIRRORS =
     "M-63,92L-74,94C-77,96 -74,101 -70,101L-63,101Z" +
         "M63,92L74,94C77,96 74,101 70,101L63,101Z"
 private const val WHEEL_FILL_ALPHA = 0.45f
+private const val CAR_SHADOW_OUTER_SCALE_X = 1.20f
+private const val CAR_SHADOW_OUTER_SCALE_Y = 1.02f
+private const val CAR_SHADOW_OUTER_OFFSET_Y = 3f
+private const val CAR_SHADOW_OUTER_ALPHA = 0.45f
+private const val CAR_SHADOW_INNER_SCALE_X = 1.11f
+private const val CAR_SHADOW_INNER_SCALE_Y = 1.015f
+private const val CAR_SHADOW_INNER_OFFSET_Y = 2f
 
 private const val KPA_PER_BAR = 100.0
 
@@ -263,7 +286,7 @@ private fun TyreTile(pressureKpa: Int?, tempC: Int?, deviates: Boolean, pressure
         Column(modifier = Modifier.padding(start = 8.dp, end = 10.dp, top = 3.dp, bottom = 3.dp)) {
             Text(
                 formatTyrePressure(pressureKpa, pressureUnit),
-                color = if (deviates) colors.socYellow else colors.textPrimary,
+                color = colors.textPrimary,
                 fontSize = 13.sp,
                 // Tight lines as in the mock: the theme's 22sp would push front and rear tiles
                 // into each other at font scale 1,3.

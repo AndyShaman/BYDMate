@@ -112,7 +112,8 @@ fun Modifier.bydGlassSurface(
 
 /**
  * Recessed well surface for bars, cell voltage strips, inset blocks, and charts.
- * Draws a darker/cooler base with a subtle top inner shadow and bottom inner rim highlight.
+ * Draws the inset rim and subtle top inner shadow behind children so thin progress fills keep
+ * their full visual height and contrast.
  */
 fun Modifier.bydRecessedWell(
     cornerRadius: Dp = 10.dp,
@@ -125,9 +126,21 @@ fun Modifier.bydRecessedWell(
     this
         .clip(shape)
         .background(bgColor, shape)
-        .border(1.dp, polish.wellInnerHighlight, shape)
         .drawWithContent {
-            drawContent()
+            val radiusPx = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
+            val corner = CornerRadius(radiusPx, radiusPx)
+            val strokePx = SpecularStrokeWidth.toPx()
+            val halfStroke = strokePx * 0.5f
+            drawRoundRect(
+                color = polish.wellInnerHighlight,
+                topLeft = Offset(halfStroke, halfStroke),
+                size = Size(
+                    (size.width - strokePx).coerceAtLeast(0f),
+                    (size.height - strokePx).coerceAtLeast(0f),
+                ),
+                cornerRadius = corner,
+                style = Stroke(strokePx),
+            )
             val shadowH = WellShadowBandHeight.toPx().coerceAtMost(size.height * 0.45f)
             if (shadowH > 0f) {
                 drawRect(
@@ -140,6 +153,7 @@ fun Modifier.bydRecessedWell(
                     size = Size(size.width, shadowH),
                 )
             }
+            drawContent()
         }
 }
 
@@ -204,7 +218,7 @@ fun BydCapsuleTray(
 
 /**
  * Raised glass pill tab inside [BydCapsuleTray].
- * Guarantees a full 48x48 dp independent touch target while rendering a compact 32 dp visual pill.
+ * Reserves a 48x48 dp circular touch target while rendering a compact 32 dp visual pill.
  */
 @Composable
 fun BydCapsuleTab(

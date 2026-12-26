@@ -608,7 +608,7 @@ private fun TempBar(temp: Int?) {
         modifier = Modifier
             .fillMaxWidth()
             .height(6.dp)
-            .bydRecessedWell(cornerRadius = 99.dp)
+            .bydRecessedWell(cornerRadius = 99.dp, deep = true)
     ) {
         Row(modifier = Modifier.matchParentSize()) {
             Box(modifier = Modifier.weight(0.6f))

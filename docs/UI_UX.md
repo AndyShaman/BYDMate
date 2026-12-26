@@ -15,11 +15,11 @@
 
 - **Кнопка закрытия (`BydCloseButton`) и кнопка назад (`BydBackButton`) ВСЕГДА СЛЕВА.** Использовать `BydModalHeader` во всех новых окнах. Справа (`trailing`) — только действительно нужные действия.
 - **Размеры тач-зон (для пальца в машине):**
-  - закрытие окна (`BydCloseButton`): зона касания `56 dp`, круг `48 dp`, фон `cardSurfaceElevated`, рамка `1 dp cardBorder`, иконка `Icons.Outlined.Close` `24 dp`;
+  - закрытие окна (`BydCloseButton`): зона касания `56 dp`, круг `48 dp` со стеклянной поверхностью `bydGlassSurface(cornerRadius = 99.dp)` (`BydTheme.polish`), иконка `Icons.Outlined.Close` `24 dp`;
   - обычные кнопки, чипы, строки выбора: минимум `48 dp`;
   - главная кнопка действия (`BydPrimaryButton`): минимум `52 dp`;
   - строки перехода в подменю (`SectionMoreRow`): минимум `56 dp`.
-- **Оболочка модального окна:** `Card` с `RoundedCornerShape(18.dp)`, фон `cardSurface`, рамка `1 dp cardBorder`, содержимое внутри `ScaledDialogContent`.
+- **Оболочка модального окна:** `CardDetailDialog` использует `Box` со стеклянной поверхностью `bydGlassSurface(cornerRadius = 18.dp)` (`BydTheme.polish`), содержимое внутри `ScaledDialogContent`. Для стандартных Material 3 диалогов/пикеров допускается `Card` с `RoundedCornerShape(18.dp)`, фоном `cardSurface` и рамкой `1 dp cardBorder`.
 - **Готовые примитивы из `BydComponents.kt` и `BydPolish.kt`:** всегда переиспользовать `BydModalHeader`, `BydCloseButton`, `BydBackButton`, `BydPrimaryButton`, `BydSecondaryButton`, `BydSegmentedChip`, `BydDropdownField`, `SectionBackRow`, `SummaryTile`, `SectionMoreRow`, `OptionCardGrid`, стеклянные/утопленные модификаторы и капсульные фильтры `bydGlassSurface`, `bydRecessedWell`, `BydCapsuleTray`, `BydCapsuleTab` (чистые Canvas-градиенты без `RenderEffect` blur для Android 10 DiLink), а также `bydSwitchColors` из `Components.kt` (ползунок `onAccent` / `cardSurface`).
 - **Навигация приложения:** состав, порядок и иконки вкладок не менять без явного запроса.
 

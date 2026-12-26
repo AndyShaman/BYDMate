@@ -187,7 +187,7 @@ internal fun TripCounterDialog(
     }
 }
 
-// DashboardPeriodChip on an elevated container: the TRIP popup itself is CardSurface.
+// Compact chip inside the TRIP popup where the card surface is already elevated glass.
 @Composable
 private fun TripAutoResetChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = BydTheme.colors
