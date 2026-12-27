@@ -84,6 +84,8 @@ data class TripsUiState(
     val currencySymbol: String = "BYN",
     val chartMetric: ChartMetric = ChartMetric.PER_100,
     val chartBars: List<ChartBar> = emptyList(),
+    /** Metric used to calculate [chartBars], or null while a newer chart is being computed. */
+    val chartBarsMetric: ChartMetric? = ChartMetric.PER_100,
     val selectedBarIndex: Int? = null,
     // Legacy compat
     val trips: List<TripEntity> = emptyList(),
@@ -151,15 +153,17 @@ class TripsViewModel @Suppress("LongParameterList") constructor(
     }
 
     fun setPeriod(period: TripPeriod) {
-        _uiState.update { it.copy(period = period) }
+        chartRevision.incrementAndGet()
+        _uiState.update { it.copy(period = period, chartBarsMetric = null, selectedBarIndex = null) }
         loadTrips()
     }
 
     fun setFilter(filter: TripFilter) {
+        chartRevision.incrementAndGet()
         _uiState.update { state ->
             val newMetric = if (filter == TripFilter.STOPS_ONLY && state.chartMetric == ChartMetric.PER_100)
                 ChartMetric.KWH else state.chartMetric
-            state.copy(filter = filter, chartMetric = newMetric)
+            state.copy(filter = filter, chartMetric = newMetric, chartBarsMetric = null, selectedBarIndex = null)
         }
         loadTrips()
     }
@@ -221,7 +225,7 @@ class TripsViewModel @Suppress("LongParameterList") constructor(
 
     fun setChartMetric(metric: ChartMetric) {
         chartRevision.incrementAndGet()
-        _uiState.update { it.copy(chartMetric = metric, selectedBarIndex = null) }
+        _uiState.update { it.copy(chartMetric = metric, chartBarsMetric = null, selectedBarIndex = null) }
         rebuildChart()
     }
 
@@ -247,7 +251,7 @@ class TripsViewModel @Suppress("LongParameterList") constructor(
                     val filtered = filterTripsByType(allTrips, stateSnap.filter)
                     val months = groupIntoMonths(filtered)
                     val bars = buildChartBars(filtered, period, stateSnap.chartMetric, stateSnap.filter)
-                    buildComputedTripsState(filtered, months, bars)
+                    buildComputedTripsState(filtered, months, bars, stateSnap.chartMetric)
                 }
 
                 val localeStale = localeRevision.get() != localeRevBefore
@@ -271,7 +275,9 @@ class TripsViewModel @Suppress("LongParameterList") constructor(
                 buildChartBars(state.trips, state.period, state.chartMetric, state.filter)
             }
             if (chartRevision.get() == rev) {
-                _uiState.update { it.copy(chartBars = bars, selectedBarIndex = null) }
+                _uiState.update {
+                    it.copy(chartBars = bars, chartBarsMetric = state.chartMetric, selectedBarIndex = null)
+                }
             }
         }
     }
@@ -467,6 +473,7 @@ private data class ComputedTripsState(
     val avgConsumption: Double,
     val totalCost: Double,
     val chartBars: List<ChartBar>,
+    val chartMetric: ChartMetric,
     val autoExpandMonth: String?,
     val autoExpandDay: String?,
 )
@@ -482,6 +489,7 @@ private fun buildComputedTripsState(
     filtered: List<TripEntity>,
     months: List<MonthGroup>,
     bars: List<ChartBar>,
+    chartMetric: ChartMetric,
 ): ComputedTripsState = ComputedTripsState(
     months = months,
     filtered = filtered,
@@ -490,6 +498,7 @@ private fun buildComputedTripsState(
     avgConsumption = periodKwhPer100(filtered) ?: 0.0,
     totalCost = filtered.sumOf { it.cost ?: 0.0 },
     chartBars = bars,
+    chartMetric = chartMetric,
     autoExpandMonth = months.firstOrNull()?.yearMonth,
     autoExpandDay = months.firstOrNull()?.days?.firstOrNull()?.key,
 )
@@ -508,6 +517,7 @@ private fun applyComputedTripsState(
     avgConsumption = computed.avgConsumption,
     totalCost = computed.totalCost,
     chartBars = if (chartStale) s.chartBars else computed.chartBars,
+    chartBarsMetric = if (chartStale) null else computed.chartMetric,
     selectedBarIndex = if (chartStale) s.selectedBarIndex else null,
     expandedMonths = if (s.expandedMonths.isEmpty() && computed.autoExpandMonth != null)
         setOf(computed.autoExpandMonth) else s.expandedMonths,

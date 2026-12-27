@@ -244,6 +244,52 @@ class TripsLocaleDateOrderTest {
     }
 
     @Test
+    fun `switching chartMetric hides old bars until the new metric is computed`() = runTest(testDispatcher) {
+        LocalePreferences(ctx).setLanguage("en")
+        val pendingTasks = mutableListOf<Runnable>()
+        var pauseNextDispatch = false
+        val pausingCompute = object : kotlinx.coroutines.CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                if (pauseNextDispatch) {
+                    pauseNextDispatch = false
+                    pendingTasks += block
+                } else {
+                    testDispatcher.dispatch(context, block)
+                }
+            }
+        }
+        val vm = TripsViewModel(
+            appContext = ctx,
+            tripRepository = mockk<TripRepository> {
+                every { getTripsByDateRange(any(), any()) } returns flowOf(twoDateTrips())
+            },
+            tripPointDao = mockk(relaxed = true),
+            settingsRepository = mockk {
+                coEvery { getCurrencySymbol() } returns "BYN"
+                coEvery { getMapTileSource() } returns SettingsRepository.DEFAULT_MAP_TILE_SOURCE
+            },
+            vehicleKindMonitor = mockk { every { kind } returns MutableStateFlow(VehicleKind.EV) },
+            computeDispatcher = pausingCompute,
+        )
+        advanceUntilIdle()
+        assertEquals(ChartMetric.PER_100, vm.uiState.value.chartBarsMetric)
+        assertEquals(listOf(20.0, 20.0), vm.uiState.value.chartBars.map { it.value })
+
+        pauseNextDispatch = true
+        vm.setChartMetric(ChartMetric.COST)
+        advanceUntilIdle()
+
+        assertEquals(ChartMetric.COST, vm.uiState.value.chartMetric)
+        assertEquals(null, vm.uiState.value.chartBarsMetric)
+        assertTrue("old metric bars must not remain visible", vm.uiState.value.chartBars.isNotEmpty())
+
+        pendingTasks.removeAt(0).run()
+        advanceUntilIdle()
+        assertEquals(ChartMetric.COST, vm.uiState.value.chartBarsMetric)
+        assertEquals(listOf(1.0, 1.5), vm.uiState.value.chartBars.map { it.value })
+    }
+
+    @Test
     fun `switching chartMetric does not cancel in-flight locale refresh so list and chart stay in the same language`() = runTest(testDispatcher) {
         LocalePreferences(ctx).setLanguage("zh")
         val vm = buildViewModel(twoDateTrips())
