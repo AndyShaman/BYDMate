@@ -27,6 +27,47 @@ import kotlin.coroutines.resumeWithException
 /** HTTP-level failure from an OpenAI-compatible endpoint; [code] lets callers tell auth/limit/server errors apart. */
 class LlmHttpException(val code: Int) : IOException("LLM HTTP $code")
 
+private val HEADER_NAME = Regex("^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")
+
+/**
+ * Parses the user-typed extra headers ("Name: value" per line, e.g. the x-opencode-session
+ * header OpenCode Go requires). Blank lines, lines without a colon, and syntactically
+ * invalid names/values are ignored: the field is edited by hand, so a half-typed line
+ * must never break a request.
+ */
+internal fun parseExtraHeaders(raw: String): List<Pair<String, String>> {
+    if (raw.isBlank()) return emptyList()
+    return raw.lineSequence().mapNotNull { line ->
+        val colon = line.indexOf(':')
+        if (colon <= 0) return@mapNotNull null
+        val name = line.substring(0, colon).trim()
+        val value = line.substring(colon + 1).replace("\r", "").replace("\n", "").trim()
+        if (value.isEmpty() || !HEADER_NAME.matches(name)) null else name to value
+    }.toList()
+}
+
+/** Tool calls arrive as fragments spread over chunks: merge them into [toolCalls] by index,
+ *  appending the argument pieces in arrival order. */
+private fun mergeToolCallFragments(fragments: JSONArray, toolCalls: MutableMap<Int, JSONObject>) {
+    for (i in 0 until fragments.length()) {
+        val fragment = fragments.getJSONObject(i)
+        val idx = fragment.optInt("index", i)
+        val slot = toolCalls.getOrPut(idx) {
+            JSONObject()
+                .put("type", "function")
+                .put("function", JSONObject().put("name", "").put("arguments", ""))
+        }
+        fragment.optString("id").takeIf { it.isNotBlank() }?.let { slot.put("id", it) }
+        fragment.optJSONObject("function")?.let { fn ->
+            val slotFn = slot.getJSONObject("function")
+            fn.optString("name").takeIf { it.isNotBlank() }?.let { slotFn.put("name", it) }
+            if (fn.has("arguments")) {
+                slotFn.put("arguments", slotFn.getString("arguments") + fn.optString("arguments"))
+            }
+        }
+    }
+}
+
 @Singleton
 class OpenRouterClient @Inject constructor(
     private val httpClient: OkHttpClient
@@ -48,14 +89,19 @@ class OpenRouterClient @Inject constructor(
      * Parses {"data":[{"id":"..."},...]} and returns model ids.
      * Throws on network failure so the caller can map the exception to a user-readable message.
      */
-    suspend fun fetchModelsFromUrl(baseUrl: String, apiKey: String): Result<List<String>> =
+    suspend fun fetchModelsFromUrl(
+        baseUrl: String,
+        apiKey: String,
+        extraHeaders: String = "",
+    ): Result<List<String>> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val url = baseUrl.trimEnd('/') + "/models"
-                val request = Request.Builder()
+                val builder = Request.Builder()
                     .url(url)
                     .addHeader("Authorization", "Bearer $apiKey")
-                    .build()
+                parseExtraHeaders(extraHeaders).forEach { (name, value) -> builder.header(name, value) }
+                val request = builder.build()
                 httpClient.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) throw LlmHttpException(response.code)
                     val body = response.body?.string().takeUnless { it.isNullOrBlank() }
@@ -129,15 +175,23 @@ class OpenRouterClient @Inject constructor(
         extras?.keys()?.forEach { put(it, extras.get(it)) }
     }
 
-    /** POST [payload] to [baseUrl]/chat/completions with the OpenRouter headers; shared by
-     *  [chatRaw] and [chatStream]. */
-    private fun buildRequest(baseUrl: String, apiKey: String, payload: JSONObject): Request {
+    /** POST [payload] to [baseUrl]/chat/completions with the OpenRouter headers plus the
+     *  custom connection's user-typed [extraHeaders] (applied last so they can override a
+     *  default); shared by [chatRaw] and [chatStream]. */
+    private fun buildRequest(
+        baseUrl: String,
+        apiKey: String,
+        payload: JSONObject,
+        extraHeaders: List<Pair<String, String>> = emptyList(),
+    ): Request {
         val base = baseUrlForTest ?: baseUrl
-        return Request.Builder()
+        val builder = Request.Builder()
             .url("$base/chat/completions")
             .addHeader("Authorization", "Bearer $apiKey")
             .addHeader("HTTP-Referer", "https://github.com/AndyShaman/BYDMate")
             .addHeader("X-Title", "BYDMate")
+        extraHeaders.forEach { (name, value) -> builder.header(name, value) }
+        return builder
             .post(payload.toString().toRequestBody(JSON_MEDIA))
             .build()
     }
@@ -148,7 +202,7 @@ class OpenRouterClient @Inject constructor(
      * endpoint). Returns choices[0].message (content and/or tool_calls). Failures surface
      * as Result.failure — unlike [chat], the agent needs to voice the error.
      */
-    @Suppress("TooGenericExceptionCaught")
+    @Suppress("TooGenericExceptionCaught", "LongParameterList")
     suspend fun chatRaw(
         baseUrl: String,
         apiKey: String,
@@ -156,10 +210,11 @@ class OpenRouterClient @Inject constructor(
         messages: JSONArray,
         tools: JSONArray?,
         extras: JSONObject? = null,
+        extraHeaders: String = "",
     ): Result<JSONObject> = withContext(Dispatchers.IO) {
         val request = try {
             val payload = buildPayload(modelId, messages, tools, stream = false, extras = extras)
-            buildRequest(baseUrl, apiKey, payload)
+            buildRequest(baseUrl, apiKey, payload, parseExtraHeaders(extraHeaders))
         } catch (e: Exception) {
             return@withContext Result.failure(e)
         }
@@ -221,10 +276,24 @@ class OpenRouterClient @Inject constructor(
         tools: JSONArray?,
         extras: JSONObject? = null,
         onDelta: (String) -> Unit,
+    ): Result<JSONObject> =
+        chatStream(baseUrl, apiKey, modelId, messages, tools, extras, "", onDelta)
+
+    /** [chatStream] with user-typed extra headers (custom connection). */
+    @Suppress("LongParameterList")
+    suspend fun chatStream(
+        baseUrl: String,
+        apiKey: String,
+        modelId: String,
+        messages: JSONArray,
+        tools: JSONArray?,
+        extras: JSONObject?,
+        extraHeaders: String,
+        onDelta: (String) -> Unit,
     ): Result<JSONObject> = withContext(Dispatchers.IO) {
         runCatching {
             val payload = buildPayload(modelId, messages, tools, stream = true, extras = extras)
-            val request = buildRequest(baseUrl, apiKey, payload)
+            val request = buildRequest(baseUrl, apiKey, payload, parseExtraHeaders(extraHeaders))
             val call = streamClient.newCall(request)
             // A blocked call.execute()/readUtf8Line() never observes coroutine cancellation by itself.
             // A sibling watcher resumes on cancellation (on another thread) and cancels the OkHttp call,
@@ -309,28 +378,6 @@ class OpenRouterClient @Inject constructor(
         }
         finishReason?.let { message.put(FINISH_REASON, it) }
         return message
-    }
-
-    /** Tool calls arrive as fragments spread over chunks: merge them into [toolCalls] by index,
-     *  appending the argument pieces in arrival order. */
-    private fun mergeToolCallFragments(fragments: JSONArray, toolCalls: MutableMap<Int, JSONObject>) {
-        for (i in 0 until fragments.length()) {
-            val fragment = fragments.getJSONObject(i)
-            val idx = fragment.optInt("index", i)
-            val slot = toolCalls.getOrPut(idx) {
-                JSONObject()
-                    .put("type", "function")
-                    .put("function", JSONObject().put("name", "").put("arguments", ""))
-            }
-            fragment.optString("id").takeIf { it.isNotBlank() }?.let { slot.put("id", it) }
-            fragment.optJSONObject("function")?.let { fn ->
-                val slotFn = slot.getJSONObject("function")
-                fn.optString("name").takeIf { it.isNotBlank() }?.let { slotFn.put("name", it) }
-                if (fn.has("arguments")) {
-                    slotFn.put("arguments", slotFn.getString("arguments") + fn.optString("arguments"))
-                }
-            }
-        }
     }
 
     /** Copies the choice's finish_reason onto the message, which is all the agent sees. */

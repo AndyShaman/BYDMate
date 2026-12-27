@@ -1528,6 +1528,8 @@
     <string name="settings_conn_check">Праверыць</string>
     <string name="settings_conn_checking">Правяраю…</string>
     <string name="settings_custom_hint">Любы OpenAI-сумяшчальны API. Прэсет падстаўляе адрас і мадэль, ключ свой.</string>
+    <string name="settings_custom_extra_headers_label">Дадатковыя загалоўкі запыту</string>
+    <string name="settings_custom_extra_headers_hint">Па адным у радку ў фармаце Імя: значэнне. Адпраўляюцца ў кожным запыце да гэтага сервера, напрыклад x-opencode-session: ваш-ID для OpenCode Go</string>
     <string name="settings_custom_extra_json_label">Дадатковыя параметры запыту (JSON)</string>
     <string name="settings_custom_extra_json_hint">Дадаюцца ў кожны запыт да гэтага сервера, напрыклад {\"thinking\": false} каб выключыць разважанні</string>
     <string name="settings_custom_extra_json_invalid">Няправільны JSON</string>
@@ -1535,6 +1537,7 @@
     <string name="settings_custom_list_models">Спіс мадэляў</string>
     <string name="settings_error_dns">Сервер недаступны: інтэрнэт машыны не бачыць гэты адрас (DNS)</string>
     <string name="settings_error_timeout">Сервер не адказаў за адведзены час</string>
+    <string name="settings_preset_hint_custom">Пустыя палі для свайго OpenAI-сумяшчальнага сервера: упішыце адрас, мадэль і ключ.</string>
     <string name="settings_preset_hint_cloudflare">Заменіце ACCOUNT_ID у адрасе на ID акаўнта з панэлі Cloudflare. Бясплатна каля 450 запытаў у дзень (glm-4.7-flash).</string>
     <string name="settings_preset_hint_vercel">Крэдыт 5$ у месяц без карты. Частка мадэляў на бясплатным тарыфе можа аддаваць памылку 403.</string>
     <string name="settings_preset_hint_kimi">1000 запытаў у дзень бясплатна.</string>

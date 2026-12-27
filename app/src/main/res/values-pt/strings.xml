@@ -1265,12 +1265,15 @@
     <string name="settings_conn_check">Verificar</string>
     <string name="settings_conn_checking">Verificando…</string>
     <string name="settings_custom_hint">Qualquer API compatível com OpenAI. A predefinição preenche o endereço e o modelo, a chave é sua.</string>
+    <string name="settings_custom_extra_headers_label">Cabeçalhos extra do pedido</string>
+    <string name="settings_custom_extra_headers_hint">Um por linha no formato Nome: valor. Enviados em cada pedido a este servidor, por exemplo x-opencode-session: seu-ID para OpenCode Go</string>
     <string name="settings_custom_extra_json_label">Parâmetros extra do pedido (JSON)</string>
     <string name="settings_custom_extra_json_hint">Adicionados a cada pedido a este servidor, por exemplo {\"thinking\": false} para desativar o raciocínio</string>
     <string name="settings_custom_extra_json_invalid">JSON inválido</string>
     <string name="settings_custom_list_models">Lista de modelos</string>
     <string name="settings_error_dns">Servidor inacessivel: a internet do carro nao consegue resolver este endereco (DNS)</string>
     <string name="settings_error_timeout">O servidor nao respondeu a tempo</string>
+    <string name="settings_preset_hint_custom">Campos vazios para o seu próprio servidor compatível com OpenAI: informe o endereço, o modelo e a chave.</string>
     <string name="settings_preset_hint_cloudflare">Substitua ACCOUNT_ID no endereço pelo ID da conta no painel da Cloudflare. Gratuito, cerca de 450 solicitações por dia (glm-4.7-flash).</string>
     <string name="settings_preset_hint_vercel">Crédito de 5$ por mês sem cartão. Alguns modelos no plano gratuito podem retornar erro 403.</string>
     <string name="settings_preset_hint_kimi">1000 solicitações gratuitas por dia.</string>

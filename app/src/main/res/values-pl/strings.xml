@@ -1529,6 +1529,8 @@
     <string name="settings_conn_check">Sprawdź</string>
     <string name="settings_conn_checking">Sprawdzam…</string>
     <string name="settings_custom_hint">Dowolne API zgodne z OpenAI. Ustawienie wstępne podstawia adres i model, klucz jest twój.</string>
+    <string name="settings_custom_extra_headers_label">Dodatkowe nagłówki żądania</string>
+    <string name="settings_custom_extra_headers_hint">Po jednym w wierszu w formacie Nazwa: wartość. Wysyłane przy każdym żądaniu do tego serwera, np. x-opencode-session: twój-ID dla OpenCode Go</string>
     <string name="settings_custom_extra_json_label">Dodatkowe parametry żądania (JSON)</string>
     <string name="settings_custom_extra_json_hint">Dodawane do każdego żądania do tego serwera, na przykład {\"thinking\": false} aby wyłączyć rozumowanie</string>
     <string name="settings_custom_extra_json_invalid">Nieprawidłowy JSON</string>
@@ -1536,6 +1538,7 @@
     <string name="settings_custom_list_models">Lista modeli</string>
     <string name="settings_error_dns">Serwer niedostępny: internet auta nie widzi tego adresu (DNS)</string>
     <string name="settings_error_timeout">Serwer nie odpowiedział w wyznaczonym czasie</string>
+    <string name="settings_preset_hint_custom">Puste pola dla własnego serwera zgodnego z OpenAI: wpisz adres, model i klucz.</string>
     <string name="settings_preset_hint_cloudflare">Zamień ACCOUNT_ID w adresie na ID konta z panelu Cloudflare. Bezpłatnie około 450 zapytań dziennie (glm-4.7-flash).</string>
     <string name="settings_preset_hint_vercel">Kredyt 5$ miesięcznie bez karty. Część modeli w planie darmowym może zwracać błąd 403.</string>
     <string name="settings_preset_hint_kimi">1000 zapytań dziennie bezpłatnie.</string>

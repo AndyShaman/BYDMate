@@ -90,6 +90,14 @@ open class SettingsRepository @Inject constructor(
         /** Optional JSON object merged into every chat-completions body of the custom connection
          *  (e.g. {"thinking": false} to switch off reasoning). Blank = nothing extra. */
         const val KEY_CUSTOM_EXTRA_JSON = "custom_llm_extra_json"
+        /** Optional extra HTTP headers of the custom connection, one "Name: value" per line
+         *  (e.g. "x-opencode-session: <id>" for OpenCode Go). Blank = standard headers only. */
+        const val KEY_CUSTOM_EXTRA_HEADERS = "custom_llm_extra_headers"
+        /** Name of the preset chip currently shown in the custom connection form. */
+        const val KEY_CUSTOM_PRESET_ACTIVE = "custom_llm_preset_active"
+        /** Per-chip saved custom connection forms JSON (contains API keys, so it lives in the
+         *  secrets backup part). Switching chips restores a chip's own settings from here. */
+        const val KEY_CUSTOM_PRESET_SLOTS = "custom_llm_preset_slots"
         /** "openrouter" | "google" | "custom"; blank = openrouter (pre-wave-J default). */
         const val KEY_AGENT_PRIMARY_CONN = "agent_primary_conn"
         /** Same values; blank = no fallback. */

@@ -114,13 +114,20 @@ class LlmAgentBackend @Inject constructor(
     ): Result<AgentReply> {
         val startMs = nowMs()
         return (
-            if (onDelta != null) client.chatStream(
-                conn.baseUrl, conn.apiKey, conn.model, wire, tools,
-                if (withExtras) providerExtras(conn, streaming = true) else null, onDelta,
-            )
-            else client.chatRaw(
+            if (onDelta != null) {
+                val extras = if (withExtras) providerExtras(conn, streaming = true) else null
+                if (conn.extraHeaders.isBlank()) {
+                    client.chatStream(conn.baseUrl, conn.apiKey, conn.model, wire, tools, extras, onDelta)
+                } else {
+                    client.chatStream(
+                        conn.baseUrl, conn.apiKey, conn.model, wire, tools,
+                        extras, conn.extraHeaders, onDelta,
+                    )
+                }
+            } else client.chatRaw(
                 conn.baseUrl, conn.apiKey, conn.model, wire, tools,
                 if (withExtras) providerExtras(conn, streaming = false) else null,
+                conn.extraHeaders,
             )
         ).map { parseReply(it) }.also { result ->
             val tookMs = nowMs() - startMs

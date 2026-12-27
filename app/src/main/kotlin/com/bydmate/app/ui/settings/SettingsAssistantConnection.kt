@@ -645,7 +645,7 @@ private fun CustomConnectionFormCard(
                 CUSTOM_PRESETS.forEach { preset ->
                     UnitChip(
                         label = preset.name,
-                        selected = state.customName == preset.name,
+                        selected = state.customPreset == preset.name,
                         onClick = {
                             viewModel.applyCustomPreset(preset.name, preset.baseUrl, preset.model)
                             presetHint = preset.hintRes
@@ -688,6 +688,14 @@ private fun CustomConnectionFormCard(
             state.customModelsError?.let {
                 Text(it, color = colors.socRed, fontSize = 12.sp, lineHeight = 16.sp)
             }
+            SettingsTextField(
+                label = stringResource(R.string.settings_custom_extra_headers_label),
+                value = state.customExtraHeaders,
+                onValueChange = { viewModel.saveCustomExtraHeaders(it) },
+                keyboardType = KeyboardType.Text,
+                singleLine = false,
+            )
+            SettingHint(stringResource(R.string.settings_custom_extra_headers_hint))
             SettingsTextField(
                 label = stringResource(R.string.settings_custom_extra_json_label),
                 value = state.customExtraJson,

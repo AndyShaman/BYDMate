@@ -318,21 +318,29 @@ class SettingsViewModelConnectionsTest {
 
     // --- Tests ---
 
-    @Test fun `applyCustomPreset fills name url and model but not the key`() = runTest {
+    @Test fun `applyCustomPreset keeps each chip's own settings and restores them on switch back`() = runTest {
         val vm = buildViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
         vm.saveCustomApiKey("existing-key")
+        vm.saveCustomBaseUrl("https://old/v1")
         testDispatcher.scheduler.advanceUntilIdle()
 
         vm.applyCustomPreset("DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        val state = vm.uiState.value
-        assertEquals("DeepSeek", state.customName)
-        assertEquals("https://api.deepseek.com/v1", state.customBaseUrl)
-        assertEquals("deepseek-chat", state.customModel)
-        assertEquals("existing-key", state.customApiKey)
+        val deepSeek = vm.uiState.value
+        assertEquals("DeepSeek", deepSeek.customName)
+        assertEquals("https://api.deepseek.com/v1", deepSeek.customBaseUrl)
+        assertEquals("deepseek-chat", deepSeek.customModel)
+        assertEquals("", deepSeek.customApiKey)
+
+        vm.applyCustomPreset(CUSTOM_PRESET_EMPTY_NAME, "", "")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val back = vm.uiState.value
+        assertEquals("https://old/v1", back.customBaseUrl)
+        assertEquals("existing-key", back.customApiKey)
     }
 
     @Test fun `selectPrimaryConn persists agent_primary_conn`() = runTest {

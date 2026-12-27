@@ -1495,12 +1495,15 @@
     <string name="settings_conn_check">检查</string>
     <string name="settings_conn_checking">检查中…</string>
     <string name="settings_custom_hint">任何兼容 OpenAI 的 API。预设会填入地址和模型，密钥需自备。</string>
+    <string name="settings_custom_extra_headers_label">附加请求头</string>
+    <string name="settings_custom_extra_headers_hint">每行一个，格式为 名称: 值。随每次发往该服务器的请求发送，例如 OpenCode Go 的 x-opencode-session: 你的ID</string>
     <string name="settings_custom_extra_json_label">附加请求参数 (JSON)</string>
     <string name="settings_custom_extra_json_hint">会加入发送到该服务器的每个请求，例如 {\"thinking\": false} 可关闭推理</string>
     <string name="settings_custom_extra_json_invalid">JSON 格式无效</string>
     <string name="settings_custom_list_models">模型列表</string>
     <string name="settings_error_dns">服务器不可达：车机网络无法解析该地址 (DNS)</string>
     <string name="settings_error_timeout">服务器未在规定时间内响应</string>
+    <string name="settings_preset_hint_custom">空白字段，用于你自己的 OpenAI 兼容服务器：填写地址、模型和密钥。</string>
     <string name="settings_preset_hint_cloudflare">将地址中的 ACCOUNT_ID 替换为 Cloudflare 控制台中的账户 ID。免费约每天 450 次请求（glm-4.7-flash）。</string>
     <string name="settings_preset_hint_vercel">每月 5$ 额度，无需银行卡。免费套餐部分模型可能返回 403 错误。</string>
     <string name="settings_preset_hint_kimi">每天 1000 次免费请求。</string>
