@@ -13,6 +13,8 @@ data class LlmConnection(
     val model: String,
     /** Raw JSON object merged into every request body; only the custom slot fills it (#167). */
     val extraJson: String = "",
+    /** User-typed extra HTTP headers ("Name: value" per line); only the custom slot fills it. */
+    val extraHeaders: String = "",
 )
 
 /**
@@ -53,6 +55,7 @@ class LlmConnectionResolver @Inject constructor(
                 str(SettingsRepository.KEY_CUSTOM_NAME).ifBlank { DEFAULT_CUSTOM_LABEL },
                 url, key, model,
                 str(SettingsRepository.KEY_CUSTOM_EXTRA_JSON),
+                str(SettingsRepository.KEY_CUSTOM_EXTRA_HEADERS),
             )
         }
         else -> null

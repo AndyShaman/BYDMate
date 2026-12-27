@@ -1534,6 +1534,8 @@
     <string name="settings_conn_check">Проверить</string>
     <string name="settings_conn_checking">Проверяю…</string>
     <string name="settings_custom_hint">Любой OpenAI-совместимый API. Пресет подставляет адрес и модель, ключ свой.</string>
+    <string name="settings_custom_extra_headers_label">Доп. заголовки запроса</string>
+    <string name="settings_custom_extra_headers_hint">По одному на строку в формате «Имя: значение». Отправляются в каждом запросе к этому серверу, например x-opencode-session: ваш-ID для OpenCode Go</string>
     <string name="settings_custom_extra_json_label">Доп. параметры запроса (JSON)</string>
     <string name="settings_custom_extra_json_hint">Подмешиваются в каждый запрос к этому серверу, например {\"thinking\": false} чтобы выключить рассуждения</string>
     <string name="settings_custom_extra_json_invalid">Некорректный JSON</string>
@@ -1541,6 +1543,7 @@
     <string name="settings_custom_list_models">Список моделей</string>
     <string name="settings_error_dns">Сервер недоступен: интернет машины не видит этот адрес (DNS)</string>
     <string name="settings_error_timeout">Сервер не ответил за отведённое время</string>
+    <string name="settings_preset_hint_custom">Пустые поля для своего OpenAI-совместимого сервера: впишите адрес, модель и ключ.</string>
     <string name="settings_preset_hint_cloudflare">Замените ACCOUNT_ID в адресе на ID аккаунта из панели Cloudflare. Бесплатно около 450 запросов в день (glm-4.7-flash).</string>
     <string name="settings_preset_hint_vercel">Кредит 5$ в месяц без карты. Часть моделей на бесплатном тарифе может отдавать ошибку 403.</string>
     <string name="settings_preset_hint_kimi">1000 запросов в день бесплатно.</string>

@@ -1377,12 +1377,15 @@
     <string name="settings_conn_check">Comprobar</string>
     <string name="settings_conn_checking">Comprobando…</string>
     <string name="settings_custom_hint">Cualquier API compatible con OpenAI. Un ajuste previo rellena URL y modelo, pon tu propia clave.</string>
+    <string name="settings_custom_extra_headers_label">Cabeceras extra de petición</string>
+    <string name="settings_custom_extra_headers_hint">Una por línea en formato Nombre: valor. Se envían en cada petición a este servidor, por ejemplo x-opencode-session: tu-ID para OpenCode Go</string>
     <string name="settings_custom_extra_json_label">Parámetros extra de petición (JSON)</string>
     <string name="settings_custom_extra_json_hint">Se fusiona en cada petición a este servidor, por ejemplo {\"thinking\": false}</string>
     <string name="settings_custom_extra_json_invalid">JSON no válido</string>
     <string name="settings_custom_list_models">Lista de modelos</string>
     <string name="settings_error_dns">Servidor inalcanzable: el internet del coche no resuelve esta dirección (DNS)</string>
     <string name="settings_error_timeout">El servidor no respondió a tiempo</string>
+    <string name="settings_preset_hint_custom">Campos vacíos para tu propio servidor compatible con OpenAI: introduce la dirección, el modelo y la clave.</string>
     <string name="settings_preset_hint_cloudflare">Reemplaza ACCOUNT_ID en la URL por tu ID de cuenta de Cloudflare. Nivel gratuito: ~450 peticiones/día (glm-4.7-flash).</string>
     <string name="settings_preset_hint_vercel">5$ de crédito mensual, sin tarjeta. Algunos modelos gratuitos pueden devolver error 403.</string>
     <string name="settings_preset_hint_kimi">1000 peticiones gratuitas al día.</string>

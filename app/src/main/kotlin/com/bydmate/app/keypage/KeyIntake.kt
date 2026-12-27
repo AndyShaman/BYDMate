@@ -149,6 +149,7 @@ class KeyIntake @Inject constructor(
             val name = settings.getString(SettingsRepository.KEY_CUSTOM_NAME, "")
                 .ifBlank { LlmConnectionResolver.DEFAULT_CUSTOM_LABEL }
             val extraJson = settings.getString(SettingsRepository.KEY_CUSTOM_EXTRA_JSON, "")
+            val extraHeaders = settings.getString(SettingsRepository.KEY_CUSTOM_EXTRA_HEADERS, "")
             val conn = LlmConnection(
                 id = LlmConnectionResolver.ID_CUSTOM,
                 label = name,
@@ -156,6 +157,7 @@ class KeyIntake @Inject constructor(
                 apiKey = submission.key,
                 model = submission.model,
                 extraJson = extraJson,
+                extraHeaders = extraHeaders,
             )
             val values = mapOf(
                 SettingsRepository.KEY_CUSTOM_BASE_URL to url,

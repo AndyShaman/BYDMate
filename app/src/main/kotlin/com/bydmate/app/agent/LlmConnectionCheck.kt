@@ -46,7 +46,10 @@ class LlmConnectionCheck internal constructor(
         val messages = JSONArray().put(
             JSONObject().put("role", "user").put("content", PROBE_PROMPT)
         )
-        return client.chatRaw(conn.baseUrl, conn.apiKey, conn.model, messages, null).map { Unit }
+        return client.chatRaw(
+            conn.baseUrl, conn.apiKey, conn.model, messages, null,
+            extraHeaders = conn.extraHeaders,
+        ).map { Unit }
     }
 
     /** Records [ok] against the exact [conn] that was probed. */
@@ -100,7 +103,7 @@ class LlmConnectionCheck internal constructor(
         else runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
 
     private fun fingerprint(conn: LlmConnection): String {
-        val input = "${conn.id}|${conn.baseUrl}|${conn.apiKey}|${conn.model}"
+        val input = "${conn.id}|${conn.baseUrl}|${conn.apiKey}|${conn.model}|${conn.extraHeaders}"
         val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { "%02x".format(it) }
     }

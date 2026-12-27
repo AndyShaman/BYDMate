@@ -50,6 +50,9 @@ import com.bydmate.app.ui.theme.ScaledDialogContent
 /** Preset for the custom connection card: fills URL and model, key stays the user's. */
 internal data class CustomPreset(val name: String, val baseUrl: String, val model: String, val hintRes: Int)
 
+/** Chip label of the blank custom preset: clears every form field instead of filling them. */
+internal const val CUSTOM_PRESET_EMPTY_NAME = "<Custom>"
+
 internal val CUSTOM_PRESETS = listOf(
     CustomPreset("Cloudflare", "https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/ai/v1",
         "@cf/zai-org/glm-4.7-flash", R.string.settings_preset_hint_cloudflare),
@@ -59,6 +62,7 @@ internal val CUSTOM_PRESETS = listOf(
     CustomPreset("NanoGPT", "https://nano-gpt.com/api/subscription/v1", "", R.string.settings_preset_hint_nanogpt),
     CustomPreset("DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat", R.string.settings_preset_hint_deepseek),
     CustomPreset("Mistral", "https://api.mistral.ai/v1", "", R.string.settings_preset_hint_mistral),
+    CustomPreset(CUSTOM_PRESET_EMPTY_NAME, "", "", R.string.settings_preset_hint_custom),
 )
 
 @Composable

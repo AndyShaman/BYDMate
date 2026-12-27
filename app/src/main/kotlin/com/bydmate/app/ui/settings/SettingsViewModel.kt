@@ -57,6 +57,7 @@ import com.bydmate.app.util.applyAppLanguage
 import com.bydmate.app.util.AppStrings
 import com.bydmate.app.util.appLocalizedContext
 import com.bydmate.app.R
+import org.json.JSONObject
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -305,6 +306,12 @@ data class SettingsUiState(
     val customModel: String = "",
     /** Raw JSON merged into every request to the custom connection (#167); blank = nothing extra. */
     val customExtraJson: String = "",
+    /** Extra HTTP headers ("Name: value" per line) sent with every custom request; blank = none. */
+    val customExtraHeaders: String = "",
+    /** Currently selected preset chip in the custom connection form (a CUSTOM_PRESETS name). */
+    val customPreset: String = "",
+    /** JSON snapshots of every preset chip's custom connection form; switching chips uses them. */
+    val customPresetSlotsJson: String = "",
     val primaryConn: String = "openrouter",
     val fallbackConn: String = "",
     val connTestRunning: String? = null,
@@ -714,6 +721,9 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         val customApiKey: String,
         val customModel: String,
         val customExtraJson: String,
+        val customExtraHeaders: String,
+        val customPreset: String,
+        val customPresetSlotsJson: String,
         val primaryConn: String,
         val fallbackConn: String,
         val connChecks: Map<String, CheckStatus>,
@@ -737,6 +747,10 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         val customApiKey = settingsRepository.getString(SettingsRepository.KEY_CUSTOM_API_KEY, "")
         val customModel = settingsRepository.getString(SettingsRepository.KEY_CUSTOM_MODEL, "")
         val customExtraJson = settingsRepository.getString(SettingsRepository.KEY_CUSTOM_EXTRA_JSON, "")
+        val customExtraHeaders = settingsRepository.getString(SettingsRepository.KEY_CUSTOM_EXTRA_HEADERS, "")
+        val customPreset = settingsRepository.getString(SettingsRepository.KEY_CUSTOM_PRESET_ACTIVE, "")
+            .ifBlank { inferCustomPresetKey(customName, customBaseUrl) }
+        val customPresetSlotsJson = settingsRepository.getString(SettingsRepository.KEY_CUSTOM_PRESET_SLOTS, "")
         val primaryConn = settingsRepository.getString(SettingsRepository.KEY_AGENT_PRIMARY_CONN, "openrouter")
         val fallbackConn = settingsRepository.getString(SettingsRepository.KEY_AGENT_FALLBACK_CONN, "")
         val connChecks = readConnectionChecks()
@@ -753,6 +767,9 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             customApiKey = customApiKey,
             customModel = customModel,
             customExtraJson = customExtraJson,
+            customExtraHeaders = customExtraHeaders,
+            customPreset = customPreset,
+            customPresetSlotsJson = customPresetSlotsJson,
             primaryConn = primaryConn,
             fallbackConn = fallbackConn,
             connChecks = connChecks,
@@ -772,6 +789,9 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         customApiKey = c.customApiKey,
         customModel = c.customModel,
         customExtraJson = c.customExtraJson,
+        customExtraHeaders = c.customExtraHeaders,
+        customPreset = c.customPreset,
+        customPresetSlotsJson = c.customPresetSlotsJson,
         primaryConn = c.primaryConn,
         fallbackConn = c.fallbackConn,
         connChecks = c.connChecks,
@@ -1060,6 +1080,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     fun saveCustomApiKey(value: String) = saveConnField(value, SettingsRepository.KEY_CUSTOM_API_KEY, LlmConnectionResolver.ID_CUSTOM) { s, v -> s.copy(customApiKey = v) }
     fun saveCustomModel(value: String) = saveConnField(value, SettingsRepository.KEY_CUSTOM_MODEL, LlmConnectionResolver.ID_CUSTOM) { s, v -> s.copy(customModel = v) }
     fun saveCustomExtraJson(value: String) = saveConnField(value, SettingsRepository.KEY_CUSTOM_EXTRA_JSON) { s, v -> s.copy(customExtraJson = v) }
+    fun saveCustomExtraHeaders(value: String) = saveConnField(value, SettingsRepository.KEY_CUSTOM_EXTRA_HEADERS, LlmConnectionResolver.ID_CUSTOM) { s, v -> s.copy(customExtraHeaders = v) }
 
     private fun saveConnField(
         value: String,
@@ -1107,10 +1128,53 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         }
     }
 
+    /**
+     * Switches the custom connection form to chip [name]. The chip being left is snapshotted
+     * into its own slot first, so switching between chips never overwrites the previously
+     * selected chip's settings; a chip without a snapshot starts from its template (or from
+     * blank fields for the "<Custom>" chip).
+     */
     fun applyCustomPreset(name: String, baseUrl: String, model: String) {
-        saveCustomName(name)
-        saveCustomBaseUrl(baseUrl)
-        saveCustomModel(model)
+        val state = _uiState.value
+        val previousKey = state.customPreset.ifBlank {
+            inferCustomPresetKey(state.customName, state.customBaseUrl)
+        }
+        val slots = parseCustomPresetSlots(state.customPresetSlotsJson)
+        slots[previousKey] = state.currentCustomPresetSlot()
+        val target = slots[name] ?: customPresetTemplate(name, baseUrl, model)
+        slots[name] = target
+        val slotsJson = encodeCustomPresetSlots(slots)
+        _uiState.update {
+            it.copy(
+                customName = target.name,
+                customBaseUrl = target.baseUrl,
+                customApiKey = target.apiKey,
+                customModel = target.model,
+                customExtraJson = target.extraJson,
+                customExtraHeaders = target.extraHeaders,
+                customPreset = name,
+                customPresetSlotsJson = slotsJson,
+                customModelList = emptyList(),
+                customModelsError = null,
+                connTestResults = it.connTestResults - LlmConnectionResolver.ID_CUSTOM,
+            )
+        }
+        viewModelScope.launch {
+            settingsRepository.setStrings(
+                mapOf(
+                    SettingsRepository.KEY_CUSTOM_NAME to target.name,
+                    SettingsRepository.KEY_CUSTOM_BASE_URL to target.baseUrl,
+                    SettingsRepository.KEY_CUSTOM_API_KEY to target.apiKey,
+                    SettingsRepository.KEY_CUSTOM_MODEL to target.model,
+                    SettingsRepository.KEY_CUSTOM_EXTRA_JSON to target.extraJson,
+                    SettingsRepository.KEY_CUSTOM_EXTRA_HEADERS to target.extraHeaders,
+                    SettingsRepository.KEY_CUSTOM_PRESET_ACTIVE to name,
+                    SettingsRepository.KEY_CUSTOM_PRESET_SLOTS to slotsJson,
+                )
+            )
+            val status = llmConnectionCheck.status(LlmConnectionResolver.ID_CUSTOM)
+            _uiState.update { it.copy(connChecks = it.connChecks + (LlmConnectionResolver.ID_CUSTOM to status)) }
+        }
     }
 
     override fun selectPrimaryConn(id: String) {
@@ -1178,10 +1242,11 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
     fun loadCustomModels() {
         val baseUrl = _uiState.value.customBaseUrl
         val apiKey = _uiState.value.customApiKey
+        val extraHeaders = _uiState.value.customExtraHeaders
         if (baseUrl.isBlank() || apiKey.isBlank()) return
         _uiState.update { it.copy(customModelsLoading = true, customModelsError = null, customModelList = emptyList(), showCustomModelPicker = true) }
         viewModelScope.launch {
-            val result = openRouterClient.fetchModelsFromUrl(baseUrl, apiKey)
+            val result = openRouterClient.fetchModelsFromUrl(baseUrl, apiKey, extraHeaders)
             result.fold(
                 onSuccess = { models ->
                     _uiState.update { it.copy(customModelList = models, customModelsLoading = false) }
@@ -2800,4 +2865,72 @@ internal fun autoBackupResultText(context: Context, key: String): String = when 
         telegramErrorText(context, key.removePrefix(AutoBackupRunner.RESULT_SEND_ERROR_PREFIX)),
     )
     else -> key
+}
+
+/** One preset chip's saved custom connection form. */
+private data class CustomPresetSlot(
+    val name: String = "",
+    val baseUrl: String = "",
+    val apiKey: String = "",
+    val model: String = "",
+    val extraJson: String = "",
+    val extraHeaders: String = "",
+)
+
+private fun SettingsUiState.currentCustomPresetSlot(): CustomPresetSlot = CustomPresetSlot(
+    name = customName,
+    baseUrl = customBaseUrl,
+    apiKey = customApiKey,
+    model = customModel,
+    extraJson = customExtraJson,
+    extraHeaders = customExtraHeaders,
+)
+
+private fun customPresetTemplate(name: String, baseUrl: String, model: String): CustomPresetSlot =
+    if (name == CUSTOM_PRESET_EMPTY_NAME) CustomPresetSlot()
+    else CustomPresetSlot(name = name, baseUrl = baseUrl, model = model)
+
+/** Best-effort chip key for settings saved before preset slots existed. */
+private fun inferCustomPresetKey(name: String, baseUrl: String): String {
+    val url = baseUrl.trim().trimEnd('/')
+    val match = if (url.isBlank()) null else CUSTOM_PRESETS.firstOrNull {
+        it.name != CUSTOM_PRESET_EMPTY_NAME && it.baseUrl.trim().trimEnd('/') == url &&
+            (name.isBlank() || name == it.name)
+    }
+    return match?.name ?: CUSTOM_PRESET_EMPTY_NAME
+}
+
+private fun parseCustomPresetSlots(raw: String): MutableMap<String, CustomPresetSlot> {
+    val result = linkedMapOf<String, CustomPresetSlot>()
+    if (raw.isBlank()) return result
+    val root = runCatching { JSONObject(raw) }.getOrNull() ?: return result
+    val keys = root.keys()
+    while (keys.hasNext()) {
+        val key = keys.next()
+        val obj = root.optJSONObject(key) ?: continue
+        result[key] = CustomPresetSlot(
+            name = obj.optString("name"),
+            baseUrl = obj.optString("baseUrl"),
+            apiKey = obj.optString("apiKey"),
+            model = obj.optString("model"),
+            extraJson = obj.optString("extraJson"),
+            extraHeaders = obj.optString("extraHeaders"),
+        )
+    }
+    return result
+}
+
+private fun encodeCustomPresetSlots(slots: Map<String, CustomPresetSlot>): String {
+    val root = JSONObject()
+    slots.forEach { (key, slot) ->
+        root.put(key, JSONObject().apply {
+            put("name", slot.name)
+            put("baseUrl", slot.baseUrl)
+            put("apiKey", slot.apiKey)
+            put("model", slot.model)
+            put("extraJson", slot.extraJson)
+            put("extraHeaders", slot.extraHeaders)
+        })
+    }
+    return root.toString()
 }

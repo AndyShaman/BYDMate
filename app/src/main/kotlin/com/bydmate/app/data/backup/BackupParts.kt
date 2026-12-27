@@ -81,6 +81,7 @@ object BackupParts {
         SettingsRepository.KEY_ALICE_ENDPOINT,
         SettingsRepository.KEY_WEBHOOK_URL,
         SettingsRepository.KEY_CUSTOM_BASE_URL,
+        SettingsRepository.KEY_CUSTOM_PRESET_SLOTS,
         SettingsRepository.KEY_TG_BACKUP_BOT_NAME,
         SettingsRepository.KEY_TG_BACKUP_CHAT_NAME,
     )
