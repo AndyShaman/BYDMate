@@ -56,7 +56,7 @@ interface LastStateDao {
         totalElec: Double?,
         ignition: Int?,
         energydataAvailable: Int,
-    )
+    ): Int
 
     /**
      * SharedAdaptiveLoop's per-tick write: touches only the loop-owned columns (ts, soc,
@@ -66,7 +66,8 @@ interface LastStateDao {
      * getCurrent() read and its write, and could wipe out a trip opened or closed
      * concurrently with a snapshot tick.
      *
-     * INSERT OR IGNORE first covers the row-does-not-exist-yet case (very first tick).
+     * Runs UPDATE first so steady-state ticks pay 1 SQL statement instead of 2; falls back
+     * to INSERT OR IGNORE only on the very first write when row id=1 does not exist yet.
      */
     @Suppress("LongParameterList") // one bound parameter per snapshot column
     @Transaction
@@ -78,8 +79,9 @@ interface LastStateDao {
         ignition: Int?,
         energydataAvailable: Int,
     ) {
-        insertSnapshotRowIfAbsent(ts, soc, mileage, totalElec, ignition, energydataAvailable)
-        updateSnapshotColumns(ts, soc, mileage, totalElec, ignition, energydataAvailable)
+        if (updateSnapshotColumns(ts, soc, mileage, totalElec, ignition, energydataAvailable) == 0) {
+            insertSnapshotRowIfAbsent(ts, soc, mileage, totalElec, ignition, energydataAvailable)
+        }
     }
 
     /**

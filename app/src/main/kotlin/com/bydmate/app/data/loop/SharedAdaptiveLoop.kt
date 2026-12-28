@@ -59,11 +59,32 @@ class SharedAdaptiveLoop constructor(
     private val _connected = MutableStateFlow(false)
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
 
+    private data class PersistedSnapshot(
+        val ts: Long,
+        val soc: Int?,
+        val mileage: Double?,
+        val totalElec: Double?,
+        val ignition: Int?,
+        val energydataAvailable: Int,
+    ) {
+        fun matchesUrgent(data: DiParsData, ignition: Int?): Boolean =
+            this.ignition == ignition && soc == data.soc
+
+        fun matchesData(data: DiParsData): Boolean =
+            mileage == data.mileage && totalElec == data.totalElecConsumption
+    }
+
     private var job: Job? = null
+    private var lastPersisted: PersistedSnapshot? = null
+
+    /** Wall-clock seam for tests and benchmarks. */
+    internal var wallNow: () -> Long = System::currentTimeMillis
 
     companion object {
         /** Max staleness of last_state.ts between writes; 5× inside TripRecorder's 5-min cold-start gap. */
         const val HEARTBEAT_MS = 60_000L
+        /** Min disk-write interval when ignition and SOC are unchanged; well inside CounterSnapshotWriter's 90 s window. */
+        const val MIN_WRITE_INTERVAL_MS = 15_000L
         private const val TAG = "SharedAdaptiveLoop"
     }
 
@@ -109,23 +130,53 @@ class SharedAdaptiveLoop constructor(
     }
 
     private suspend fun persistSnapshot(data: DiParsData) {
-        val now = System.currentTimeMillis()
-        com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
-        val prev = lastStateDao.getCurrent()
+        val now = wallNow()
         val ignition = data.powerState
-        // Skip the fsync write when nothing changed and the heartbeat is fresh.
-        // (Spelled as one positive condition so the compiler smart-casts prev.)
-        if (prev != null &&
-            prev.soc == data.soc &&
-            prev.mileage == data.mileage &&
-            prev.totalElec == data.totalElecConsumption &&
-            prev.ignition == ignition &&
-            now - prev.ts < HEARTBEAT_MS
-        ) return
-        // Snapshot-only write: never touches open_trip_id / trip_start_*, which TripRecorder
-        // owns. A whole-row upsert() here raced with TripRecorder's openTrip()/clearOpenTrip()
-        // between getCurrent() above and the write, and could wipe a trip opened or closed
-        // concurrently with this tick.
+        val prev = loadOrGetLastPersisted()
+        if (prev == null) {
+            writeSnapshotAndCache(now, data, ignition, currentEnergyAvailable())
+            return
+        }
+        val elapsed = now - prev.ts
+        val urgentChange = !prev.matchesUrgent(data, ignition)
+        if (!urgentChange && shouldSkipPersist(prev, data, elapsed)) return
+        val energyAvail = currentEnergyAvailable()
+        if (!urgentChange && prev.energydataAvailable == energyAvail && elapsed in 0L until MIN_WRITE_INTERVAL_MS) return
+        writeSnapshotAndCache(now, data, ignition, energyAvail)
+    }
+
+    private fun currentEnergyAvailable(): Int = if (energyDataReader.isAvailable()) 1 else 0
+
+    private fun shouldSkipPersist(prev: PersistedSnapshot, data: DiParsData, elapsed: Long): Boolean {
+        if (!prev.matchesData(data) || elapsed !in 0L until HEARTBEAT_MS) return false
+        return elapsed < MIN_WRITE_INTERVAL_MS || currentEnergyAvailable() == prev.energydataAvailable
+    }
+
+    /** Seeds the in-memory snapshot cache from Room once; subsequent ticks skip the SELECT completely. */
+    private suspend fun loadOrGetLastPersisted(): PersistedSnapshot? {
+        lastPersisted?.let { return it }
+        com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
+        val row = lastStateDao.getCurrent() ?: return null
+        return PersistedSnapshot(
+            ts = row.ts,
+            soc = row.soc,
+            mileage = row.mileage,
+            totalElec = row.totalElec,
+            ignition = row.ignition,
+            energydataAvailable = row.energydataAvailable,
+        ).also { lastPersisted = it }
+    }
+
+    /**
+     * Snapshot-only write: never touches open_trip_id / trip_start_*, which TripRecorder owns.
+     * Updates [lastPersisted] only after the SQLite write succeeds so a transient I/O error retries.
+     */
+    private suspend fun writeSnapshotAndCache(
+        now: Long,
+        data: DiParsData,
+        ignition: Int?,
+        energyAvail: Int,
+    ) {
         com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
         lastStateDao.writeSnapshot(
             ts = now,
@@ -133,7 +184,15 @@ class SharedAdaptiveLoop constructor(
             mileage = data.mileage,
             totalElec = data.totalElecConsumption,
             ignition = ignition,
-            energydataAvailable = if (energyDataReader.isAvailable()) 1 else 0,
+            energydataAvailable = energyAvail,
+        )
+        lastPersisted = PersistedSnapshot(
+            ts = now,
+            soc = data.soc,
+            mileage = data.mileage,
+            totalElec = data.totalElecConsumption,
+            ignition = ignition,
+            energydataAvailable = energyAvail,
         )
     }
 

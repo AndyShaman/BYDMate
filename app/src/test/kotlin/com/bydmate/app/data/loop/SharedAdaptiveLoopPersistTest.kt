@@ -274,4 +274,89 @@ class SharedAdaptiveLoopPersistTest {
         assertEquals(79, row.soc) // the snapshot itself was still written
         coVerify(exactly = 0) { dao.upsert(any()) } // the loop must not use the whole-row path
     }
+
+    @Test fun `driving ticks throttle mileage and elec writes to MIN_WRITE_INTERVAL_MS and query getCurrent once`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var simNow = 1_000_000L
+        var tick = 0
+        val reader = mockk<ParsReader>()
+        coEvery { reader.fetch() } answers {
+            val t = tick++
+            diParsData(
+                soc = 80,
+                speed = 50,
+                powerState = 2,
+                gear = 4,
+                mileage = 100.0 + t * 0.1,
+                totalElecConsumption = 500.0 + t * 0.1,
+            )
+        }
+        val (dao, recorded) = statefulDao(RowBox())
+        val energy = mockk<EnergyDataReader> { every { isAvailable() } returns false }
+        val loop = SharedAdaptiveLoop(reader, dao, energy, dispatcher).apply {
+            wallNow = { simNow }
+        }
+        val job = loop.start(TestScope(dispatcher))
+        try {
+            loop.flow.test {
+                // 30 driving ticks at 1 s intervals -> writes at t=0, t=15s, t=30s (3 writes total)
+                for (i in 0..30) {
+                    advanceTimeBy(if (i == 0) 1 else 1_000)
+                    awaitItem()
+                    simNow += 1_000L
+                }
+            }
+        } finally {
+            job.cancel()
+        }
+        assertEquals(3, recorded.size)
+        coVerify(exactly = 1) { dao.getCurrent() }
+    }
+
+    @Test fun `ignition, soc and energydataAvailable changes persist immediately inside throttle window`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var simNow = 2_000_000L
+        var energyAvail = false
+        val samples = ArrayDeque(
+            listOf(
+                diParsData(soc = 80, speed = 50, powerState = 2, mileage = 100.0, totalElecConsumption = 500.0),
+                diParsData(soc = 80, speed = 50, powerState = 2, mileage = 100.1, totalElecConsumption = 500.1), // throttled
+                diParsData(soc = 79, speed = 50, powerState = 2, mileage = 100.2, totalElecConsumption = 500.2), // SOC flip -> immediate
+                diParsData(soc = 79, speed = 0, powerState = 0, mileage = 100.2, totalElecConsumption = 500.2), // ignition flip -> immediate
+                diParsData(soc = 79, speed = 50, powerState = 0, mileage = 100.3, totalElecConsumption = 500.3), // energydata flip -> immediate
+            ),
+        )
+        var idx = 0
+        val reader = mockk<ParsReader>()
+        coEvery { reader.fetch() } answers {
+            if (idx == 4) energyAvail = true
+            idx++
+            samples.removeFirst()
+        }
+        val (dao, recorded) = statefulDao(RowBox())
+        val energy = mockk<EnergyDataReader> { every { isAvailable() } answers { energyAvail } }
+        val loop = SharedAdaptiveLoop(reader, dao, energy, dispatcher).apply {
+            wallNow = { simNow }
+        }
+        val job = loop.start(TestScope(dispatcher))
+        try {
+            loop.flow.test {
+                advanceTimeBy(1); awaitItem()        // tick 0: initial write (t=0)
+                simNow += 1_000L
+                advanceTimeBy(1_000); awaitItem()    // tick 1: mileage/elec only -> throttled
+                simNow += 1_000L
+                advanceTimeBy(1_000); awaitItem()    // tick 2: SOC changed -> immediate write
+                simNow += 1_000L
+                advanceTimeBy(1_000); awaitItem()    // tick 3: ignition changed -> immediate write
+                simNow += 1_000L
+                advanceTimeBy(30_000); awaitItem()   // tick 4: energydataAvailable flipped -> immediate write
+            }
+        } finally {
+            job.cancel()
+        }
+        assertEquals(4, recorded.size)
+        assertEquals(listOf(80, 79, 79, 79), recorded.map { it.soc })
+        assertEquals(listOf(2, 2, 0, 0), recorded.map { it.ignition })
+        assertEquals(listOf(0, 0, 0, 1), recorded.map { it.energydataAvailable })
+    }
 }

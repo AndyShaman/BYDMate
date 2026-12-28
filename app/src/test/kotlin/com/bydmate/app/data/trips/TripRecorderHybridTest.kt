@@ -517,4 +517,36 @@ class TripRecorderHybridTest {
         assertEquals(306.0, trip.captured.fuelTotalEnd!!, 1e-9)
         assertEquals(306.0 - 302.4, trip.captured.fuelLiters!!, 1e-9)
     }
+
+    @Test fun `DM-i setLastOn throttles writes to 15s while driving, skips unchanged counters, and records PerfMetrics`() = runTest {
+        com.bydmate.app.diagnostics.PerfMetrics.resetForTest(nowElapsedMs = 1L)
+        val rec = recorder(VehicleKind.HYBRID)
+
+        // First ON tick writes immediately
+        rec.at(0, hybrid(powerState = 2, mileage = 1000.0, fuel = 100.0, hev = 4000))
+        coVerify(exactly = 1) { lastState.setLastOn(0L, 100.0, 4000.0, 1000.0) }
+
+        // Counter changes inside 15 s window are kept in memory, not written to SQLite
+        for (sec in 1..14) {
+            rec.at(sec * 1_000L, hybrid(powerState = 2, mileage = 1000.0 + sec * 0.1, fuel = 100.0 + sec * 0.01, hev = 4000))
+        }
+        coVerify(exactly = 1) { lastState.setLastOn(any(), any(), any(), any()) }
+
+        // At 15 s with changed counters -> flushed!
+        rec.at(15_000L, hybrid(powerState = 2, mileage = 1001.5, fuel = 100.15, hev = 4001))
+        coVerify(exactly = 2) { lastState.setLastOn(any(), any(), any(), any()) }
+        coVerify(exactly = 1) { lastState.setLastOn(15_000L, 100.15, 4001.0, 1001.5) }
+
+        // Stationary ON ticks past 15 s with unchanged counters -> zero extra writes
+        rec.at(35_000L, hybrid(powerState = 2, mileage = 1001.5, fuel = 100.15, hev = 4001))
+        rec.at(55_000L, hybrid(powerState = 2, mileage = 1001.5, fuel = 100.15, hev = 4001))
+        coVerify(exactly = 2) { lastState.setLastOn(any(), any(), any(), any()) }
+
+        // PerfMetrics recorded the 2 SQL writes
+        val summary = com.bydmate.app.diagnostics.PerfMetrics.maybeEmitSummary(
+            nowElapsedMs = 1L + com.bydmate.app.diagnostics.PerfMetrics.SUMMARY_INTERVAL_MS,
+            sink = {},
+        )
+        assertEquals(true, summary?.contains("sql=0r/2w"))
+    }
 }

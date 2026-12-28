@@ -550,4 +550,89 @@ class TelegramReporterTest {
         val text = reporter.powerOffReport()!!.text
         assertEquals(text, 2, text.split(TelegramReportBuilder.TIME_PLACEHOLDER).size - 1)
     }
+
+    @Test fun `field gating skips DB queries and sentry read for disabled report fields`() = runBlocking {
+        val tripDao = mockk<TripDao>()
+        val calc = mockk<CostCalculator>()
+        every { calc.pricingVersion } returns MutableStateFlow(0L)
+        val live = TelegramReporter(ctx, sink, settings, tripDao, TripCounterResets(settings), AppStrings(ctx), offState, calc)
+        live.clock = { now }
+
+        // SOC-only report: zero TripDao queries, zero CostCalculator calls, sentry skipped
+        val socOnly = live.liveInputs(setOf(ReportField.SOC))
+        assertNull(socOnly.lastTrip)
+        assertNull(socOnly.trip1)
+        assertNull(socOnly.trip2)
+        assertNull(socOnly.tripTariff)
+        assertNull(socOnly.sentryEnabled)
+        verify(exactly = 0) { tripDao.getRecent(any()) }
+        verify(exactly = 0) { tripDao.observeCounterStats(any(), any()) }
+        coVerify(exactly = 0) { calc.tripRateAt(any()) }
+
+        // TRIP without TRIP_COST: queries getRecent once, skips observeCounterStats and tripRateAt
+        every { tripDao.getRecent(any()) } returns flowOf(listOf(TripEntity(startTs = now - 10_000L, distanceKm = 5.0)))
+        val tripOnly = live.liveInputs(setOf(ReportField.TRIP))
+        assertEquals(5.0, tripOnly.lastTrip!!.distanceKm!!, 1e-9)
+        assertNull(tripOnly.tripTariff)
+        verify(exactly = 1) { tripDao.getRecent(any()) }
+        verify(exactly = 0) { tripDao.observeCounterStats(any(), any()) }
+        coVerify(exactly = 0) { calc.tripRateAt(any()) }
+    }
+
+    @Test fun `baseline cache reuses DB reads across ticks and invalidates immediately on session, reset, or pricingVersion change`() = runBlocking {
+        val pricingVersion = MutableStateFlow(0L)
+        var rate = 0.30
+        val calc = mockk<CostCalculator> {
+            every { this@mockk.pricingVersion } returns pricingVersion
+            coEvery { tripRateAt(any()) } answers { rate }
+        }
+        val tripDao = mockk<TripDao> {
+            every { getRecent(any()) } returns flowOf(listOf(TripEntity(startTs = now - 50_000L, distanceKm = 10.0)))
+            every { observeCounterStats(any(), any()) } returns flowOf(emptyStats)
+        }
+        val resets = TripCounterResets(settings)
+        resets.reset(1, now - 86_400_000L)
+        resets.reset(2, now - 2 * 86_400_000L)
+        var clock = now
+        val live = TelegramReporter(ctx, sink, settings, tripDao, resets, AppStrings(ctx), offState, calc).apply {
+            this.clock = { clock }
+        }
+        val fields = setOf(ReportField.TRIP, ReportField.TRIP_COST, ReportField.TRIP1, ReportField.TRIP2)
+        val session = sessionFlow("_sessionStartedAt")
+        try {
+            session.value = now - 600_000L
+
+            // First call populates baseline
+            assertEquals(0.30, live.liveInputs(fields).tripTariff!!, 1e-9)
+            coVerify(exactly = 1) { calc.tripRateAt(any()) }
+            verify(exactly = 1) { tripDao.getRecent(any()) }
+
+            // 10 s later with same key -> cached baseline reused (0 extra DB queries)
+            clock += 10_000L
+            assertEquals(0.30, live.liveInputs(fields).tripTariff!!, 1e-9)
+            coVerify(exactly = 1) { calc.tripRateAt(any()) }
+            verify(exactly = 1) { tripDao.getRecent(any()) }
+
+            // pricingVersion bump -> immediate invalidation!
+            rate = 0.45
+            pricingVersion.value = 1L
+            clock += 1_000L
+            assertEquals(0.45, live.liveInputs(fields).tripTariff!!, 1e-9)
+            coVerify(exactly = 2) { calc.tripRateAt(any()) }
+
+            // TRIP 1 reset -> immediate invalidation!
+            clock += 1_000L
+            resets.reset(1, clock)
+            live.liveInputs(fields)
+            coVerify(exactly = 3) { calc.tripRateAt(any()) }
+
+            // sessionStartedAt change -> immediate invalidation!
+            clock += 1_000L
+            session.value = clock
+            live.liveInputs(fields)
+            coVerify(exactly = 4) { calc.tripRateAt(any()) }
+        } finally {
+            session.value = null
+        }
+    }
 }
