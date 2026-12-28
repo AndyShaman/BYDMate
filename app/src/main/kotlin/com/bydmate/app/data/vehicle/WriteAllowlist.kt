@@ -43,11 +43,29 @@ data class WriteEntry(
     val source: String,
 )
 
-class WriteAllowlist(private val map: Map<String, WriteEntry>) {
-    val size: Int get() = map.size
-    val entries: Collection<WriteEntry> get() = map.values
-    fun find(actionName: String): WriteEntry? = map[actionName.lowercase()]
-    fun allEntries(): Collection<WriteEntry> = map.values
+class WriteAllowlist private constructor(
+    initialMap: Map<String, WriteEntry>?,
+    private var loader: (() -> Map<String, WriteEntry>)?,
+) {
+    constructor(map: Map<String, WriteEntry>) : this(map, null)
+
+    @Volatile private var cachedMap: Map<String, WriteEntry>? = initialMap
+    private val initLock = Any()
+
+    private fun resolvedMap(): Map<String, WriteEntry> {
+        cachedMap?.let { return it }
+        return synchronized(initLock) {
+            cachedMap ?: requireNotNull(loader).invoke().also {
+                cachedMap = it
+                loader = null
+            }
+        }
+    }
+
+    val size: Int get() = resolvedMap().size
+    val entries: Collection<WriteEntry> get() = resolvedMap().values
+    fun find(actionName: String): WriteEntry? = resolvedMap()[actionName.lowercase()]
+    fun allEntries(): Collection<WriteEntry> = resolvedMap().values
 
     companion object {
         private const val TAG = "WriteAllowlist"
@@ -543,12 +561,15 @@ class WriteAllowlist(private val map: Map<String, WriteEntry>) {
         }
 
         /**
-         * Parse competitor-actions.json, merge with LIVE_VALIDATED (live wins),
-         * filter banned devs (logged as W "WriteAllowlist").
+         * Lazily parse competitor-actions.json on first access, merge with LIVE_VALIDATED
+         * (live wins), and filter banned devs (logged as W "WriteAllowlist").
          *
          * [assetReader] returns the raw JSON text of competitor-actions.json.
          */
-        fun loadProduction(assetReader: () -> String): WriteAllowlist {
+        fun loadProduction(assetReader: () -> String): WriteAllowlist =
+            WriteAllowlist(initialMap = null, loader = { parseProductionMap(assetReader) })
+
+        private fun parseProductionMap(assetReader: () -> String): Map<String, WriteEntry> {
             // Fail-fast: LIVE_VALIDATED must have no duplicate actionName (case-insensitive).
             val liveKeys = LIVE_VALIDATED.map { it.actionName.lowercase() }
             require(liveKeys.size == liveKeys.distinct().size) {
@@ -611,7 +632,7 @@ class WriteAllowlist(private val map: Map<String, WriteEntry>) {
                 merged[entry.actionName.lowercase()] = entry
             }
 
-            return WriteAllowlist(merged)
+            return merged
         }
     }
 }

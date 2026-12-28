@@ -15,6 +15,7 @@ object ChainLog {
     private const val TAG = "ChainLog"
     private const val MAX_ENTRIES = 20
 
+    @Synchronized
     fun append(context: Context, entry: String) {
         try {
             val sdf = SimpleDateFormat("HH:mm:ss", Locale.getDefault())

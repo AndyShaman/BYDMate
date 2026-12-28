@@ -476,4 +476,58 @@ class GigaAmSegmenterTest {
             trace.events().map { it.replace(Regex(""" ms=\d+"""), " ms=N") },
         )
     }
+
+    @Test fun `warm vad decoupled from requireWarmBeforeListening prewarms without gating cold PTT`() = runTest {
+        val vads = mutableListOf<FakeVadHandle>()
+        val background = ManualExecutor()
+        val engine = GigaAmAsrEngine(
+            modelManager = readyModelManager(),
+            recognizerFactory = { FakeRecognizerHandle() },
+            vadFactory = { FakeVadHandle().also { vads += it } },
+            warmVad = true,
+            requireWarmBeforeListening = false,
+            prewarmExecutor = background,
+        )
+        assertFalse(engine.requiresWarmBeforeListening())
+        assertFalse(engine.isWarm())
+
+        engine.warmUp()
+        assertTrue(engine.isWarm())
+        assertEquals(1, vads.size)
+
+        engine.transcribe(flowOf(ShortArray(160))).collect {}
+        assertTrue(vads[0].closed)
+        assertEquals(1, background.pending.size)
+
+        background.runAll()
+        assertEquals(2, vads.size)
+        assertFalse(vads[1].closed)
+        assertTrue(engine.isWarm())
+
+        engine.release()
+        assertTrue(vads[1].closed)
+        assertFalse(engine.isWarm())
+    }
+
+    @Test fun `release during off-lock prewarm closes the orphaned vad handle`() = runTest {
+        val vads = mutableListOf<FakeVadHandle>()
+        val background = ManualExecutor()
+        val engine = GigaAmAsrEngine(
+            modelManager = readyModelManager(),
+            recognizerFactory = { FakeRecognizerHandle() },
+            vadFactory = { FakeVadHandle().also { vads += it } },
+            warmVad = true,
+            requireWarmBeforeListening = false,
+            prewarmExecutor = background,
+        )
+        engine.warmUp()
+        engine.transcribe(flowOf(ShortArray(160))).collect {}
+        // Release while the next spare VAD build is still queued in background.
+        engine.release()
+        background.runAll()
+
+        assertEquals(2, vads.size)
+        assertTrue("prewarmed VAD built after release() must be closed immediately", vads[1].closed)
+        assertFalse(engine.isWarm())
+    }
 }

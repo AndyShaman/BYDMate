@@ -50,17 +50,17 @@ import javax.inject.Inject
 @HiltAndroidApp
 class BYDMateApp : Application(), Configuration.Provider {
 
-    @Inject lateinit var historyImporter: HistoryImporter
+    @Inject lateinit var historyImporter: dagger.Lazy<HistoryImporter>
     @Inject lateinit var workerFactory: HiltWorkerFactory
     @Inject lateinit var settingsRepository: SettingsRepository
-    @Inject lateinit var chargeDao: ChargeDao
+    @Inject lateinit var chargeDao: dagger.Lazy<ChargeDao>
     @Inject lateinit var localePreferences: LocalePreferences
-    @Inject lateinit var insightsManager: InsightsManager
+    @Inject lateinit var insightsManager: dagger.Lazy<InsightsManager>
     @Inject lateinit var splitOverlayController: com.bydmate.app.split.SplitOverlayController
-    @Inject lateinit var driveModeRuleMigration: DriveModeRuleMigration
-    @Inject lateinit var trunkRuleMigration: TrunkRuleMigration
-    @Inject lateinit var powerStateRuleMigration: PowerStateRuleMigration
-    @Inject lateinit var llmConnectionMigration: LlmConnectionMigration
+    @Inject lateinit var driveModeRuleMigration: dagger.Lazy<DriveModeRuleMigration>
+    @Inject lateinit var trunkRuleMigration: dagger.Lazy<TrunkRuleMigration>
+    @Inject lateinit var powerStateRuleMigration: dagger.Lazy<PowerStateRuleMigration>
+    @Inject lateinit var llmConnectionMigration: dagger.Lazy<LlmConnectionMigration>
     @Inject lateinit var traceJournal: TraceJournal
     @Inject lateinit var themeModeController: ThemeModeController
 
@@ -100,7 +100,7 @@ class BYDMateApp : Application(), Configuration.Provider {
         appScope.launch { initOsmdroid() }
         appScope.launch {
             // Migrate legacy z.ai key into the custom slot (also runs after restoring an older backup).
-            llmConnectionMigration.run()
+            llmConnectionMigration.get().run()
             // v2.8.1: clear stale "DIPLUS" data_source value from pre-native-stack
             // builds. One-shot, gated by its own flag.
             settingsRepository.migrateDataSourceIfNeeded()
@@ -108,30 +108,30 @@ class BYDMateApp : Application(), Configuration.Provider {
             settingsRepository.addTgReportOdometerOnce()
 
             if (!settingsRepository.isInsightCacheV2MigrationDone()) {
-                insightsManager.migrateLegacyCache()
+                insightsManager.get().migrateLegacyCache()
                 settingsRepository.setInsightCacheV2MigrationDone()
             }
             // One-shot migration: remove phantom autoservice rows created by the
             // lifetime_kwh driving-counter bug in v2.4.15/v2.4.16.
             if (!settingsRepository.isMigrationV2_4_17Done()) {
-                val removed = chargeDao.deletePhantomAutoserviceRows()
+                val removed = chargeDao.get().deletePhantomAutoserviceRows()
                 settingsRepository.setMigrationV2_4_17Done()
                 android.util.Log.i("BYDMateApp", "v2.4.17 migration: removed $removed phantom autoservice rows")
             }
             // One-shot: revive DriveMode rules saved against the old "0" = NORMAL code.
-            driveModeRuleMigration.runOnce()
+            driveModeRuleMigration.get().runOnce()
             // One-shot: revive Trunk rules saved against the old "0" = closed code.
-            trunkRuleMigration.runOnce()
+            trunkRuleMigration.get().runOnce()
             // One-shot: move rules off the removed PowerState condition.
-            powerStateRuleMigration.runOnce()
+            powerStateRuleMigration.get().runOnce()
             // One-time cleanup of existing duplicates from v2.0.0
-            historyImporter.cleanupDuplicates()
+            historyImporter.get().cleanupDuplicates()
             // Only sync if setup is completed (prevents duplicates during first wizard run)
             if (settingsRepository.isSetupCompleted()) {
-                historyImporter.runSync(minIntervalMs = HistoryImporter.STARTUP_SYNC_COALESCE_MS)
+                historyImporter.get().runSync(minIntervalMs = HistoryImporter.STARTUP_SYNC_COALESCE_MS)
             }
         }
-        scheduleDataThinning()
+        appScope.launch(Dispatchers.IO) { scheduleDataThinning() }
         appScope.launch {
             com.bydmate.app.service.UpdateApkCleanup.run(
                 android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),

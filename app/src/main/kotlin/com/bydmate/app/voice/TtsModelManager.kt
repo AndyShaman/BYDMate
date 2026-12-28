@@ -2,6 +2,7 @@ package com.bydmate.app.voice
 
 import android.content.Context
 import android.util.Log
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -212,27 +213,55 @@ class TtsModelManager(
 
     /** Archive has a single top-level folder; flatten it into [target].
      *  Tar Slip guard: [tarEntryFile], shared with GigaAmModelManager. */
-    internal fun untarFlatten(archive: File, target: File) {
+    internal suspend fun untarFlatten(archive: File, target: File) {
         val canonicalTarget = target.canonicalFile
-        BZip2CompressorInputStream(BufferedInputStream(archive.inputStream())).use { bz ->
+        val buf = ByteArray(COPY_BUFFER_BYTES)
+        BZip2CompressorInputStream(BufferedInputStream(archive.inputStream(), COPY_BUFFER_BYTES)).use { bz ->
             TarArchiveInputStream(bz).use { tar ->
-                var entry = tar.nextEntry
-                while (entry != null) {
-                    val rel = entry.name.substringAfter('/')
-                    if (isJunkPath(rel)) { entry = tar.nextEntry; continue }
-                    val outFile = tarEntryFile(rel, target, canonicalTarget)
-                    if (outFile != null) {
-                        if (entry.isDirectory) outFile.mkdirs()
-                        else { outFile.parentFile?.mkdirs(); outFile.outputStream().use { tar.copyTo(it) } }
-                    }
-                    entry = tar.nextEntry
-                }
+                extractTarStream(tar, target, canonicalTarget, buf)
+            }
+        }
+    }
+
+    private suspend fun extractTarStream(
+        tar: TarArchiveInputStream,
+        target: File,
+        canonicalTarget: File,
+        buf: ByteArray,
+    ) {
+        var entry = tar.nextEntry
+        while (entry != null) {
+            coroutineContext.ensureActive()
+            val rel = entry.name.substringAfter('/')
+            val outFile = if (isJunkPath(rel)) null else tarEntryFile(rel, target, canonicalTarget)
+            when {
+                outFile == null -> Unit
+                entry.isDirectory -> outFile.mkdirs()
+                else -> copyEntryCancellable(tar, outFile, buf)
+            }
+            entry = tar.nextEntry
+        }
+    }
+
+    private suspend fun copyEntryCancellable(
+        tar: TarArchiveInputStream,
+        outFile: File,
+        buf: ByteArray,
+    ) {
+        outFile.parentFile?.mkdirs()
+        outFile.outputStream().use { out ->
+            while (true) {
+                coroutineContext.ensureActive()
+                val n = tar.read(buf)
+                if (n < 0) break
+                out.write(buf, 0, n)
             }
         }
     }
 
     companion object {
         private const val TAG = "TtsModelManager"
+        private const val COPY_BUFFER_BYTES = 64 * 1024
         const val DEFAULT_VOICE_ID = "dmitri"
         internal const val STRESS_DICT_URL = "https://github.com/AndyShaman/BYDMate/releases/download/tts-voices-v1/stress-ru.tar.bz2"
         internal const val STRESS_DICT_FILE = "stress.tsv"

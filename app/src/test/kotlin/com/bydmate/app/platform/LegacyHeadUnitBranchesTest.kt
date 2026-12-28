@@ -49,11 +49,13 @@ class LegacyHeadUnitBranchesTest {
     // --- Items 4 and 5: warm VAD, warm before listening ---
 
     @Config(sdk = [32, 33])
-    @Test fun `not android 10 - the recognizer builds no vad ahead and listening needs no warm-up`() {
+    @Test fun `not android 10 - the recognizer prewarms a spare vad without blocking listening`() {
         val asr = productionAsr()
 
         assertFalse(asr.requiresWarmBeforeListening())
-        assertTrue(asr.isWarm())
+        assertFalse(asr.isWarm())
+        val warmVad = asr.javaClass.getDeclaredField("warmVad").apply { isAccessible = true }.getBoolean(asr)
+        assertTrue(warmVad)
     }
 
     @Config(sdk = [29])

@@ -65,7 +65,7 @@ class BluetoothConnectionTracker {
     /** [addresses], or null while it is not known which devices are connected. */
     fun addressesOrNull(): Set<String>? = if (stateKnown) connected.toSet() else null
 
-    fun start(context: Context) {
+    fun start(context: Context, seedNow: Boolean = true) {
         if (registered) return
         connected.clear()
         val filter = IntentFilter().apply {
@@ -79,7 +79,7 @@ class BluetoothConnectionTracker {
             Log.w(TAG, "bt receiver register failed: ${e.javaClass.simpleName}")
         }
         // Without the receiver the seed would go stale: the state stays unknown.
-        if (registered) seedConnected()
+        if (registered && seedNow) seedConnected()
     }
 
     fun stop(context: Context) {
@@ -93,7 +93,8 @@ class BluetoothConnectionTracker {
     }
 
     @SuppressLint("MissingPermission")
-    private fun seedConnected() {
+    fun seedConnected() {
+        if (!registered) return
         stateKnown = false
         runCatching {
             val adapter = BluetoothAdapter.getDefaultAdapter() ?: return
@@ -104,11 +105,11 @@ class BluetoothConnectionTracker {
             bonded.forEach { device ->
                 val isConnected = runCatching { isConnectedMethod.invoke(device) as? Boolean }.getOrNull()
                 if (isConnected == null) allAnswered = false
-                if (isConnected == true) {
+                if (isConnected == true && registered) {
                     device.address?.takeIf { it.isNotBlank() }?.let { connected.add(it) }
                 }
             }
-            stateKnown = allAnswered
+            if (registered) stateKnown = allAnswered
         }.onFailure { e ->
             Log.w(TAG, "bt seed failed, starting empty: ${e.javaClass.simpleName}")
         }

@@ -161,8 +161,9 @@ private class NoiseGate {
  *  the continuous voice session. The recognizer is cached across sessions (see cachedRecognizer
  *  below) since constructing it loads the model from disk; the VAD stays per-collection, created
  *  and released in transcribe()'s finally block, so neither cancellation nor a second collect can
- *  leak or clobber a VAD handle. With [warmVad] (Android 10 head units) that per-collection VAD
- *  is built ahead of the session instead of on its path, see spareVad. */
+ *  leak or clobber a VAD handle. With [warmVad] that per-collection VAD is built ahead of the
+ *  session instead of on its path (see spareVad), while [requireWarmBeforeListening] independently
+ *  controls whether cold-start PTT waits in the "thinking" prewarm state (Android 10 head units). */
 internal class GigaAmAsrEngine @Suppress("LongParameterList") constructor(
     private val modelManager: GigaAmModelManager,
     private val recognizerFactory: () -> RecognizerHandle = {
@@ -172,6 +173,7 @@ internal class GigaAmAsrEngine @Suppress("LongParameterList") constructor(
     private val vadFactory: () -> VadHandle = { RealVadHandle(modelManager) },
     private val loadGuard: AsrLoadGuard? = null,
     private val warmVad: Boolean = false,
+    private val requireWarmBeforeListening: Boolean = warmVad,
     // Test seam: where the next spare VAD gets built.
     private val prewarmExecutor: Executor = Executor { task ->
         thread(name = "gigaam-vad-prewarm", isDaemon = true) { task.run() }
@@ -196,17 +198,21 @@ internal class GigaAmAsrEngine @Suppress("LongParameterList") constructor(
     @Volatile private var cachedRecognizer: RecognizerHandle? = null
 
     // warmVad only: one VAD built ahead and not used yet (PR #261, DiLink 3.0 ATTO 3: building it
-    // after the start cue swallowed the first words). A session takes it and owns it from then on
-    // (closed in its finally), and the next one is built in the background. Written under this
-    // engine's monitor; volatile so isWarm() reads it from the main thread without the monitor,
-    // which a recognizer load can hold for seconds.
+    // after the start cue swallowed the first words; enabled on all head units to eliminate per-PTT
+    // Silero ONNX load + load-guard fsyncs). A session takes it and owns it from then on (closed in
+    // its finally), and the next one is built in the background. Written under this engine's monitor;
+    // volatile so isWarm() reads it from the main thread without the monitor, which a recognizer
+    // load can hold for seconds.
     @Volatile private var spareVad: VadHandle? = null
     private val spareInFlight = AtomicBoolean(false)
+    // Monotonic release counter so an off-lock background prewarm that finishes after release()
+    // immediately closes its handle instead of re-populating spareVad.
+    private var releaseGeneration = 0
 
     override fun isWarm(): Boolean =
         if (!warmVad) isReady() else isReady() && cachedRecognizer != null && spareVad != null
 
-    override fun requiresWarmBeforeListening(): Boolean = warmVad
+    override fun requiresWarmBeforeListening(): Boolean = requireWarmBeforeListening
 
     /** Pre-builds the cached recognizer so the first PTT's transcribe() starts the mic immediately
      *  instead of waiting on model load. With [warmVad] also builds the spare VAD. */
@@ -219,6 +225,7 @@ internal class GigaAmAsrEngine @Suppress("LongParameterList") constructor(
 
     @Synchronized
     override fun release() {
+        releaseGeneration++
         cachedRecognizer?.let { runCatching { it.close() } }
         cachedRecognizer = null
         spareVad?.let { runCatching { it.close() } }
@@ -227,24 +234,28 @@ internal class GigaAmAsrEngine @Suppress("LongParameterList") constructor(
 
     /** Single synchronized build point for the shared recognizer: warmUp() and transcribe()
      *  both funnel through here, so a background warm-up racing a PTT session can never each
-     *  load the GigaAM model and orphan the loser's handle. */
-    @Synchronized
-    private fun obtainRecognizer(): RecognizerHandle =
-        cachedRecognizer ?: run {
-            // Bracket the native load with the crash-loop guard: a corrupt model aborts
-            // the process inside recognizerFactory() (SIGABRT from JNI), so only the
-            // begin mark survives — that asymmetry is how the next start detects it.
-            loadGuard?.noteLoadBegin(
-                AsrLoadGuard.ARTIFACT_RECOGNIZER,
-                modelManager.spec.id.takeIf { it.isNotBlank() },
-            )
-            val handle = runCatching { recognizerFactory() }
-                .onFailure { modelManager.markLoadFailed() }
-                .getOrThrow()
-            loadGuard?.noteLoadSuccess(AsrLoadGuard.ARTIFACT_RECOGNIZER)
-            recordIntegrity(model = true)
-            handle.also { cachedRecognizer = it }
+     *  load the GigaAM model and orphan the loser's handle. Fast-path returns an already cached
+     *  recognizer without acquiring the monitor. */
+    private fun obtainRecognizer(): RecognizerHandle {
+        cachedRecognizer?.let { return it }
+        return synchronized(this) {
+            cachedRecognizer ?: run {
+                // Bracket the native load with the crash-loop guard: a corrupt model aborts
+                // the process inside recognizerFactory() (SIGABRT from JNI), so only the
+                // begin mark survives — that asymmetry is how the next start detects it.
+                loadGuard?.noteLoadBegin(
+                    AsrLoadGuard.ARTIFACT_RECOGNIZER,
+                    modelManager.spec.id.takeIf { it.isNotBlank() },
+                )
+                val handle = runCatching { recognizerFactory() }
+                    .onFailure { modelManager.markLoadFailed() }
+                    .getOrThrow()
+                loadGuard?.noteLoadSuccess(AsrLoadGuard.ARTIFACT_RECOGNIZER)
+                recordIntegrity(model = true)
+                handle.also { cachedRecognizer = it }
+            }
         }
+    }
 
     // Same crash-loop bracket as the recognizer: the silero VAD is a native .onnx load
     // too, and a corrupt file aborts the process the same way. Separate artifact key so
@@ -274,18 +285,27 @@ internal class GigaAmAsrEngine @Suppress("LongParameterList") constructor(
         }
     }
 
-    /** Builds the next spare off the session's path. One build at a time; a failure only leaves
-     *  the next session building its own VAD, as on other cars. */
+    /** Builds the next spare off the session's path and off the engine monitor so neither
+     *  transcribe() nor release() ever stalls waiting on a background VAD load. One build at a
+     *  time; a failure only leaves the next session building its own VAD. */
     private fun prewarmNextVad() {
         if (!spareInFlight.compareAndSet(false, true)) return
+        val generation = synchronized(this@GigaAmAsrEngine) { releaseGeneration }
         prewarmExecutor.execute {
             try {
-                synchronized(this@GigaAmAsrEngine) {
-                    if (spareVad == null && isReady()) {
-                        runCatching { spareVad = buildVad() }
-                            .onFailure { Log.w(TAG, "spare vad build failed", it) }
+                if (spareVad != null || !isReady()) return@execute
+                val built = runCatching { buildVad() }
+                    .onFailure { Log.w(TAG, "spare vad build failed", it) }
+                    .getOrNull() ?: return@execute
+                val orphan = synchronized(this@GigaAmAsrEngine) {
+                    if (releaseGeneration == generation && spareVad == null && isReady()) {
+                        spareVad = built
+                        null
+                    } else {
+                        built
                     }
                 }
+                orphan?.let { runCatching { it.close() } }
             } finally {
                 spareInFlight.set(false)
             }
