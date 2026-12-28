@@ -56,11 +56,48 @@ internal object TripScrub {
         60.0 to 0xFFEF4444.toInt(),
     )
 
+    private val SPEED_STOP_VALUES = DoubleArray(SPEED_STOPS.size) { SPEED_STOPS[it].first }
+    private val SPEED_STOP_COLORS = IntArray(SPEED_STOPS.size) { SPEED_STOPS[it].second }
+    private val CONSUMPTION_STOP_VALUES = DoubleArray(CONSUMPTION_STOPS.size) { CONSUMPTION_STOPS[it].first }
+    private val CONSUMPTION_STOP_COLORS = IntArray(CONSUMPTION_STOPS.size) { CONSUMPTION_STOPS[it].second }
+
     /** Distance from the first point to every point along the track, metres. */
     fun cumulativeDistanceM(points: List<TripPointEntity>): DoubleArray {
-        val out = DoubleArray(points.size)
-        for (i in 1 until points.size) {
-            out[i] = out[i - 1] + haversineM(points[i - 1], points[i])
+        val n = points.size
+        val out = DoubleArray(n)
+        if (n < 2) return out
+        var prevLat = points[0].lat
+        var prevLon = points[0].lon
+        var prevCosLat = Math.cos(Math.toRadians(prevLat))
+        for (i in 1 until n) {
+            val cur = points[i]
+            val curLat = cur.lat
+            val curLon = cur.lon
+            val curCosLat = Math.cos(Math.toRadians(curLat))
+            val dLat = Math.toRadians(curLat - prevLat)
+            val dLon = Math.toRadians(curLon - prevLon)
+            val sinLat = Math.sin(dLat / 2)
+            val sinLon = Math.sin(dLon / 2)
+            val h = sinLat * sinLat + prevCosLat * curCosLat * sinLon * sinLon
+            out[i] = out[i - 1] + 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(h.coerceAtMost(1.0)))
+            prevLat = curLat
+            prevLon = curLon
+            prevCosLat = curCosLat
+        }
+        return out
+    }
+
+    /** Time share of every point within the trip, 0..1; all 0 when the trip has no duration. */
+    fun fractions(points: List<TripPointEntity>): FloatArray {
+        val n = points.size
+        val out = FloatArray(n)
+        if (n == 0) return out
+        val t0 = points[0].timestamp
+        val span = points[n - 1].timestamp - t0
+        if (span <= 0L) return out
+        val spanD = span.toDouble()
+        for (i in 0 until n) {
+            out[i] = ((points[i].timestamp - t0).toDouble() / spanD).toFloat()
         }
         return out
     }
@@ -138,6 +175,71 @@ internal object TripScrub {
         return energy / km * 100.0
     }
 
+    /**
+     * Consumption ARGB color for every point along the track in O(N) time, bit-identical to
+     * mapping [localConsumption] and [consumptionColor] over every index.
+     */
+    fun trackConsumptionColors(
+        points: List<TripPointEntity>,
+        dist: DoubleArray,
+        halfWindowM: Double = TRACK_WINDOW_M,
+        minSpeedKmh: Double = TRACK_MIN_KMH,
+    ): IntArray {
+        val n = points.size
+        val out = IntArray(n) { NO_DATA_COLOR }
+        if (n == 0) return out
+
+        val validRunStart = buildValidRunStart(points)
+        val lastIndex = n - 1
+        var a = 0
+        var b = 0
+        for (i in 0 until n) {
+            val speed = points[i].speedKmh
+            if (speed != null && speed >= minSpeedKmh) {
+                val di = dist[i]
+                while (a < i && di - dist[a + 1] >= halfWindowM) a++
+                if (b < i) b = i
+                while (b < lastIndex && dist[b] - di < halfWindowM) b++
+                val km = (dist[b] - dist[a]) / 1000.0
+                if (km >= MIN_WINDOW_KM && validRunStart[b] <= a) {
+                    val energy = (points[b].batteryEnergyWh!! - points[a].batteryEnergyWh!!) / 1000.0
+                    out[i] = ramp(CONSUMPTION_STOP_VALUES, CONSUMPTION_STOP_COLORS, energy / km * 100.0)
+                }
+            }
+        }
+        return out
+    }
+
+    /**
+     * For each point `j`, the smallest index `s <= j` such that `s..j` has non-null counter/run,
+     * a single `energyRun`, and no interval exceeding [MAX_GAP_MS]. Points without counter/run
+     * receive `j + 1`, so `validRunStart[b] <= a` is O(1) exact validity for `energyKwh(a, b)`.
+     */
+    private fun buildValidRunStart(points: List<TripPointEntity>): IntArray {
+        val n = points.size
+        val start = IntArray(n)
+        for (j in 0 until n) {
+            val p = points[j]
+            start[j] = when {
+                p.batteryEnergyWh == null || p.energyRun == null -> j + 1
+                j == 0 -> 0
+                else -> {
+                    val prev = points[j - 1]
+                    if (
+                        start[j - 1] <= j - 1 &&
+                        prev.energyRun == p.energyRun &&
+                        p.timestamp - prev.timestamp <= MAX_GAP_MS
+                    ) {
+                        start[j - 1]
+                    } else {
+                        j
+                    }
+                }
+            }
+        }
+        return start
+    }
+
     /** Stats of a selected stretch; a recording gap inside makes speed and energy unknown. */
     fun rangeStats(points: List<TripPointEntity>, dist: DoubleArray, from: Int, to: Int): RangeStats {
         val lo = minOf(from, to)
@@ -180,6 +282,30 @@ internal object TripScrub {
         return sum / n / 1000.0
     }
 
+    /**
+     * Primitive [DoubleArray] version of [smoothedPowerKw] across the whole track; missing
+     * readings are stored as [Double.NaN] to avoid per-point boxing.
+     */
+    fun smoothedPowerKwArray(points: List<TripPointEntity>, radius: Int = 2): DoubleArray {
+        val n = points.size
+        val out = DoubleArray(n) { Double.NaN }
+        val last = n - 1
+        for (i in 0 until n) {
+            if (points[i].batteryPowerW == null) continue
+            var sum = 0.0
+            var count = 0
+            val lo = if (i > radius) i - radius else 0
+            val hi = if (i + radius < last) i + radius else last
+            for (j in lo..hi) {
+                val w = points[j].batteryPowerW ?: continue
+                sum += w
+                count++
+            }
+            out[i] = sum / count / 1000.0
+        }
+        return out
+    }
+
     /** First point with the highest known speed. */
     fun maxSpeedIndex(points: List<TripPointEntity>): Int? {
         var best: Int? = null
@@ -204,37 +330,32 @@ internal object TripScrub {
         return best
     }
 
-    fun speedColor(kmh: Double): Int = ramp(SPEED_STOPS, kmh)
+    fun speedColor(kmh: Double): Int = ramp(SPEED_STOP_VALUES, SPEED_STOP_COLORS, kmh)
 
     fun consumptionColor(kwhPer100: Double?): Int =
-        if (kwhPer100 == null) NO_DATA_COLOR else ramp(CONSUMPTION_STOPS, kwhPer100)
+        if (kwhPer100 == null) NO_DATA_COLOR else ramp(CONSUMPTION_STOP_VALUES, CONSUMPTION_STOP_COLORS, kwhPer100)
 
     /** Piecewise linear per channel between the stops, clamped to the end colors. */
-    private fun ramp(stops: List<Pair<Double, Int>>, value: Double): Int {
-        if (value <= stops.first().first) return stops.first().second
-        for (k in 1 until stops.size) {
-            val (b, cb) = stops[k]
+    private fun ramp(values: DoubleArray, colors: IntArray, value: Double): Int {
+        if (value <= values[0]) return colors[0]
+        val last = values.lastIndex
+        for (k in 1..last) {
+            val b = values[k]
             if (value <= b) {
-                val (a, ca) = stops[k - 1]
+                val a = values[k - 1]
+                val ca = colors[k - 1]
+                val cb = colors[k]
                 val f = (value - a) / (b - a)
-                fun ch(shift: Int): Int {
-                    val x = (ca shr shift) and 0xFF
-                    val y = (cb shr shift) and 0xFF
-                    return Math.round(x + (y - x) * f).toInt()
-                }
-                return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+                val r0 = (ca shr 16) and 0xFF
+                val g0 = (ca shr 8) and 0xFF
+                val b0 = ca and 0xFF
+                val r = Math.round(r0 + (((cb shr 16) and 0xFF) - r0) * f).toInt()
+                val g = Math.round(g0 + (((cb shr 8) and 0xFF) - g0) * f).toInt()
+                val bl = Math.round(b0 + ((cb and 0xFF) - b0) * f).toInt()
+                return (0xFF shl 24) or (r shl 16) or (g shl 8) or bl
             }
         }
-        return stops.last().second
-    }
-
-    private fun haversineM(a: TripPointEntity, b: TripPointEntity): Double {
-        val dLat = Math.toRadians(b.lat - a.lat)
-        val dLon = Math.toRadians(b.lon - a.lon)
-        val h = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-            Math.cos(Math.toRadians(a.lat)) * Math.cos(Math.toRadians(b.lat)) *
-            Math.sin(dLon / 2) * Math.sin(dLon / 2)
-        return 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(h.coerceAtMost(1.0)))
+        return colors[last]
     }
 }
 

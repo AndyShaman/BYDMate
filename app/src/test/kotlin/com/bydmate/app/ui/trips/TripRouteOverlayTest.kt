@@ -1,0 +1,277 @@
+package com.bydmate.app.ui.trips
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Point
+import android.graphics.RectF
+import android.view.MotionEvent
+import com.bydmate.app.ui.theme.DarkBydColors
+import com.bydmate.app.ui.theme.LightBydColors
+import io.mockk.every
+import io.mockk.mockk
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.MapView
+import org.osmdroid.views.Projection
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.util.concurrent.atomic.AtomicInteger
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+class TripRouteOverlayTest {
+
+    private class CountingCanvas : Canvas() {
+        var drawLines = 0
+        var drawPaths = 0
+        var drawBitmaps = 0
+
+        override fun drawLine(startX: Float, startY: Float, stopX: Float, stopY: Float, paint: Paint) {
+            drawLines++
+        }
+
+        override fun drawPath(path: Path, paint: Paint) {
+            drawPaths++
+        }
+
+        override fun drawBitmap(bitmap: Bitmap, left: Float, top: Float, paint: Paint?) {
+            drawBitmaps++
+        }
+
+        override fun drawCircle(cx: Float, cy: Float, radius: Float, paint: Paint) {
+            // Ignored in draw count assertions
+        }
+
+        override fun drawRoundRect(rect: RectF, rx: Float, ry: Float, paint: Paint) {
+            // Ignored in draw count assertions
+        }
+
+        override fun drawText(text: String, x: Float, y: Float, paint: Paint) {
+            // Ignored in draw count assertions
+        }
+    }
+
+    private fun sampleTrack(n: Int = 2_000): Pair<List<GeoPoint>, IntArray> {
+        val pts = List(n) { i ->
+            GeoPoint(53.90 + i * 0.00005, 27.56 + i * 0.00002)
+        }
+        val colors = IntArray(n) { i ->
+            if (i < n / 2) 0xFF4ADE80.toInt() else 0xFFF97316.toInt()
+        }
+        return pts to colors
+    }
+
+    private fun countingProjection(
+        zoom: Double = 13.0,
+        size: Pair<Int, Int> = 1280 to 720,
+        center: GeoPoint = GeoPoint(53.95, 27.58),
+        orientation: Float = 0f,
+        counter: AtomicInteger = AtomicInteger(0),
+    ): Projection = object : Projection(zoom, size.first, size.second, center, orientation, true, true, 0, 0) {
+        override fun toPixels(pIn: org.osmdroid.api.IGeoPoint?, reuse: Point?): Point {
+            counter.incrementAndGet()
+            return super.toPixels(pIn, reuse)
+        }
+    }
+
+    @Test
+    fun `cursor-only Play frames reuse cached static bitmap without rebuilding track or calling drawLine`() {
+        val (pts, colors) = sampleTrack(5_000)
+        val overlay = TripRouteOverlay(2.0f, 1.0f, DarkBydColors).apply {
+            geoPoints = pts
+            this.colors = colors
+            maxSpeedIndex = 1000
+            speedLabel = "90 km/h"
+            maxRegenIndex = 2000
+            regenLabel = "15 kW"
+        }
+        val toPixels = AtomicInteger(0)
+        val projection = countingProjection(counter = toPixels)
+        val mapView = mockk<MapView>(relaxed = true)
+        every { mapView.projection } returns projection
+        val canvas = CountingCanvas()
+
+        // First draw builds static bitmap
+        overlay.cursor = 0
+        overlay.draw(canvas, mapView, false)
+        assertEquals(1, overlay.staticRenderCount)
+        assertEquals(1, canvas.drawBitmaps)
+        assertEquals(0, canvas.drawLines)
+        val initialBitmap = overlay.cachedBitmapForTest
+        assertNotNull(initialBitmap)
+
+        // 20 cursor-only frames: zero static rebuilds, zero drawLine, <= 3 toPixels per frame
+        toPixels.set(0)
+        canvas.drawBitmaps = 0
+        canvas.drawLines = 0
+        for (i in 1..20) {
+            overlay.cursor = i * 200
+            overlay.draw(canvas, mapView, false)
+        }
+        assertEquals("Cursor moves must never rebuild static track", 1, overlay.staticRenderCount)
+        assertEquals(20, canvas.drawBitmaps)
+        assertEquals(0, canvas.drawLines)
+        assertTrue("Expected <= 60 toPixels for 20 cursor moves, got ${toPixels.get()}", toPixels.get() <= 60)
+        assertSame(initialBitmap, overlay.cachedBitmapForTest)
+
+        // Same cursor redrawn again: 0 toPixels
+        toPixels.set(0)
+        overlay.draw(canvas, mapView, false)
+        assertEquals("Redraw with identical cursor and camera must do 0 toPixels", 0, toPixels.get())
+
+        overlay.onDetach(mapView)
+    }
+
+    @Test
+    fun `cache invalidates on theme, fontScale, range, colors, and label changes while reusing bitmap`() {
+        val (pts, colors) = sampleTrack(500)
+        val overlay = TripRouteOverlay(2.0f, 1.0f, DarkBydColors).apply {
+            geoPoints = pts
+            this.colors = colors
+            maxSpeedIndex = 100
+            speedLabel = "80 km/h"
+            maxRegenIndex = 200
+            regenLabel = "12 kW"
+        }
+        val mapView = mockk<MapView>(relaxed = true)
+        every { mapView.projection } returns countingProjection()
+        val canvas = CountingCanvas()
+
+        overlay.draw(canvas, mapView, false)
+        assertEquals(1, overlay.staticRenderCount)
+        val firstBitmap = overlay.cachedBitmapForTest!!
+
+        overlay.applyTheme(LightBydColors, 1.0f)
+        overlay.draw(canvas, mapView, false)
+        assertEquals(2, overlay.staticRenderCount)
+        assertSame("Same viewport size must reuse Bitmap instance", firstBitmap, overlay.cachedBitmapForTest)
+
+        overlay.applyTheme(LightBydColors, 1.3f)
+        overlay.draw(canvas, mapView, false)
+        assertEquals(3, overlay.staticRenderCount)
+
+        overlay.rangeMode = true
+        overlay.range = 50..250
+        overlay.draw(canvas, mapView, false)
+        assertEquals(4, overlay.staticRenderCount)
+
+        overlay.colors = IntArray(pts.size) { 0xFF3B82F6.toInt() }
+        overlay.draw(canvas, mapView, false)
+        assertEquals(5, overlay.staticRenderCount)
+
+        overlay.speedLabel = "95 km/h"
+        overlay.draw(canvas, mapView, false)
+        assertEquals(6, overlay.staticRenderCount)
+
+        overlay.onDetach(mapView)
+    }
+
+    @Test
+    fun `cache invalidates on camera and viewport size changes and recycles bitmap on detach`() {
+        val (pts, colors) = sampleTrack(500)
+        val overlay = TripRouteOverlay(2.0f, 1.0f, DarkBydColors).apply {
+            geoPoints = pts
+            this.colors = colors
+        }
+        var currentProj = countingProjection()
+        val mapView = mockk<MapView>(relaxed = true)
+        every { mapView.projection } answers { currentProj }
+        val canvas = CountingCanvas()
+
+        overlay.draw(canvas, mapView, false)
+        assertEquals(1, overlay.staticRenderCount)
+        val firstBitmap = overlay.cachedBitmapForTest!!
+
+        // Active camera moves draw directly without thrashing the offscreen bitmap
+        currentProj = countingProjection(zoom = 14.0)
+        overlay.draw(canvas, mapView, false)
+        assertEquals(1, overlay.directRenderCount)
+
+        currentProj = countingProjection(zoom = 14.0, center = GeoPoint(53.96, 27.59))
+        overlay.draw(canvas, mapView, false)
+        assertEquals(2, overlay.directRenderCount)
+
+        // Once camera settles at same viewport size (1280x720), static bitmap is rebuilt & reused
+        overlay.draw(canvas, mapView, false)
+        assertEquals(2, overlay.staticRenderCount)
+        assertSame(firstBitmap, overlay.cachedBitmapForTest)
+
+        // Orientation change invalidates camera too
+        currentProj = countingProjection(zoom = 14.0, center = GeoPoint(53.96, 27.59), orientation = 15f)
+        overlay.draw(canvas, mapView, false)
+        assertEquals(3, overlay.directRenderCount)
+
+        // Viewport size change + settle reallocates bitmap and recycles old one
+        currentProj = countingProjection(zoom = 14.0, size = 800 to 600, center = GeoPoint(53.96, 27.59))
+        overlay.draw(canvas, mapView, false)
+        overlay.draw(canvas, mapView, false)
+        assertEquals(3, overlay.staticRenderCount)
+        val resizedBitmap = overlay.cachedBitmapForTest!!
+        assertNotSame(firstBitmap, resizedBitmap)
+        assertTrue("Replaced bitmap must be recycled", firstBitmap.isRecycled)
+        assertEquals(800, resizedBitmap.width)
+        assertEquals(600, resizedBitmap.height)
+
+        overlay.onDetach(mapView)
+        assertTrue("onDetach must recycle cached bitmap", resizedBitmap.isRecycled)
+        assertNull(overlay.cachedBitmapForTest)
+
+        overlay.draw(canvas, mapView, false)
+        assertEquals(4, overlay.staticRenderCount)
+        assertNotNull(overlay.cachedBitmapForTest)
+        assertFalse(overlay.cachedBitmapForTest!!.isRecycled)
+
+        overlay.onDetach(mapView)
+    }
+
+    @Test
+    fun `onSingleTapConfirmed reuses cached decimated vertices and avoids full track projection scan`() {
+        val (pts, colors) = sampleTrack(10_000)
+        val overlay = TripRouteOverlay(2.0f, 1.0f, DarkBydColors).apply {
+            geoPoints = pts
+            this.colors = colors
+        }
+        val toPixels = AtomicInteger(0)
+        val proj = countingProjection(zoom = 13.0, center = pts[1_000], counter = toPixels)
+        val mapView = mockk<MapView>(relaxed = true)
+        every { mapView.projection } returns proj
+        val canvas = CountingCanvas()
+
+        overlay.draw(canvas, mapView, false)
+
+        // Tap right on point 1_000
+        val targetPx = proj.toPixels(pts[1_000], null)
+        var tappedIndex = -1
+        overlay.onTap = { tappedIndex = it }
+        toPixels.set(0)
+
+        val hitEvent = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_UP, targetPx.x.toFloat(), targetPx.y.toFloat(), 0)
+        val handled = overlay.onSingleTapConfirmed(hitEvent, mapView)
+        hitEvent.recycle()
+
+        assertTrue("Tap on visible track must be handled", handled)
+        assertTrue("Tapped index $tappedIndex should be close to 1000", kotlin.math.abs(tappedIndex - 1_000) <= 5)
+        assertTrue("Fast tap must do << 10,000 toPixels (got ${toPixels.get()})", toPixels.get() <= 200)
+
+        // Tap far away from the track: 0 toPixels calls!
+        toPixels.set(0)
+        val missEvent = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_UP, 5f, 5f, 0)
+        val missHandled = overlay.onSingleTapConfirmed(missEvent, mapView)
+        missEvent.recycle()
+
+        assertFalse("Tap far from track must return false", missHandled)
+        assertEquals("Miss far from cached decimated track must do 0 toPixels", 0, toPixels.get())
+
+        overlay.onDetach(mapView)
+    }
+}
