@@ -282,11 +282,17 @@ class TripsLocaleDateOrderTest {
         assertEquals(ChartMetric.COST, vm.uiState.value.chartMetric)
         assertEquals(null, vm.uiState.value.chartBarsMetric)
         assertTrue("old metric bars must not remain visible", vm.uiState.value.chartBars.isNotEmpty())
+        val (staleBars, staleSelected) = visibleChartBars(vm.uiState.value.copy(selectedBarIndex = 0))
+        assertTrue("UI projection must hide stale metric bars", staleBars.isEmpty())
+        assertEquals(null, staleSelected)
 
         pendingTasks.removeAt(0).run()
         advanceUntilIdle()
         assertEquals(ChartMetric.COST, vm.uiState.value.chartBarsMetric)
         assertEquals(listOf(1.0, 1.5), vm.uiState.value.chartBars.map { it.value })
+        val (freshBars, freshSelected) = visibleChartBars(vm.uiState.value.copy(selectedBarIndex = 1))
+        assertEquals(listOf(1.0, 1.5), freshBars.map { it.value })
+        assertEquals(1, freshSelected)
     }
 
     @Test

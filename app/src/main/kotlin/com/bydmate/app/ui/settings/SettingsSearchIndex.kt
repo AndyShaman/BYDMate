@@ -40,6 +40,7 @@ data class SettingsSearchEntry(
     val titleEn: String,
     val keywords: List<String>,
     @StringRes val titleRes: Int? = null,
+    val hybridOnly: Boolean = false,
 )
 
 /**
@@ -199,26 +200,17 @@ object SettingsSearchIndex {
         SettingsSearchEntry(
             id = "car_battery_connector",
             destination = SettingsDestination(SettingsSection.CAR_TARIFFS),
-            titleRu = "Батарея, бак и разъём зарядки",
-            titleEn = "Battery, fuel tank & charging connector",
-            keywords = listOf(
-                "батарея",
-                "ёмкость",
-                "бак",
-                "объём бака",
-                "литры",
-                "бензин",
-                "разъём",
-                "зарядка",
-                "battery",
-                "capacity",
-                "tank",
-                "fuel",
-                "liters",
-                "connector",
-                "gbt",
-                "ccs",
-            ),
+            titleRu = "Батарея и разъём зарядки",
+            titleEn = "Battery capacity & charging connector",
+            keywords = listOf("батарея", "ёмкость", "разъём", "зарядка", "battery", "capacity", "connector", "gbt", "ccs"),
+        ),
+        SettingsSearchEntry(
+            id = "car_fuel_tank",
+            destination = SettingsDestination(SettingsSection.CAR_TARIFFS),
+            titleRu = "Объём бака (литры)",
+            titleEn = "Fuel tank capacity (L)",
+            keywords = listOf("бак", "объём бака", "литры", "бензин", "топливо", "tank", "fuel", "liters"),
+            hybridOnly = true,
         ),
         SettingsSearchEntry(
             id = "car_tariffs",
@@ -272,9 +264,6 @@ object SettingsSearchIndex {
                 "прозрачность",
                 "масштаб",
                 "тема виджета",
-                "топливо",
-                "литры",
-                "бак",
                 "рамка",
                 "youtube",
                 "тап",
@@ -285,6 +274,14 @@ object SettingsSearchIndex {
                 "widget theme",
                 "border",
             ),
+        ),
+        SettingsSearchEntry(
+            id = "screens_widget_fuel_unit",
+            destination = SettingsDestination(SettingsSection.SCREENS_WIDGET, SUBPAGE_WIDGET),
+            titleRu = "Топливо на виджете (% / литры)",
+            titleEn = "Fuel on widget (% / liters)",
+            keywords = listOf("виджет", "топливо", "бак", "литры", "widget", "fuel", "tank", "liters"),
+            hybridOnly = true,
         ),
         SettingsSearchEntry(
             id = "screens_cluster",
@@ -451,15 +448,15 @@ object SettingsSearchIndex {
         ),
     )
 
-    /** Returns up to [limit] matching entries from visible sections, never returning [SettingsSection.SMART_HOME]. */
-    fun search(query: String, limit: Int = 12): List<SettingsSearchEntry> {
+    /** Returns up to [limit] matching entries from visible sections, excluding SMART_HOME and hybrid-only items on EVs. */
+    fun search(query: String, limit: Int = 12, isHybrid: Boolean = false): List<SettingsSearchEntry> {
         val normalized = query.trim().lowercase(Locale.ROOT)
         if (normalized.isEmpty() || limit <= 0) return emptyList()
         val tokens = normalized.split(Regex("\\s+")).filter { it.isNotEmpty() }
 
         return entries
             .asSequence()
-            .filter { it.destination.section != SettingsSection.SMART_HOME }
+            .filter { it.destination.section != SettingsSection.SMART_HOME && (!it.hybridOnly || isHybrid) }
             .mapNotNull { entry ->
                 val score = scoreEntry(entry, normalized, tokens)
                 if (score > 0) entry to score else null

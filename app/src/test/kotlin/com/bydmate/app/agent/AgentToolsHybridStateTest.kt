@@ -33,7 +33,7 @@ class AgentToolsHybridStateTest {
     private val range = mockk<RangeCalculator>()
     private val context = mockk<Context>(relaxed = true)
 
-    private fun tools(kind: VehicleKind?) = agentTools(
+    private fun tools(kind: VehicleKind?, tankLiters: Double? = null) = agentTools(
         gate = gate,
         batteryStateRepository = battery,
         rangeCalculator = range,
@@ -45,7 +45,9 @@ class AgentToolsHybridStateTest {
         weatherClient = mockk<WeatherClient>(),
         exaSearchClient = mockk<ExaSearchClient>(),
         openRouterClient = mockk<OpenRouterClient>(),
-        settingsRepository = mockk<SettingsRepository>(),
+        settingsRepository = mockk<SettingsRepository> {
+            coEvery { getFuelTankLiters() } returns tankLiters
+        },
         context = context,
     ).also { t ->
         if (kind != null) {
@@ -53,12 +55,12 @@ class AgentToolsHybridStateTest {
         }
     }
 
-    private suspend fun state(kind: VehicleKind?, data: DiParsData): String {
+    private suspend fun state(kind: VehicleKind?, data: DiParsData, tankLiters: Double? = null): String {
         every { gate.vehicleSnapshot() } returns data
         coEvery { battery.refresh() } throws RuntimeException("n/a")
         coEvery { range.estimateDetailed(any(), any(), any()) } returns
             RangeEstimate(rangeKm = 300.4, avgKwhPer100 = 18.0, capacityKwh = 72.9, remainingKwh = 43.7)
-        return tools(kind).execute(AgentToolCall("1", "get_vehicle_state", "{}"))
+        return tools(kind, tankLiters).execute(AgentToolCall("1", "get_vehicle_state", "{}"))
     }
 
     private fun hybridSnapshot() = AgentToolsReadTest.snapshot(soc = 60).copy(
@@ -113,5 +115,25 @@ class AgentToolsHybridStateTest {
         assertEquals(72.9, out.getDouble("battery_capacity_kwh"), 1e-9)
         assertEquals(43.7, out.getDouble("battery_remaining_kwh"), 1e-9)
         assertEquals(18.0, out.getDouble("avg_consumption_kwh_100km"), 1e-9)
+    }
+
+    @Test fun a_hybrid_with_configured_tank_reports_liters_estimates_and_ev_never_does() = runTest {
+        // 64% of 60 L = 38.4 -> 38 L remaining, 22 L to full
+        val hybridOut = JSONObject(state(VehicleKind.HYBRID, hybridSnapshot(), tankLiters = 60.0))
+        assertEquals(60.0, hybridOut.getDouble("fuel_tank_liters"), 1e-9)
+        assertEquals(38, hybridOut.getInt("fuel_liters_est"))
+        assertEquals(22, hybridOut.getInt("fuel_to_full_liters_est"))
+
+        // Without tank configured, hybrid omits liter estimates
+        val hybridNoTank = JSONObject(state(VehicleKind.HYBRID, hybridSnapshot(), tankLiters = null))
+        assertFalse(hybridNoTank.has("fuel_tank_liters"))
+        assertFalse(hybridNoTank.has("fuel_liters_est"))
+        assertFalse(hybridNoTank.has("fuel_to_full_liters_est"))
+
+        // EV never exposes fuel tank fields even if a value is configured
+        val evOut = JSONObject(state(VehicleKind.EV, hybridSnapshot(), tankLiters = 60.0))
+        assertFalse(evOut.has("fuel_tank_liters"))
+        assertFalse(evOut.has("fuel_liters_est"))
+        assertFalse(evOut.has("fuel_to_full_liters_est"))
     }
 }

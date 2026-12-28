@@ -6,16 +6,20 @@ import com.bydmate.app.data.local.LocalePreferences
 import com.bydmate.app.data.local.dao.SettingsDao
 import com.bydmate.app.data.local.entity.SettingEntity
 import com.bydmate.app.data.repository.SettingsRepository
+import com.bydmate.app.ui.settings.SettingsSearchIndex
 import com.bydmate.app.ui.widget.WidgetFuelUnit
 import com.bydmate.app.ui.widget.WidgetPreferences
 import com.bydmate.app.ui.widget.widgetFuelText
 import io.mockk.mockk
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -75,26 +79,45 @@ class FuelTankEstimateTest {
         assertEquals("—", widgetFuelText(null, null, WidgetFuelUnit.PERCENT, "л"))
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun `WidgetPreferences persists WidgetFuelUnit with percent default and safe fallback`() = runTest {
+    fun `WidgetPreferences fuelUnitFlow emits live updates to an active collector`() = runTest {
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val rawPrefs = ctx.getSharedPreferences("widget_fuel_unit_test", Context.MODE_PRIVATE)
         rawPrefs.edit().clear().commit()
         val wp = WidgetPreferences(rawPrefs)
 
-        assertEquals(WidgetFuelUnit.PERCENT, wp.getFuelUnit())
-        assertEquals(WidgetFuelUnit.PERCENT, wp.fuelUnitFlow().first())
+        val observed = mutableListOf<WidgetFuelUnit>()
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            wp.fuelUnitFlow().collect { observed += it }
+        }
+        assertEquals(listOf(WidgetFuelUnit.PERCENT), observed)
 
         wp.setFuelUnit(WidgetFuelUnit.LITERS)
-        assertEquals(WidgetFuelUnit.LITERS, wp.getFuelUnit())
-        assertEquals(WidgetFuelUnit.LITERS, wp.fuelUnitFlow().first())
+        wp.setFuelUnit(WidgetFuelUnit.PERCENT)
+        assertEquals(
+            listOf(WidgetFuelUnit.PERCENT, WidgetFuelUnit.LITERS, WidgetFuelUnit.PERCENT),
+            observed,
+        )
 
         rawPrefs.edit().putString(WidgetPreferences.KEY_FUEL_UNIT, "unknown_future").commit()
         assertEquals(WidgetFuelUnit.PERCENT, wp.getFuelUnit())
+        collectJob.cancel()
     }
 
     @Test
-    fun `SettingsRepository reads and observes fuel tank liters with null default`() = runTest {
+    fun `SettingsSearchIndex hides hybrid fuel entries on EV and exposes them on HYBRID`() {
+        assertTrue(SettingsSearchIndex.search("бак", isHybrid = false).isEmpty())
+        assertTrue(SettingsSearchIndex.search("литры", isHybrid = false).isEmpty())
+
+        val hybridTankIds = SettingsSearchIndex.search("бак", isHybrid = true).map { it.id }
+        assertTrue("car_fuel_tank" in hybridTankIds)
+        assertTrue("screens_widget_fuel_unit" in hybridTankIds)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `SettingsRepository reads and observes live fuel tank liters updates with null default`() = runTest {
         val store = mutableMapOf<String, String>()
         val dao = object : SettingsDao {
             override suspend fun get(key: String): String? = store[key]
@@ -106,18 +129,23 @@ class FuelTankEstimateTest {
         }
         val repo = SettingsRepository(dao, mockk<LocalePreferences>(relaxed = true))
 
+        val observed = mutableListOf<Double?>()
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            repo.observeFuelTankLiters().collect { observed += it }
+        }
+        assertEquals(listOf(null), observed)
         assertNull(repo.getFuelTankLiters())
-        assertNull(repo.observeFuelTankLiters().first())
 
         repo.setString(SettingsRepository.KEY_FUEL_TANK_LITERS, "65")
         assertEquals(65.0, repo.getFuelTankLiters()!!, 1e-6)
-        assertEquals(65.0, repo.observeFuelTankLiters().first()!!, 1e-6)
+        assertEquals(listOf(null, 65.0), observed)
 
         repo.setString(SettingsRepository.KEY_FUEL_TANK_LITERS, "10")
         assertNull(repo.getFuelTankLiters())
-        assertNull(repo.observeFuelTankLiters().first())
+        assertEquals(listOf(null, 65.0, null), observed)
 
         repo.setString(SettingsRepository.KEY_FUEL_TANK_LITERS, "")
         assertNull(repo.getFuelTankLiters())
+        collectJob.cancel()
     }
 }

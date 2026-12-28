@@ -76,6 +76,13 @@ import kotlin.math.pow
 import java.text.SimpleDateFormat
 import java.util.Date
 
+internal fun visibleChartBars(state: TripsUiState): Pair<List<ChartBar>, Int?> =
+    if (state.chartBarsMetric == state.chartMetric) {
+        state.chartBars to state.selectedBarIndex
+    } else {
+        emptyList<ChartBar>() to null
+    }
+
 @Composable
 fun TripsScreen(
     onOpenTemperature: () -> Unit = {},
@@ -206,11 +213,12 @@ fun TripsScreen(
             )
 
             // Right: chart panel (35%)
+            val (chartBars, chartSelectedIndex) = visibleChartBars(state)
             ChartPanel(
                 // Never label bars with a newer metric than the one that produced them.
-                bars = if (state.chartBarsMetric == state.chartMetric) state.chartBars else emptyList(),
+                bars = chartBars,
                 metric = state.chartMetric,
-                selectedIndex = if (state.chartBarsMetric == state.chartMetric) state.selectedBarIndex else null,
+                selectedIndex = chartSelectedIndex,
                 currencySymbol = state.currencySymbol,
                 stopsOnly = state.filter == TripFilter.STOPS_ONLY,
                 onMetricChange = { viewModel.setChartMetric(it) },
