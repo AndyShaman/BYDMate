@@ -11,16 +11,21 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.Response
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import okio.BufferedSource
 import org.json.JSONObject
 import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * MiniMax speech-2.8-turbo TTS, reachable through three interchangeable transports selected by
@@ -39,6 +44,10 @@ class MiniMaxTtsBackend(
 ) : OnlineTtsBackend {
 
     override val id: String = "minimax"
+
+    private val ttsHttp: OkHttpClient = http.newBuilder()
+        .callTimeout(TTS_CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .build()
 
     override suspend fun configured(): Boolean =
         settingsRepository.getString(SettingsRepository.KEY_MINIMAX_TTS_KEY, "").isNotBlank()
@@ -91,7 +100,7 @@ class MiniMaxTtsBackend(
             val key = settingsRepository.getString(SettingsRepository.KEY_MINIMAX_TTS_KEY, "")
             if (key.isBlank()) throw IOException("MiniMax TTS: connection not configured")
             val voice = if (gender == TtsGender.MALE) MALE_VOICE else FEMALE_VOICE
-            val call = http.newCall(officialRequest(key, officialPayload(text, voice, stream = true)))
+            val call = ttsHttp.newCall(officialRequest(key, officialPayload(text, voice, stream = true)))
             callWithCancelWatcher(call) { call.execute().use { resp -> readAudioStream(streamSource(resp), onChunk) } }
         }
     }
@@ -183,7 +192,7 @@ class MiniMaxTtsBackend(
     }
 
     private suspend fun synthesizeOfficial(key: String, text: String, voice: String): TtsPcm {
-        val call = http.newCall(officialRequest(key, officialPayload(text, voice, stream = false)))
+        val call = ttsHttp.newCall(officialRequest(key, officialPayload(text, voice, stream = false)))
         return callWithCancelWatcher(call) {
             call.execute().use { resp ->
                 if (!resp.isSuccessful) throw IOException("MiniMax TTS HTTP ${resp.code}")
@@ -233,7 +242,7 @@ class MiniMaxTtsBackend(
         }
     }
 
-    private fun synthesizeFal(key: String, text: String, voice: String): TtsPcm {
+    private suspend fun synthesizeFal(key: String, text: String, voice: String): TtsPcm {
         val payload = JSONObject().apply {
             put("text", text)
             put("voice_setting", JSONObject().put("voice_id", voice))
@@ -248,7 +257,7 @@ class MiniMaxTtsBackend(
         return downloadWav(audioUrl)
     }
 
-    private fun synthesizeReplicate(key: String, text: String, voice: String): TtsPcm {
+    private suspend fun synthesizeReplicate(key: String, text: String, voice: String): TtsPcm {
         val payload = JSONObject().apply {
             put(
                 "input",
@@ -268,24 +277,49 @@ class MiniMaxTtsBackend(
         return downloadWav(audioUrl)
     }
 
-    private fun postForAudioUrl(request: Request, audioUrlOf: (String) -> String): String =
-        http.newCall(request).execute().use { resp ->
+    private suspend fun postForAudioUrl(request: Request, audioUrlOf: (String) -> String): String =
+        executeCancellable(request) { resp ->
             if (!resp.isSuccessful) throw IOException("MiniMax TTS HTTP ${resp.code}")
             val body = resp.body?.string() ?: throw IOException("MiniMax TTS: empty body")
             audioUrlOf(body)
         }
 
-    private fun downloadWav(url: String): TtsPcm {
+    private suspend fun downloadWav(url: String): TtsPcm {
         val request = Request.Builder().url(url).get().build()
-        return http.newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) throw IOException("MiniMax TTS HTTP ${resp.code}")
-            val bytes = resp.body?.bytes() ?: throw IOException("MiniMax TTS: empty body")
-            if (bytes.size < 4 || String(bytes, 0, 4, Charsets.US_ASCII) != "RIFF") {
-                throw IOException("MiniMax TTS: unsupported format (expected WAV)")
-            }
-            WavCodec.decodeWav(bytes)
-        }
+        return executeCancellable(request) { resp -> WavCodec.decodeWav(requireWavBytes(resp)) }
     }
+
+    private fun requireWavBytes(resp: Response): ByteArray {
+        if (!resp.isSuccessful) throw IOException("MiniMax TTS HTTP ${resp.code}")
+        val bytes = resp.body?.bytes()
+        if (bytes == null || bytes.size < 4 || String(bytes, 0, 4, Charsets.US_ASCII) != "RIFF") {
+            val detail = if (bytes == null) "empty body" else "unsupported format (expected WAV)"
+            throw IOException("MiniMax TTS: $detail")
+        }
+        return bytes
+    }
+
+    private suspend fun <T> executeCancellable(request: Request, handle: (Response) -> T): T =
+        suspendCancellableCoroutine { cont ->
+            val call = ttsHttp.newCall(request)
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) cont.resumeWithException(e)
+                }
+
+                @Suppress("TooGenericExceptionCaught")
+                override fun onResponse(call: Call, response: Response) {
+                    val result = try {
+                        response.use(handle)
+                    } catch (e: Exception) {
+                        if (cont.isActive) cont.resumeWithException(e)
+                        return
+                    }
+                    if (cont.isActive) cont.resume(result)
+                }
+            })
+        }
 
     private fun hexToBytes(hex: String): ByteArray {
         if (hex.length % 2 != 0) {
@@ -303,6 +337,7 @@ class MiniMaxTtsBackend(
 
     companion object {
         private const val TAG = "MiniMaxTts"
+        private const val TTS_CALL_TIMEOUT_SECONDS = 15L
         private val JSON_MEDIA = "application/json".toMediaType()
         private const val OFFICIAL_SAMPLE_RATE = 24_000
         private const val STREAM_STATUS_DONE = 2

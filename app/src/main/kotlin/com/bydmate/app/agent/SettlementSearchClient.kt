@@ -1,10 +1,14 @@
 package com.bydmate.app.agent
 
 import android.util.Log
+import com.bydmate.app.data.charging.HedgedFailureException
+import com.bydmate.app.data.charging.HedgedTask
 import com.bydmate.app.data.charging.MAP_USER_AGENT
+import com.bydmate.app.data.charging.OVERPASS_HEDGE_DELAY_MS
 import com.bydmate.app.data.charging.awaitRead
 import com.bydmate.app.data.charging.mapOutcome
 import com.bydmate.app.data.charging.monotonicMs
+import com.bydmate.app.data.charging.raceHedged
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.voice.VoiceLanguage
 import kotlinx.coroutines.CancellationException
@@ -126,46 +130,56 @@ class SettlementSearchClient @Inject constructor(private val http: OkHttpClient)
         lat: Double,
         lon: Double,
         language: VoiceLanguage,
-    ): Surroundings =
-        try {
-            Surroundings.Nearby(searchEndpoints(overpassHttp, formBody, language))
-        } catch (overpassError: IOException) {
-            try {
-                reverse(lat, lon, language)
-            } catch (e: IOException) {
-                throw IOException("серверы карт недоступны: overpass ${mapOutcome(overpassError)}, nominatim ${mapOutcome(e)}")
+    ): Surroundings {
+        val overpassEndpoints = endpoints
+        val tasks = buildList<HedgedTask<Pair<String, Surroundings>>> {
+            overpassEndpoints.forEachIndexed { idx, ep ->
+                add(HedgedTask(idx * OVERPASS_HEDGE_DELAY_MS) {
+                    ep to Surroundings.Nearby(queryEndpoint(overpassHttp, ep, formBody, language))
+                })
             }
+            add(HedgedTask(if (overpassEndpoints.isEmpty()) 0L else NOMINATIM_HEDGE_DELAY_MS) {
+                nominatimUrl to reverse(lat, lon, language)
+            })
         }
+        return try {
+            val (winnerEp, surroundings) = raceHedged(tasks)
+            lastEndpoint = winnerEp
+            surroundings
+        } catch (e: HedgedFailureException) {
+            val overpassErr = e.errors.dropLast(1).filterNotNull().lastOrNull()
+                ?: IOException("no overpass endpoint")
+            val nominatimErr = e.errors.lastOrNull() ?: IOException("no nominatim")
+            throw IOException(
+                "серверы карт недоступны: overpass ${mapOutcome(overpassErr)}, nominatim ${mapOutcome(nominatimErr)}"
+            )
+        }
+    }
 
-    private suspend fun searchEndpoints(
+    private suspend fun queryEndpoint(
         overpassHttp: OkHttpClient,
+        ep: String,
         formBody: FormBody,
         language: VoiceLanguage,
     ): List<Settlement> {
-        var lastError: IOException? = null
-        for (ep in endpoints) {
-            val host = ep.toHttpUrl().host
-            val startMs = monotonicMs()
-            try {
-                val request = Request.Builder().url(ep).header("User-Agent", MAP_USER_AGENT).post(formBody).build()
-                val body = await(overpassHttp.newCall(request))
-                val result = parse(host, body, language)
-                Log.i(TAG, "overpass $host: ok, ${result.size} settlements, ${monotonicMs() - startMs}ms")
-                Trace.call("overpass", host, monotonicMs() - startMs)
-                lastEndpoint = ep
-                return result
-            } catch (e: IOException) {
-                // A cancel that raced the failure: stop here instead of trying the next server.
-                currentCoroutineContext().ensureActive()
-                Log.w(TAG, "overpass $host: ${mapOutcome(e)}, ${monotonicMs() - startMs}ms")
-                Trace.call("overpass", host, monotonicMs() - startMs, e, mapOutcome(e))
-                lastError = e
-            } catch (e: CancellationException) {
-                Log.i(TAG, "overpass $host: cancelled or out of time after ${monotonicMs() - startMs}ms, in-flight call dropped")
-                throw e
-            }
+        val host = ep.toHttpUrl().host
+        val startMs = monotonicMs()
+        return try {
+            val request = Request.Builder().url(ep).header("User-Agent", MAP_USER_AGENT).post(formBody).build()
+            val body = await(overpassHttp.newCall(request))
+            val result = parse(host, body, language)
+            Log.i(TAG, "overpass $host: ok, ${result.size} settlements, ${monotonicMs() - startMs}ms")
+            Trace.call("overpass", host, monotonicMs() - startMs)
+            result
+        } catch (e: IOException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "overpass $host: ${mapOutcome(e)}, ${monotonicMs() - startMs}ms")
+            Trace.call("overpass", host, monotonicMs() - startMs, e, mapOutcome(e))
+            throw e
+        } catch (e: CancellationException) {
+            Log.i(TAG, "overpass $host: cancelled or out of time after ${monotonicMs() - startMs}ms, in-flight call dropped")
+            throw e
         }
-        throw lastError ?: IOException("no overpass endpoint")
     }
 
     /** Nominatim reverse geocoding: the address of the nearest street (zoom 17 = major and minor
@@ -191,7 +205,6 @@ class SettlementSearchClient @Inject constructor(private val http: OkHttpClient)
             Log.i(TAG, "nominatim ${url.host}: ok, settlement=${address.settlement != null} " +
                 "street=${address.road != null}, ${monotonicMs() - startMs}ms")
             Trace.call("nominatim", url.host, monotonicMs() - startMs)
-            lastEndpoint = nominatimUrl
             return address
         } catch (e: IOException) {
             currentCoroutineContext().ensureActive()
@@ -282,6 +295,7 @@ class SettlementSearchClient @Inject constructor(private val http: OkHttpClient)
         const val TAG = "SettlementSearch"
         const val NOMINATIM_ZOOM = 17
         const val NOMINATIM_INTERVAL_MS = 1_000L
+        const val NOMINATIM_HEDGE_DELAY_MS = 3_500L
         // Nominatim address keys for a settlement, largest first.
         val SETTLEMENT_KEYS = listOf("city", "town", "village", "hamlet")
     }

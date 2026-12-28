@@ -1,15 +1,27 @@
 package com.bydmate.app.agent
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 class WeatherClientTest {
 
@@ -132,5 +144,40 @@ class WeatherClientTest {
         val client = WeatherClient(clientFor(status = 500, geocodeBody = "boom"))
         val result = client.geocode("Москва")
         assertFalse(result.isSuccess)
+    }
+
+    @Test fun barge_in_cancellation_aborts_hung_weather_socket_in_under_100ms() = runBlocking {
+        val server = MockWebServer()
+        val arrived = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                arrived.countDown()
+                return MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+            }
+        }
+        server.start()
+        try {
+            val client = WeatherClient(OkHttpClient()).apply {
+                forecastUrl = server.url("/v1/forecast").toString()
+            }
+            val caught = AtomicReference<Throwable?>()
+            val job = async(Dispatchers.IO) {
+                try {
+                    client.forecast(53.9, 27.56)
+                } catch (e: Throwable) {
+                    caught.set(e)
+                    throw e
+                }
+            }
+            assertTrue("Weather server must receive request", arrived.await(2, TimeUnit.SECONDS))
+            val t0 = System.nanoTime()
+            job.cancel()
+            job.join()
+            val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
+            assertTrue("Cancel took ${elapsedMs}ms, expected < 100ms", elapsedMs < 100.0)
+            assertTrue("Expected CancellationException, got ${caught.get()}", caught.get() is CancellationException)
+        } finally {
+            server.shutdown()
+        }
     }
 }

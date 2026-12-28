@@ -19,8 +19,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import okio.Buffer
 import org.json.JSONObject
@@ -567,5 +569,32 @@ class MiniMaxTtsBackendTest {
             settingsRepository.getString(SettingsRepository.KEY_MINIMAX_TTS_PROVIDER, any())
         } answers { secondArg() }
         assertEquals(24_000, backend.streamSampleRate())
+    }
+
+    @Test
+    fun `barge-in cancellation aborts hung fal postForAudioUrl socket in under 100 ms`() = runBlocking {
+        stubSettings(provider = "fal")
+        val arrived = CountDownLatch(1)
+        fal.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                arrived.countDown()
+                return MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+            }
+        }
+        val caught = AtomicReference<Throwable?>()
+        val job = CoroutineScope(Dispatchers.IO).launch {
+            try {
+                backend.synthesize("привет", TtsGender.MALE)
+            } catch (e: Throwable) {
+                caught.set(e)
+            }
+        }
+        assertTrue("fal server must receive request", arrived.await(2, TimeUnit.SECONDS))
+        val t0 = System.nanoTime()
+        job.cancel()
+        job.join()
+        val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
+        assertTrue("Cancel took ${elapsedMs}ms, expected < 100ms", elapsedMs < 100.0)
+        assertTrue("Expected CancellationException, got ${caught.get()}", caught.get() is CancellationException)
     }
 }

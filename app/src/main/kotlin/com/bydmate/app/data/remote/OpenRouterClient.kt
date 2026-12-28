@@ -2,8 +2,12 @@ package com.bydmate.app.data.remote
 
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -18,7 +22,9 @@ import okio.BufferedSource
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
@@ -38,7 +44,18 @@ class OpenRouterClient @Inject constructor(
 
         /** Key the choice's finish_reason is carried under, inside the message the agent parses. */
         internal const val FINISH_REASON = "finish_reason"
+
+        private const val RAW_CALL_TIMEOUT_SEC = 15L
+        private const val STREAM_CONNECT_TIMEOUT_SEC = 5L
+        private const val STREAM_READ_TIMEOUT_SEC = 20L
+        private const val STREAM_CALL_TIMEOUT_SEC = 45L
+
+        /** Pre-first-byte (TTFB) deadline so a dead primary fails fast while fallback budget remains. */
+        internal const val DEFAULT_TTFB_TIMEOUT_MS = 8_000L
     }
+
+    /** Test seam for deterministic TTFB deadline tests. */
+    internal var ttfbTimeoutMs: Long = DEFAULT_TTFB_TIMEOUT_MS
 
     /** Warms a pooled connection to the LLM host before the turn's first request, see [HttpPrewarm]. */
     fun prewarm(baseUrl: String) = HttpPrewarm.fire(httpClient, baseUrl)
@@ -75,32 +92,33 @@ class OpenRouterClient @Inject constructor(
                 .url("$BASE_URL/models")
                 .addHeader("Authorization", "Bearer $apiKey")
                 .build()
-            val response = httpClient.newCall(request).execute()
-            val body = response.body?.string() ?: return@withContext emptyList()
+            httpClient.newCall(request).execute().use { response ->
+                val body = response.body?.string() ?: return@withContext emptyList()
 
-            if (!response.isSuccessful) {
-                Log.w(TAG, "fetchModels HTTP ${response.code}")
-                return@withContext emptyList()
+                if (!response.isSuccessful) {
+                    Log.w(TAG, "fetchModels HTTP ${response.code}")
+                    return@withContext emptyList()
+                }
+
+                val json = JSONObject(body)
+                val data = json.optJSONArray("data") ?: return@withContext emptyList()
+                val models = mutableListOf<OpenRouterModel>()
+
+                for (i in 0 until data.length()) {
+                    val m = data.getJSONObject(i)
+                    val id = m.optString("id", "")
+                    val name = m.optString("name", id)
+                    val pricing = m.optJSONObject("pricing")
+                    val promptPrice = pricing?.optString("prompt", "0")?.toDoubleOrNull() ?: 0.0
+                    // pricing.prompt is $/token, convert to $/1M tokens
+                    val pricePerMillion = promptPrice * 1_000_000
+                    models.add(OpenRouterModel(id = id, name = name, pricingPrompt = pricePerMillion))
+                }
+
+                // Sort: free first, then by price
+                models.sortWith(compareBy({ it.pricingPrompt }, { it.name }))
+                models
             }
-
-            val json = JSONObject(body)
-            val data = json.optJSONArray("data") ?: return@withContext emptyList()
-            val models = mutableListOf<OpenRouterModel>()
-
-            for (i in 0 until data.length()) {
-                val m = data.getJSONObject(i)
-                val id = m.optString("id", "")
-                val name = m.optString("name", id)
-                val pricing = m.optJSONObject("pricing")
-                val promptPrice = pricing?.optString("prompt", "0")?.toDoubleOrNull() ?: 0.0
-                // pricing.prompt is $/token, convert to $/1M tokens
-                val pricePerMillion = promptPrice * 1_000_000
-                models.add(OpenRouterModel(id = id, name = name, pricingPrompt = pricePerMillion))
-            }
-
-            // Sort: free first, then by price
-            models.sortWith(compareBy({ it.pricingPrompt }, { it.name }))
-            models
         } catch (e: Exception) {
             Log.e(TAG, "fetchModels failed: ${e.message}")
             emptyList()
@@ -142,6 +160,12 @@ class OpenRouterClient @Inject constructor(
             .build()
     }
 
+    private val rawClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .callTimeout(RAW_CALL_TIMEOUT_SEC, TimeUnit.SECONDS)
+            .build()
+    }
+
     /**
      * Raw chat-completions call for the voice agent: full message history plus optional
      * tool schemas, against any OpenAI-compatible [baseUrl] (OpenRouter, Google, or a custom
@@ -163,7 +187,7 @@ class OpenRouterClient @Inject constructor(
         } catch (e: Exception) {
             return@withContext Result.failure(e)
         }
-        val call = httpClient.newCall(request)
+        val call = rawClient.newCall(request)
         try {
             val message = suspendCancellableCoroutine<JSONObject> { cont ->
                 cont.invokeOnCancellation { call.cancel() }
@@ -204,8 +228,9 @@ class OpenRouterClient @Inject constructor(
      *  than an honest "не получилось". */
     private val streamClient: OkHttpClient by lazy {
         httpClient.newBuilder()
-            .readTimeout(20, TimeUnit.SECONDS)
-            .callTimeout(45, TimeUnit.SECONDS)
+            .connectTimeout(STREAM_CONNECT_TIMEOUT_SEC, TimeUnit.SECONDS)
+            .readTimeout(STREAM_READ_TIMEOUT_SEC, TimeUnit.SECONDS)
+            .callTimeout(STREAM_CALL_TIMEOUT_SEC, TimeUnit.SECONDS)
             .build()
     }
 
@@ -213,6 +238,7 @@ class OpenRouterClient @Inject constructor(
      *  (choices[0].message equivalent), with content deltas forwarded to [onDelta] as they
      *  arrive. After the first tool_calls fragment content is no longer forwarded (a tool
      *  round must not be spoken), but it is still accumulated into the returned message. */
+    @Suppress("TooGenericExceptionCaught")
     suspend fun chatStream(
         baseUrl: String,
         apiKey: String,
@@ -222,43 +248,63 @@ class OpenRouterClient @Inject constructor(
         extras: JSONObject? = null,
         onDelta: (String) -> Unit,
     ): Result<JSONObject> = withContext(Dispatchers.IO) {
-        runCatching {
+        val call = try {
             val payload = buildPayload(modelId, messages, tools, stream = true, extras = extras)
-            val request = buildRequest(baseUrl, apiKey, payload)
-            val call = streamClient.newCall(request)
-            // A blocked call.execute()/readUtf8Line() never observes coroutine cancellation by itself.
-            // A sibling watcher resumes on cancellation (on another thread) and cancels the OkHttp call,
-            // unblocking this one. On normal completion the watcher is cancelled and its call.cancel()
-            // hits an already-finished call, which is a no-op.
-            val watcher = launch {
-                try {
-                    awaitCancellation()
-                } finally {
-                    call.cancel()
-                }
-            }
+            streamClient.newCall(buildRequest(baseUrl, apiKey, payload))
+        } catch (e: Exception) {
+            return@withContext Result.failure(e)
+        }
+        val firstByteReceived = AtomicBoolean(false)
+        val ttfbTimedOut = AtomicBoolean(false)
+        // A blocked call.execute()/readUtf8Line() never observes coroutine cancellation by itself.
+        // A sibling watcher resumes on cancellation and cancels the OkHttp call immediately.
+        val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                call.execute().use { resp ->
-                    if (!resp.isSuccessful) throw LlmHttpException(resp.code)
-                    val body = resp.body ?: throw IOException("LLM: empty body")
-                    val isSse = body.contentType()?.subtype.orEmpty().contains("event-stream")
-                    if (isSse) {
-                        readSse(body.source(), onDelta)
-                    } else {
-                        // Provider ignored stream=true and returned a whole completion.
-                        val bodyStr = body.string().takeUnless { it.isNullOrBlank() }
-                            ?: throw IOException("LLM: empty body")
-                        val choice = JSONObject(bodyStr).getJSONArray("choices").getJSONObject(0)
-                        val message = choice.getJSONObject("message").withFinishReason(choice)
-                        if (!message.isNull("content")) {
-                            message.optString("content").takeIf { it.isNotEmpty() }?.let(onDelta)
-                        }
-                        message
-                    }
-                }
+                awaitCancellation()
             } finally {
-                watcher.cancel()
+                call.cancel()
             }
+        }
+        val ttfbWatcher = launch {
+            delay(ttfbTimeoutMs)
+            if (firstByteReceived.compareAndSet(false, true)) {
+                ttfbTimedOut.set(true)
+                call.cancel()
+            }
+        }
+        val onFirstByte: () -> Unit = {
+            if (firstByteReceived.compareAndSet(false, true)) ttfbWatcher.cancel()
+        }
+        try {
+            val message = call.execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    onFirstByte()
+                    throw LlmHttpException(resp.code)
+                }
+                val body = resp.body ?: throw IOException("LLM: empty body")
+                val source = body.source()
+                // Wait for the first body byte under the TTFB deadline before handing off to readTimeout.
+                source.request(1)
+                onFirstByte()
+                val isSse = body.contentType()?.subtype.orEmpty().contains("event-stream")
+                if (isSse) readSse(source, onDelta) else parseWholeCompletion(body.string(), onDelta)
+            }
+            Result.success(message)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            currentCoroutineContext().ensureActive()
+            val mapped = if (ttfbTimedOut.get()) {
+                SocketTimeoutException("LLM TTFB timeout after ${ttfbTimeoutMs}ms")
+            } else {
+                e
+            }
+            Result.failure(mapped)
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            ttfbWatcher.cancel()
+            watcher.cancel()
         }
     }
 
@@ -337,4 +383,15 @@ class OpenRouterClient @Inject constructor(
     private fun JSONObject.withFinishReason(choice: JSONObject): JSONObject = apply {
         choice.optString("finish_reason").takeIf { it.isNotBlank() }?.let { put(FINISH_REASON, it) }
     }
+}
+
+private fun parseWholeCompletion(rawBody: String, onDelta: (String) -> Unit): JSONObject {
+    val bodyStr = rawBody.takeUnless { it.isBlank() } ?: throw IOException("LLM: empty body")
+    val choice = JSONObject(bodyStr).getJSONArray("choices").getJSONObject(0)
+    val msg = choice.getJSONObject("message")
+    choice.optString("finish_reason").takeIf { it.isNotBlank() }?.let { msg.put(OpenRouterClient.FINISH_REASON, it) }
+    if (!msg.isNull("content")) {
+        msg.optString("content").takeIf { it.isNotEmpty() }?.let(onDelta)
+    }
+    return msg
 }

@@ -1,5 +1,9 @@
 package com.bydmate.app.data.remote
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+
 /** Identifies the delivery destination and privacy boundary for buffered webhook samples. */
 internal data class WebhookScope(
     val url: String,
@@ -217,33 +221,30 @@ internal class WebhookOutbox(
         )
     }
 
-    private sealed interface FlushStep {
-        data object Sent : FlushStep
-        data object DroppedPermanent : FlushStep
-        data class Stopped(val message: String?) : FlushStep
-    }
-
-    private suspend fun flushOne(
-        old: String,
+    private suspend fun flushWindow(
+        window: List<String>,
+        options: WebhookAcceptOptions,
         send: suspend (String) -> Result<Unit>,
-    ): FlushStep {
-        val result = send(old)
-        if (result.isSuccess) {
-            queue.ack(old)
-            return FlushStep.Sent
+    ): WindowOutcome {
+        val results = if (window.size == 1) {
+            listOf(window[0] to send(window[0]))
+        } else {
+            coroutineScope {
+                window.map { payload -> async { payload to send(payload) } }.awaitAll()
+            }
         }
-        val err = result.exceptionOrNull()
-        if (err is WebhookHttpException && err.isPermanentClientError()) {
-            queue.ack(old)
-            return FlushStep.DroppedPermanent
+        val outcome = ackWindowResults(queue, results)
+        if (outcome.failed) {
+            val backoffMs = if (outcome.sawRateLimit) ARCHIVE_RATE_LIMIT_COOLDOWN_MS else COOLDOWN_MS
+            synchronized(stateLock) {
+                val scopeMatches = options.sampleScope == null || scope == options.sampleScope
+                if (scopeMatches) {
+                    archiveCooldownUntilMs = now() + backoffMs
+                    if (outcome.sawRateLimit) rateLimitedFlushCap = RATE_LIMITED_FLUSH_BATCH
+                }
+            }
         }
-        val isRateLimit = err is WebhookHttpException && err.isRateLimit
-        val backoffMs = if (isRateLimit) ARCHIVE_RATE_LIMIT_COOLDOWN_MS else COOLDOWN_MS
-        synchronized(stateLock) {
-            archiveCooldownUntilMs = now() + backoffMs
-            if (isRateLimit) rateLimitedFlushCap = RATE_LIMITED_FLUSH_BATCH
-        }
-        return FlushStep.Stopped(err?.message)
+        return outcome
     }
 
     private suspend fun flushAfter(
@@ -257,22 +258,26 @@ internal class WebhookOutbox(
         var failureMessage: String? = null
         val cap = synchronized(stateLock) { rateLimitedFlushCap }
         val budget = minOf(options.maxFlushPerTick, cap ?: options.maxFlushPerTick).coerceAtLeast(1)
-        val items = queue.pending()
+        val items = queue.peek(budget)
+        val allowConcurrent = cap == null && budget >= 2 &&
+            items.size >= CONCURRENT_WINDOW && now() < options.flushDeadlineMs
         var idx = 0
         var stop = false
         while (idx < items.size && !stop) {
+            val done = flushed + dropped
             val scopeValid = options.sampleScope == null || synchronized(stateLock) { scope == options.sampleScope }
-            if (!scopeValid || shouldStopFlush(flushed + dropped, budget, options.flushDeadlineMs) || !canContinue()) {
+            if (!scopeValid || shouldStopFlush(done, budget, options.flushDeadlineMs) || !canContinue()) {
                 stop = true
             } else {
-                when (val step = flushOne(items[idx++], send)) {
-                    FlushStep.Sent -> flushed++
-                    FlushStep.DroppedPermanent -> dropped++
-                    is FlushStep.Stopped -> {
-                        failed = true
-                        failureMessage = step.message
-                        stop = true
-                    }
+                val windowSize = if (allowConcurrent) minOf(CONCURRENT_WINDOW, budget - done, items.size - idx) else 1
+                val step = flushWindow(items.subList(idx, idx + windowSize), options, send)
+                idx += windowSize
+                flushed += step.flushed
+                dropped += step.dropped
+                if (step.failed) {
+                    failed = true
+                    failureMessage = step.failureMessage
+                    stop = true
                 }
             }
         }
@@ -346,8 +351,48 @@ internal class WebhookOutbox(
         const val DEFAULT_FLUSH_BATCH = 10
         /** Gentle archive batch size used after HTTP 429 until the backlog finishes draining. */
         const val RATE_LIMITED_FLUSH_BATCH = 2
+        /** Concurrent archive catch-up window size when healthy and not rate-limited. */
+        internal const val CONCURRENT_WINDOW = 4
         private const val MAX_IN_FLIGHT_STAGING = 128
     }
+}
+
+private data class WindowOutcome(
+    val flushed: Int,
+    val dropped: Int,
+    val failed: Boolean,
+    val sawRateLimit: Boolean,
+    val failureMessage: String?,
+)
+
+private fun ackWindowResults(
+    queue: WebhookSendQueue,
+    results: List<Pair<String, Result<Unit>>>,
+): WindowOutcome {
+    var flushed = 0
+    var dropped = 0
+    var failed = false
+    var sawRateLimit = false
+    var failureMessage: String? = null
+    for ((payload, result) in results) {
+        val err = result.exceptionOrNull()
+        when {
+            result.isSuccess -> {
+                queue.ack(payload)
+                flushed++
+            }
+            err is WebhookHttpException && err.isPermanentClientError() -> {
+                queue.ack(payload)
+                dropped++
+            }
+            else -> {
+                failed = true
+                if (failureMessage == null) failureMessage = err?.message
+                if (err is WebhookHttpException && err.isRateLimit) sawRateLimit = true
+            }
+        }
+    }
+    return WindowOutcome(flushed, dropped, failed, sawRateLimit, failureMessage)
 }
 
 private fun catchUpDelivery(

@@ -38,23 +38,42 @@ class BetaMapClient(private val http: OkHttpClient) {
     internal var url = "https://beta.by/map"
     internal var callTimeoutMs = 4_500L
     internal var cacheTtlMs = 4 * 60_000L
+    internal var failureCooldownMs = FAILURE_COOLDOWN_MS
     internal var clockMs: () -> Long = ::monotonicMs
 
     // One download at a time: a second caller waits for it and then reads the fresh cache.
     private val fetchTurn = Mutex()
     private var cached: List<ChargerStation>? = null // guarded by fetchTurn
     private var cachedAtMs = 0L // guarded by fetchTurn
+    @Volatile private var failedUntilMs = 0L
+
+    /** Records a slow-network timeout (e.g. when a faster fallback won the race) so repeat calls
+     *  skip BETA until [failureCooldownMs] elapses. */
+    internal fun markSlowFailure() {
+        failedUntilMs = clockMs() + failureCooldownMs
+    }
 
     suspend fun stations(): Result<Snapshot> = fetchTurn.withLock {
+        val now = clockMs()
         val kept = cached
-        val ageMs = clockMs() - cachedAtMs
+        val ageMs = now - cachedAtMs
         if (kept != null && ageMs < cacheTtlMs) {
             Log.i(TAG, "beta: cache hit, age ${ageMs / 1000}s, ${kept.size} stations")
             return@withLock Result.success(Snapshot(kept, fromCache = true))
         }
-        download().map { fresh ->
+        if (now < failedUntilMs) {
+            Log.i(TAG, "beta: failure cooldown active (${(failedUntilMs - now) / 1000}s left), skipping")
+            return@withLock Result.failure(MapBadAnswer("cooldown"))
+        }
+        download().onFailure { e ->
+            // Cooldown applies to transport/timeout failures (slow 3G, blackhole), not HTTP 5xx/parse answers.
+            if (e is IOException && e !is MapBadAnswer) {
+                failedUntilMs = clockMs() + failureCooldownMs
+            }
+        }.map { fresh ->
             cached = fresh
             cachedAtMs = clockMs()
+            failedUntilMs = 0L
             Snapshot(fresh, fromCache = false)
         }
     }
@@ -86,8 +105,9 @@ class BetaMapClient(private val http: OkHttpClient) {
         }
     }
 
-    private companion object {
-        const val TAG = "BetaMapClient"
+    companion object {
+        private const val TAG = "BetaMapClient"
+        internal const val FAILURE_COOLDOWN_MS = 120_000L
     }
 }
 

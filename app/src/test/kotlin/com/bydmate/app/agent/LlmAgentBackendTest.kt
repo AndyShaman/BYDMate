@@ -434,4 +434,35 @@ class LlmAgentBackendTest {
         val e = backend.chat(listOf(AgentMessage.User("q")), null).exceptionOrNull()
         assertEquals("Нет связи с сервером, скажи простую команду", (e as LlmError).userMessage)
     }
+
+    @Test
+    fun `socket timeout after forwarded delta never retries or falls back`() = runTest {
+        coEvery { resolver.primary() } returns conn("custom")
+        coEvery { resolver.fallback() } returns conn("openrouter")
+        coEvery { client.chatStream("https://custom/v1", any(), any(), any(), any(), any(), any()) } answers {
+            val cb = arg<(String) -> Unit>(6)
+            cb("Часть ответа ")
+            Result.failure(java.net.SocketTimeoutException("mid-stream stall"))
+        }
+        val result = backend.chat(listOf(AgentMessage.User("q")), null) {}
+        val err = result.exceptionOrNull() as LlmError
+        assertEquals(LlmAgentBackend.ERR_INTERRUPTED, err.userMessage)
+        coVerify(exactly = 1) { client.chatStream("https://custom/v1", any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { client.chatStream("https://openrouter/v1", any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `primary socket timeout hands straight over to fallback without retrying dead host`() = runTest {
+        coEvery { resolver.primary() } returns conn("custom")
+        coEvery { resolver.fallback() } returns conn("openrouter")
+        coEvery { client.chatStream("https://custom/v1", any(), any(), any(), any(), any(), any()) } returns
+            Result.failure(java.net.SocketTimeoutException("LLM TTFB timeout"))
+        coEvery { client.chatStream("https://openrouter/v1", any(), any(), any(), any(), any(), any()) } returns
+            Result.success(okMessage())
+
+        val reply = backend.chat(listOf(AgentMessage.User("q")), null) {}.getOrThrow()
+        assertEquals("привет", reply.content)
+        coVerify(exactly = 1) { client.chatStream("https://custom/v1", any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 1) { client.chatStream("https://openrouter/v1", any(), any(), any(), any(), any(), any()) }
+    }
 }

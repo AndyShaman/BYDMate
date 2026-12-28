@@ -82,13 +82,17 @@ class LlmAgentBackend @Inject constructor(
         // Once a delta reached the caller the user has heard the beginning: replaying the
         // request (retry or fallback) would speak it twice. Fail fast instead.
         if (forwarded) return interrupted(result)
-        if ((isTransient(result.exceptionOrNull()) || isEmptyErrorReply(result)) && nowMs() - startedAt < RETRY_BUDGET_MS) {
+        val fallback = connections.fallback()
+        // When primary already timed out (e.g. TTFB blackhole) and a fallback connection exists,
+        // hand over to the fallback immediately instead of burning a second timeout on the same host.
+        val skipRetryForTimeout = result.exceptionOrNull() is java.net.SocketTimeoutException && fallback != null
+        val retryable = isTransient(result.exceptionOrNull()) || isEmptyErrorReply(result)
+        if (!skipRetryForTimeout && retryable && nowMs() - startedAt < RETRY_BUDGET_MS) {
             if (isEmptyErrorReply(result)) Log.w(TAG, "empty reply with finish_reason=error, retrying")
             result = attempt(primary)
             if (result.isSuccess && !isEmptyErrorReply(result)) return result
             if (forwarded) return interrupted(result)
         }
-        val fallback = connections.fallback()
         if (fallback != null && nowMs() - startedAt < FALLBACK_BUDGET_MS) {
             result = attempt(fallback)
             if (result.isSuccess && !isEmptyErrorReply(result)) return result
