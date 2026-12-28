@@ -5,14 +5,20 @@ import com.bydmate.app.agent.LlmConnectionResolver
 import com.bydmate.app.data.remote.HttpPrewarm
 import com.bydmate.app.voice.TtsGender
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * OpenRouter TTS (POST {baseUrl}/audio/speech), BYOK via the user's OpenRouter connection.
@@ -60,24 +66,44 @@ class OpenRouterTtsBackend(
                 .addHeader("Authorization", "Bearer ${connection.apiKey}")
                 .post(payload.toString().toRequestBody(JSON_MEDIA))
                 .build()
-            ttsHttp.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    val errBody = runCatching { resp.body?.string() }.getOrNull()?.take(MAX_ERROR_CHARS)?.trim().orEmpty()
-                    throw IOException(
-                        if (errBody.isEmpty()) "OpenRouter TTS HTTP ${resp.code}"
-                        else "OpenRouter TTS HTTP ${resp.code}: $errBody"
-                    )
-                }
-                val bytes = resp.body?.bytes()
-                if (bytes == null || bytes.size < MIN_AUDIO_BYTES) {
-                    throw IOException("OpenRouter TTS: empty audio (${bytes?.size ?: 0} bytes)")
-                }
-                // "pcm" normally comes back headerless, but the provider may wrap it in a WAV
-                // container; a RIFF header played as samples is a click at the wrong rate.
-                if (isWav(bytes)) return@use WavCodec.decodeWav(bytes)
-                val rate = RATE_REGEX.find(resp.header("Content-Type") ?: "")
-                    ?.groupValues?.get(1)?.toIntOrNull() ?: DEFAULT_PCM_RATE
-                WavCodec.decodePcm16(bytes, rate)
+            suspendCancellableCoroutine<TtsPcm> { cont ->
+                val call = ttsHttp.newCall(request)
+                cont.invokeOnCancellation { call.cancel() }
+                call.enqueue(object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        if (cont.isActive) cont.resumeWithException(e)
+                    }
+
+                    @Suppress("TooGenericExceptionCaught")
+                    override fun onResponse(call: Call, response: Response) {
+                        val pcm = try {
+                            response.use { resp ->
+                                if (!resp.isSuccessful) {
+                                    val errBody = runCatching { resp.body?.string() }.getOrNull()
+                                        ?.take(MAX_ERROR_CHARS)?.trim().orEmpty()
+                                    throw IOException(
+                                        if (errBody.isEmpty()) "OpenRouter TTS HTTP ${resp.code}"
+                                        else "OpenRouter TTS HTTP ${resp.code}: $errBody"
+                                    )
+                                }
+                                val bytes = resp.body?.bytes()
+                                if (bytes == null || bytes.size < MIN_AUDIO_BYTES) {
+                                    throw IOException("OpenRouter TTS: empty audio (${bytes?.size ?: 0} bytes)")
+                                }
+                                // "pcm" normally comes back headerless, but the provider may wrap it in a WAV
+                                // container; a RIFF header played as samples is a click at the wrong rate.
+                                if (isWav(bytes)) return@use WavCodec.decodeWav(bytes)
+                                val rate = RATE_REGEX.find(resp.header("Content-Type") ?: "")
+                                    ?.groupValues?.get(1)?.toIntOrNull() ?: DEFAULT_PCM_RATE
+                                WavCodec.decodePcm16(bytes, rate)
+                            }
+                        } catch (e: Exception) {
+                            if (cont.isActive) cont.resumeWithException(e)
+                            return
+                        }
+                        if (cont.isActive) cont.resume(pcm)
+                    }
+                })
             }
         }
 

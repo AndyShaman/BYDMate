@@ -2,22 +2,38 @@ package com.bydmate.app.agent
 
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.voice.VoiceLanguage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * Open-Meteo client for the get_weather tool. No API key required for either endpoint.
  */
 @Singleton
-class WeatherClient @Inject constructor(private val http: OkHttpClient) {
+class WeatherClient @Inject constructor(http: OkHttpClient) {
+
+    private val weatherHttp: OkHttpClient = http.newBuilder()
+        .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .build()
+
+    /** Test seams so cancellation tests can point at MockWebServer. */
+    internal var forecastUrl: String = FORECAST_URL
+    internal var geocodeUrl: String = GEOCODE_URL
 
     /** Failure whose message is user-facing Russian text, safe to surface in tool error JSON.
      *  Any other Throwable (HTTP codes, parse errors, timeouts) carries an English message and
@@ -31,14 +47,15 @@ class WeatherClient @Inject constructor(private val http: OkHttpClient) {
     data class GeoPoint(val lat: Double, val lon: Double, val name: String)
 
     /** Current conditions + 3-day forecast, compacted into the JSON the LLM tool returns. */
+    @Suppress("TooGenericExceptionCaught")
     suspend fun forecast(
         lat: Double,
         lon: Double,
         language: VoiceLanguage = VoiceLanguage.RU,
     ): Result<String> = withContext(Dispatchers.IO) {
         val startMs = System.nanoTime() / NANOS_PER_MS
-        runCatching {
-            val url = FORECAST_URL.toHttpUrl().newBuilder()
+        val result = try {
+            val url = forecastUrl.toHttpUrl().newBuilder()
                 .addQueryParameter("latitude", lat.toString())
                 .addQueryParameter("longitude", lon.toString())
                 .addQueryParameter("current",
@@ -50,7 +67,7 @@ class WeatherClient @Inject constructor(private val http: OkHttpClient) {
                 // Open-Meteo defaults to km/h; the tool JSON field is wind_ms.
                 .addQueryParameter("wind_speed_unit", "ms")
                 .build()
-            http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+            val payload = executeCancellable(Request.Builder().url(url).build()) { resp ->
                 if (!resp.isSuccessful) throw HttpError(resp.code)
                 val body = resp.body?.string().takeUnless { it.isNullOrBlank() }
                     ?: throw IOException("empty body")
@@ -82,22 +99,30 @@ class WeatherClient @Inject constructor(private val http: OkHttpClient) {
                 }
                 JSONObject().put("now", now).put("days", days).toString()
             }
-        }.also { traced(FORECAST_URL, startMs, it) }
+            Result.success(payload)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+        traced(forecastUrl, startMs, result)
+        result
     }
 
     /** Open-Meteo geocoding: first match for a free-text city name. */
+    @Suppress("TooGenericExceptionCaught")
     suspend fun geocode(
         city: String,
         language: VoiceLanguage = VoiceLanguage.RU,
     ): Result<GeoPoint> = withContext(Dispatchers.IO) {
         val startMs = System.nanoTime() / NANOS_PER_MS
-        runCatching {
-            val url = GEOCODE_URL.toHttpUrl().newBuilder()
+        val result = try {
+            val url = geocodeUrl.toHttpUrl().newBuilder()
                 .addQueryParameter("name", city)
                 .addQueryParameter("count", "1")
                 .addQueryParameter("language", language.code)
                 .build()
-            http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+            val point = executeCancellable(Request.Builder().url(url).build()) { resp ->
                 if (!resp.isSuccessful) throw HttpError(resp.code)
                 val body = resp.body?.string().takeUnless { it.isNullOrBlank() }
                     ?: throw IOException("empty body")
@@ -107,8 +132,37 @@ class WeatherClient @Inject constructor(private val http: OkHttpClient) {
                 // admin1 is intentionally dropped: the short name reads best over TTS.
                 GeoPoint(r.getDouble("latitude"), r.getDouble("longitude"), r.optString("name"))
             }
-        }.also { traced(GEOCODE_URL, startMs, it) }
+            Result.success(point)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+        traced(geocodeUrl, startMs, result)
+        result
     }
+
+    private suspend fun <T> executeCancellable(request: Request, handle: (Response) -> T): T =
+        suspendCancellableCoroutine { cont ->
+            val call = weatherHttp.newCall(request)
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) cont.resumeWithException(e)
+                }
+
+                @Suppress("TooGenericExceptionCaught")
+                override fun onResponse(call: Call, response: Response) {
+                    val result = try {
+                        response.use(handle)
+                    } catch (e: Exception) {
+                        if (cont.isActive) cont.resumeWithException(e)
+                        return
+                    }
+                    if (cont.isActive) cont.resume(result)
+                }
+            })
+        }
 
     /** The trace event of one call; "город не найден" is an answer, not a server failure. */
     private suspend fun traced(url: String, startMs: Long, result: Result<*>) {
@@ -118,6 +172,7 @@ class WeatherClient @Inject constructor(private val http: OkHttpClient) {
 
     companion object {
         private const val NANOS_PER_MS = 1_000_000L
+        private const val CALL_TIMEOUT_SECONDS = 10L
         private const val FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
         private const val GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
 

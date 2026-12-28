@@ -22,6 +22,15 @@ internal class WebhookSendQueue(
     /** Oldest first. A copy: the caller acks each sample only after the server accepts it. */
     fun pending(): List<String> = synchronized(this) { pending.map { it.payload } }
 
+    /** Oldest first, at most [limit] samples. Avoids copying the full queue on every tick. */
+    fun peek(limit: Int): List<String> = synchronized(this) {
+        if (limit <= 0 || pending.isEmpty()) return emptyList()
+        val count = minOf(limit, pending.size)
+        ArrayList<String>(count).apply {
+            for (i in 0 until count) add(pending[i].payload)
+        }
+    }
+
     /**
      * Keeps [payload] until it is delivered, maintaining oldest-first order by [tsMs] even when a
      * timed-out request finishes after newer in-flight samples were already buffered. Returns how

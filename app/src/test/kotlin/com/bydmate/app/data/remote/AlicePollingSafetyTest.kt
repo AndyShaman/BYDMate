@@ -9,21 +9,34 @@ import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.data.vehicle.VehicleApi
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Safety lock for AlicePollingManager: remote commands from Alice use ActionDispatcher.gateCommand,
@@ -58,7 +71,10 @@ class AlicePollingSafetyTest {
             readSpeedNow = { freshSpeed }
             readGearNow = { freshGear }
         }
-        manager = AlicePollingManager(settings, mockk<SharedAdaptiveLoop>(relaxed = true), vehicleApi, dispatcher)
+        val fakeLoop = mockk<SharedAdaptiveLoop>(relaxed = true) {
+            every { flow } returns MutableStateFlow(diParsData())
+        }
+        manager = AlicePollingManager(settings, fakeLoop, vehicleApi, dispatcher)
     }
 
     @After
@@ -146,5 +162,81 @@ class AlicePollingSafetyTest {
         manager.poll()
         coVerify(exactly = 1) { vehicleApi.dispatch("前备箱打开") }
         assertEquals(setOf("e"), takeAckIds())
+    }
+
+    @Test
+    fun `pollClient shares injected OkHttpClient pool and bounds callTimeout`() {
+        val shared = OkHttpClient()
+        val pooled = AlicePollingManager(
+            settings,
+            mockk<SharedAdaptiveLoop>(relaxed = true),
+            vehicleApi,
+            dispatcher,
+            shared,
+        )
+        val field = AlicePollingManager::class.java.getDeclaredField("pollClient").apply { isAccessible = true }
+        val pollClient = field.get(pooled) as OkHttpClient
+        assertSame(shared.connectionPool, pollClient.connectionPool)
+        assertEquals(3_000, pollClient.connectTimeoutMillis)
+        assertEquals(3_000, pollClient.readTimeoutMillis)
+        assertEquals(3_000, pollClient.writeTimeoutMillis)
+        assertEquals(5_000, pollClient.callTimeoutMillis)
+    }
+
+    @Test
+    fun `backoff escalates on consecutive failures and resets immediately on recovery`() = runBlocking {
+        assertEquals(2_500L, manager.backoffDelayMs(0))
+        assertEquals(5_000L, manager.backoffDelayMs(1))
+        assertEquals(10_000L, manager.backoffDelayMs(2))
+        assertEquals(20_000L, manager.backoffDelayMs(3))
+        assertEquals(45_000L, manager.backoffDelayMs(4))
+        assertEquals(60_000L, manager.backoffDelayMs(5))
+        assertEquals(60_000L, manager.backoffDelayMs(99))
+
+        val hits = AtomicInteger(0)
+        val recovered = CountDownLatch(1)
+        val observedFailures = mutableListOf<Int>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val n = hits.incrementAndGet()
+                return if (n <= 3) {
+                    MockResponse().setResponseCode(503)
+                } else {
+                    MockResponse().setResponseCode(200).setBody("""{"commands":[]}""")
+                }
+            }
+        }
+        manager.delayProvider = { failures ->
+            synchronized(observedFailures) { observedFailures += failures }
+            if (failures == 0 && hits.get() >= 4) recovered.countDown()
+            10L
+        }
+
+        manager.start()
+        try {
+            assertTrue("Should recover within 2s", recovered.await(2, TimeUnit.SECONDS))
+        } finally {
+            manager.stop()
+        }
+        val seq = synchronized(observedFailures) { observedFailures.toList() }
+        assertTrue("Expected failure escalation 1,2,3 then reset to 0, got $seq", seq.take(4) == listOf(1, 2, 3, 0))
+    }
+
+    @Test
+    fun `cancelling hung poll unblocks socket in under 100 ms`() = runBlocking {
+        val arrived = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                arrived.countDown()
+                return MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+            }
+        }
+        val job = async(Dispatchers.IO) { runCatching { manager.poll() } }
+        assertTrue("Hung server must receive poll", arrived.await(2, TimeUnit.SECONDS))
+        val t0 = System.nanoTime()
+        job.cancel()
+        job.join()
+        val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
+        assertTrue("Cancel unblock took ${elapsedMs}ms, expected < 100ms", elapsedMs < 100.0)
     }
 }

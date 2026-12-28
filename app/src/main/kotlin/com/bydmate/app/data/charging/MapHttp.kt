@@ -3,7 +3,14 @@
 package com.bydmate.app.data.charging
 
 import com.bydmate.app.BuildConfig
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Response
@@ -12,6 +19,9 @@ import org.json.JSONObject
 import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+
+/** Delay before launching the secondary Overpass mirror concurrently while primary is still in flight. */
+internal const val OVERPASS_HEDGE_DELAY_MS = 1_500L
 
 /** overpass-api.de answers 406 to OkHttp's default User-Agent (`okhttp/x.y.z`) and serves a
  *  client that names itself; Nominatim's usage policy asks for the same. Shared by every map
@@ -71,4 +81,76 @@ internal suspend fun <T> Call.awaitRead(read: (Response) -> T): T = suspendCance
             cont.resume(result)
         }
     })
+}
+
+private sealed interface HedgeOutcome<out T> {
+    data class Success<T>(val value: T) : HedgeOutcome<T>
+    data class Failure(val index: Int, val error: IOException) : HedgeOutcome<Nothing>
+}
+
+internal class HedgedTask<T>(val hedgeDelayMs: Long, val run: suspend () -> T)
+
+internal class HedgedFailureException(val errors: List<IOException?>) : IOException("all hedged attempts failed")
+
+/**
+ * Runs staggered [tasks] concurrently and returns the first success, cancelling all losing calls.
+ * Task 0 starts immediately; each subsequent task starts after its [HedgedTask.hedgeDelayMs]
+ * offset from the race start, or immediately once all previously launched tasks have failed.
+ */
+internal suspend fun <T> raceHedged(tasks: List<HedgedTask<T>>): T = coroutineScope {
+    require(tasks.isNotEmpty())
+    val results = Channel<HedgeOutcome<T>>(Channel.UNLIMITED)
+    val jobs = mutableListOf<Job>()
+    val errors = arrayOfNulls<IOException>(tasks.size)
+    var nextIdx = 0
+    var failures = 0
+    val startMs = monotonicMs()
+
+    fun launchNext() {
+        val idx = nextIdx++
+        val task = tasks[idx]
+        jobs += launch {
+            try {
+                results.trySend(HedgeOutcome.Success(task.run()))
+            } catch (e: IOException) {
+                currentCoroutineContext().ensureActive()
+                results.trySend(HedgeOutcome.Failure(idx, e))
+            }
+        }
+    }
+
+    try {
+        launchNext()
+        while (failures < tasks.size) {
+            if (nextIdx == failures && nextIdx < tasks.size) {
+                launchNext()
+                continue
+            }
+            val outcome = receiveOrHedgeTimeout(results, tasks, nextIdx, startMs)
+            when (outcome) {
+                null -> launchNext()
+                is HedgeOutcome.Success -> return@coroutineScope outcome.value
+                is HedgeOutcome.Failure -> {
+                    errors[outcome.index] = outcome.error
+                    failures++
+                }
+            }
+        }
+        throw HedgedFailureException(errors.toList())
+    } finally {
+        jobs.forEach { it.cancel() }
+        results.close()
+    }
+}
+
+private suspend fun <T> receiveOrHedgeTimeout(
+    results: Channel<HedgeOutcome<T>>,
+    tasks: List<HedgedTask<T>>,
+    nextIdx: Int,
+    startMs: Long,
+): HedgeOutcome<T>? {
+    results.tryReceive().getOrNull()?.let { return it }
+    if (nextIdx >= tasks.size) return results.receive()
+    val waitMs = (startMs + tasks[nextIdx].hedgeDelayMs - monotonicMs()).coerceAtLeast(0L)
+    return if (waitMs == 0L) null else withTimeoutOrNull(waitMs) { results.receive() }
 }

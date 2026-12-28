@@ -62,4 +62,14 @@ class WebhookSendQueueTest {
         assertEquals("p1", queue.pending().first())
         assertEquals("overflow", queue.pending().last())
     }
+
+    @Test fun `peek returns at most limit oldest items without mutating queue`() {
+        val queue = WebhookSendQueue()
+        repeat(20) { queue.enqueue("p$it") }
+
+        assertEquals(emptyList<String>(), queue.peek(0))
+        assertEquals(listOf("p0", "p1", "p2"), queue.peek(3))
+        assertEquals(20, queue.peek(50).size)
+        assertEquals(20, queue.size)
+    }
 }

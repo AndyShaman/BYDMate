@@ -5,15 +5,24 @@ import com.bydmate.app.data.autoservice.BatteryReading
 import com.bydmate.app.data.autoservice.ChargingReading
 import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.data.nativestack.VehicleKindMonitor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlin.math.abs
 import kotlin.math.round
 
@@ -38,11 +47,21 @@ import kotlin.math.round
  */
 @Singleton
 class IternioTelemetryClient @Inject constructor(
-    private val httpClient: OkHttpClient,
+    httpClient: OkHttpClient,
     private val vehicleKindMonitor: VehicleKindMonitor,
 ) {
+    /** Bounded telemetry client sharing [httpClient]'s connection pool to avoid blackhole stalls. */
+    internal val telemetryClient: OkHttpClient = httpClient.newBuilder()
+        .connectTimeout(IO_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .readTimeout(IO_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .writeTimeout(IO_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .build()
+
     companion object {
         private const val TAG = "IternioTelemetry"
+        private const val IO_TIMEOUT_SECONDS = 5L
+        private const val CALL_TIMEOUT_SECONDS = 8L
         private const val SEND_URL = "https://api.iternio.com/1/tlm/send"
         // Gun-state values that mean the car is on a DC fast charger.
         // 3=DC, 4=AC_DC (combo CCS), 5=VTOL — all bypass the onboard AC charger.
@@ -228,29 +247,55 @@ class IternioTelemetryClient @Inject constructor(
                 .post(form.build())
                 .build()
 
-            httpClient.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    // Don't log raw body — Iternio may echo credentials back.
-                    Log.w(TAG, "HTTP ${response.code}")
-                    return@withContext Result.failure(mapErrorResponse(response.code, response.header("Retry-After")))
-                }
-                try {
-                    val json = JSONObject(body)
-                    val status = json.optString("status")
-                    if (status.isNotBlank() && !status.equals("ok", ignoreCase = true)) {
-                        // Iternio response may echo back token/api_key in error
-                        // body — never log or propagate any server-provided string.
-                        Log.w(TAG, "API returned non-ok status")
-                        return@withContext Result.failure(IllegalStateException("Iternio API returned non-ok status"))
-                    }
-                } catch (_: Exception) { /* пустой или не-JSON ответ считаем успехом при HTTP 2xx */ }
-            }
+            executeTelemetryPost(request)
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "отправка не удалась: ${e.message}")
             Result.failure(e)
         }
+    }
+
+    private suspend fun executeTelemetryPost(request: Request) = suspendCancellableCoroutine<Unit> { cont ->
+        val call = telemetryClient.newCall(request)
+        cont.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (cont.isActive) cont.resumeWithException(e)
+            }
+
+            @Suppress("TooGenericExceptionCaught")
+            override fun onResponse(call: Call, response: Response) {
+                try {
+                    response.use { resp ->
+                        val body = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful) {
+                            // Don't log raw body — Iternio may echo credentials back.
+                            Log.w(TAG, "HTTP ${resp.code}")
+                            throw mapErrorResponse(resp.code, resp.header("Retry-After"))
+                        }
+                        try {
+                            val json = JSONObject(body)
+                            val status = json.optString("status")
+                            if (status.isNotBlank() && !status.equals("ok", ignoreCase = true)) {
+                                // Iternio response may echo back token/api_key in error
+                                // body — never log or propagate any server-provided string.
+                                Log.w(TAG, "API returned non-ok status")
+                                error("Iternio API returned non-ok status")
+                            }
+                        } catch (e: IllegalStateException) {
+                            throw e
+                        } catch (_: Exception) {
+                            // Empty or non-JSON body counts as success on HTTP 2xx.
+                        }
+                    }
+                    if (cont.isActive) cont.resume(Unit)
+                } catch (e: Exception) {
+                    if (cont.isActive) cont.resumeWithException(e)
+                }
+            }
+        })
     }
 
     /**

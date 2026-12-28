@@ -1,5 +1,6 @@
 package com.bydmate.app.data.remote
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -7,6 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 
 class WebhookOutboxTest {
 
@@ -474,5 +476,100 @@ class WebhookOutboxTest {
         }
 
         assertEquals("revoked permission must block committing gpsStaged", 1, outbox.pendingCount)
+    }
+
+    @Test fun `concurrent window drops to serial on HTTP 429 and acks only succeeded payloads`() = runTest {
+        val scope = WebhookScope("https://a.example/hook", sendLocation = false, resetEpoch = 1L)
+        outbox.syncConfig(enabled = true, url = scope.url, sendLocation = false, sendArchive = true, resetEpoch = 1L)
+        val queue = WebhookSendQueue()
+        for (i in 0 until 8) queue.enqueue("p$i", tsMs = 1_000L + i * 1_000L)
+        val concurrentOutbox = WebhookOutbox(queue = queue, now = { nowMs })
+        concurrentOutbox.syncConfig(enabled = true, url = scope.url, sendLocation = false, sendArchive = true, resetEpoch = 1L)
+
+        val inFlight = AtomicInteger(0)
+        val maxConcurrent = AtomicInteger(0)
+        val gate = CompletableDeferred<Unit>()
+        val startedInWindow = AtomicInteger(0)
+
+        val outcome = concurrentOutbox.accept(
+            payload = "fresh",
+            options = WebhookAcceptOptions(sampleScope = scope, maxFlushPerTick = 10),
+        ) { body ->
+            if (body == "fresh") return@accept Result.success(Unit)
+            val nowInFlight = inFlight.incrementAndGet()
+            maxConcurrent.accumulateAndGet(nowInFlight, ::maxOf)
+            if (startedInWindow.incrementAndGet() == WebhookOutbox.CONCURRENT_WINDOW) gate.complete(Unit)
+            gate.await()
+            inFlight.decrementAndGet()
+            if (body == "p2") Result.failure(WebhookHttpException(429)) else Result.success(Unit)
+        }
+
+        assertEquals("window should run K=4 concurrent posts", WebhookOutbox.CONCURRENT_WINDOW, maxConcurrent.get())
+        assertEquals("p0, p1, p3 succeeded and must be acked", 3, outcome.flushed)
+        assertEquals("p2 + p4..p7 must remain pending", 5, outcome.pending)
+        assertEquals(listOf("p2", "p4", "p5", "p6", "p7"), queue.pending())
+
+        // After 5-minute 429 cooldown, flush must run serially (max concurrency = 1) with cap = 2.
+        nowMs = outcome.cooldownUntilMs
+        val serialInFlight = AtomicInteger(0)
+        val serialMax = AtomicInteger(0)
+        val next = concurrentOutbox.accept(
+            payload = "fresh2",
+            options = WebhookAcceptOptions(sampleScope = scope, maxFlushPerTick = 10),
+        ) { body ->
+            if (body != "fresh2") {
+                val cur = serialInFlight.incrementAndGet()
+                serialMax.accumulateAndGet(cur, ::maxOf)
+                serialInFlight.decrementAndGet()
+            }
+            Result.success(Unit)
+        }
+        assertEquals(1, serialMax.get())
+        assertEquals(WebhookOutbox.RATE_LIMITED_FLUSH_BATCH, next.flushed)
+        assertEquals(listOf("p5", "p6", "p7"), queue.pending())
+    }
+
+    @Test fun `privacy scope change during concurrent window stops further windows and leaks no GPS`() = runTest {
+        val scopeWithGps = WebhookScope("https://a.example/hook", sendLocation = true, resetEpoch = 1L)
+        val queue = WebhookSendQueue()
+        for (i in 0 until 8) queue.enqueue("gps_$i", tsMs = 1_000L + i * 1_000L)
+        val concurrentOutbox = WebhookOutbox(queue = queue, now = { nowMs })
+        concurrentOutbox.syncConfig(
+            enabled = true,
+            url = scopeWithGps.url,
+            sendLocation = true,
+            sendArchive = true,
+            resetEpoch = 1L,
+        )
+
+        val sent = mutableListOf<String>()
+        val gate = CompletableDeferred<Unit>()
+        val started = AtomicInteger(0)
+
+        val outcome = concurrentOutbox.accept(
+            payload = "fresh",
+            options = WebhookAcceptOptions(sampleScope = scopeWithGps, maxFlushPerTick = 10),
+        ) { body ->
+            synchronized(sent) { sent += body }
+            if (body == "fresh") return@accept Result.success(Unit)
+            if (started.incrementAndGet() == WebhookOutbox.CONCURRENT_WINDOW) {
+                // Toggle location OFF mid-window: clears queue and advances scope.
+                concurrentOutbox.syncConfig(
+                    enabled = true,
+                    url = scopeWithGps.url,
+                    sendLocation = false,
+                    sendArchive = true,
+                    resetEpoch = 2L,
+                )
+                gate.complete(Unit)
+            }
+            gate.await()
+            Result.success(Unit)
+        }
+
+        // Only fresh + the already-launched 4 items in window 1 may be sent; window 2 (gps_4..gps_7) must never fire.
+        assertEquals(1 + WebhookOutbox.CONCURRENT_WINDOW, sent.size)
+        assertTrue(sent.none { it in listOf("gps_4", "gps_5", "gps_6", "gps_7") })
+        assertEquals(0, outcome.pending)
     }
 }

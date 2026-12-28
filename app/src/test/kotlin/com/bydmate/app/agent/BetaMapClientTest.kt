@@ -4,6 +4,7 @@ import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -215,6 +216,25 @@ class BetaMapClientTest {
         server.enqueue(MockResponse().setResponseCode(500))
         server.enqueue(MockResponse().setBody(fixture))
         assertTrue(client.stations().isFailure)
+        assertEquals(8, client.stations().getOrThrow().stations.size)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun timeout_sets_short_failure_cooldown_and_retries_after_cooldown_expires() = runTest {
+        client.callTimeoutMs = 150L
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        server.enqueue(MockResponse().setBody(fixture))
+
+        assertTrue(client.stations().isFailure)
+        assertEquals(1, server.requestCount)
+
+        // Repeat call within cooldown fails fast without touching the network.
+        nowMs += BetaMapClient.FAILURE_COOLDOWN_MS - 1
+        assertTrue(client.stations().isFailure)
+        assertEquals(1, server.requestCount)
+
+        // After cooldown expires, downloads again and succeeds.
+        nowMs += 2
         assertEquals(8, client.stations().getOrThrow().stations.size)
         assertEquals(2, server.requestCount)
     }
