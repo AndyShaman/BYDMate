@@ -359,8 +359,10 @@ class GigaAmModelManager(
         vadUnverifiedMarker().delete()
     }
 
-    private fun writeModelManifest(dir: File) {
-        val hashes = requiredModelFiles().associateWith { AsrArchiveIo.sha256(File(dir, it)) }
+    private fun writeModelManifest(dir: File, precomputed: Map<String, String> = emptyMap()) {
+        val hashes = requiredModelFiles().associateWith { name ->
+            precomputed[name] ?: AsrArchiveIo.sha256(File(dir, name))
+        }
         writeManifestAndClear(modelManifest(dir), hashes)
     }
 
@@ -408,11 +410,11 @@ class GigaAmModelManager(
                 val free = usableSpace()
                 if (free < spec.requiredFreeBytes) throw InsufficientStorageException(spec.requiredFreeBytes, free)
                 try {
-                    AsrArchiveIo.downloadToFile(http, spec.url, tmpArchive) { pct ->
+                    val archiveSha = AsrArchiveIo.downloadToFile(http, spec.url, tmpArchive) { pct ->
                         onProgress(Phase.DOWNLOAD, (pct * DOWNLOAD_WEIGHT) / 100)
                     }
                     ensureActive()
-                    AsrArchiveIo.verifySha256(tmpArchive, spec.archiveSha256, spec.id)
+                    AsrArchiveIo.verifySha256Hash(archiveSha, spec.archiveSha256, spec.id)
                     ensureActive()
                     unpackAndPublish(tmpArchive, onProgress)
                     ensureActive()
@@ -477,13 +479,14 @@ class GigaAmModelManager(
                 val reportUnpack: (Int) -> Unit = { pct ->
                     onProgress(Phase.UNPACK, DOWNLOAD_WEIGHT + (pct * (UNPACK_END - DOWNLOAD_WEIGHT)) / 100)
                 }
-                if (spec.isTinyAsr) {
-                    AsrArchiveIo.gunzipToFile(tmpArchive, File(staging, TINYASR_MODEL_FILE), reportUnpack)
+                val unpackedHashes = if (spec.isTinyAsr) {
+                    val sha = AsrArchiveIo.gunzipToFile(tmpArchive, File(staging, TINYASR_MODEL_FILE), reportUnpack)
+                    mapOf(TINYASR_MODEL_FILE to sha)
                 } else {
                     AsrArchiveIo.untarFlatten(tmpArchive, staging, reportUnpack)
                 }
                 check(isModelComplete(staging)) { "unpack produced incomplete model dir" }
-                writeModelManifest(staging)
+                writeModelManifest(staging, unpackedHashes)
                 target.deleteRecursively()
                 check(staging.renameTo(target)) { "failed to publish staged model" }
                 loadedModelThisProcess = false
@@ -499,7 +502,7 @@ class GigaAmModelManager(
     }
 
     private suspend fun fetchAndPublishVad(tmpVad: File, onProgress: (Int) -> Unit) {
-        AsrArchiveIo.downloadToFile(http, VAD_URL, tmpVad, onProgress)
+        val vadSha = AsrArchiveIo.downloadToFile(http, VAD_URL, tmpVad, onProgress)
         coroutineContext.ensureActive()
         diskMutex.withLock {
             coroutineContext.ensureActive()
@@ -508,7 +511,7 @@ class GigaAmModelManager(
             vadManifest().delete()
             vadFile().delete()
             check(tmpVad.renameTo(vadFile())) { "failed to publish VAD file" }
-            writeManifestAndClear(vadManifest(), mapOf(VAD_KEY to AsrArchiveIo.sha256(vadFile())))
+            writeManifestAndClear(vadManifest(), mapOf(VAD_KEY to vadSha))
         }
     }
 
@@ -517,11 +520,11 @@ class GigaAmModelManager(
         tmpRaw: File,
         onProgress: (Int) -> Unit,
     ) {
-        AsrArchiveIo.downloadToFile(http, AsrModelSpec.TINYASR_VAD_URL, tmpGz, onProgress)
+        val gzSha = AsrArchiveIo.downloadToFile(http, AsrModelSpec.TINYASR_VAD_URL, tmpGz, onProgress)
         coroutineContext.ensureActive()
-        AsrArchiveIo.verifySha256(tmpGz, tinyAsrVadSha256, TINYASR_VAD_KEY)
+        AsrArchiveIo.verifySha256Hash(gzSha, tinyAsrVadSha256, TINYASR_VAD_KEY)
         coroutineContext.ensureActive()
-        AsrArchiveIo.gunzipToFile(tmpGz, tmpRaw)
+        val rawSha = AsrArchiveIo.gunzipToFile(tmpGz, tmpRaw)
         coroutineContext.ensureActive()
         diskMutex.withLock {
             coroutineContext.ensureActive()
@@ -532,13 +535,14 @@ class GigaAmModelManager(
             check(tmpRaw.renameTo(tinyAsrVadFile())) { "failed to publish TinyASR VAD file" }
             writeManifestAndClear(
                 tinyAsrVadManifest(),
-                mapOf(TINYASR_VAD_KEY to AsrArchiveIo.sha256(tinyAsrVadFile())),
+                mapOf(TINYASR_VAD_KEY to rawSha),
             )
         }
     }
 
-    internal suspend fun untarFlatten(archive: File, target: File, onProgress: (Int) -> Unit = {}) =
+    internal suspend fun untarFlatten(archive: File, target: File, onProgress: (Int) -> Unit = {}) {
         AsrArchiveIo.untarFlatten(archive, target, onProgress)
+    }
 
     companion object {
         private val sharedDiskMutex = Mutex()

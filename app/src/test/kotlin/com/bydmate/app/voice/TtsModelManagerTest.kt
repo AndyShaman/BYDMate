@@ -51,7 +51,7 @@ class TtsModelManagerTest {
     }
 
     @Test
-    fun `untarFlatten drops top-level dir and preserves nested layout`() {
+    fun `untarFlatten drops top-level dir and preserves nested layout`() = runBlocking {
         val target = tmp.newFolder("target")
         val archive = makeArchive(mapOf(
             "vits-piper-ru_RU-ruslan-medium-int8/ru_RU-ruslan-medium.onnx" to "onnx-bytes",
@@ -65,7 +65,7 @@ class TtsModelManagerTest {
     }
 
     @Test
-    fun `untarFlatten rejects tar-slip entries`() {
+    fun `untarFlatten rejects tar-slip entries`() = runBlocking {
         val target = tmp.newFolder("target2")
         val archive = makeArchive(mapOf(
             "top/../../escaped.txt" to "evil",
@@ -237,7 +237,7 @@ class TtsModelManagerTest {
     }
 
     @Test
-    fun `untarFlatten skips AppleDouble junk entries`() {
+    fun `untarFlatten skips AppleDouble junk entries`() = runBlocking {
         val target = tmp.newFolder("targetJunk")
         val archive = makeArchive(mapOf(
             "vits-ru-multi/model.int8.onnx" to "real",

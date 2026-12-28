@@ -732,4 +732,47 @@ class WriteAllowlistTest {
         val sunroof = allowlist.find("sunroof_open")!!
         assertEquals(sunroof, WriteAllowlist.resolveEntry(sunroof, tang))
     }
+
+    @Test fun `loadProduction parses lazily exactly once under concurrent access with identical banned filtering`() {
+        val readCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        val fixture = """
+            {
+              "safe_lazy_action": { "featureId": 1125122104, "deviceType": 1001, "value": 1 },
+              "banned_lazy_action": { "featureId": 999999999, "deviceType": 1014, "value": 1 }
+            }
+        """.trimIndent()
+        val allowlist = WriteAllowlist.loadProduction {
+            readCalls.incrementAndGet()
+            fixture
+        }
+        assertEquals("assetReader must not run before first lookup", 0, readCalls.get())
+
+        val threads = 16
+        val startGate = java.util.concurrent.CountDownLatch(1)
+        val doneGate = java.util.concurrent.CountDownLatch(threads)
+        val errors = java.util.concurrent.ConcurrentLinkedQueue<Throwable>()
+        repeat(threads) { idx ->
+            Thread {
+                try {
+                    startGate.await()
+                    if (idx % 2 == 0) {
+                        assertNotNull(allowlist.find("safe_lazy_action"))
+                        assertNull(allowlist.find("banned_lazy_action"))
+                    } else {
+                        val entries = allowlist.allEntries()
+                        assertTrue(entries.any { it.actionName == "safe_lazy_action" })
+                        assertTrue(entries.none { it.actionName == "banned_lazy_action" })
+                    }
+                } catch (t: Throwable) {
+                    errors.add(t)
+                } finally {
+                    doneGate.countDown()
+                }
+            }.start()
+        }
+        startGate.countDown()
+        assertTrue(doneGate.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue("concurrent lazy init errors: $errors", errors.isEmpty())
+        assertEquals("assetReader must be invoked exactly once across all threads", 1, readCalls.get())
+    }
 }
