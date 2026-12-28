@@ -82,6 +82,46 @@ class LanguageNeedsTest {
     }
 
     @Test
+    fun `ES accepts TinyASR or legacy Canary recognition model`() {
+        assertEquals(
+            emptyList<LanguageNeed>(),
+            languageNeeds(
+                language = VoiceLanguage.ES,
+                openRouterKeySet = false,
+                asrReady = setOf(AsrModelSpec.CANARY_ES.id),
+                vadReady = true,
+                ttsSource = TtsRouter.OFFLINE,
+                ttsVoice = "mark",
+                ttsReady = setOf("mark"),
+            ),
+        )
+        assertEquals(
+            emptyList<LanguageNeed>(),
+            languageNeeds(
+                language = VoiceLanguage.ES,
+                openRouterKeySet = false,
+                asrReady = setOf(AsrModelSpec.TINYASR_ES.id),
+                vadReady = true,
+                ttsSource = TtsRouter.OFFLINE,
+                ttsVoice = "mark",
+                ttsReady = setOf("mark"),
+            ),
+        )
+        assertEquals(
+            listOf(LanguageNeed.RECOGNITION_MODEL),
+            languageNeeds(
+                language = VoiceLanguage.ES,
+                openRouterKeySet = false,
+                asrReady = emptySet(),
+                vadReady = true,
+                ttsSource = TtsRouter.OFFLINE,
+                ttsVoice = "mark",
+                ttsReady = setOf("mark"),
+            ),
+        )
+    }
+
+    @Test
     fun `EN checks v4 recognition model and offline voice readiness in enum order`() {
         val v4 = AsrModelSpec.GIGAAM_V4_RU_EN.id
         assertEquals(
@@ -112,35 +152,41 @@ class LanguageNeedsTest {
     }
 
     @Test
-    fun `DE requires VAD and OpenRouter key when missing and never requires RECOGNITION_MODEL`() {
+    fun `DE requires TinyASR model and accepts any configured LLM connection when using offline voice`() {
+        val de = AsrModelSpec.TINYASR_DE.id
+        // Google Direct or Custom LLM configured (openRouterKeySet = false) + offline voice + TinyASR ready -> ready!
         assertEquals(
             emptyList<LanguageNeed>(),
             languageNeeds(
                 language = VoiceLanguage.DE,
-                openRouterKeySet = true,
-                asrReady = emptySet(),
+                openRouterKeySet = false,
+                asrReady = setOf(de),
                 vadReady = true,
-                ttsSource = OnlineVoiceCatalog.GEMINI,
-                ttsVoice = "dmitri",
-                ttsReady = emptySet(),
+                ttsSource = TtsRouter.OFFLINE,
+                ttsVoice = "mark",
+                ttsReady = setOf("mark"),
+                agentConnConfigured = true,
             ),
         )
 
+        // Missing TinyASR model and missing any LLM connection -> RECOGNITION_MODEL + LLM_CONNECTION (not OPENROUTER_KEY)
         assertEquals(
-            listOf(LanguageNeed.SPEECH_DETECTOR, LanguageNeed.OPENROUTER_KEY),
+            listOf(LanguageNeed.RECOGNITION_MODEL, LanguageNeed.LLM_CONNECTION),
             languageNeeds(
                 language = VoiceLanguage.DE,
                 openRouterKeySet = false,
                 asrReady = emptySet(),
                 vadReady = false,
-                ttsSource = OnlineVoiceCatalog.GEMINI,
-                ttsVoice = "dmitri",
-                ttsReady = emptySet(),
+                ttsSource = TtsRouter.OFFLINE,
+                ttsVoice = "mark",
+                ttsReady = setOf("mark"),
+                agentConnConfigured = false,
             ),
         )
 
+        // Gemini online voice without OpenRouter key asks for OPENROUTER_KEY once (even if no LLM key is set).
         assertEquals(
-            listOf(LanguageNeed.SPEECH_DETECTOR, LanguageNeed.OPENROUTER_KEY),
+            listOf(LanguageNeed.RECOGNITION_MODEL, LanguageNeed.OPENROUTER_KEY),
             languageNeeds(
                 language = VoiceLanguage.DE,
                 openRouterKeySet = false,
@@ -149,14 +195,15 @@ class LanguageNeedsTest {
                 ttsSource = OnlineVoiceCatalog.GEMINI,
                 ttsVoice = "dmitri",
                 ttsReady = emptySet(),
+                agentConnConfigured = false,
             ),
         )
     }
 
     @Test
-    fun `KK with offline source and missing key never lists VOICE for non-Kazakh offline voice`() {
+    fun `KK with offline source and missing key asks for TinyASR and LLM_CONNECTION without VOICE`() {
         assertEquals(
-            listOf(LanguageNeed.OPENROUTER_KEY),
+            listOf(LanguageNeed.RECOGNITION_MODEL, LanguageNeed.LLM_CONNECTION),
             languageNeeds(
                 language = VoiceLanguage.KK,
                 openRouterKeySet = false,
@@ -165,19 +212,21 @@ class LanguageNeedsTest {
                 ttsSource = TtsRouter.OFFLINE,
                 ttsVoice = "mark",
                 ttsReady = emptySet(),
+                agentConnConfigured = false,
             ),
         )
 
         assertEquals(
-            listOf(LanguageNeed.SPEECH_DETECTOR, LanguageNeed.OPENROUTER_KEY),
+            listOf(LanguageNeed.SPEECH_DETECTOR, LanguageNeed.LLM_CONNECTION),
             languageNeeds(
                 language = VoiceLanguage.KK,
                 openRouterKeySet = false,
-                asrReady = emptySet(),
+                asrReady = setOf(AsrModelSpec.TINYASR_KK.id),
                 vadReady = false,
                 ttsSource = TtsRouter.OFFLINE,
                 ttsVoice = "dmitri",
                 ttsReady = emptySet(),
+                agentConnConfigured = false,
             ),
         )
     }
@@ -215,7 +264,7 @@ class LanguageNeedsTest {
                 languageNeeds(
                     language = VoiceLanguage.DE,
                     openRouterKeySet = true,
-                    asrReady = emptySet(),
+                    asrReady = setOf(AsrModelSpec.TINYASR_DE.id),
                     vadReady = true,
                     ttsSource = source,
                     ttsVoice = "dmitri",
@@ -226,7 +275,7 @@ class LanguageNeedsTest {
     }
 
     @Test
-    fun `RU with gemini or seed source requires OpenRouter key without duplicating it on online-only languages`() {
+    fun `RU and PL with gemini or seed source require OpenRouter key without duplicating LLM_CONNECTION`() {
         val v3 = AsrModelSpec.GIGAAM_V3_RU.id
         for (source in listOf(OnlineVoiceCatalog.GEMINI, OnlineVoiceCatalog.SEED)) {
             val ruNeeds = languageNeeds(
@@ -243,13 +292,14 @@ class LanguageNeedsTest {
             val plNeeds = languageNeeds(
                 language = VoiceLanguage.PL,
                 openRouterKeySet = false,
-                asrReady = emptySet(),
+                asrReady = setOf(AsrModelSpec.TINYASR_PL.id),
                 vadReady = true,
                 ttsSource = source,
                 ttsVoice = "dmitri",
                 ttsReady = emptySet(),
+                agentConnConfigured = false,
             )
-            assertEquals(1, plNeeds.count { it == LanguageNeed.OPENROUTER_KEY })
+            assertEquals(listOf(LanguageNeed.OPENROUTER_KEY), plNeeds)
         }
     }
 

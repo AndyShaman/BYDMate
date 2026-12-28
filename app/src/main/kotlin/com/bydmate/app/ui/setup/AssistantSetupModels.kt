@@ -117,12 +117,8 @@ internal fun initialSetupState(
         settings.voiceEnabled -> SetupMode.OFFLINE
         else -> SetupMode.SMART
     }
-    val connection = if (!lang.offline) {
-        LlmConnectionResolver.ID_OPENROUTER
-    } else {
-        settings.primaryConn.takeIf { it in validConnections }
-            ?: LlmConnectionResolver.ID_OPENROUTER
-    }
+    val connection = settings.primaryConn.takeIf { it in validConnections }
+        ?: LlmConnectionResolver.ID_OPENROUTER
     return cur.copy(
         language = lang.code,
         mode = mode,

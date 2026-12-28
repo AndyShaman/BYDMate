@@ -137,12 +137,13 @@ internal fun parseTinyAsrWordsJson(json: String): String {
     val arr = JSONArray(trimmed)
     val sb = StringBuilder()
     for (i in 0 until arr.length()) {
-        val obj = arr.optJSONObject(i) ?: continue
-        val text = obj.optString("text", "")
-        if (text.isEmpty()) continue
-        val join = obj.optBoolean("join", false)
-        if (sb.isNotEmpty() && !join) sb.append(' ')
-        sb.append(text)
+        val obj = arr.optJSONObject(i)
+        val text = obj?.optString("text", "").orEmpty()
+        if (text.isNotEmpty()) {
+            val join = obj?.optBoolean("join", false) == true
+            if (sb.isNotEmpty() && !join) sb.append(' ')
+            sb.append(text)
+        }
     }
     return sb.toString().trim()
 }

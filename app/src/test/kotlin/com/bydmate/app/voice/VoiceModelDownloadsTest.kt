@@ -837,8 +837,8 @@ class VoiceModelDownloadsTest {
         advanceUntilIdle()
         assertTrue(AsrModelSpec.GIGAAM_V3_RU.id in holder.state.value.asrReady)
 
-        holder.migrateRussianAsr()
-        holder.migrateRussianAsr() // second call while in flight starts nothing
+        holder.migrateLegacyAsr()
+        holder.migrateLegacyAsr() // second call while in flight starts nothing
         advanceUntilIdle()
 
         coVerify(exactly = 1) { v4Manager.download(any()) }
@@ -885,7 +885,7 @@ class VoiceModelDownloadsTest {
         )
         advanceUntilIdle()
 
-        holder.migrateRussianAsr()
+        holder.migrateLegacyAsr()
         advanceUntilIdle()
 
         coVerify(exactly = 0) { v3Manager.delete() }
@@ -919,7 +919,7 @@ class VoiceModelDownloadsTest {
         )
         advanceUntilIdle()
 
-        holder.migrateRussianAsr()
+        holder.migrateLegacyAsr()
         advanceUntilIdle()
 
         coVerify(exactly = 0) { v4Manager.download(any()) }
@@ -954,7 +954,7 @@ class VoiceModelDownloadsTest {
         )
         advanceUntilIdle()
 
-        holder.migrateRussianAsr()
+        holder.migrateLegacyAsr()
         advanceUntilIdle()
 
         coVerify(exactly = 0) { v4Manager.download(any()) }
@@ -994,7 +994,7 @@ class VoiceModelDownloadsTest {
         )
         advanceUntilIdle()
 
-        holder.migrateRussianAsr()
+        holder.migrateLegacyAsr()
         advanceUntilIdle()
 
         coVerify(exactly = 0) { v4Manager.download(any()) }
@@ -1035,7 +1035,7 @@ class VoiceModelDownloadsTest {
         )
         advanceUntilIdle()
 
-        holder.migrateRussianAsr()
+        holder.migrateLegacyAsr()
         advanceUntilIdle()
 
         coVerify(exactly = 0) { v4Manager.download(any()) }
@@ -1073,7 +1073,7 @@ class VoiceModelDownloadsTest {
         )
         advanceUntilIdle()
 
-        holder.migrateRussianAsr()
+        holder.migrateLegacyAsr()
         advanceUntilIdle()
 
         coVerify(exactly = 0) { v4Manager.download(any()) }

@@ -1416,7 +1416,6 @@
     <string name="voice_listening">Ouvindo</string>
     <string name="voice_thinking">Pensando</string>
     <string name="voice_error_model_missing">O modelo de voz não está baixado. Baixe-o em Configurações, seção Assistente.</string>
-    <string name="voice_error_cloud_stt_missing">O reconhecimento de fala neste idioma precisa de uma chave OpenRouter e do detetor de voz. Abra a página Idioma em Configurações, seção Assistente.</string>
     <string name="voice_block_park_required">É necessário estar em P</string>
     <string name="settings_asr_gigaam_title">Reconhecimento de fala</string>
     <string name="settings_asr_gigaam_ready">Modelo pronto</string>
@@ -2477,6 +2476,7 @@
     <string name="tts_seed_voice_natasha">Natasha</string>
     <string name="setup_asr_desc">Modelo de reconhecimento de voz em russo e inglês, 153 MB. Baixado uma vez.</string>
     <string name="setup_asr_desc_es">Modelo de reconhecimento de voz em espanhol Canary 180M, 147 MB. Baixado uma vez.</string>
+    <string name="setup_asr_desc_tinyasr">Modelo local de reconhecimento de voz TinyASR, %1$d MB. Baixado uma vez.</string>
     <string name="setup_asr_background_hint">Você pode continuar: o download termina em segundo plano.</string>
     <string name="setup_asr_done">Pronto</string>
     <string name="setup_asr_retry">Tentar novamente</string>
@@ -2535,17 +2535,14 @@
     <string name="setup_lang_hint">Pode alterar mais tarde nas definições.</string>
     <string name="setup_lang_online_badge">online</string>
     <string name="setup_mode_offline_disabled_lang">Este idioma funciona apenas com internet</string>
-    <string name="setup_conn_disabled_online_lang">O reconhecimento de voz deste idioma funciona através da chave OpenRouter</string>
-    <string name="setup_asr_desc_online">A voz neste idioma é reconhecida na nuvem com a chave OpenRouter. Só transferimos o detetor de voz, 2 MB.</string>
-    <string name="setup_asr_hint_online">Para o assistente detetar quando começa e termina de falar.</string>
-    <string name="setup_asr_vad_ready">Detetor de voz pronto</string>
     <string name="setup_asr_vad_failed">Falha ao transferir o detetor de voz</string>
     <string name="settings_assistant_lang_offline_and_online">offline e online</string>
     <string name="settings_assistant_lang_online_only">apenas online</string>
     <string name="settings_assistant_lang_page_title">Idioma do assistente</string>
     <string name="settings_lang_need_recognition">É necessário reconhecimento de voz para este idioma, %1$d MB</string>
     <string name="settings_lang_need_vad">É necessário o detetor de voz, 2 MB</string>
-    <string name="settings_lang_need_openrouter">É necessária a chave OpenRouter: a voz neste idioma é reconhecida na nuvem</string>
+    <string name="settings_lang_need_llm_connection">É necessária uma ligação de agente IA: os comandos neste idioma são executados pelo assistente inteligente</string>
+    <string name="settings_lang_need_openrouter">É necessária a chave OpenRouter para a voz online selecionada</string>
     <string name="settings_lang_need_voice">É necessário transferir a voz</string>
     <string name="settings_lang_action_download">Transferir</string>
     <string name="settings_lang_ready">Tudo pronto para este idioma</string>

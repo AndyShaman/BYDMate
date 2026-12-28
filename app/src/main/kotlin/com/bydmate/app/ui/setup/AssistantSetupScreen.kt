@@ -142,7 +142,6 @@ fun AssistantSetupScreen(
                 val (question, hint) = stepQuestionAndHint(
                     step = state.step,
                     connection = state.connection,
-                    onlineOnly = state.isOnlineOnlyLanguage,
                 )
                 Column(
                     modifier = Modifier
@@ -188,7 +187,6 @@ fun AssistantSetupScreen(
                             )
                             SetupStep.CONNECTION -> ConnectionStepContent(
                                 selected = state.connection,
-                                onlineOnly = state.isOnlineOnlyLanguage,
                                 onChoose = { conn ->
                                     Trace.event(TraceArea.USER, "setup_connection", "conn" to conn)
                                     setupVm.chooseConnection(conn)
@@ -457,7 +455,6 @@ private fun ModeStepContent(
 @Composable
 private fun ConnectionStepContent(
     selected: String,
-    onlineOnly: Boolean,
     onChoose: (String) -> Unit,
 ) {
     val colors = BydTheme.colors
@@ -469,12 +466,6 @@ private fun ConnectionStepContent(
     }
     LaunchedEffect(selected) {
         if (getKeyUrl == null) showGetKeyQr = false
-    }
-
-    val onlineDisabledReason = if (onlineOnly) {
-        stringResource(R.string.setup_conn_disabled_online_lang)
-    } else {
-        null
     }
 
     Column(
@@ -493,16 +484,12 @@ private fun ConnectionStepContent(
             description = stringResource(R.string.setup_conn_google_desc),
             warning = stringResource(R.string.setup_conn_google_warn),
             selected = selected == LlmConnectionResolver.ID_GOOGLE,
-            enabled = !onlineOnly,
-            disabledReason = onlineDisabledReason,
             onClick = { onChoose(LlmConnectionResolver.ID_GOOGLE) },
         )
         SetupOptionCard(
             title = stringResource(R.string.setup_conn_custom_title),
             description = stringResource(R.string.setup_conn_custom_desc),
             selected = selected == LlmConnectionResolver.ID_CUSTOM,
-            enabled = !onlineOnly,
-            disabledReason = onlineDisabledReason,
             onClick = { onChoose(LlmConnectionResolver.ID_CUSTOM) },
         )
 
@@ -626,7 +613,6 @@ private fun stepRailLabelRes(step: SetupStep): Int = when (step) {
 private fun stepQuestionAndHint(
     step: SetupStep,
     connection: String,
-    onlineOnly: Boolean,
 ): Pair<String, String> = when (step) {
     SetupStep.LANGUAGE -> stringResource(R.string.setup_lang_q) to stringResource(R.string.setup_lang_hint)
     SetupStep.MODE -> stringResource(R.string.setup_mode_q) to stringResource(R.string.setup_mode_hint)
@@ -640,9 +626,7 @@ private fun stepQuestionAndHint(
         stringResource(titleRes) to stringResource(R.string.setup_key_hint)
     }
     SetupStep.VOICE -> stringResource(R.string.setup_voice_q) to stringResource(R.string.setup_voice_hint)
-    SetupStep.RECOGNITION -> stringResource(R.string.setup_asr_q) to stringResource(
-        if (onlineOnly) R.string.setup_asr_hint_online else R.string.setup_asr_hint,
-    )
+    SetupStep.RECOGNITION -> stringResource(R.string.setup_asr_q) to stringResource(R.string.setup_asr_hint)
     SetupStep.BUTTON -> stringResource(R.string.setup_btn_q) to stringResource(R.string.setup_btn_hint)
     SetupStep.TEST -> stringResource(R.string.setup_test_q) to stringResource(R.string.setup_test_hint)
 }

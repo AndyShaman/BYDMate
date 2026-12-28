@@ -1375,7 +1375,6 @@
     <string name="voice_listening">聆听中</string>
     <string name="voice_thinking">思考中</string>
     <string name="voice_error_model_missing">语音模型尚未下载。请在设置的助手部分下载。</string>
-    <string name="voice_error_cloud_stt_missing">该语言的语音识别需要 OpenRouter 密钥和语音检测器。请在设置的助手部分打开“语言”页面。</string>
     <string name="voice_block_park_required">需要挂入 P 挡</string>
 
     <!-- GigaAM v3: free-form Russian speech recognition (offline) -->
@@ -2576,6 +2575,7 @@
     <string name="tts_seed_voice_natasha">娜塔莎</string>
     <string name="setup_asr_desc">俄语和英语离线语音识别模型，约 153 MB，只需下载一次。</string>
     <string name="setup_asr_desc_es">西班牙语离线语音识别模型 Canary 180M，约 147 MB，只需下载一次。</string>
+    <string name="setup_asr_desc_tinyasr">车机本地语音识别模型 TinyASR，约 %1$d MB，只需下载一次。</string>
     <string name="setup_asr_background_hint">可以先继续下一步，下载会在后台完成。</string>
     <string name="setup_asr_done">已完成</string>
     <string name="setup_asr_retry">重试</string>
@@ -2634,17 +2634,14 @@
     <string name="setup_lang_hint">之后可在设置中更改。</string>
     <string name="setup_lang_online_badge">需联网</string>
     <string name="setup_mode_offline_disabled_lang">此语言仅支持联网使用</string>
-    <string name="setup_conn_disabled_online_lang">此语言的语音识别需要通过 OpenRouter 密钥运行</string>
-    <string name="setup_asr_desc_online">此语言的语音通过 OpenRouter 密钥在云端识别。只需下载语音检测器，2 MB。</string>
-    <string name="setup_asr_hint_online">让助手识别说话的开始和结束。</string>
-    <string name="setup_asr_vad_ready">语音检测器已就绪</string>
     <string name="setup_asr_vad_failed">下载语音检测器失败</string>
     <string name="settings_assistant_lang_offline_and_online">离线和在线</string>
     <string name="settings_assistant_lang_online_only">仅在线</string>
     <string name="settings_assistant_lang_page_title">助手语言</string>
     <string name="settings_lang_need_recognition">此语言需要下载语音识别模型，%1$d MB</string>
     <string name="settings_lang_need_vad">需要下载语音检测器，2 MB</string>
-    <string name="settings_lang_need_openrouter">需要 OpenRouter 密钥：此语言的语音在云端识别</string>
+    <string name="settings_lang_need_llm_connection">需要配置 AI 智能体连接：此语言的指令由智能助手执行</string>
+    <string name="settings_lang_need_openrouter">所选在线语音需要 OpenRouter 密钥</string>
     <string name="settings_lang_need_voice">需要下载语音</string>
     <string name="settings_lang_action_download">下载</string>
     <string name="settings_lang_ready">此语言已全部就绪</string>

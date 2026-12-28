@@ -77,31 +77,7 @@ internal object AsrArchiveIo {
         downloadHttp.newCall(Request.Builder().url(url).build()).execute().use { resp ->
             if (!resp.isSuccessful) error("HTTP ${resp.code}")
             val body = resp.body ?: error("empty response body")
-            streamToFile(body.byteStream(), body.contentLength(), dest, onProgress)
-        }
-    }
-
-    private suspend fun streamToFile(
-        input: InputStream,
-        total: Long,
-        dest: File,
-        onProgress: (Int) -> Unit,
-    ) {
-        var read = 0L
-        dest.parentFile?.mkdirs()
-        dest.outputStream().use { out ->
-            val buf = ByteArray(COPY_BUFFER_BYTES)
-            while (true) {
-                coroutineContext.ensureActive()
-                val n = input.read(buf)
-                if (n < 0) break
-                out.write(buf, 0, n)
-                read += n
-                if (total > 0) onProgress(((read * 100) / total).toInt())
-            }
-            // fsync before the caller's rename-publish: head units power off with the car, so a
-            // rename whose data blocks never hit flash would leave a full-size file of garbage.
-            out.fd.sync()
+            copyCancellableFsync(body.byteStream(), dest, body.contentLength(), onProgress)
         }
     }
 
@@ -112,18 +88,31 @@ internal object AsrArchiveIo {
      */
     suspend fun untarFlatten(archive: File, target: File, onProgress: (Int) -> Unit = {}) {
         val canonicalTarget = target.canonicalFile
-        val counting = progressStream(archive, onProgress)
+        val counting = CountingInputStream(archive, onProgress)
         BZip2CompressorInputStream(BufferedInputStream(counting)).use { bz ->
             TarArchiveInputStream(bz).use { tar ->
-                var entry = tar.nextEntry
-                while (entry != null) {
-                    coroutineContext.ensureActive()
-                    extractTarEntry(tar, entry.name, entry.isDirectory, target, canonicalTarget)
-                    entry = tar.nextEntry
-                }
+                extractTarStream(tar, target, canonicalTarget)
             }
         }
         onProgress(100)
+    }
+
+    private suspend fun extractTarStream(
+        tar: TarArchiveInputStream,
+        target: File,
+        canonicalTarget: File,
+    ) {
+        var entry = tar.nextEntry
+        while (entry != null) {
+            coroutineContext.ensureActive()
+            val outFile = tarEntryFile(entry.name.substringAfter('/'), target, canonicalTarget)
+            when {
+                outFile == null -> Unit
+                entry.isDirectory -> outFile.mkdirs()
+                else -> copyCancellableFsync(tar, outFile)
+            }
+            entry = tar.nextEntry
+        }
     }
 
     /**
@@ -131,38 +120,20 @@ internal object AsrArchiveIo {
      * fsync and monotonic 0..100 progress from the compressed file position.
      */
     suspend fun gunzipToFile(archive: File, dest: File, onProgress: (Int) -> Unit = {}) {
-        val counting = progressStream(archive, onProgress)
-        dest.parentFile?.mkdirs()
+        val counting = CountingInputStream(archive, onProgress)
         GZIPInputStream(BufferedInputStream(counting)).use { gz ->
             copyCancellableFsync(gz, dest)
         }
         onProgress(100)
     }
 
-    private fun progressStream(archive: File, onProgress: (Int) -> Unit): CountingInputStream {
-        val totalBytes = archive.length().coerceAtLeast(1L)
-        var lastPct = -1
-        return CountingInputStream(archive.inputStream()) { consumed ->
-            val pct = ((consumed * 100) / totalBytes).toInt().coerceIn(0, 100)
-            if (pct != lastPct) {
-                lastPct = pct
-                onProgress(pct)
-            }
-        }
-    }
-
-    private suspend fun extractTarEntry(
-        tar: TarArchiveInputStream,
-        name: String,
-        isDirectory: Boolean,
-        target: File,
-        canonicalTarget: File,
+    private suspend fun copyCancellableFsync(
+        input: InputStream,
+        outFile: File,
+        totalBytes: Long = -1L,
+        onProgress: ((Int) -> Unit)? = null,
     ) {
-        val outFile = tarEntryFile(name.substringAfter('/'), target, canonicalTarget) ?: return
-        if (isDirectory) outFile.mkdirs() else copyCancellableFsync(tar, outFile)
-    }
-
-    private suspend fun copyCancellableFsync(input: InputStream, outFile: File) {
+        var read = 0L
         outFile.parentFile?.mkdirs()
         outFile.outputStream().use { out ->
             val buf = ByteArray(COPY_BUFFER_BYTES)
@@ -171,18 +142,25 @@ internal object AsrArchiveIo {
                 val n = input.read(buf)
                 if (n < 0) break
                 out.write(buf, 0, n)
+                read += n
+                if (totalBytes > 0 && onProgress != null) onProgress(((read * 100) / totalBytes).toInt())
             }
+            // fsync before rename-publish: head units power off with the car, so blocks that
+            // never hit flash would otherwise survive as full-size garbage.
             out.fd.sync()
         }
     }
 }
 
-/** Counts bytes pulled from [delegate] and reports the running total. */
+/** Counts bytes pulled from [archive] and emits monotonic 0..100 progress percentages. */
 private class CountingInputStream(
-    private val delegate: InputStream,
-    private val onCount: (Long) -> Unit,
+    archive: File,
+    private val onProgress: (Int) -> Unit,
 ) : InputStream() {
+    private val delegate: InputStream = archive.inputStream()
+    private val totalBytes = archive.length().coerceAtLeast(1L)
     private var count = 0L
+    private var lastPct = -1
 
     override fun read(): Int = delegate.read().also { if (it >= 0) bump(1) }
 
@@ -195,6 +173,10 @@ private class CountingInputStream(
 
     private fun bump(n: Long) {
         count += n
-        onCount(count)
+        val pct = ((count * 100) / totalBytes).toInt().coerceIn(0, 100)
+        if (pct != lastPct) {
+            lastPct = pct
+            onProgress(pct)
+        }
     }
 }

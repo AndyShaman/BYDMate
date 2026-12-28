@@ -870,7 +870,7 @@ class AssistantSetupViewModelTest {
         }
 
     @Test
-    fun `chooseLanguage to online-only language resets OFFLINE and GOOGLE to SMART and OPENROUTER`() =
+    fun `chooseLanguage to online-only language resets OFFLINE to SMART while preserving chosen LLM connection`() =
         runTest(testDispatcher) {
             val port = FakeSettingsPort(SettingsUiState(loaded = true))
             val vm = buildViewModel()
@@ -892,7 +892,7 @@ class AssistantSetupViewModelTest {
             val s = vm.state.value
             assertEquals("de", s.language)
             assertEquals(SetupMode.SMART, s.mode)
-            assertEquals(LlmConnectionResolver.ID_OPENROUTER, s.connection)
+            assertEquals(LlmConnectionResolver.ID_GOOGLE, s.connection)
             assertEquals(
                 listOf(
                     SetupStep.LANGUAGE,
@@ -910,7 +910,7 @@ class AssistantSetupViewModelTest {
         }
 
     @Test
-    fun `online-only language locks mode to SMART connection to OPENROUTER and forbids skipKey`() =
+    fun `online-only language locks mode to SMART and forbids skipKey while allowing any LLM connection`() =
         runTest(testDispatcher) {
             val port = FakeSettingsPort(SettingsUiState(loaded = true))
             val vm = buildViewModel()
@@ -930,10 +930,10 @@ class AssistantSetupViewModelTest {
             assertEquals(SetupStep.CONNECTION, vm.state.value.step)
 
             vm.chooseConnection(LlmConnectionResolver.ID_GOOGLE)
-            assertEquals(LlmConnectionResolver.ID_OPENROUTER, vm.state.value.connection)
+            assertEquals(LlmConnectionResolver.ID_GOOGLE, vm.state.value.connection)
 
             vm.chooseConnection(LlmConnectionResolver.ID_CUSTOM)
-            assertEquals(LlmConnectionResolver.ID_OPENROUTER, vm.state.value.connection)
+            assertEquals(LlmConnectionResolver.ID_CUSTOM, vm.state.value.connection)
 
             vm.chooseConnection(LlmConnectionResolver.ID_OPENROUTER)
             assertEquals(LlmConnectionResolver.ID_OPENROUTER, vm.state.value.connection)
@@ -976,7 +976,7 @@ class AssistantSetupViewModelTest {
     }
 
     @Test
-    fun `attach with online-only voiceLanguage overrides OFFLINE settings to SMART openrouter`() =
+    fun `attach with online-only voiceLanguage overrides OFFLINE settings to SMART while keeping primaryConn`() =
         runTest(testDispatcher) {
             val port = FakeSettingsPort(
                 SettingsUiState(
@@ -994,7 +994,7 @@ class AssistantSetupViewModelTest {
             val s = vm.state.value
             assertEquals("de", s.language)
             assertEquals(SetupMode.SMART, s.mode)
-            assertEquals(LlmConnectionResolver.ID_OPENROUTER, s.connection)
+            assertEquals(LlmConnectionResolver.ID_GOOGLE, s.connection)
             assertEquals(SetupStep.LANGUAGE, s.step)
             assertEquals(8, s.steps.size)
         }
@@ -1056,63 +1056,56 @@ class AssistantSetupViewModelTest {
         }
 
     @Test
-    fun `entering RECOGNITION for online-only language downloads only VAD when missing`() =
-        runTest(testDispatcher) {
-            val v3MissingVad = mockk<GigaAmModelManager>(relaxed = true).also {
-                every { it.isVadReady() } returns false
-                coEvery { it.downloadVad(any()) } returns Result.success(Unit)
-            }
-            val v4Unused = mockk<GigaAmModelManager>(relaxed = true)
-            val downloadsMissingVad = buildDownloads(
-                gigaAm = v3MissingVad,
-                asrManager = asrRouting(v3 = v3MissingVad, v4 = v4Unused),
-            )
-            val vmMissingVad = buildViewModel(downloads = downloadsMissingVad)
-            vmMissingVad.attach(
-                FakeSettingsPort(
-                    SettingsUiState(
-                        loaded = true,
-                        openRouterApiKey = "sk",
-                        openRouterModel = "m",
-                        ttsSource = "gemini",
-                    ),
-                ),
-            )
-            advanceUntilIdle()
-            vmMissingVad.chooseLanguage("de")
-            advanceSteps(vmMissingVad, 5) // LANGUAGE -> MODE -> CONNECTION -> KEY -> VOICE -> RECOGNITION
-
-            assertEquals(SetupStep.RECOGNITION, vmMissingVad.state.value.step)
-            coVerify(exactly = 1) { v3MissingVad.downloadVad(any()) }
-            coVerify(exactly = 0) { v3MissingVad.download(any()) }
-            coVerify(exactly = 0) { v4Unused.download(any()) }
-
-            val v3ReadyVad = mockk<GigaAmModelManager>(relaxed = true).also {
-                every { it.isVadReady() } returns true
-            }
-            val v4ReadyUnused = mockk<GigaAmModelManager>(relaxed = true)
-            val downloadsReadyVad = buildDownloads(
-                gigaAm = v3ReadyVad,
-                asrManager = asrRouting(v3 = v3ReadyVad, v4 = v4ReadyUnused),
-            )
-            val vmReadyVad = buildViewModel(downloads = downloadsReadyVad)
-            vmReadyVad.attach(
-                FakeSettingsPort(
-                    SettingsUiState(
-                        loaded = true,
-                        openRouterApiKey = "sk",
-                        openRouterModel = "m",
-                        ttsSource = "gemini",
-                    ),
-                ),
-            )
-            advanceUntilIdle()
-            vmReadyVad.chooseLanguage("de")
-            advanceSteps(vmReadyVad, 5) // -> RECOGNITION
-
-            assertEquals(SetupStep.RECOGNITION, vmReadyVad.state.value.step)
-            coVerify(exactly = 0) { v3ReadyVad.downloadVad(any()) }
-            coVerify(exactly = 0) { v3ReadyVad.download(any()) }
-            coVerify(exactly = 0) { v4ReadyUnused.download(any()) }
+    fun `entering RECOGNITION for German downloads TinyASR DE when missing`() = runTest(testDispatcher) {
+        val v3Unused = mockk<GigaAmModelManager>(relaxed = true)
+        val deMissing = mockk<GigaAmModelManager>(relaxed = true).also {
+            every { it.isReady() } returns false
+            coEvery { it.download(any()) } returns Result.success(Unit)
         }
+        val vm = buildViewModel(
+            downloads = buildDownloads(
+                gigaAm = v3Unused,
+                asrManager = { spec -> if (spec == AsrModelSpec.TINYASR_DE) deMissing else v3Unused },
+            ),
+        )
+        vm.attach(
+            FakeSettingsPort(
+                SettingsUiState(loaded = true, openRouterApiKey = "sk", openRouterModel = "m", ttsSource = "gemini"),
+            ),
+        )
+        advanceUntilIdle()
+        vm.chooseLanguage("de")
+        advanceSteps(vm, 5) // LANGUAGE -> MODE -> CONNECTION -> KEY -> VOICE -> RECOGNITION
+
+        assertEquals(SetupStep.RECOGNITION, vm.state.value.step)
+        coVerify(exactly = 1) { deMissing.download(any()) }
+        coVerify(exactly = 0) { v3Unused.downloadVad(any()) }
+        coVerify(exactly = 0) { v3Unused.download(any()) }
+    }
+
+    @Test
+    fun `entering RECOGNITION for German skips download when TinyASR DE is already ready`() = runTest(testDispatcher) {
+        val v3Unused = mockk<GigaAmModelManager>(relaxed = true)
+        val deReady = mockk<GigaAmModelManager>(relaxed = true).also {
+            every { it.isReady() } returns true
+        }
+        val vm = buildViewModel(
+            downloads = buildDownloads(
+                gigaAm = v3Unused,
+                asrManager = { spec -> if (spec == AsrModelSpec.TINYASR_DE) deReady else v3Unused },
+            ),
+        )
+        vm.attach(
+            FakeSettingsPort(
+                SettingsUiState(loaded = true, openRouterApiKey = "sk", openRouterModel = "m", ttsSource = "gemini"),
+            ),
+        )
+        advanceUntilIdle()
+        vm.chooseLanguage("de")
+        advanceSteps(vm, 5) // -> RECOGNITION
+
+        assertEquals(SetupStep.RECOGNITION, vm.state.value.step)
+        coVerify(exactly = 0) { deReady.download(any()) }
+        coVerify(exactly = 0) { v3Unused.downloadVad(any()) }
+    }
 }

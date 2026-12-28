@@ -29,7 +29,7 @@ import com.bydmate.app.voice.AsrModelSpec
 import com.bydmate.app.voice.GigaAmModelManager
 import com.bydmate.app.voice.VoiceLanguage
 
-/** Routes the wizard's recognition step to the language's offline ASR model or VAD-only for online languages. */
+/** Routes the wizard's recognition step to the active language's on-device ASR model. */
 @Composable
 fun LanguageRecognitionPanel(
     language: VoiceLanguage,
@@ -38,32 +38,21 @@ fun LanguageRecognitionPanel(
     modifier: Modifier = Modifier,
 ) {
     val spec = AsrModelSpec.runnableForLanguage(language) { it.id in settings.asrReady }
-    if (spec != null) {
-        val descRes = if (spec == AsrModelSpec.CANARY_ES) R.string.setup_asr_desc_es else R.string.setup_asr_desc
-        RecognitionPanel(
-            ready = spec.id in settings.asrReady,
-            downloadProgress = settings.asrDownloadProgress[spec.id] ?: -1,
-            downloadPhase = settings.asrDownloadPhase[spec.id],
-            downloadFailed = spec.id in settings.asrDownloadFailed,
-            spaceShortfall = settings.asrSpaceShortfall[spec.id],
-            onRetry = { settingsVm.downloadAsrModel(spec) },
-            description = stringResource(descRes),
-            modifier = modifier,
-        )
-    } else {
-        RecognitionPanel(
-            ready = settings.vadReady,
-            downloadProgress = settings.vadDownloadProgress,
-            downloadPhase = null,
-            downloadFailed = settings.vadDownloadFailed,
-            spaceShortfall = null,
-            onRetry = settingsVm::downloadVad,
-            description = stringResource(R.string.setup_asr_desc_online),
-            modifier = modifier,
-            readySubtitle = stringResource(R.string.setup_asr_vad_ready),
-            genericErrorText = stringResource(R.string.setup_asr_vad_failed),
-        )
+    val description = when {
+        spec.isTinyAsr -> stringResource(R.string.setup_asr_desc_tinyasr, spec.sizeMb)
+        spec == AsrModelSpec.CANARY_ES -> stringResource(R.string.setup_asr_desc_es)
+        else -> stringResource(R.string.setup_asr_desc)
     }
+    RecognitionPanel(
+        ready = spec.id in settings.asrReady,
+        downloadProgress = settings.asrDownloadProgress[spec.id] ?: -1,
+        downloadPhase = settings.asrDownloadPhase[spec.id],
+        downloadFailed = spec.id in settings.asrDownloadFailed,
+        spaceShortfall = settings.asrSpaceShortfall[spec.id],
+        onRetry = { settingsVm.downloadAsrModel(spec) },
+        description = description,
+        modifier = modifier,
+    )
 }
 
 /**

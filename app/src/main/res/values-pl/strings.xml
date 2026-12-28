@@ -1409,7 +1409,6 @@
     <string name="voice_listening">Słucham</string>
     <string name="voice_thinking">Myślę</string>
     <string name="voice_error_model_missing">Model głosowy nie jest pobrany. Pobierz go w Ustawieniach, sekcja Asystent.</string>
-    <string name="voice_error_cloud_stt_missing">Rozpoznawanie mowy w tym języku wymaga klucza OpenRouter i detektora mowy. Otwórz stronę „Język” w Ustawieniach, sekcja Asystent.</string>
     <string name="voice_block_park_required">Wymagany parking</string>
 
     <!-- GigaAM v3: free-form Russian speech recognition (offline) -->
@@ -2626,6 +2625,7 @@
     <string name="tts_seed_voice_natasha">Natasza</string>
     <string name="setup_asr_desc">Model rozpoznawania mowy rosyjskiej i angielskiej, 153 MB. Pobierany raz.</string>
     <string name="setup_asr_desc_es">Model rozpoznawania mowy hiszpańskiej Canary 180M, 147 MB. Pobierany raz.</string>
+    <string name="setup_asr_desc_tinyasr">Lokalny model rozpoznawania mowy TinyASR, %1$d MB. Pobierany raz.</string>
     <string name="setup_asr_background_hint">Możesz przejść dalej: pobieranie dokończy się w tle.</string>
     <string name="setup_asr_done">Gotowe</string>
     <string name="setup_asr_retry">Ponów</string>
@@ -2684,17 +2684,14 @@
     <string name="setup_lang_hint">Możesz to później zmienić w ustawieniach.</string>
     <string name="setup_lang_online_badge">przez internet</string>
     <string name="setup_mode_offline_disabled_lang">Ten język działa tylko z internetem</string>
-    <string name="setup_conn_disabled_online_lang">Rozpoznawanie mowy dla tego języka wymaga klucza OpenRouter</string>
-    <string name="setup_asr_desc_online">Mowa w tym języku jest rozpoznawana w chmurze przez klucz OpenRouter. Pobierzemy tylko detektor mowy, 2 MB.</string>
-    <string name="setup_asr_hint_online">Aby asystent słyszał początek i koniec wypowiedzi.</string>
-    <string name="setup_asr_vad_ready">Detektor mowy gotowy</string>
     <string name="setup_asr_vad_failed">Nie udało się pobrać detektora mowy</string>
     <string name="settings_assistant_lang_offline_and_online">offline i online</string>
     <string name="settings_assistant_lang_online_only">tylko online</string>
     <string name="settings_assistant_lang_page_title">Język asystenta</string>
     <string name="settings_lang_need_recognition">Potrzebne rozpoznawanie mowy dla tego języka, %1$d MB</string>
     <string name="settings_lang_need_vad">Potrzebny detektor mowy, 2 MB</string>
-    <string name="settings_lang_need_openrouter">Potrzebny klucz OpenRouter: mowa w tym języku jest rozpoznawana w chmurze</string>
+    <string name="settings_lang_need_llm_connection">Potrzebne połączenie z agentem AI: polecenia w tym języku obsługuje inteligentny asystent</string>
+    <string name="settings_lang_need_openrouter">Potrzebny klucz OpenRouter dla wybranego głosu online</string>
     <string name="settings_lang_need_voice">Trzeba pobrać głos</string>
     <string name="settings_lang_action_download">Pobierz</string>
     <string name="settings_lang_ready">Wszystko gotowe dla tego języka</string>

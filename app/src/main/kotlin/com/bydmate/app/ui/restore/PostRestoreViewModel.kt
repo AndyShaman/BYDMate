@@ -64,7 +64,7 @@ class PostRestoreViewModel @Inject constructor(
 
     /** Approximate download size in MB for the active voice language's missing ASR model (or VAD-only). */
     fun asrDownloadMb(): Int {
-        val spec = asrModels.runnableSpec(activeVoiceLanguage()) ?: return VAD_APPROX_MB
+        val spec = asrModels.runnableSpec(activeVoiceLanguage())
         return if (asrModels.manager(spec).isModelReady()) VAD_APPROX_MB else spec.sizeMb
     }
 

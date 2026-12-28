@@ -99,7 +99,6 @@ class AssistantSetupViewModel internal constructor(
                 cur.copy(
                     language = lang.code,
                     mode = SetupMode.SMART,
-                    connection = LlmConnectionResolver.ID_OPENROUTER,
                     steps = stepsFor(SetupMode.SMART),
                 )
             } else {
@@ -120,7 +119,6 @@ class AssistantSetupViewModel internal constructor(
         val cur = _state.value
         if (cur.step != SetupStep.CONNECTION) return
         if (connection !in VALID_CONNECTIONS) return
-        if (connection != LlmConnectionResolver.ID_OPENROUTER && cur.isOnlineOnlyLanguage) return
         Log.i(TAG, "chooseConnection connection=$connection")
         _state.update { it.copy(connection = connection) }
     }
@@ -246,14 +244,8 @@ private fun startRecognitionDownload(downloads: VoiceModelDownloads, languageCod
     val lang = VoiceLanguage.fromCode(languageCode)
     val snap = downloads.state.value
     val spec = AsrModelSpec.runnableForLanguage(lang) { it.id in snap.asrReady }
-    when {
-        spec != null -> if (spec.id !in snap.asrReady) {
-            Log.i("AssistantSetupVM", "start asr download spec=${spec.id}")
-            downloads.downloadAsr(spec)
-        }
-        !snap.vadReady -> {
-            Log.i("AssistantSetupVM", "start vad download lang=${lang.code}")
-            downloads.downloadVad()
-        }
+    if (spec.id !in snap.asrReady) {
+        Log.i("AssistantSetupVM", "start asr download spec=${spec.id}")
+        downloads.downloadAsr(spec)
     }
 }

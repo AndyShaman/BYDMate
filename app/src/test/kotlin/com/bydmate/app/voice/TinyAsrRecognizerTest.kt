@@ -156,12 +156,12 @@ class TinyAsrRecognizerTest {
             },
             vadFactory = {
                 object : VadHandle {
-                    override fun acceptWaveform(samples: FloatArray) {}
+                    override fun acceptWaveform(samples: FloatArray) = Unit
                     override fun isSpeechDetected(): Boolean = false
                     override fun empty(): Boolean = true
                     override fun front(): FloatArray = FloatArray(0)
-                    override fun pop() {}
-                    override fun close() {}
+                    override fun pop() = Unit
+                    override fun close() = Unit
                 }
             },
         )

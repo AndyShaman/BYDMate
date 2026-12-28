@@ -229,8 +229,8 @@ class TinyAsrModelManagerTest {
         override fun getFloat(key: String?, defValue: Float): Float = map[key] as? Float ?: defValue
         override fun getBoolean(key: String?, defValue: Boolean): Boolean = map[key] as? Boolean ?: defValue
         override fun contains(key: String?): Boolean = key in map
-        override fun registerOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) {}
-        override fun unregisterOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun registerOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+        override fun unregisterOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
         override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
             private val pending = mutableMapOf<String, Any?>()
             private var clearAll = false

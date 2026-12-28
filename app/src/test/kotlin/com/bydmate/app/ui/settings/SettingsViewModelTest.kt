@@ -3292,13 +3292,13 @@ class SettingsViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
         verify(exactly = 1) { ruDownloads.deleteAsr(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V4_RU_EN) }
 
-        // PL (online-only) -> neither download nor delete
+        // PL -> TINYASR_PL
         val (plVm, plDownloads) = buildWithSpy("pl")
         plVm.downloadLanguageAsrModel()
         plVm.deleteLanguageAsrModel()
         testDispatcher.scheduler.advanceUntilIdle()
-        verify(exactly = 0) { plDownloads.downloadAsr(any()) }
-        verify(exactly = 0) { plDownloads.deleteAsr(any()) }
+        verify(exactly = 1) { plDownloads.downloadAsr(com.bydmate.app.voice.AsrModelSpec.TINYASR_PL) }
+        verify(exactly = 1) { plDownloads.deleteAsr(com.bydmate.app.voice.AsrModelSpec.TINYASR_PL) }
         verify(exactly = 0) { plDownloads.downloadVad() }
     }
 

@@ -281,42 +281,26 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
             migrationJob = scope.launch {
                 val me = coroutineContext[Job]
                 try {
-                    migrateSpec(AsrModelSpec.GIGAAM_V3_RU, AsrModelSpec.GIGAAM_V4_RU_EN, "ru")
-                    migrateSpec(AsrModelSpec.CANARY_ES, AsrModelSpec.TINYASR_ES, "es")
+                    for ((legacySpec, targetSpec, label) in LEGACY_MIGRATIONS) {
+                        val legacy = asrManager(legacySpec)
+                        val target = asrManager(targetSpec)
+                        when {
+                            target.isReady() && target.hasLoadedOk() && legacy.hasFilesOnDisk() -> {
+                                Log.i(TAG, "migrate $label asr: ${targetSpec.id} loaded ok, deleting leftover ${legacySpec.id}")
+                                deleteAsr(legacySpec)
+                            }
+                            target.isReady() ->
+                                Log.d(TAG, "migrate $label asr: ${targetSpec.id} ready, keeping ${legacySpec.id} if present")
+                            legacy.isReady() -> {
+                                Log.i(TAG, "migrate $label asr: start ${legacySpec.id} -> ${targetSpec.id}")
+                                startAsrDownload(targetSpec, recordFailure = false).join()
+                            }
+                        }
+                    }
                 } finally {
                     synchronized(jobsLock) { if (migrationJob === me) migrationJob = null }
                 }
             }
-        }
-    }
-
-    /** Backwards-compatible entry point migrating legacy ASR installs (RU v3 -> v4, ES Canary -> TinyASR). */
-    fun migrateRussianAsr() = migrateLegacyAsr()
-
-    private suspend fun migrateSpec(legacySpec: AsrModelSpec, targetSpec: AsrModelSpec, label: String) {
-        val legacy = asrManager(legacySpec)
-        val target = asrManager(targetSpec)
-        when {
-            target.isReady() -> when {
-                target.hasLoadedOk() && legacy.hasFilesOnDisk() -> {
-                    Log.i(TAG, "migrate $label asr: ${targetSpec.id} loaded ok, deleting leftover ${legacySpec.id}")
-                    deleteAsr(legacySpec)
-                }
-                legacy.hasFilesOnDisk() ->
-                    Log.i(TAG, "migrate $label asr: ${targetSpec.id} ready but not loaded ok yet, keeping ${legacySpec.id}")
-                else ->
-                    Log.d(TAG, "migrate $label asr: ${targetSpec.id} ready, no ${legacySpec.id} on disk")
-            }
-            legacy.isReady() -> {
-                Log.i(TAG, "migrate $label asr: start ${legacySpec.id} -> ${targetSpec.id}")
-                startAsrDownload(targetSpec, recordFailure = false).join()
-                if (target.isReady()) {
-                    Log.i(TAG, "migrate $label asr: ${targetSpec.id} downloaded, keeping ${legacySpec.id} until first load")
-                } else {
-                    Log.w(TAG, "migrate $label asr: failed, keeping ${legacySpec.id}")
-                }
-            }
-            else -> Log.d(TAG, "migrate $label asr: skip (neither ${legacySpec.id} nor ${targetSpec.id} ready)")
         }
     }
 
@@ -384,5 +368,9 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
 
     companion object {
         private const val TAG = "VoiceModelDownloads"
+        private val LEGACY_MIGRATIONS = listOf(
+            Triple(AsrModelSpec.GIGAAM_V3_RU, AsrModelSpec.GIGAAM_V4_RU_EN, "ru"),
+            Triple(AsrModelSpec.CANARY_ES, AsrModelSpec.TINYASR_ES, "es"),
+        )
     }
 }

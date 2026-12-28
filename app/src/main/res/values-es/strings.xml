@@ -1262,7 +1262,6 @@
     <string name="voice_listening">Escuchando</string>
     <string name="voice_thinking">Pensando</string>
     <string name="voice_error_model_missing">El modelo de voz no está descargado. Descárgalo en Ajustes → Asistente.</string>
-    <string name="voice_error_cloud_stt_missing">El reconocimiento para este idioma necesita una clave OpenRouter y el detector de voz. Abre Idioma en Ajustes → Asistente.</string>
     <string name="voice_block_park_required">Se requiere Park (P)</string>
 
     <!-- ASR -->
@@ -2459,6 +2458,7 @@
     <string name="tts_seed_voice_natasha">Natasha</string>
     <string name="setup_asr_desc">Modelo de reconocimiento de voz en ruso e inglés, 153 MB. Se descarga una vez.</string>
     <string name="setup_asr_desc_es">Modelo de reconocimiento de voz en español Canary 180M, 147 MB. Se descarga una vez.</string>
+    <string name="setup_asr_desc_tinyasr">Modelo local de reconocimiento de voz TinyASR, %1$d MB. Se descarga una vez.</string>
     <string name="setup_asr_background_hint">Puedes continuar: la descarga termina en segundo plano.</string>
     <string name="setup_asr_done">Listo</string>
     <string name="setup_asr_retry">Reintentar</string>
@@ -2517,17 +2517,14 @@
     <string name="setup_lang_hint">Puedes cambiarlo después en ajustes.</string>
     <string name="setup_lang_online_badge">en línea</string>
     <string name="setup_mode_offline_disabled_lang">Este idioma solo funciona en línea</string>
-    <string name="setup_conn_disabled_online_lang">El reconocimiento en este idioma usa una clave de OpenRouter</string>
-    <string name="setup_asr_desc_online">El habla en este idioma se reconoce en la nube con tu clave OpenRouter. Solo descargaremos el detector de voz, 2 MB.</string>
-    <string name="setup_asr_hint_online">Para que el asistente oiga cuándo empiezas y terminas de hablar.</string>
-    <string name="setup_asr_vad_ready">Detector de voz listo</string>
     <string name="setup_asr_vad_failed">Error al descargar el detector de voz</string>
     <string name="settings_assistant_lang_offline_and_online">sin conexión y en línea</string>
     <string name="settings_assistant_lang_online_only">solo en línea</string>
     <string name="settings_assistant_lang_page_title">Idioma del asistente</string>
     <string name="settings_lang_need_recognition">Se necesita reconocimiento de voz para este idioma, %1$d MB</string>
     <string name="settings_lang_need_vad">Se necesita detector de voz, 2 MB</string>
-    <string name="settings_lang_need_openrouter">Se necesita clave OpenRouter: este idioma se reconoce en la nube</string>
+    <string name="settings_lang_need_llm_connection">Se necesita una conexión de agente IA: el asistente inteligente ejecuta los comandos en este idioma</string>
+    <string name="settings_lang_need_openrouter">Se necesita una clave OpenRouter para la voz en línea seleccionada</string>
     <string name="settings_lang_need_voice">Se necesita descargar la voz</string>
     <string name="settings_lang_action_download">Descargar</string>
     <string name="settings_lang_ready">Todo está listo para este idioma</string>

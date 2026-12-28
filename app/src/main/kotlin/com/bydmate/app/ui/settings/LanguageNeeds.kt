@@ -12,6 +12,7 @@ import com.bydmate.app.voice.online.TtsRouter
 enum class LanguageNeed {
     RECOGNITION_MODEL,
     SPEECH_DETECTOR,
+    LLM_CONNECTION,
     OPENROUTER_KEY,
     VOICE,
 }
@@ -26,17 +27,19 @@ fun languageNeeds(
     ttsSource: String,
     ttsVoice: String,
     ttsReady: Set<String>,
+    agentConnConfigured: Boolean = openRouterKeySet,
 ): List<LanguageNeed> = buildList {
     val asrSpec = AsrModelSpec.runnableForLanguage(language) { it.id in asrReady }
-    if (asrSpec != null && asrSpec.id !in asrReady) {
+    if (asrSpec.id !in asrReady) {
         add(LanguageNeed.RECOGNITION_MODEL)
     } else if (!vadReady) {
-        // ASR model download bundles VAD, so ask for VAD alone only when no ASR model download is pending.
+        // ASR model download bundles VAD, so ask for VAD alone only when the model is already on disk.
         add(LanguageNeed.SPEECH_DETECTOR)
     }
     val needsOpenRouterForTts = ttsSource == OnlineVoiceCatalog.GEMINI || ttsSource == OnlineVoiceCatalog.SEED
-    if ((!language.offline || needsOpenRouterForTts) && !openRouterKeySet) {
-        add(LanguageNeed.OPENROUTER_KEY)
+    when {
+        needsOpenRouterForTts && !openRouterKeySet -> add(LanguageNeed.OPENROUTER_KEY)
+        !language.offline && !agentConnConfigured -> add(LanguageNeed.LLM_CONNECTION)
     }
     if (ttsSource == TtsRouter.OFFLINE && TtsVoiceCatalog.ALL.any { it.speaks(language) }) {
         val voice = TtsVoiceCatalog.byId(ttsVoice)

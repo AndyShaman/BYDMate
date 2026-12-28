@@ -77,6 +77,7 @@ internal fun AssistantLanguagePage(
         ttsSource = state.ttsSource,
         ttsVoice = state.ttsVoice,
         ttsReady = state.ttsReadyVoices,
+        agentConnConfigured = state.agentConnConfigured,
     )
 
     AssistantBackRow(onBack = onBack)
@@ -124,7 +125,7 @@ private fun LanguageNeedRow(
 ) {
     when (need) {
         LanguageNeed.RECOGNITION_MODEL -> {
-            val spec = AsrModelSpec.forLanguage(language) ?: return
+            val spec = AsrModelSpec.forLanguage(language)
             val progress = state.asrDownloadProgress[spec.id] ?: -1
             val phase = state.asrDownloadPhase[spec.id]
             val failed = spec.id in state.asrDownloadFailed
@@ -160,6 +161,19 @@ private fun LanguageNeedRow(
                 onAction = {
                     Trace.event(TraceArea.USER, "settings_lang_download_vad")
                     viewModel.downloadVad()
+                },
+            )
+        }
+        LanguageNeed.LLM_CONNECTION -> {
+            LanguageNeedCard(
+                text = stringResource(R.string.settings_lang_need_llm_connection),
+                buttonLabel = stringResource(R.string.settings_conn_open_connection),
+                progress = null,
+                phase = null,
+                errorText = null,
+                onAction = {
+                    Trace.event(TraceArea.USER, "settings_lang_open_connection")
+                    onOpenConnection()
                 },
             )
         }
@@ -615,10 +629,8 @@ internal fun AssistantMorePage(
     val asrSpec = AsrModelSpec.runnableForLanguage(VoiceLanguage.fromCode(state.voiceLanguage)) {
         it.id in state.asrReady
     }
-    if (asrSpec != null) {
-        SectionHeader(text = stringResource(R.string.settings_asr_gigaam_title))
-        GigaAmModelCard(spec = asrSpec, state = state, viewModel = viewModel)
-    }
+    SectionHeader(text = stringResource(R.string.settings_asr_gigaam_title))
+    GigaAmModelCard(spec = asrSpec, state = state, viewModel = viewModel)
 
     Card(
         shape = RoundedCornerShape(12.dp),
@@ -675,9 +687,10 @@ private fun GigaAmModelCard(spec: AsrModelSpec, state: SettingsUiState, viewMode
     val phase = state.asrDownloadPhase[spec.id]
     val failed = spec.id in state.asrDownloadFailed
     val shortfall = state.asrSpaceShortfall[spec.id]
-    val title = when (spec) {
-        AsrModelSpec.GIGAAM_V3_RU -> "GigaAM v3"
-        AsrModelSpec.CANARY_ES -> "Canary 180M"
+    val title = when {
+        spec == AsrModelSpec.GIGAAM_V3_RU -> "GigaAM v3"
+        spec == AsrModelSpec.CANARY_ES -> "Canary 180M"
+        spec.isTinyAsr -> "TinyASR"
         else -> "GigaAM v4"
     }
     val sizeLabel = stringResource(R.string.settings_asr_size_mb, spec.sizeMb)
