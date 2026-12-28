@@ -69,13 +69,17 @@ class SunTimeCalculatorTest {
             BaselineMetrics.threadAllocatedBytes()
         }
 
+        val computesBefore = SunTimeCalculator.computeCount.get()
         val allocBefore = BaselineMetrics.threadAllocatedBytes()
         repeat(200) { i ->
             val loc = if (i % 2 == 0) minsk else nearby
             assertEquals(TimeOfDay.DAY, SunTimeCalculator.currentPhase(loc, now))
         }
         val allocBytes = BaselineMetrics.threadAllocatedBytes() - allocBefore
-        assertTrue("Expected < 10 KB allocated for 200 cached calls, got $allocBytes bytes", allocBytes < 10_240L)
+        assertEquals("200 cached calls must trigger 0 SunTimes recomputes", computesBefore, SunTimeCalculator.computeCount.get())
+        // Allow small Robolectric shadow dispatch overhead (~96 B/call under full suite),
+        // while staying >100x below uncached 12.3 MB allocations.
+        assertTrue("Expected < 100 KB allocated for 200 cached calls, got $allocBytes bytes", allocBytes < 100_000L)
     }
 
     @Test
