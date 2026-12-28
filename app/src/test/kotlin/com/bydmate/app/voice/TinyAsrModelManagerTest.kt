@@ -455,6 +455,50 @@ class TinyAsrModelManagerTest {
         assertEquals(1, hits[esSpec.url])
         assertEquals(3, hits[AsrModelSpec.TINYASR_VAD_URL])
         assertEquals(Integrity.INTACT, tinyEs.verifyIntegrity())
+
+        // If BOTH model.tzf and tinyasr_silero_vad.onnx are corrupt before first load, download() replaces BOTH.
+        File(tinyEs.tinyAsrModelPath()).writeText("corrupt-model-too")
+        File(tinyEs.tinyAsrVadPath()).writeText("corrupt-vad-too")
+        assertTrue(tinyEs.download { _, _ -> }.isSuccess)
+        assertEquals(2, hits[esSpec.url])
+        assertEquals(4, hits[AsrModelSpec.TINYASR_VAD_URL])
+        assertEquals(Integrity.INTACT, tinyEs.verifyIntegrity())
+    }
+
+    @Test
+    fun `stale loaded_ok from previous process never lets deleteIfReplacedBy remove Canary before reload`() = runBlocking {
+        val filesDir = tmp.newFolder("tiny_stale_loaded_ok")
+        val esGz = writeGz("es8.tzf.gz", "model-ok-8".toByteArray())
+        val tinyVadGz = writeGz("vad8.onnx.gz", "tiny-vad-ok-8".toByteArray())
+        val esSpec = AsrModelSpec.TINYASR_ES.copy(
+            url = "https://example.test/es8.tzf.gz",
+            archiveSha256 = GigaAmModelManager.sha256(esGz),
+        )
+        val http = fakeHttp(
+            mapOf(
+                esSpec.url to esGz.readBytes(),
+                AsrModelSpec.TINYASR_VAD_URL to tinyVadGz.readBytes(),
+                GigaAmModelManager.VAD_URL to "sherpa-vad-ok-8".toByteArray(),
+            ),
+        )
+        val tinyVadSha = GigaAmModelManager.sha256(tinyVadGz)
+        val tinyPrevProcess = managerWith(filesDir, http, esSpec, tinyAsrVadSha256 = tinyVadSha)
+        assertTrue(tinyPrevProcess.download { _, _ -> }.isSuccess)
+        tinyPrevProcess.recordIntegrityIfMissing(model = true)
+        assertTrue(tinyPrevProcess.hasLoadedOk())
+
+        // New process starts with stale .loaded_ok on disk alongside working Canary ES.
+        val tinyNewProcess = managerWith(filesDir, http, esSpec, tinyAsrVadSha256 = tinyVadSha)
+        val canary = seedCanaryEs(filesDir, http)
+        assertFalse("stale .loaded_ok from previous process must not count before load in this process", tinyNewProcess.hasLoadedOk())
+        assertFalse(canary.deleteIfReplacedBy(tinyNewProcess))
+        assertTrue(canary.isReady())
+
+        // Once confirmed loaded in this process, deleteIfReplacedBy removes Canary atomically.
+        tinyNewProcess.recordIntegrityIfMissing(model = true)
+        assertTrue(tinyNewProcess.hasLoadedOk())
+        assertTrue(canary.deleteIfReplacedBy(tinyNewProcess))
+        assertFalse(canary.hasFilesOnDisk())
     }
 
     private class InMemorySharedPrefs : SharedPreferences {

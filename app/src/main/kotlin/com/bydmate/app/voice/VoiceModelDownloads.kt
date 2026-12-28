@@ -292,10 +292,11 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
                                 Log.w(TAG, "migrate $label asr: ${targetSpec.id} load failed, keeping ${legacySpec.id} and clearing broken replacement")
                                 deleteAsr(targetSpec)
                             }
-                            target.isReady() && target.hasLoadedOk() && legacy.hasFilesOnDisk() -> {
-                                Log.i(TAG, "migrate $label asr: ${targetSpec.id} loaded ok, deleting leftover ${legacySpec.id}")
-                                deleteAsr(legacySpec)
-                            }
+                            target.isReady() && target.hasLoadedOk() && legacy.hasFilesOnDisk() ->
+                                if (legacy.deleteIfReplacedBy(target)) {
+                                    Log.i(TAG, "migrate $label asr: ${targetSpec.id} loaded ok, deleted leftover ${legacySpec.id}")
+                                    refresh()
+                                }
                             target.isReady() ->
                                 Log.d(TAG, "migrate $label asr: ${targetSpec.id} ready, keeping ${legacySpec.id} if present")
                             legacy.isReady() -> {

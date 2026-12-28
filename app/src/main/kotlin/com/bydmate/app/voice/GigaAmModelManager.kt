@@ -118,8 +118,9 @@ class GigaAmModelManager(
     /** True when this spec's files are present on disk and have not failed native loading. */
     fun isReady(): Boolean = hasCompleteFiles() && !hasLoadFailed()
 
-    /** True once this model dir has loaded successfully in native code and has not failed since. */
-    fun hasLoadedOk(): Boolean = loadedOkMarker().isFile && !loadFailedMarker().isFile
+    /** True once this model dir has loaded successfully in native code during this process and has not failed since. */
+    fun hasLoadedOk(): Boolean =
+        loadedModelThisProcess && loadedOkMarker().isFile && !loadFailedMarker().isFile
 
     /** True when native loading failed for the files currently in this model dir (cleared on re-download or successful load). */
     fun hasLoadFailed(): Boolean = loadFailedMarker().isFile
@@ -135,6 +136,7 @@ class GigaAmModelManager(
         runCatching {
             runBlocking {
                 diskMutex.withLock {
+                    loadedModelThisProcess = false
                     val dir = baseDir()
                     if (!dir.isDirectory) return@withLock
                     loadedOkMarker(dir).delete()
@@ -171,15 +173,28 @@ class GigaAmModelManager(
 
     /** Removes this spec's recognition model (and v2 leftovers for V3), keeping shared VAD files. */
     suspend fun delete() {
+        diskMutex.withLock { deleteUnlocked() }
+    }
+
+    /** Atomically removes this legacy spec only while [replacement] is confirmed ready and loaded in this process. */
+    suspend fun deleteIfReplacedBy(replacement: GigaAmModelManager): Boolean =
         diskMutex.withLock {
-            baseDir().deleteRecursively()
-            stagingDir().deleteRecursively()
-            if (isV3) {
-                legacyDir().deleteRecursively()
-                legacyStagingDir().deleteRecursively()
+            if (!replacement.isReady() || !replacement.hasLoadedOk() || replacement.hasLoadFailed()) {
+                return@withLock false
             }
-            unverifiedMarker().delete()
+            deleteUnlocked()
+            true
         }
+
+    private fun deleteUnlocked() {
+        loadedModelThisProcess = false
+        baseDir().deleteRecursively()
+        stagingDir().deleteRecursively()
+        if (isV3) {
+            legacyDir().deleteRecursively()
+            legacyStagingDir().deleteRecursively()
+        }
+        unverifiedMarker().delete()
     }
 
     /** Removes the shared sherpa-onnx VAD file and its manifest. */
@@ -302,6 +317,7 @@ class GigaAmModelManager(
         }
     }
 
+    @Volatile private var loadedModelThisProcess = false
     private val loadedThisProcess = mutableSetOf<Boolean>()
 
     /**
@@ -333,6 +349,7 @@ class GigaAmModelManager(
         loadFailedMarker(dir).delete()
         val marker = loadedOkMarker(dir)
         if (!marker.isFile) marker.createNewFile()
+        loadedModelThisProcess = true
     }
 
     private fun recordVadIntegrity() {
@@ -365,13 +382,14 @@ class GigaAmModelManager(
                 tmpTinyVadGz.delete()
                 tmpTinyVadRaw.delete()
 
-                // When the model files are already complete and not load-failed, and only shared
-                // VAD file(s) are missing or corrupt, skip the model archive and fetch only VAD(s).
+                // When the model files are already complete, intact (or unverified legacy), and not
+                // load-failed, and only shared VAD file(s) are missing or corrupt, fetch only VAD(s).
                 val needVad = !isVadReady() || verifyVadIntegrity() == Integrity.CORRUPT
                 val needTinyVad = spec.isTinyAsr &&
                     (!isTinyAsrVadReady() || verifyTinyAsrVadIntegrity() == Integrity.CORRUPT)
                 val needAnyVad = needVad || needTinyVad
-                if (isModelComplete(baseDir()) && !hasLoadFailed() && needAnyVad) {
+                val modelOk = diskMutex.withLock { checkModelIntegrity(baseDir()) != Integrity.CORRUPT }
+                if (modelOk && !hasLoadFailed() && needAnyVad) {
                     try {
                         fetchMissingVads(tmpVad, tmpTinyVadGz, tmpTinyVadRaw, onProgress)
                         onProgress(Phase.VAD, 100)
@@ -468,6 +486,7 @@ class GigaAmModelManager(
                 writeModelManifest(staging)
                 target.deleteRecursively()
                 check(staging.renameTo(target)) { "failed to publish staged model" }
+                loadedModelThisProcess = false
                 if (isV3) {
                     legacyDir().deleteRecursively()
                     legacyStagingDir().deleteRecursively()

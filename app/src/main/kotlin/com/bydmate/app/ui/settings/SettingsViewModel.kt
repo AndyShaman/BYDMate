@@ -1822,7 +1822,10 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             else -> null
         }
         reconcileVoiceForLanguage(target)
-        viewModelScope.launch(ioDispatcher) { runCatching { continuousAsr.warmUp() } }
+        viewModelScope.launch(ioDispatcher) {
+            runCatching { continuousAsr.warmUp() }
+            voiceModelDownloads.refresh()
+        }
         return agentToPersist
     }
 

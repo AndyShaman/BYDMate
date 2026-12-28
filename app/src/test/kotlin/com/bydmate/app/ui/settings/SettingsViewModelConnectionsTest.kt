@@ -83,10 +83,14 @@ class SettingsViewModelConnectionsTest {
     private val agentOrchestrator: AgentOrchestrator = mockk(relaxed = true)
     private val llmConnectionResolver: LlmConnectionResolver = mockk(relaxed = true)
     private val openRouterClient: OpenRouterClient = mockk(relaxed = true)
+    private var continuousAsrOverride: com.bydmate.app.voice.ContinuousAsr? = null
+    private var asrManagerOverride: ((com.bydmate.app.voice.AsrModelSpec) -> com.bydmate.app.voice.GigaAmModelManager)? = null
 
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
+        continuousAsrOverride = null
+        asrManagerOverride = null
         // The bare test Application does not run the app's locale bootstrap: pin the language the assertions read.
         LocalePreferences(ApplicationProvider.getApplicationContext<Context>()).setLanguage("en")
     }
@@ -213,14 +217,16 @@ class SettingsViewModelConnectionsTest {
 
         val backupManager = mockk<BackupManager>(relaxed = true)
         val ttsEngine = mockk<com.bydmate.app.voice.TtsEngine>(relaxed = true)
-        val gigaAmModelManager = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true)
-        val continuousAsr = mockk<com.bydmate.app.voice.ContinuousAsr>(relaxed = true)
+        val asrMgrFn = asrManagerOverride ?: { mockk(relaxed = true) }
+        val gigaAmModelManager = asrMgrFn(com.bydmate.app.voice.AsrModelSpec.GIGAAM_V3_RU)
+        val continuousAsr = continuousAsrOverride ?: mockk(relaxed = true)
         val voiceModelDownloads = com.bydmate.app.voice.VoiceModelDownloads(
             tts = ttsModelManager,
             gigaAm = gigaAmModelManager,
             ruStressMarker = com.bydmate.app.voice.RuStressMarker { null },
             continuousAsr = continuousAsr,
             scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + testDispatcher),
+            asrManager = asrMgrFn,
         )
 
         // Real recorder with an exec seam that would blow up: these tests never record.
@@ -1032,5 +1038,28 @@ class SettingsViewModelConnectionsTest {
             agentConnConfigured = ui.anyAgentConnConfigured,
         )
         assertEquals(emptyList<LanguageNeed>(), needs)
+    }
+
+    @Test fun `setVoiceLanguage refreshes asrReady when warmUp marks model load-failed`() = runTest {
+        var plLoadFailed = false
+        val plMgr = mockk<com.bydmate.app.voice.GigaAmModelManager>(relaxed = true) {
+            io.mockk.every { isReady() } answers { !plLoadFailed }
+            io.mockk.every { hasLoadFailed() } answers { plLoadFailed }
+        }
+        val failingAsr = mockk<com.bydmate.app.voice.ContinuousAsr>(relaxed = true) {
+            io.mockk.every { warmUp() } answers { plLoadFailed = true }
+        }
+        continuousAsrOverride = failingAsr
+        asrManagerOverride = { spec ->
+            if (spec == com.bydmate.app.voice.AsrModelSpec.TINYASR_PL) plMgr else mockk(relaxed = true)
+        }
+        val vm = buildViewModel().apply { ioDispatcher = testDispatcher }
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(com.bydmate.app.voice.AsrModelSpec.TINYASR_PL.id in vm.uiState.value.asrReady)
+
+        vm.setVoiceLanguage("pl")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(com.bydmate.app.voice.AsrModelSpec.TINYASR_PL.id in vm.uiState.value.asrReady)
     }
 }

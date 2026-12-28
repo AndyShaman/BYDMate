@@ -980,7 +980,7 @@ class VoiceModelDownloadsTest {
         every { v4Manager.isVadReady() } returns vadReady
         every { v4Manager.isReady() } returns true
         every { v4Manager.hasLoadedOk() } returns true
-        coEvery { v3Manager.delete() } coAnswers { v3OnDisk = false }
+        coEvery { v3Manager.deleteIfReplacedBy(v4Manager) } coAnswers { v3OnDisk = false; true }
 
         val holder = buildHolder(
             gigaAm = v3Manager,
@@ -998,7 +998,7 @@ class VoiceModelDownloadsTest {
         advanceUntilIdle()
 
         coVerify(exactly = 0) { v4Manager.download(any()) }
-        coVerify(exactly = 1) { v3Manager.delete() }
+        coVerify(exactly = 1) { v3Manager.deleteIfReplacedBy(v4Manager) }
         coVerify(exactly = 0) { v3Manager.deleteVad() }
         coVerify(exactly = 0) { v4Manager.deleteVad() }
         val state = holder.state.value
@@ -1021,7 +1021,7 @@ class VoiceModelDownloadsTest {
         every { v4Manager.isVadReady() } returns true
         every { v4Manager.isReady() } returns true
         every { v4Manager.hasLoadedOk() } returns true
-        coEvery { v3Manager.delete() } coAnswers { v3OnDisk = false }
+        coEvery { v3Manager.deleteIfReplacedBy(v4Manager) } coAnswers { v3OnDisk = false; true }
 
         val holder = buildHolder(
             gigaAm = v3Manager,
@@ -1039,7 +1039,7 @@ class VoiceModelDownloadsTest {
         advanceUntilIdle()
 
         coVerify(exactly = 0) { v4Manager.download(any()) }
-        coVerify(exactly = 1) { v3Manager.delete() }
+        coVerify(exactly = 1) { v3Manager.deleteIfReplacedBy(v4Manager) }
         coVerify(exactly = 0) { v3Manager.deleteVad() }
         coVerify(exactly = 0) { v4Manager.deleteVad() }
         assertFalse(AsrModelSpec.GIGAAM_V3_RU.id in holder.state.value.asrReady)
@@ -1129,7 +1129,7 @@ class VoiceModelDownloadsTest {
         every { canary.hasFilesOnDisk() } answers { canaryOnDisk }
         every { tinyEs.isReady() } returns true
         every { tinyEs.hasLoadedOk() } returns true
-        coEvery { canary.delete() } coAnswers { canaryOnDisk = false }
+        coEvery { canary.deleteIfReplacedBy(tinyEs) } coAnswers { canaryOnDisk = false; true }
 
         val holder = buildHolder(
             asrManager = { spec ->
@@ -1146,7 +1146,7 @@ class VoiceModelDownloadsTest {
         advanceUntilIdle()
 
         coVerify(exactly = 0) { tinyEs.download(any()) }
-        coVerify(exactly = 1) { canary.delete() }
+        coVerify(exactly = 1) { canary.deleteIfReplacedBy(tinyEs) }
         assertTrue(AsrModelSpec.TINYASR_ES.id in holder.state.value.asrReady)
         assertFalse(AsrModelSpec.CANARY_ES.id in holder.state.value.asrReady)
     }
