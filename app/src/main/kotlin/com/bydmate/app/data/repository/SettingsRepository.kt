@@ -289,6 +289,10 @@ open class SettingsRepository @Inject constructor(
     private val cache = ConcurrentHashMap<String, CachedEntry>()
     private val keyFlows = ConcurrentHashMap<String, MutableStateFlow<CachedEntry?>>()
     private val writeMutex = Mutex()
+    private val tgBackupKeys = listOf(
+        KEY_TG_BACKUP_TOKEN, KEY_TG_BACKUP_CHAT_ID, KEY_TG_BACKUP_BOT_NAME, KEY_TG_BACKUP_CHAT_NAME,
+    )
+    @Volatile private var tgBackupConfigCache: TgBackupConfig? = null
     // Monotonic counter bumped whenever a privacy/destination webhook setting is revoked or
     // changed, so off -> on toggles between 30 s parked ticks still clear buffered GPS points.
     private val webhookResetEpoch = java.util.concurrent.atomic.AtomicLong(0L)
@@ -338,6 +342,7 @@ open class SettingsRepository @Inject constructor(
             settingsDao.set(SettingEntity(key, value))
             val entry = CachedEntry(value)
             cache[key] = entry
+            if (key in tgBackupKeys) tgBackupConfigCache = null
             keyFlows[key]?.value = entry
             // Publish the bumped epoch AFTER cache update so any reader observing the new epoch is
             // guaranteed (via AtomicLong happens-before) to read the updated setting value too.
@@ -365,6 +370,7 @@ open class SettingsRepository @Inject constructor(
                     val prev = if (k == KEY_WEBHOOK_URL) prevUrl else null
                     if (shouldResetWebhookOutbox(k, prev, v)) shouldBumpEpoch = true
                 }
+                if (values.keys.any { it in tgBackupKeys }) tgBackupConfigCache = null
                 if (shouldBumpEpoch) webhookResetEpoch.incrementAndGet()
             }
         }
@@ -696,19 +702,20 @@ open class SettingsRepository @Inject constructor(
     suspend fun getTgBackupBotName(): String =
         getString(KEY_TG_BACKUP_BOT_NAME, "")
 
-    /** Token, chat and names read in one query, so a run never pairs a new token with an old chat. */
+    /** Token, chat and names read in one query, cached atomically under [writeMutex]. */
     suspend fun getTgBackupConfig(): TgBackupConfig {
-        val keys = listOf(KEY_TG_BACKUP_TOKEN, KEY_TG_BACKUP_CHAT_ID, KEY_TG_BACKUP_BOT_NAME, KEY_TG_BACKUP_CHAT_NAME)
-        // Always read atomically from SQLite via getMany so a concurrent saveTgBackup can never
-        // yield a mixed (new token + old chatId) pair from per-key cache updates.
-        com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
-        val values = settingsDao.getMany(keys).associate { it.key to it.value.orEmpty() }
-        return TgBackupConfig(
-            token = values[KEY_TG_BACKUP_TOKEN].orEmpty(),
-            chatId = values[KEY_TG_BACKUP_CHAT_ID]?.toLongOrNull(),
-            botName = values[KEY_TG_BACKUP_BOT_NAME].orEmpty(),
-            chatName = values[KEY_TG_BACKUP_CHAT_NAME].orEmpty(),
-        )
+        tgBackupConfigCache?.let { return it }
+        return writeMutex.withLock {
+            tgBackupConfigCache?.let { return@withLock it }
+            com.bydmate.app.diagnostics.PerfMetrics.recordSqlRead()
+            val values = settingsDao.getMany(tgBackupKeys).associate { it.key to it.value.orEmpty() }
+            TgBackupConfig(
+                token = values[KEY_TG_BACKUP_TOKEN].orEmpty(),
+                chatId = values[KEY_TG_BACKUP_CHAT_ID]?.toLongOrNull(),
+                botName = values[KEY_TG_BACKUP_BOT_NAME].orEmpty(),
+                chatName = values[KEY_TG_BACKUP_CHAT_NAME].orEmpty(),
+            ).also { tgBackupConfigCache = it }
+        }
     }
 
     /** A checked bot in one transaction, so a half-checked token never pairs with an old chat. */

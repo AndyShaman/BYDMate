@@ -14,7 +14,11 @@ import com.bydmate.app.cluster.SteeringWheelKeyService
 @Suppress("TooManyFunctions") // the event, timer and source reads plus their diagnostic probes
 object NavA11yFeed {
     private const val TAG = "NavA11yFeed"
-    private const val DEBOUNCE_MS = 500L
+    internal const val DEBOUNCE_MS = 500L
+    /** Relaxed debounce during free-drive (no active route, consecutive empty reads). */
+    internal const val FREE_DRIVE_DEBOUNCE_MS = 2_000L
+    /** Consecutive empty free-drive reads required before relaxing debounce. */
+    internal const val FREE_DRIVE_STREAK_THRESHOLD = 2
     /** Cycle guard for the parent climb: a stale tree can hand back a looping chain. */
     private const val MAX_PARENT_HOPS = 64
     /** Lane-widget research dump: bounded so a deep tree cannot stall the a11y thread
@@ -44,12 +48,16 @@ object NavA11yFeed {
                 unknownManeuvers.reset()
                 noGuidanceTrace.reset()
                 timerKeptAlive = false
+                consecutiveFreeDriveEmpty = 0
                 resetTimer(start = true)
             }
             // A blind spell does not outlive the feed it was seen by.
             if (value != field) NavGuidanceHub.a11yBlind(false)
             field = value
-            if (!value) resetTimer(start = false)
+            if (!value) {
+                consecutiveFreeDriveEmpty = 0
+                resetTimer(start = false)
+            }
         }
 
     /** Where the tree dump goes; logcat in production, a collector in tests. */
@@ -79,11 +87,19 @@ object NavA11yFeed {
 
     /** Where timer reads get the window from; the live a11y service in production. */
     internal var timerService: () -> SteeringWheelKeyService? = { SteeringWheelKeyService.instance }
+    /** Clock seam for tests. */
+    internal var clock: () -> Long = System::currentTimeMillis
+    /** Consecutive free-drive NoGuidance(hasWidgets=false) reads while no route is active. */
+    @Volatile private var consecutiveFreeDriveEmpty = 0
 
     fun onEvent(service: SteeringWheelKeyService, event: AccessibilityEvent?) {
         if (!enabled) return
-        val nowMs = System.currentTimeMillis()
-        if (!shouldProcess(event?.packageName?.toString(), event?.eventType ?: 0, nowMs, lastProcessMs)) return
+        val nowMs = clock()
+        val eventType = event?.eventType ?: 0
+        val pkg = event?.packageName?.toString()
+        val debounceMs = currentDebounceMs(eventType)
+        if (!shouldProcess(pkg, eventType, nowMs, lastProcessMs, debounceMs)) return
+        if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) consecutiveFreeDriveEmpty = 0
         lastProcessMs = nowMs
         timerKeptAlive = false
         // An unreachable window says NOTHING about the route: the navigator may be
@@ -151,11 +167,13 @@ object NavA11yFeed {
         try {
             return when (val result = NavA11yExtractor.read(root)) {
                 is NavA11yExtractor.ReadResult.Guidance -> {
+                    consecutiveFreeDriveEmpty = 0
                     feedGuidance(root, result.data, nowMs, src)
                     true
                 }
                 is NavA11yExtractor.ReadResult.NoGuidance -> {
-                    val kept = NavA11yExtractor.hasGuidanceNodes(root)
+                    val kept = result.hasGuidanceWidgets
+                    updateFreeDriveDebounce(kept)
                     NavGuidanceHub.countA11yNoGuidance()
                     if (kept) NavGuidanceHub.keepAlive(nowMs)
                     traceNoGuidance(root, nowMs, src, service, kept)
@@ -207,10 +225,12 @@ object NavA11yFeed {
             // read() re-checks the package: the climb can land in a host window that merely
             // embeds the Navigator, and a foreign root reads as NotNavigator.
             val result = NavA11yExtractor.read(root)
-            if (result is NavA11yExtractor.ReadResult.NoGuidance && NavA11yExtractor.hasGuidanceNodes(root)) {
+            if (result is NavA11yExtractor.ReadResult.NoGuidance && result.hasGuidanceWidgets) {
+                consecutiveFreeDriveEmpty = 0
                 NavGuidanceHub.keepAlive(nowMs)
             }
             if (result !is NavA11yExtractor.ReadResult.Guidance) return false
+            consecutiveFreeDriveEmpty = 0
             feedGuidance(root, result.data, nowMs, "event")
             return true
         } finally {
@@ -348,15 +368,37 @@ object NavA11yFeed {
         }
     }
 
+    private fun updateFreeDriveDebounce(hasWidgets: Boolean) {
+        if (hasWidgets || NavGuidanceHub.isActiveNow()) {
+            consecutiveFreeDriveEmpty = 0
+        } else {
+            consecutiveFreeDriveEmpty = (consecutiveFreeDriveEmpty + 1).coerceAtMost(FREE_DRIVE_STREAK_THRESHOLD)
+        }
+    }
+
+    /** Current debounce interval: relaxes to [FREE_DRIVE_DEBOUNCE_MS] during quiet free-drive,
+     *  snapping back to [DEBOUNCE_MS] on window state changes or whenever a route is active. */
+    internal fun currentDebounceMs(eventType: Int): Long {
+        if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return DEBOUNCE_MS
+        val relaxed = consecutiveFreeDriveEmpty >= FREE_DRIVE_STREAK_THRESHOLD && !NavGuidanceHub.isActiveNow()
+        return if (relaxed) FREE_DRIVE_DEBOUNCE_MS else DEBOUNCE_MS
+    }
+
     /** Pure gate of the timer read: the feed on, a route guided, no read for [TIMER_READ_MS]. */
     fun shouldTimerRead(enabled: Boolean, guidanceActive: Boolean, nowMs: Long, lastMs: Long): Boolean =
         enabled && guidanceActive && nowMs - lastMs >= TIMER_READ_MS
 
     /** Pure gate, unit-tested separately from the framework-bound onEvent. */
-    fun shouldProcess(pkg: String?, eventType: Int, nowMs: Long, lastMs: Long): Boolean {
+    fun shouldProcess(
+        pkg: String?,
+        eventType: Int,
+        nowMs: Long,
+        lastMs: Long,
+        debounceMs: Long = DEBOUNCE_MS,
+    ): Boolean {
         if (pkg == null || pkg !in NavPackages.GUIDANCE_SOURCES) return false
         if (eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
             eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return false
-        return nowMs - lastMs >= DEBOUNCE_MS
+        return nowMs - lastMs >= debounceMs
     }
 }

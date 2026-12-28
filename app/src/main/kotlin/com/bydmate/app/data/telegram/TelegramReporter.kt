@@ -8,7 +8,9 @@ import com.bydmate.app.data.automation.ActionDispatcher
 import com.bydmate.app.data.backup.TelegramBackupSink
 import com.bydmate.app.data.backup.TelegramSinkException
 import com.bydmate.app.data.backup.TgBackupConfig
+import com.bydmate.app.data.local.dao.TripCounterStats
 import com.bydmate.app.data.local.dao.TripDao
+import com.bydmate.app.data.local.entity.TripEntity
 import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.data.nativestack.VehicleKindMonitor
 import com.bydmate.app.data.repository.LastSessionRepository
@@ -16,6 +18,7 @@ import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.data.trips.TripCounterMath
 import com.bydmate.app.data.trips.TripCounterResets
 import com.bydmate.app.data.trips.TripCounterUi
+import com.bydmate.app.data.trips.TripResetState
 import com.bydmate.app.domain.cost.CostCalculator
 import com.bydmate.app.service.TrackingService
 import com.bydmate.app.util.AppStrings
@@ -91,6 +94,14 @@ class TelegramReporter @Inject constructor(
         private const val PARSE_MODE = "HTML"
         private const val RECENT_TRIPS = 5
         private const val FUEL_CACHE_TTL_MS = 60_000L
+        /** Baseline DB cache TTL while parked (no active driving session). */
+        private const val IDLE_BASELINE_TTL_MS = 60_000L
+        /** Baseline DB cache TTL during an active session (historical rows are static; live km/kWh combine in memory). */
+        private const val SESSION_BASELINE_TTL_MS = 5 * 60_000L
+        private val ALL_FIELDS: Set<ReportField> = ReportField.entries.toSet()
+        private val TRIP_FIELDS: Set<ReportField> = setOf(
+            ReportField.TRIP, ReportField.TRIP_TIME, ReportField.TRIP_KWH, ReportField.TRIP_COST,
+        )
 
         /**
          * The longest the outbox waits for the daemon's power-off reports in one episode (#413):
@@ -114,8 +125,10 @@ class TelegramReporter @Inject constructor(
         data class Failed(val key: String) : SendResult
     }
 
+    private val defaultInputs: suspend () -> ReportInputs = { liveInputs(ALL_FIELDS) }
+
     /** Test seams: the live state, the clock and the interface language. */
-    internal var inputs: suspend () -> ReportInputs = { liveInputs() }
+    internal var inputs: suspend () -> ReportInputs = defaultInputs
     internal var clock: () -> Long = System::currentTimeMillis
     internal var language: () -> String = { context.appLanguageTag() }
 
@@ -130,6 +143,34 @@ class TelegramReporter @Inject constructor(
     private data class FuelKey(val resetTs: Long, val tripCount: Int)
     private data class FuelEntry(val key: FuelKey, val readAtMs: Long, val totals: FuelTotals?)
     private val fuelCache = ConcurrentHashMap<Int, FuelEntry>()
+
+    /**
+     * Slow-changing DB baseline (`lastTrip`, `tripTariff`, `trip1`/`trip2` historical stats)
+     * keyed by session start, reset anchors and pricing version. Populated incrementally per
+     * requested field so disabled fields pay zero SQL queries and live in-memory telemetry always
+     * combines freshly on every 10 s tick.
+     */
+    private data class BaselineKey(
+        val sessionStartedAt: Long?,
+        val reset1Ts: Long?,
+        val reset2Ts: Long?,
+        val pricingVersion: Long,
+    )
+
+    private data class BaselineEntry(
+        val key: BaselineKey,
+        val readAtMs: Long,
+        val hasLastTrip: Boolean = false,
+        val lastTrip: TripEntity? = null,
+        val hasTariff: Boolean = false,
+        val tariff: Double = 0.0,
+        val hasStats1: Boolean = false,
+        val stats1: TripCounterStats? = null,
+        val hasStats2: Boolean = false,
+        val stats2: TripCounterStats? = null,
+    )
+
+    @Volatile private var baselineCache: BaselineEntry? = null
 
     /**
      * Bumped by [drainOutbox] each time it reads the outbox. [deliver] takes it before it decides to
@@ -186,7 +227,7 @@ class TelegramReporter @Inject constructor(
         val header = TelegramReportBuilder.powerOffHeader(strings, now)
         val fields = settings.getTgReportOffFields()
         val report = TelegramReportBuilder.build(
-            header, "", fields, inputs(), language(), strings, now,
+            header, "", fields, inputsFor(fields), language(), strings, now,
             tripEndLabel = TelegramReportBuilder.TIME_PLACEHOLDER,
         )
         previous?.takeIf { it.token == config.token && it.chatId == chatId && it.text == report.text }
@@ -406,7 +447,7 @@ class TelegramReporter @Inject constructor(
         fields: Set<ReportField>,
     ): Built {
         val builtAtMs = clock()
-        val report = TelegramReportBuilder.build(header, customText, fields, inputs(), language(), strings, builtAtMs)
+        val report = TelegramReportBuilder.build(header, customText, fields, inputsFor(fields), language(), strings, builtAtMs)
         logBuild(id, source, fields, customText, report)
         return Built(report, builtAtMs)
     }
@@ -484,46 +525,155 @@ class TelegramReporter @Inject constructor(
         val avgTempC: Double?,
     )
 
-    /** The trip under way only when its counters cover the whole session, else the last recorded trip. */
-    private suspend fun liveInputs(): ReportInputs {
-        val data = TrackingService.lastData.value
-        val location = TrackingService.lastLocation.value
+    private suspend fun inputsFor(fields: Set<ReportField>): ReportInputs =
+        if (inputs === defaultInputs) liveInputs(fields) else inputs()
+
+    private fun currentPricingVersion(): Long =
+        runCatching { costCalculator.pricingVersion.value }.getOrDefault(0L)
+
+    private data class FieldDemand(
+        val trip: Boolean,
+        val trip1: Boolean,
+        val trip2: Boolean,
+        val cost: Boolean,
+        val sentry: Boolean,
+    ) {
+        val anyTripOrCounter: Boolean get() = trip || trip1 || trip2
+    }
+
+    private fun demandOf(fields: Set<ReportField>): FieldDemand = FieldDemand(
+        trip = fields.any { it in TRIP_FIELDS },
+        trip1 = ReportField.TRIP1 in fields,
+        trip2 = ReportField.TRIP2 in fields,
+        cost = ReportField.TRIP_COST in fields,
+        sentry = ReportField.SENTRY in fields,
+    )
+
+    private fun captureSession(demand: FieldDemand, data: com.bydmate.app.data.remote.DiParsData?): LiveSessionSnapshot {
         val startedAt = TrackingService.sessionStartedAt.value
-        val openTemps = startedAt?.let { lastSessionRepository?.openSessionTemps(it) }
-        val session = LiveSessionSnapshot(
+        val openTemps = if (startedAt != null && demand.anyTripOrCounter) {
+            lastSessionRepository?.openSessionTemps(startedAt)
+        } else null
+        return LiveSessionSnapshot(
             startedAt = startedAt,
             km = TrackingService.tripDistanceKm.value,
             kwh = TrackingService.tripKwhConsumed.value,
             wholeSession = TrackingService.liveWholeSession.value,
-            avgTempC = if (startedAt != null) {
+            avgTempC = startedAt?.let {
                 TripCounterMath.tripExteriorAvg(openTemps?.first, data?.exteriorTemp ?: openTemps?.second)
-            } else null,
+            },
         )
-        val live = if (session.startedAt != null && session.km != null && session.wholeSession) {
-            LiveTrip(session.km, session.kwh, session.startedAt, session.avgTempC)
-        } else null
-        val lastTrip = tripDao.getRecent(RECENT_TRIPS).first().firstOrNull { (it.distanceKm ?: 0.0) > 0.0 }
-        tripCounterResets.load()
-        val tariff = costCalculator.tripRateAt(session.startedAt ?: clock())
+    }
+
+    private fun liveTripOf(demand: FieldDemand, session: LiveSessionSnapshot): LiveTrip? {
+        if (!demand.trip || !session.wholeSession) return null
+        val startedAt = session.startedAt ?: return null
+        val km = session.km ?: return null
+        return LiveTrip(km, session.kwh, startedAt, session.avgTempC)
+    }
+
+    private fun computeCounter(
+        reset: TripResetState?,
+        stats: TripCounterStats?,
+        session: LiveSessionSnapshot,
+        nowMs: Long,
+        tariff: Double,
+    ): TripCounterUi? {
+        if (reset == null || stats == null) return null
+        return TripCounterMath.compute(
+            stats, reset, session.km, session.kwh,
+            session.startedAt, session.wholeSession, nowMs, tariff, session.avgTempC,
+        )
+    }
+
+    private fun resetIfNeeded(n: Int, needed: Boolean): TripResetState? =
+        if (needed) tripCounterResets.state(n).value else null
+
+    private suspend fun fuelIfNeeded(hybrid: Boolean, needed: Boolean, n: Int, counter: TripCounterUi?): FuelTotals? =
+        if (hybrid && needed) counterFuel(n, counter) else null
+
+    /** The trip under way only when its counters cover the whole session, else the last recorded trip. */
+    internal suspend fun liveInputs(fields: Set<ReportField> = ALL_FIELDS): ReportInputs {
+        val data = TrackingService.lastData.value
+        val location = TrackingService.lastLocation.value
+        val nowMs = clock()
+        val demand = demandOf(fields)
+        val session = captureSession(demand, data)
+        if (demand.trip1 || demand.trip2) tripCounterResets.load()
+        val reset1 = resetIfNeeded(1, demand.trip1)
+        val reset2 = resetIfNeeded(2, demand.trip2)
+
+        val baseline = loadBaseline(demand, reset1?.resetTs, reset2?.resetTs, session.startedAt, nowMs)
+        val tariff = if (demand.cost) baseline.tariff else null
         val hybrid = vehicleKindMonitor?.kind?.value == VehicleKind.HYBRID
-        val trip1 = tripCounter(1, tariff, session)
-        val trip2 = tripCounter(2, tariff, session)
+        val trip1 = computeCounter(reset1, baseline.stats1, session, nowMs, tariff ?: 0.0)
+        val trip2 = computeCounter(reset2, baseline.stats2, session, nowMs, tariff ?: 0.0)
+
         return ReportInputs(
             data = data,
             rangeKm = TrackingService.lastRangeKm.value,
             latitude = location?.latitude,
             longitude = location?.longitude,
-            liveTrip = live,
-            lastTrip = lastTrip,
+            liveTrip = liveTripOf(demand, session),
+            lastTrip = if (demand.trip) baseline.lastTrip else null,
             trip1 = trip1,
             trip2 = trip2,
             hybrid = hybrid,
-            trip1Fuel = if (hybrid) counterFuel(1, trip1) else null,
-            trip2Fuel = if (hybrid) counterFuel(2, trip2) else null,
+            trip1Fuel = fuelIfNeeded(hybrid, demand.trip1, 1, trip1),
+            trip2Fuel = fuelIfNeeded(hybrid, demand.trip2, 2, trip2),
             tripTariff = tariff,
-            currencySymbol = settings.getCurrencySymbol(),
-            sentryEnabled = readSentryEnabled(),
+            currencySymbol = if (demand.cost) settings.getCurrencySymbol() else "",
+            sentryEnabled = if (demand.sentry) readSentryEnabled() else null,
         )
+    }
+
+    private suspend fun loadBaseline(
+        demand: FieldDemand,
+        reset1Ts: Long?,
+        reset2Ts: Long?,
+        sessionStartedAt: Long?,
+        nowMs: Long,
+    ): BaselineEntry {
+        val key = BaselineKey(
+            sessionStartedAt = sessionStartedAt,
+            reset1Ts = reset1Ts ?: tripCounterResets.state(1).value?.resetTs,
+            reset2Ts = reset2Ts ?: tripCounterResets.state(2).value?.resetTs,
+            pricingVersion = currentPricingVersion(),
+        )
+        val ttlMs = if (sessionStartedAt != null) SESSION_BASELINE_TTL_MS else IDLE_BASELINE_TTL_MS
+        var entry = baselineCache
+            ?.takeIf { it.key == key && nowMs - it.readAtMs in 0L until ttlMs }
+            ?: BaselineEntry(key = key, readAtMs = nowMs)
+
+        entry = fillLastTrip(entry, demand.trip)
+        entry = fillTariff(entry, demand.cost, sessionStartedAt ?: nowMs)
+        entry = fillStats1(entry, reset1Ts, sessionStartedAt)
+        entry = fillStats2(entry, reset2Ts, sessionStartedAt)
+        baselineCache = entry
+        return entry
+    }
+
+    private suspend fun fillLastTrip(entry: BaselineEntry, needed: Boolean): BaselineEntry {
+        if (!needed || entry.hasLastTrip) return entry
+        val last = tripDao.getRecent(RECENT_TRIPS).first().firstOrNull { (it.distanceKm ?: 0.0) > 0.0 }
+        return entry.copy(hasLastTrip = true, lastTrip = last)
+    }
+
+    private suspend fun fillTariff(entry: BaselineEntry, needed: Boolean, atMs: Long): BaselineEntry {
+        if (!needed || entry.hasTariff) return entry
+        return entry.copy(hasTariff = true, tariff = costCalculator.tripRateAt(atMs))
+    }
+
+    private suspend fun fillStats1(entry: BaselineEntry, resetTs: Long?, sessionStartedAt: Long?): BaselineEntry {
+        if (resetTs == null || entry.hasStats1) return entry
+        val stats = tripDao.observeCounterStats(resetTs, sessionStartedAt ?: Long.MAX_VALUE).first()
+        return entry.copy(hasStats1 = true, stats1 = stats)
+    }
+
+    private suspend fun fillStats2(entry: BaselineEntry, resetTs: Long?, sessionStartedAt: Long?): BaselineEntry {
+        if (resetTs == null || entry.hasStats2) return entry
+        val stats = tripDao.observeCounterStats(resetTs, sessionStartedAt ?: Long.MAX_VALUE).first()
+        return entry.copy(hasStats2 = true, stats2 = stats)
     }
 
     /** Reads BYD's sentry master switch directly from Settings.Global; null when absent or unexpected. */
@@ -550,15 +700,5 @@ class TelegramReporter @Inject constructor(
         else FuelTotals(known.sumOf { it.fuelLiters ?: 0.0 }, known.sumOf { it.distanceKm ?: 0.0 })
         fuelCache[n] = FuelEntry(key, nowMs, totals)
         return totals
-    }
-
-    /** TRIP [n] as the dashboard shows it now (DashboardViewModel.collectTripCounter, read once). */
-    private suspend fun tripCounter(n: Int, tariff: Double, session: LiveSessionSnapshot): TripCounterUi? {
-        val reset = tripCounterResets.state(n).value ?: return null
-        val stats = tripDao.observeCounterStats(reset.resetTs, session.startedAt ?: Long.MAX_VALUE).first()
-        return TripCounterMath.compute(
-            stats, reset, session.km, session.kwh,
-            session.startedAt, session.wholeSession, clock(), tariff, session.avgTempC,
-        )
     }
 }

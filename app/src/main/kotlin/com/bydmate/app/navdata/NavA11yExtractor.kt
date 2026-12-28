@@ -43,44 +43,110 @@ object NavA11yExtractor {
     private const val MAX_PROBE_CHILDREN = 6
     private const val MAX_PROBE_EXTRAS = 8
 
+    private data class NodeRead(val value: String?, val found: Boolean)
+
     sealed class ReadResult {
         object NotNavigator : ReadResult()
-        object NoGuidance : ReadResult()
+        data class NoGuidance(val hasGuidanceWidgets: Boolean = false) : ReadResult()
         data class Guidance(val data: NavGuidance) : ReadResult()
 
         override fun toString(): String = this::class.java.simpleName
+    }
+
+    internal fun resetForTest() {
+        readingSecondLayout = false
     }
 
     fun read(root: AccessibilityNodeInfo?): ReadResult {
         if (root == null) return ReadResult.NotNavigator
         val pkg = root.packageName?.toString() ?: return ReadResult.NotNavigator
         if (pkg !in NavPackages.GUIDANCE_SOURCES) return ReadResult.NotNavigator
+        return if (readingSecondLayout) readSecondFirst(root, pkg) else readPrimaryFirst(root, pkg)
+    }
+
+    /** Gate-first read starting with the balloon layout: auxiliary fields are queried only when
+     *  at least one gate field carries text, so free-drive pays only the 5 gate IPCs. */
+    private fun readPrimaryFirst(root: AccessibilityNodeInfo, pkg: String): ReadResult {
+        val maneuver = readDesc(root, "$pkg:id/$MANEUVER_ID")
+        val distance = readText(root, "$pkg:id/$DISTANCE_ID")
+        val nextStreet = readText(root, "$pkg:id/$NEXT_STREET_ID")
+        if (maneuver.value != null || distance.value != null || nextStreet.value != null) {
+            parsePrimary(root, pkg, maneuver, distance, nextStreet)?.let { return it }
+        }
+        val nextManeuver = readDesc(root, "$pkg:id/$NEXT_MANEUVER_ID")
+        val nextDistance = readText(root, "$pkg:id/$NEXT_DISTANCE_ID")
+        if (nextManeuver.value != null || nextDistance.value != null) {
+            parseSecond(root, pkg, nextManeuver, nextDistance, nextStreet.value)?.let { return it }
+        }
+        val hasWidgets = maneuver.found || distance.found || nextStreet.found ||
+            nextManeuver.found || nextDistance.found
+        return ReadResult.NoGuidance(hasGuidanceWidgets = hasWidgets)
+    }
+
+    /** Gate-first read starting with the second layout when it was active on the previous tick. */
+    private fun readSecondFirst(root: AccessibilityNodeInfo, pkg: String): ReadResult {
+        val nextManeuver = readDesc(root, "$pkg:id/$NEXT_MANEUVER_ID")
+        val nextDistance = readText(root, "$pkg:id/$NEXT_DISTANCE_ID")
+        if (nextManeuver.value != null || nextDistance.value != null) {
+            val nextStreet = textOf(root, "$pkg:id/$NEXT_STREET_ID")
+            parseSecond(root, pkg, nextManeuver, nextDistance, nextStreet)?.let { return it }
+        }
+        val maneuver = readDesc(root, "$pkg:id/$MANEUVER_ID")
+        val distance = readText(root, "$pkg:id/$DISTANCE_ID")
+        val nextStreet = readText(root, "$pkg:id/$NEXT_STREET_ID")
+        if (maneuver.value != null || distance.value != null || nextStreet.value != null) {
+            parsePrimary(root, pkg, maneuver, distance, nextStreet)?.let { return it }
+        }
+        val hasWidgets = nextManeuver.found || nextDistance.found ||
+            maneuver.found || distance.found || nextStreet.found
+        return ReadResult.NoGuidance(hasGuidanceWidgets = hasWidgets)
+    }
+
+    private fun parsePrimary(
+        root: AccessibilityNodeInfo,
+        pkg: String,
+        maneuver: NodeRead,
+        distance: NodeRead,
+        nextStreet: NodeRead,
+    ): ReadResult.Guidance? {
         val raw = NavGuidanceParser.RawFields(
-            maneuverDesc = descOf(root, "$pkg:id/$MANEUVER_ID"),
+            maneuverDesc = maneuver.value,
             exitNumber = textOf(root, "$pkg:id/$EXIT_NUMBER_ID"),
-            distance = textOf(root, "$pkg:id/$DISTANCE_ID"),
+            distance = distance.value,
             distanceUnit = textOf(root, "$pkg:id/$METRICS_ID"),
-            nextStreet = textOf(root, "$pkg:id/$NEXT_STREET_ID"),
+            nextStreet = nextStreet.value,
             statusPanel = textOf(root, "$pkg:id/$STATUS_ID"),
             etaTime = descOrTextOf(root, "$pkg:id/$ETA_TIME_ID"),
             etaDistance = textOf(root, "$pkg:id/$ETA_DISTANCE_ID"),
             speedLimit = textOf(root, "$pkg:id/$SPEED_LIMIT_ID"),
         )
-        // The second layout is read only when the balloon gave nothing: where the balloon is
-        // on screen, the read is the same as before it.
-        NavGuidanceParser.parse(raw)?.let {
-            noteLayout(secondLayout = false)
-            // #325: Navigator 24.x shows the maneuver node without a description; looked up only then.
-            val undescribed = raw.maneuverDesc == null && hasNode(root, "$pkg:id/$MANEUVER_ID")
-            return ReadResult.Guidance(if (undescribed) it.copy(maneuverUndescribed = true) else it)
-        }
-        // exitNumber is the balloon's: dropped, or a stale one turns the turn into a roundabout exit.
-        val parsed = NavGuidanceParser.parse(raw.copy(
+        val parsed = NavGuidanceParser.parse(raw) ?: return null
+        noteLayout(secondLayout = false)
+        // #325: Navigator 24.x shows the maneuver node without a description; already known from maneuver.found.
+        val undescribed = maneuver.value == null && maneuver.found
+        return ReadResult.Guidance(if (undescribed) parsed.copy(maneuverUndescribed = true) else parsed)
+    }
+
+    private fun parseSecond(
+        root: AccessibilityNodeInfo,
+        pkg: String,
+        nextManeuver: NodeRead,
+        nextDistance: NodeRead,
+        nextStreetValue: String?,
+    ): ReadResult.Guidance? {
+        // exitNumber is the balloon's: dropped (and not queried), or a stale one turns the turn into a roundabout exit.
+        val raw = NavGuidanceParser.RawFields(
+            maneuverDesc = nextManeuver.value,
             exitNumber = null,
-            maneuverDesc = descOf(root, "$pkg:id/$NEXT_MANEUVER_ID"),
-            distance = textOf(root, "$pkg:id/$NEXT_DISTANCE_ID"),
+            distance = nextDistance.value,
             distanceUnit = textOf(root, "$pkg:id/$NEXT_UNIT_ID"),
-        )) ?: return ReadResult.NoGuidance
+            nextStreet = nextStreetValue,
+            statusPanel = textOf(root, "$pkg:id/$STATUS_ID"),
+            etaTime = descOrTextOf(root, "$pkg:id/$ETA_TIME_ID"),
+            etaDistance = textOf(root, "$pkg:id/$ETA_DISTANCE_ID"),
+            speedLimit = textOf(root, "$pkg:id/$SPEED_LIMIT_ID"),
+        )
+        val parsed = NavGuidanceParser.parse(raw) ?: return null
         noteLayout(secondLayout = true)
         return ReadResult.Guidance(parsed)
     }
@@ -185,18 +251,6 @@ object NavA11yExtractor {
         return if (vocabulary) "\"$raw\" len=${raw.length}" else "* len=${raw.length}"
     }
 
-    /** The donor's guidance test: a node with the maneuver icon, maneuver distance or next street
-     *  id exists, whatever its text. For a read the parse found no guidance in; the nodes are
-     *  recycled, [root] stays the caller's. */
-    internal fun hasGuidanceNodes(root: AccessibilityNodeInfo): Boolean {
-        val pkg = runCatching { root.packageName?.toString() }.getOrNull() ?: return false
-        return listOf(MANEUVER_ID, DISTANCE_ID, NEXT_STREET_ID, NEXT_MANEUVER_ID, NEXT_DISTANCE_ID).any { id ->
-            val nodes = runCatching { root.findAccessibilityNodeInfosByViewId("$pkg:id/$id") }.getOrNull()
-            recycleAll(nodes)
-            !nodes.isNullOrEmpty()
-        }
-    }
-
     /** The window [root] is drawn in, for the no-guidance log: display (API 30+), window id,
      *  type and its active/focused flags; `?` for what cannot be read. [root] stays the caller's. */
     internal fun windowFacts(root: AccessibilityNodeInfo): String {
@@ -234,24 +288,24 @@ object NavA11yExtractor {
         nodes?.forEach { runCatching { it.recycle() } }
     }
 
-    private fun textOf(root: AccessibilityNodeInfo, viewId: String): String? =
+    private fun readText(root: AccessibilityNodeInfo, viewId: String): NodeRead =
         readNodes(root, viewId) { it.text?.toString() }
 
-    private fun descOf(root: AccessibilityNodeInfo, viewId: String): String? =
+    private fun readDesc(root: AccessibilityNodeInfo, viewId: String): NodeRead =
         readNodes(root, viewId) { it.contentDescription?.toString() }
 
-    /** At least one node carries [viewId]; the nodes are recycled. */
-    private fun hasNode(root: AccessibilityNodeInfo, viewId: String): Boolean = readNodes(root, viewId) { "found" } != null
+    private fun textOf(root: AccessibilityNodeInfo, viewId: String): String? =
+        readText(root, viewId).value
 
     private fun descOrTextOf(root: AccessibilityNodeInfo, viewId: String): String? =
-        readNodes(root, viewId) { it.contentDescription?.toString() ?: it.text?.toString() }
+        readNodes(root, viewId) { it.contentDescription?.toString() ?: it.text?.toString() }.value
 
     private inline fun readNodes(
         root: AccessibilityNodeInfo,
         viewId: String,
         crossinline extract: (AccessibilityNodeInfo) -> String?,
-    ): String? = runCatching {
-        val nodes = root.findAccessibilityNodeInfosByViewId(viewId) ?: return@runCatching null
+    ): NodeRead = runCatching {
+        val nodes = root.findAccessibilityNodeInfosByViewId(viewId) ?: return@runCatching NodeRead(null, false)
         var value: String? = null
         for (node in nodes) {
             // extract() guarded per node: a stale node throwing must not leak the rest unrecycled
@@ -259,6 +313,6 @@ object NavA11yExtractor {
             @Suppress("DEPRECATION")
             runCatching { node.recycle() }
         }
-        value
-    }.getOrNull()
+        NodeRead(value, nodes.isNotEmpty())
+    }.getOrDefault(NodeRead(null, false))
 }
