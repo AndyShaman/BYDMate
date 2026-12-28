@@ -2949,4 +2949,16 @@
     <string name="auto_ui_test_wait_skip">Pular a espera</string>
     <string name="auto_msg_wait_invalid">Ação #%1$d: preencha a condição e um tempo de espera de 5 a 300 s</string>
     <string name="auto_ui_err_hold_invalid">Condição %1$d: só um parâmetro do carro pode ter tempo de permanência, no máximo 10 min</string>
+    <!-- Hybrid fuel tank volume & liters estimate -->
+    <string name="settings_fuel_tank_liters_label">Capacidade do tanque (L)</string>
+    <string name="settings_fuel_tank_liters_desc">Conforme o manual do carro (20-150 L). Estima o combustível restante e quantos litros faltam para encher. Deixe vazio para mostrar apenas porcentagem</string>
+    <string name="settings_fuel_tank_liters_invalid">Digite um número entre 20 e 150 L ou deixe em branco</string>
+    <string name="settings_widget_fuel_unit_label">Combustível no widget</string>
+    <string name="settings_widget_fuel_unit_percent">Porcentagem (%)</string>
+    <string name="settings_widget_fuel_unit_liters">Litros (~L)</string>
+    <string name="settings_widget_fuel_unit_needs_tank">Informe a capacidade do tanque em «Carro e tarifas» para ver litros. Por enquanto mostra porcentagem</string>
+    <string name="dashboard_fuel_popup_to_full">Até encher</string>
+    <string name="dashboard_fuel_approx_liters">~%1$d L</string>
+    <string name="dashboard_fuel_tank_with_liters">%1$d %% (~%2$d L)</string>
+    <string name="dashboard_fuel_compact_with_liters">%1$d%% · ~%2$d L</string>
 </resources>

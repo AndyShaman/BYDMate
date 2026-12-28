@@ -3108,4 +3108,16 @@
     <string name="auto_ui_test_wait_skip">Pomiń oczekiwanie</string>
     <string name="auto_msg_wait_invalid">Akcja #%1$d: uzupełnij warunek i czas oczekiwania od 5 do 300 s</string>
     <string name="auto_ui_err_hold_invalid">Warunek %1$d: czas trwania może mieć tylko parametr samochodu, najwyżej 10 min</string>
+    <!-- Hybrid fuel tank volume & liters estimate -->
+    <string name="settings_fuel_tank_liters_label">Pojemność baku (L)</string>
+    <string name="settings_fuel_tank_liters_desc">Z instrukcji auta (20-150 L). Szacuje pozostałe paliwo i litry do pełna. Pozostaw puste, aby pokazywać tylko procenty</string>
+    <string name="settings_fuel_tank_liters_invalid">Podaj liczbę od 20 do 150 L lub pozostaw pole puste</string>
+    <string name="settings_widget_fuel_unit_label">Paliwo na widgecie</string>
+    <string name="settings_widget_fuel_unit_percent">Procenty (%)</string>
+    <string name="settings_widget_fuel_unit_liters">Litry (~L)</string>
+    <string name="settings_widget_fuel_unit_needs_tank">Podaj pojemność baku w sekcji „Auto i taryfy”, aby widzieć litry. Na razie pokazywane są procenty</string>
+    <string name="dashboard_fuel_popup_to_full">Do pełna</string>
+    <string name="dashboard_fuel_approx_liters">~%1$d L</string>
+    <string name="dashboard_fuel_tank_with_liters">%1$d %% (~%2$d L)</string>
+    <string name="dashboard_fuel_compact_with_liters">%1$d%% · ~%2$d L</string>
 </resources>

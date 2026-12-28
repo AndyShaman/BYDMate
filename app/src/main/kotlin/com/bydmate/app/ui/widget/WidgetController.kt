@@ -56,6 +56,8 @@ private data class WidgetHybrid(
     val fuelPercent: Int? = null,
     val fuelRangeKm: Int? = null,
     val evRangeKm: Int? = null,
+    val fuelTankLiters: Double? = null,
+    val fuelUnit: WidgetFuelUnit = WidgetFuelUnit.PERCENT,
 ) {
     fun rangeKm(estimatedRangeKm: Double?): Double? =
         if (kind == VehicleKind.HYBRID) evRangeKm?.toDouble() else estimatedRangeKm
@@ -76,6 +78,21 @@ private suspend fun collectVehicleKind(appCtx: Context, onKind: (VehicleKind) ->
         throw e
     } catch (e: Exception) {
         Log.w("WidgetController", "vehicle kind subscription failed: ${e.message}")
+    }
+}
+
+/** Hybrid fuel tank capacity from settings; on failure the widget simply shows fuel %. */
+@Suppress("TooGenericExceptionCaught") // runs on the widget scope, which has no exception handler
+private suspend fun collectFuelTankLiters(appCtx: Context, onTank: (Double?) -> Unit) {
+    try {
+        EntryPointAccessors.fromApplication(appCtx, SplitWidgetEntryPoint::class.java)
+            .settingsRepository()
+            .observeFuelTankLiters()
+            .collect { onTank(it) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w("WidgetController", "fuel tank subscription failed: ${e.message}")
     }
 }
 
@@ -254,6 +271,7 @@ object WidgetController {
     private lateinit var prefsVisibilityModeFlow: kotlinx.coroutines.flow.Flow<WidgetVisibilityMode>
     private lateinit var prefsShowInAppsFlow: kotlinx.coroutines.flow.Flow<Set<String>>
     private lateinit var prefsWhitelistHomeFlow: kotlinx.coroutines.flow.Flow<Boolean>
+    private lateinit var prefsFuelUnitFlow: kotlinx.coroutines.flow.Flow<WidgetFuelUnit>
     // Launcher packages for the "only on the home screen" rule; null until resolved non-empty.
     @Volatile private var resolvedHomePackages: Set<String>? = null
 
@@ -310,11 +328,13 @@ object WidgetController {
         prefsVisibilityModeFlow = prefs.visibilityModeFlow()
         prefsShowInAppsFlow = prefs.showInAppsFlow()
         prefsWhitelistHomeFlow = prefs.whitelistHomeFlow()
+        prefsFuelUnitFlow = prefs.fuelUnitFlow()
         val metrics = viewCtx.resources.displayMetrics
 
         val initialScale = prefs.getScale()
         scaleState.value = initialScale
         lookState.value = prefs.getLook()
+        hybridState.value = hybridState.value.copy(fuelUnit = prefs.getFuelUnit())
         val widgetWpx = WidgetButtonLayout.scaledPx(WIDGET_WIDTH_DP, metrics.density, initialScale)
         val widgetHpx = WidgetButtonLayout.scaledPx(WIDGET_HEIGHT_DP, metrics.density, initialScale)
         currentWidgetWpx = widgetWpx
@@ -366,6 +386,8 @@ object WidgetController {
                         kind = hybrid.kind,
                         fuelPercent = hybrid.fuelPercent,
                         fuelRangeKm = hybrid.fuelRangeKm,
+                        fuelTankLiters = hybrid.fuelTankLiters,
+                        fuelUnit = hybrid.fuelUnit,
                         theme = lookState.value.theme,
                     )
                 }
@@ -615,6 +637,8 @@ object WidgetController {
         }
 
         scope.launch { collectVehicleKind(appCtx) { hybridState.value = hybridState.value.copy(kind = it) } }
+        scope.launch { collectFuelTankLiters(appCtx) { hybridState.value = hybridState.value.copy(fuelTankLiters = it) } }
+        scope.launch { prefsFuelUnitFlow.collect { hybridState.value = hybridState.value.copy(fuelUnit = it) } }
 
         // Voice-session listening indicator (Wave B): reuses the existing ClusterEntryPoint Hilt
         // bridge (already used by SteeringWheelKeyService) to reach the @Singleton VoiceController

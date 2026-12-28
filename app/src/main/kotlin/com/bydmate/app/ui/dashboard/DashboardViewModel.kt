@@ -114,6 +114,7 @@ data class DashboardUiState(
     // DM-i hybrid (#184): every field below stays null on an EV and on an unconfirmed car.
     val vehicleKind: VehicleKind = VehicleKind.UNKNOWN,
     val fuelPercent: Int? = null,
+    val fuelTankLiters: Double? = null,
     val fuelRangeKm: Int? = null,
     val evRangeKm: Int? = null,
     val engineRpm: Int? = null,
@@ -201,8 +202,20 @@ class DashboardViewModel @Inject constructor(
         viewModelScope.launch { loadAutoserviceFlag() }
         observeTripCounters()
         observeVehicleKind()
+        observeFuelTankLiters()
         observeDashboardBackground()
         observeSeasonal2026Visibility()
+    }
+
+    private fun observeFuelTankLiters() {
+        viewModelScope.launch {
+            settingsRepository.observeString(SettingsRepository.KEY_FUEL_TANK_LITERS)
+                .catch { /* keep default null on read error */ }
+                .collect { raw ->
+                    val tank = com.bydmate.app.domain.calculator.FuelTankMath.parseTankLiters(raw)
+                    _uiState.update { it.copy(fuelTankLiters = tank) }
+                }
+        }
     }
 
     private fun observeDashboardBackground() {

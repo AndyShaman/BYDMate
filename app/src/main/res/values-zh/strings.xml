@@ -3043,4 +3043,16 @@
     <string name="auto_ui_test_wait_skip">跳过等待</string>
     <string name="auto_msg_wait_invalid">操作 #%1$d：请填写条件，等待时间为 5 到 300 秒</string>
     <string name="auto_ui_err_hold_invalid">条件 %1$d：只有车辆参数可以设置持续时间，最长 10 分钟</string>
+    <!-- Hybrid fuel tank volume & liters estimate -->
+    <string name="settings_fuel_tank_liters_label">油箱容积 (L)</string>
+    <string name="settings_fuel_tank_liters_desc">按车辆手册填写（20-150 L），用于估算剩余油量和加满所需升数。留空则仅显示百分比</string>
+    <string name="settings_fuel_tank_liters_invalid">请输入 20 到 150 之间的数字，或留空</string>
+    <string name="settings_widget_fuel_unit_label">悬浮窗油量显示</string>
+    <string name="settings_widget_fuel_unit_percent">百分比 (%)</string>
+    <string name="settings_widget_fuel_unit_liters">升 (~L)</string>
+    <string name="settings_widget_fuel_unit_needs_tank">请先在「车辆与电价」中填写油箱容积，当前仍显示百分比</string>
+    <string name="dashboard_fuel_popup_to_full">加满约需</string>
+    <string name="dashboard_fuel_approx_liters">~%1$d L</string>
+    <string name="dashboard_fuel_tank_with_liters">%1$d %% (~%2$d L)</string>
+    <string name="dashboard_fuel_compact_with_liters">%1$d%% · ~%2$d L</string>
 </resources>

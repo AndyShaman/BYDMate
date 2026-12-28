@@ -135,6 +135,7 @@ data class SpaceShortfall(val requiredMb: Long, val availableMb: Long) {
 
 data class SettingsUiState(
     val batteryCapacity: String = SettingsRepository.DEFAULT_BATTERY_CAPACITY,
+    val fuelTankLiters: String = "",
     val homeTariff: String = SettingsRepository.DEFAULT_HOME_TARIFF,
     val dcTariff: String = SettingsRepository.DEFAULT_DC_TARIFF,
     val units: String = SettingsRepository.DEFAULT_UNITS,
@@ -529,6 +530,10 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                 SettingsRepository.KEY_BATTERY_CAPACITY,
                 SettingsRepository.DEFAULT_BATTERY_CAPACITY
             )
+            val fuelTankLiters = settingsRepository.getString(
+                SettingsRepository.KEY_FUEL_TANK_LITERS,
+                ""
+            )
             val homeTariff = settingsRepository.getString(
                 SettingsRepository.KEY_HOME_TARIFF,
                 SettingsRepository.DEFAULT_HOME_TARIFF
@@ -647,6 +652,7 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             _uiState.update {
                 it.copy(
                     batteryCapacity = capacity,
+                    fuelTankLiters = fuelTankLiters,
                     homeTariff = homeTariff,
                     dcTariff = dcTariff,
                     units = units,
@@ -849,6 +855,14 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
         _uiState.update { it.copy(batteryCapacity = value) }
         viewModelScope.launch {
             settingsRepository.setString(SettingsRepository.KEY_BATTERY_CAPACITY, value)
+        }
+    }
+
+    /** Save hybrid fuel tank capacity in liters (empty clears the estimate). */
+    fun saveFuelTankLiters(value: String) {
+        _uiState.update { it.copy(fuelTankLiters = value) }
+        viewModelScope.launch {
+            settingsRepository.setString(SettingsRepository.KEY_FUEL_TANK_LITERS, value.trim())
         }
     }
 

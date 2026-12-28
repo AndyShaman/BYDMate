@@ -102,6 +102,7 @@ data class TechPanelUiState(
     val vehicleKind: VehicleKind = VehicleKind.UNKNOWN,
     val engineRpm: Int? = null,
     val fuelPercent: Int? = null,
+    val fuelTankLiters: Double? = null,
     val fuelRangeKm: Int? = null,
     val evRangeKm: Int? = null,
     val mileageHevKm: Int? = null,

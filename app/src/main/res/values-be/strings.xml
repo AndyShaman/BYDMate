@@ -3107,4 +3107,16 @@
     <string name="auto_ui_test_wait_skip">Прапусціць чаканне</string>
     <string name="auto_msg_wait_invalid">Дзеянне #%1$d: запоўніце ўмову і час чакання ад 5 да 300 с</string>
     <string name="auto_ui_err_hold_invalid">Умова %1$d: трымацца можа толькі параметр машыны, не даўжэй за 10 хв</string>
+    <!-- Hybrid fuel tank volume & liters estimate -->
+    <string name="settings_fuel_tank_liters_label">Аб\'ём бака (л)</string>
+    <string name="settings_fuel_tank_liters_desc">З інструкцыі да машыны (20-150 л). Дазваляе ацэньваць рэшту і аб\'ём да поўнага ў літрах. Пакіньце пустым, каб паказваць толькі працэнты</string>
+    <string name="settings_fuel_tank_liters_invalid">Увядзіце лік ад 20 да 150 л або пакіньце поле пустым</string>
+    <string name="settings_widget_fuel_unit_label">Паліва на віджэце</string>
+    <string name="settings_widget_fuel_unit_percent">Працэнты (%)</string>
+    <string name="settings_widget_fuel_unit_liters">Літры (~л)</string>
+    <string name="settings_widget_fuel_unit_needs_tank">Укажыце аб\'ём бака ў раздзеле «Аўто і тарыфы», каб бачыць літры. Пакуль паказваюцца працэнты</string>
+    <string name="dashboard_fuel_popup_to_full">Да поўнага</string>
+    <string name="dashboard_fuel_approx_liters">~%1$d л</string>
+    <string name="dashboard_fuel_tank_with_liters">%1$d %% (~%2$d л)</string>
+    <string name="dashboard_fuel_compact_with_liters">%1$d%% · ~%2$d л</string>
 </resources>

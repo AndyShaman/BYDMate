@@ -10,6 +10,7 @@ import com.bydmate.app.data.local.dao.SettingsDao
 import com.bydmate.app.data.local.entity.SettingEntity
 import com.bydmate.app.data.trips.TripAutoResetMode
 import com.bydmate.app.data.trips.TripResetState
+import com.bydmate.app.domain.calculator.FuelTankMath
 import com.bydmate.app.ui.tech.TyrePressureUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +40,7 @@ open class SettingsRepository @Inject constructor(
 ) {
     companion object {
         const val KEY_BATTERY_CAPACITY = "battery_capacity_kwh"
+        const val KEY_FUEL_TANK_LITERS = "fuel_tank_liters"
         const val KEY_HOME_TARIFF = "home_tariff"
         const val KEY_DC_TARIFF = "dc_tariff"
         const val KEY_UNITS = "units" // "km" or "miles"
@@ -365,6 +367,14 @@ open class SettingsRepository @Inject constructor(
 
     suspend fun getBatteryCapacity(): Double =
         getString(KEY_BATTERY_CAPACITY, DEFAULT_BATTERY_CAPACITY).parseNumericSetting() ?: 72.9
+
+    /** User-configured hybrid fuel tank volume in liters, or null when unset or invalid. */
+    suspend fun getFuelTankLiters(): Double? =
+        FuelTankMath.parseTankLiters(getString(KEY_FUEL_TANK_LITERS, ""))
+
+    /** Reactive stream of the user-configured hybrid fuel tank volume in liters (null when unset/invalid). */
+    fun observeFuelTankLiters(): Flow<Double?> =
+        observeString(KEY_FUEL_TANK_LITERS).map { FuelTankMath.parseTankLiters(it) }
 
     suspend fun getHomeTariff(): Double =
         getString(KEY_HOME_TARIFF, DEFAULT_HOME_TARIFF).parseNumericSetting() ?: 0.20

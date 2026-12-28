@@ -9,6 +9,7 @@ import com.bydmate.app.ui.overlay.OverlayNotificationManager
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import com.bydmate.app.data.nativestack.VehicleKindMonitor
+import com.bydmate.app.data.repository.SettingsRepository
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CancellationException
@@ -24,6 +25,7 @@ interface SplitWidgetEntryPoint {
     fun splitOverlayController(): SplitOverlayController
     fun helperBootstrap(): HelperBootstrap
     fun vehicleKindMonitor(): VehicleKindMonitor
+    fun settingsRepository(): SettingsRepository
 }
 
 /**

@@ -326,9 +326,24 @@ private fun EngineRpmRow(rpm: Int?, labelRes: Int) {
 @Composable
 internal fun FuelCard(state: TechPanelUiState, modifier: Modifier = Modifier) {
     val km = stringResource(R.string.dashboard_unit_km)
+    val tankEst = com.bydmate.app.domain.calculator.FuelTankMath.estimate(state.fuelPercent, state.fuelTankLiters)
+    val tankValue = when {
+        state.fuelPercent == null -> DASH
+        tankEst != null -> stringResource(
+            R.string.dashboard_fuel_tank_with_liters,
+            state.fuelPercent,
+            tankEst.remainingLiters,
+        )
+        else -> stringResource(R.string.dashboard_fuel_percent_value, state.fuelPercent)
+    }
     TechCard(stringResource(R.string.tech_card_fuel), modifier = modifier) {
-        TechRow(stringResource(R.string.dashboard_fuel_popup_tank),
-            state.fuelPercent?.let { stringResource(R.string.dashboard_fuel_percent_value, it) } ?: DASH)
+        TechRow(stringResource(R.string.dashboard_fuel_popup_tank), tankValue)
+        if (tankEst != null) {
+            TechRow(
+                stringResource(R.string.dashboard_fuel_popup_to_full),
+                stringResource(R.string.dashboard_fuel_approx_liters, tankEst.toFullLiters),
+            )
+        }
         TechRow(stringResource(R.string.dashboard_fuel_popup_fuel_range), state.fuelRangeKm?.let { "$it $km" } ?: DASH)
         TechRow(stringResource(R.string.dashboard_fuel_popup_ev_range), state.evRangeKm?.let { "$it $km" } ?: DASH)
         EngineRpmRow(state.engineRpm, R.string.dashboard_fuel_popup_engine_rpm)

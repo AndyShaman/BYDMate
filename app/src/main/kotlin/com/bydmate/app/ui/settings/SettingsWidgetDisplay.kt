@@ -70,8 +70,11 @@ import com.bydmate.app.ui.theme.BydTheme
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
+import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.hud.HudController
 import com.bydmate.app.split.SplitFreeformVerdict
+import com.bydmate.app.ui.widget.SplitWidgetEntryPoint
+import com.bydmate.app.ui.widget.WidgetFuelUnit
 
 @StringRes
 internal fun widgetThemeLabelRes(theme: WidgetTheme): Int = when (theme) {
@@ -93,6 +96,14 @@ internal fun WidgetSection() {
         EntryPointAccessors.fromApplication(context.applicationContext, ClusterEntryPoint::class.java)
             .splitPreferences().isFeatureEnabled()
     }
+    val splitEntryPoint = remember {
+        EntryPointAccessors.fromApplication(context.applicationContext, SplitWidgetEntryPoint::class.java)
+    }
+    val vehicleKind by splitEntryPoint.vehicleKindMonitor().kind
+        .collectAsStateWithLifecycle(initialValue = VehicleKind.UNKNOWN)
+    val fuelTankLiters by splitEntryPoint.settingsRepository().observeFuelTankLiters()
+        .collectAsStateWithLifecycle(initialValue = null)
+    val fuelUnit by prefs.fuelUnitFlow().collectAsStateWithLifecycle(initialValue = prefs.getFuelUnit())
     val look by prefs.lookFlow().collectAsStateWithLifecycle(initialValue = prefs.getLook())
     val scale by prefs.scaleFlow().collectAsStateWithLifecycle(initialValue = prefs.getScale())
     val leftTapApp by prefs.leftTapAppFlow().collectAsStateWithLifecycle(
@@ -224,6 +235,27 @@ internal fun WidgetSection() {
                 },
                 enabled = enabled,
             )
+            if (vehicleKind == VehicleKind.HYBRID) {
+                val fuelUnitLabels = mapOf(
+                    WidgetFuelUnit.PERCENT to stringResource(R.string.settings_widget_fuel_unit_percent),
+                    WidgetFuelUnit.LITERS to stringResource(R.string.settings_widget_fuel_unit_liters),
+                )
+                SettingDropdownRow(
+                    title = stringResource(R.string.settings_widget_fuel_unit_label),
+                    options = WidgetFuelUnit.entries,
+                    selected = fuelUnit,
+                    optionLabel = { fuelUnitLabels.getValue(it) },
+                    onSelect = { chosen ->
+                        Trace.event(TraceArea.USER, "choice", "id" to "widget_fuel_unit", "unit" to chosen.key)
+                        if (enabled) WidgetController.setPreviewMode(context, true)
+                        prefs.setFuelUnit(chosen)
+                    },
+                    enabled = enabled,
+                )
+                if (fuelUnit == WidgetFuelUnit.LITERS && fuelTankLiters == null) {
+                    SettingHint(stringResource(R.string.settings_widget_fuel_unit_needs_tank))
+                }
+            }
             SettingSliderRow(
                 title = stringResource(R.string.settings_widget_opacity_label),
                 value = look.alpha,

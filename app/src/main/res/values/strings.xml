@@ -3125,4 +3125,16 @@
     <string name="auto_ui_test_wait_skip">Пропустить ожидание</string>
     <string name="auto_msg_wait_invalid">Действие #%1$d: заполните условие и время ожидания от 5 до 300 с</string>
     <string name="auto_ui_err_hold_invalid">Условие %1$d: держаться может только параметр машины, не дольше 10 мин</string>
+    <!-- Hybrid fuel tank volume & liters estimate -->
+    <string name="settings_fuel_tank_liters_label">Объём бака (л)</string>
+    <string name="settings_fuel_tank_liters_desc">Из инструкции к машине (20-150 л). Позволяет оценивать остаток и объём до полного в литрах. Оставьте пустым, чтобы показывать только проценты</string>
+    <string name="settings_fuel_tank_liters_invalid">Введите число от 20 до 150 л или оставьте поле пустым</string>
+    <string name="settings_widget_fuel_unit_label">Топливо на виджете</string>
+    <string name="settings_widget_fuel_unit_percent">Проценты (%)</string>
+    <string name="settings_widget_fuel_unit_liters">Литры (~л)</string>
+    <string name="settings_widget_fuel_unit_needs_tank">Укажите объём бака в разделе «Авто и тарифы», чтобы видеть литры. Пока показываются проценты</string>
+    <string name="dashboard_fuel_popup_to_full">До полного</string>
+    <string name="dashboard_fuel_approx_liters">~%1$d л</string>
+    <string name="dashboard_fuel_tank_with_liters">%1$d %% (~%2$d л)</string>
+    <string name="dashboard_fuel_compact_with_liters">%1$d%% · ~%2$d л</string>
 </resources>

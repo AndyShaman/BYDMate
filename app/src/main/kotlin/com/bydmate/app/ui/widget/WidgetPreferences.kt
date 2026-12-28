@@ -9,6 +9,17 @@ import kotlinx.coroutines.flow.callbackFlow
 /** What the left-third tap should do when zoning is enabled. */
 enum class LeftTapMode { APP, SPLIT }
 
+/** Unit shown in the floating widget's top-right fuel slot on hybrid vehicles. */
+enum class WidgetFuelUnit(val key: String) {
+    PERCENT("percent"),
+    LITERS("liters"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): WidgetFuelUnit? = entries.firstOrNull { it.key == key }
+    }
+}
+
 /** How the floating widget decides which foreground apps to stay visible over. */
 enum class WidgetVisibilityMode(val key: String) {
     ALL("all"),
@@ -104,6 +115,23 @@ class WidgetPreferences(private val prefs: SharedPreferences) {
 
     fun setTheme(theme: WidgetTheme) {
         prefs.edit().putString(KEY_THEME, theme.key).apply()
+    }
+
+    /** Hybrid widget fuel display unit: percentage (default) or estimated liters when tank size is set. */
+    fun getFuelUnit(): WidgetFuelUnit =
+        WidgetFuelUnit.fromKey(prefs.getString(KEY_FUEL_UNIT, null)) ?: WidgetFuelUnit.PERCENT
+
+    fun setFuelUnit(unit: WidgetFuelUnit) {
+        prefs.edit().putString(KEY_FUEL_UNIT, unit.key).apply()
+    }
+
+    fun fuelUnitFlow(): Flow<WidgetFuelUnit> = callbackFlow {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changedKey ->
+            if (changedKey == KEY_FUEL_UNIT) trySend(getFuelUnit())
+        }
+        trySend(getFuelUnit())
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
     /**
@@ -383,6 +411,7 @@ class WidgetPreferences(private val prefs: SharedPreferences) {
         const val KEY_ALPHA = "widget_alpha"
         const val KEY_SCALE = "widget_scale"
         const val KEY_THEME = "widget_theme"
+        const val KEY_FUEL_UNIT = "widget_fuel_unit"
         const val KEY_HIDDEN_UNTIL_LAUNCH = "widget_hidden_until_launch"
         const val LEGACY_KEY_LEFT_TAP_NAVIGATOR = "widget_left_tap_navigator"
         const val KEY_LEFT_TAP_ZONING = "widget_left_tap_zoning"

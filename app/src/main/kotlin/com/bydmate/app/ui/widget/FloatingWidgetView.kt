@@ -117,6 +117,8 @@ fun FloatingWidgetView(
     kind: VehicleKind = VehicleKind.EV,
     fuelPercent: Int? = null,
     fuelRangeKm: Int? = null,
+    fuelTankLiters: Double? = null,
+    fuelUnit: WidgetFuelUnit = WidgetFuelUnit.PERCENT,
     theme: WidgetTheme = WidgetTheme.CLASSIC,
 ) {
     val colors = BydTheme.colors
@@ -187,7 +189,12 @@ fun FloatingWidgetView(
         durationText = durationText,
         tripKmText = formatTripKm(context, tripDistanceKm),
         topRightText = if (showFuel) {
-            widgetFuelPercentText(fuelPercent)
+            widgetFuelText(
+                fuelPercent = fuelPercent,
+                fuelTankLiters = fuelTankLiters,
+                fuelUnit = fuelUnit,
+                litersUnit = stringResource(R.string.dashboard_unit_liters),
+            )
         } else {
             formatKmPerPercent(context, widgetKmPerPercent(rangeKm, soc))
         },
@@ -793,6 +800,21 @@ internal fun widgetKmPerPercent(rangeKm: Double?, soc: Int?): Double? {
 
 /** The fuel slots replace km/% and the consumption only on a confirmed hybrid. */
 internal fun widgetShowsFuel(kind: VehicleKind): Boolean = kind == VehicleKind.HYBRID
+
+/** Top right slot on a hybrid: tank % by default, or ~liters when the user chose liters and set tank capacity. */
+internal fun widgetFuelText(
+    fuelPercent: Int?,
+    fuelTankLiters: Double?,
+    fuelUnit: WidgetFuelUnit = WidgetFuelUnit.PERCENT,
+    litersUnit: String = "л",
+): String {
+    if (fuelPercent == null) return "—"
+    if (fuelUnit == WidgetFuelUnit.LITERS) {
+        val est = com.bydmate.app.domain.calculator.FuelTankMath.estimate(fuelPercent, fuelTankLiters)
+        if (est != null) return "~${est.remainingLiters}$litersUnit"
+    }
+    return "$fuelPercent%"
+}
 
 /** Top right slot on a hybrid: the tank level as the car reports it. */
 internal fun widgetFuelPercentText(fuelPercent: Int?): String = fuelPercent?.let { "$it%" } ?: "—"

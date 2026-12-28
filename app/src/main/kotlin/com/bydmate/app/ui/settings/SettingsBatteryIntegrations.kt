@@ -73,6 +73,26 @@ internal fun BatterySection(
                 keyboardType = KeyboardType.Decimal
             )
             SettingHint(stringResource(R.string.settings_battery_capacity_desc))
+            if (isHybrid) {
+                SettingDivider()
+                SettingsTextField(
+                    label = stringResource(R.string.settings_fuel_tank_liters_label),
+                    value = state.fuelTankLiters,
+                    onValueChange = { viewModel.saveFuelTankLiters(it) },
+                    keyboardType = KeyboardType.Decimal
+                )
+                val tankInvalid = state.fuelTankLiters.isNotBlank() &&
+                    com.bydmate.app.domain.calculator.FuelTankMath.parseTankLiters(state.fuelTankLiters) == null
+                if (tankInvalid) {
+                    Text(
+                        text = stringResource(R.string.settings_fuel_tank_liters_invalid),
+                        color = colors.socRed,
+                        fontSize = 12.sp,
+                    )
+                } else {
+                    SettingHint(stringResource(R.string.settings_fuel_tank_liters_desc))
+                }
+            }
             SettingDivider()
             SettingChipRow(
                 title = stringResource(R.string.settings_charge_connector_label),

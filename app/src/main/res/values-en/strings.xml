@@ -2946,4 +2946,16 @@
     <string name="auto_ui_test_wait_skip">Skip the wait</string>
     <string name="auto_msg_wait_invalid">Action #%1$d: complete the condition and a wait time from 5 to 300 s</string>
     <string name="auto_ui_err_hold_invalid">Condition %1$d: only a car parameter can have a hold time, 10 min at most</string>
+    <!-- Hybrid fuel tank volume & liters estimate -->
+    <string name="settings_fuel_tank_liters_label">Fuel tank capacity (L)</string>
+    <string name="settings_fuel_tank_liters_desc">From the owner\'s manual (20-150 L). Estimates remaining fuel and liters to full tank. Leave blank to show percentages only</string>
+    <string name="settings_fuel_tank_liters_invalid">Enter a value between 20 and 150 L, or leave blank</string>
+    <string name="settings_widget_fuel_unit_label">Fuel on widget</string>
+    <string name="settings_widget_fuel_unit_percent">Percent (%)</string>
+    <string name="settings_widget_fuel_unit_liters">Liters (~L)</string>
+    <string name="settings_widget_fuel_unit_needs_tank">Set the fuel tank capacity under Car &amp; Tariffs to show liters. Showing percent for now</string>
+    <string name="dashboard_fuel_popup_to_full">To full</string>
+    <string name="dashboard_fuel_approx_liters">~%1$d L</string>
+    <string name="dashboard_fuel_tank_with_liters">%1$d %% (~%2$d L)</string>
+    <string name="dashboard_fuel_compact_with_liters">%1$d%% · ~%2$d L</string>
 </resources>

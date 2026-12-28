@@ -34,9 +34,24 @@ import com.bydmate.app.ui.theme.BydTheme
 internal fun FuelDetailDialog(state: DashboardUiState, onEditPrice: () -> Unit, onDismiss: () -> Unit) {
     val colors = BydTheme.colors
     val km = stringResource(R.string.dashboard_unit_km)
+    val tankEst = com.bydmate.app.domain.calculator.FuelTankMath.estimate(state.fuelPercent, state.fuelTankLiters)
+    val tankValue = when {
+        state.fuelPercent == null -> "—"
+        tankEst != null -> stringResource(
+            R.string.dashboard_fuel_tank_with_liters,
+            state.fuelPercent,
+            tankEst.remainingLiters,
+        )
+        else -> stringResource(R.string.dashboard_fuel_percent_value, state.fuelPercent)
+    }
     CardDetailDialog(title = null, borderColor = colors.accentOrange, onDismiss = onDismiss) {
-        TripDetailRow(stringResource(R.string.dashboard_fuel_popup_tank),
-            state.fuelPercent?.let { stringResource(R.string.dashboard_fuel_percent_value, it) } ?: "—")
+        TripDetailRow(stringResource(R.string.dashboard_fuel_popup_tank), tankValue)
+        if (tankEst != null) {
+            TripDetailRow(
+                stringResource(R.string.dashboard_fuel_popup_to_full),
+                stringResource(R.string.dashboard_fuel_approx_liters, tankEst.toFullLiters),
+            )
+        }
         TripDetailRow(stringResource(R.string.dashboard_fuel_popup_fuel_range), state.fuelRangeKm?.let { "$it $km" } ?: "—")
         TripDetailRow(stringResource(R.string.dashboard_fuel_popup_ev_range), state.evRangeKm?.let { "$it $km" } ?: "—")
         val rpm = state.engineRpm
