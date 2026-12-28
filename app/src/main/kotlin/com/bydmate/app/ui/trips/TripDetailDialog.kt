@@ -64,6 +64,7 @@ fun TripDetailDialog(
     tileSource: String = "osm",
     // DM-i (#184): fuel rows appear on a hybrid or on any trip that carries litres.
     hybrid: Boolean = false,
+    preparedDetail: PreparedTripDetail? = null,
     onDismiss: () -> Unit
 ) {
     val ctx = LocalContext.current
@@ -81,7 +82,12 @@ fun TripDetailDialog(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     val isStop = (trip.distanceKm ?: 0.0) == 0.0
-                    val scrub = remember(points) { if (points.size >= 2) ScrubData(points) else null }
+                    val matchedPrepared = preparedDetail?.takeIf { it.tripId == trip.id }
+                    val scrub = matchedPrepared?.scrubData
+                        ?: remember(points) { if (points.size >= 2) ScrubData(points) else null }
+                    val precomputedGeoPoints = matchedPrepared
+                        ?.takeIf { it.tileSource == tileSource }
+                        ?.geoPoints
                     val scrubState = remember(points) { ScrubState() }
                     scrub?.let { ScrubPlayback(it, scrubState) }
 
@@ -110,7 +116,12 @@ fun TripDetailDialog(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 if (scrub != null) {
-                                    TripScrubPane(data = scrub, state = scrubState, tileSource = tileSource)
+                                    TripScrubPane(
+                                        data = scrub,
+                                        state = scrubState,
+                                        tileSource = tileSource,
+                                        precomputedGeoPoints = precomputedGeoPoints,
+                                    )
                                 } else {
                                     LaunchedEffect(points.size) {
                                         Log.d(SCRUB_TAG, "open: points=${points.size} (no track)")
@@ -156,8 +167,12 @@ fun TripDetailDialog(
                                         add(StatRow(stringResource(R.string.trip_detail_duration_label),
                                             formatDuration(ctx, trip.startTs, trip.endTs)))
                                     }
-                                    val moving = remember(points, trip.startTs, trip.endTs) {
-                                        TripDetailStats.movingTimeMs(points, trip.startTs, trip.endTs)
+                                    val moving = if (matchedPrepared != null) {
+                                        matchedPrepared.movingTimeMs
+                                    } else {
+                                        remember(points, trip.startTs, trip.endTs) {
+                                            TripDetailStats.movingTimeMs(points, trip.startTs, trip.endTs)
+                                        }
                                     }
                                     moving?.let {
                                         add(StatRow(stringResource(R.string.trip_detail_moving_label), formatDuration(ctx, 0L, it)))
@@ -167,7 +182,8 @@ fun TripDetailDialog(
                                             stringResource(R.string.trip_detail_speed_value, it)))
                                     }
                                     if (points.isNotEmpty()) {
-                                        val maxSpeed = points.maxOfOrNull { it.speedKmh ?: 0.0 } ?: 0.0
+                                        val maxSpeed = matchedPrepared?.maxSpeedKmh
+                                            ?: remember(points) { points.maxOfOrNull { it.speedKmh ?: 0.0 } ?: 0.0 }
                                         if (maxSpeed > 0) {
                                             add(StatRow(stringResource(R.string.trip_detail_max_speed_label),
                                                 stringResource(R.string.trip_detail_speed_value, maxSpeed)))

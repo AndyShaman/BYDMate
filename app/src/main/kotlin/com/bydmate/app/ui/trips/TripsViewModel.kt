@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import org.osmdroid.util.GeoPoint
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -69,6 +70,16 @@ data class DayGroup(
     val key: String = date,    // locale-independent ISO day key, e.g. "2026-12-05"
 )
 
+/** Precomputed off-main data for [TripDetailDialog], ready to render without main-thread stalls. */
+class PreparedTripDetail(
+    val tripId: Long,
+    val tileSource: String,
+    val scrubData: ScrubData?,
+    val geoPoints: List<GeoPoint>,
+    val movingTimeMs: Long?,
+    val maxSpeedKmh: Double,
+)
+
 data class TripsUiState(
     val period: TripPeriod = TripPeriod.WEEK,
     val filter: TripFilter = TripFilter.ALL,
@@ -79,6 +90,7 @@ data class TripsUiState(
     val expandedDays: Set<String> = emptySet(),
     val selectedTrip: TripEntity? = null,
     val selectedTripPoints: List<TripPointEntity> = emptyList(),
+    val selectedTripDetail: PreparedTripDetail? = null,
     val selectedTripForAction: TripEntity? = null,
     val deleteConfirmTrip: TripEntity? = null,
     val currencySymbol: String = "BYN",
@@ -127,6 +139,7 @@ class TripsViewModel @Suppress("LongParameterList") constructor(
     private var loadJob: Job? = null
     private var chartJob: Job? = null
     private var localeJob: Job? = null
+    private var selectTripJob: Job? = null
     // True while loadTrips() has not yet emitted trips for the active period/filter;
     // prevents setChartMetric() from rebuilding bars out of the previous query's trips.
     private var awaitingTripsLoad: Boolean = false
@@ -142,7 +155,8 @@ class TripsViewModel @Suppress("LongParameterList") constructor(
         viewModelScope.launch {
             val symbol = settingsRepository.getCurrencySymbol()
             val tileSource = settingsRepository.getMapTileSource()
-            _uiState.update { it.copy(currencySymbol = symbol, mapTileSource = tileSource) }
+            _uiState.update { it.copy(currencySymbol = symbol) }
+            updateMapTileSource(tileSource)
         }
         loadTrips()
         viewModelScope.launch {
@@ -188,18 +202,83 @@ class TripsViewModel @Suppress("LongParameterList") constructor(
     }
 
     fun selectTrip(trip: TripEntity) {
-        _uiState.update { it.copy(selectedTrip = trip, selectedTripPoints = emptyList()) }
-        viewModelScope.launch {
+        selectTripJob?.cancel()
+        _uiState.update {
+            it.copy(
+                selectedTrip = trip,
+                selectedTripPoints = emptyList(),
+                selectedTripDetail = null,
+            )
+        }
+        selectTripJob = viewModelScope.launch {
             val points = tripPointDao.getByTripId(trip.id)
+            val tileSource = settingsRepository.getMapTileSource()
+            val prepared = kotlinx.coroutines.withContext(computeDispatcher) {
+                buildPreparedTripDetail(trip, points, tileSource)
+            }
             _uiState.update { state ->
-                if (state.selectedTrip?.id == trip.id) state.copy(selectedTripPoints = points)
-                else state
+                if (state.selectedTrip?.id == trip.id) {
+                    state.copy(
+                        mapTileSource = tileSource,
+                        selectedTripPoints = points,
+                        selectedTripDetail = prepared,
+                    )
+                } else {
+                    state
+                }
             }
         }
     }
 
     fun clearSelectedTrip() {
-        _uiState.update { it.copy(selectedTrip = null, selectedTripPoints = emptyList()) }
+        selectTripJob?.cancel()
+        _uiState.update {
+            it.copy(
+                selectedTrip = null,
+                selectedTripPoints = emptyList(),
+                selectedTripDetail = null,
+            )
+        }
+    }
+
+    internal fun updateMapTileSource(tileSource: String) {
+        var rebuildTarget: Pair<TripEntity, List<TripPointEntity>>? = null
+        var existingDetail: PreparedTripDetail? = null
+        _uiState.update { state ->
+            val detail = state.selectedTripDetail
+            if (state.selectedTrip != null && detail != null && detail.tileSource != tileSource) {
+                rebuildTarget = state.selectedTrip to state.selectedTripPoints
+                existingDetail = detail
+            }
+            state.copy(mapTileSource = tileSource)
+        }
+        rebuildTarget?.let { (trip, points) ->
+            selectTripJob?.cancel()
+            selectTripJob = viewModelScope.launch {
+                val rebuilt = kotlinx.coroutines.withContext(computeDispatcher) {
+                    val prev = existingDetail
+                    if (prev != null && prev.tripId == trip.id) {
+                        PreparedTripDetail(
+                            tripId = trip.id,
+                            tileSource = tileSource,
+                            scrubData = prev.scrubData,
+                            geoPoints = if (points.size >= 2) buildTripGeoPoints(points, tileSource) else emptyList(),
+                            movingTimeMs = prev.movingTimeMs,
+                            maxSpeedKmh = prev.maxSpeedKmh,
+                        )
+                    } else {
+                        buildPreparedTripDetail(trip, points, tileSource)
+                    }
+                }
+                _uiState.update { state ->
+                    if (state.selectedTrip?.id == trip.id && state.mapTileSource == tileSource) {
+                        state.copy(selectedTripDetail = rebuilt)
+                    } else {
+                        state
+                    }
+                }
+            }
+        }
     }
 
     fun onLongPressTrip(trip: TripEntity) {
@@ -530,3 +609,24 @@ private fun applyComputedTripsState(
     expandedDays = if (s.expandedDays.isEmpty() && computed.autoExpandDay != null)
         setOf(computed.autoExpandDay) else s.expandedDays,
 )
+
+private fun buildPreparedTripDetail(
+    trip: TripEntity,
+    points: List<TripPointEntity>,
+    tileSource: String,
+): PreparedTripDetail {
+    val scrub = if (points.size >= 2) ScrubData(points) else null
+    val geoPoints = if (points.size >= 2) buildTripGeoPoints(points, tileSource) else emptyList()
+    val moving = TripDetailStats.movingTimeMs(points, trip.startTs, trip.endTs)
+    val maxSpeed = scrub?.maxSpeedIndex?.let { points[it].speedKmh ?: 0.0 }
+        ?: points.maxOfOrNull { it.speedKmh ?: 0.0 }
+        ?: 0.0
+    return PreparedTripDetail(
+        tripId = trip.id,
+        tileSource = tileSource,
+        scrubData = scrub,
+        geoPoints = geoPoints,
+        movingTimeMs = moving,
+        maxSpeedKmh = maxSpeed,
+    )
+}

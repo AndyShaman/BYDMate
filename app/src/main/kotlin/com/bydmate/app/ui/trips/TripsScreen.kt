@@ -236,6 +236,7 @@ fun TripsScreen(
             currencySymbol = state.currencySymbol,
             tileSource = state.mapTileSource,
             hybrid = state.vehicleKind == VehicleKind.HYBRID,
+            preparedDetail = state.selectedTripDetail,
             onDismiss = { viewModel.clearSelectedTrip() }
         )
     }

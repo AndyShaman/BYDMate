@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import kotlinx.coroutines.delay
+import org.osmdroid.util.GeoPoint
 import java.util.Locale
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -84,21 +85,57 @@ internal class ScrubState {
 }
 
 /** Everything the window derives from the points once per trip. */
-internal class ScrubData(val points: List<TripPointEntity>) {
-    val dist = TripScrub.cumulativeDistanceM(points)
-    val hasPower = TripScrub.hasPower(points)
-    val fractions = FloatArray(points.size) { TripScrub.fractionOfIndex(points, it) }
-    val powerKw: Array<Double?> = Array(points.size) { TripScrub.smoothedPowerKw(points, it) }
-    val speedColors = IntArray(points.size) { TripScrub.speedColor(points[it].speedKmh ?: 0.0) }
-    val consumptionColors = IntArray(points.size) {
-        TripScrub.consumptionColor(
-            TripScrub.localConsumption(points, dist, it, TripScrub.TRACK_WINDOW_M, TripScrub.TRACK_MIN_KMH)
-        )
+class ScrubData(val points: List<TripPointEntity>) {
+    val dist: DoubleArray = TripScrub.cumulativeDistanceM(points)
+    val fractions: FloatArray = TripScrub.fractions(points)
+    /** Smoothed battery power in kW per point; [Double.NaN] when the point has no power reading. */
+    val powerKw: DoubleArray = TripScrub.smoothedPowerKwArray(points)
+    val speedColors: IntArray
+    val consumptionColors: IntArray = TripScrub.trackConsumptionColors(points, dist)
+    val hasPower: Boolean
+    val maxSpeedIndex: Int?
+    val maxRegenIndex: Int?
+    val withPower: Int
+    val withAltitude: Int
+
+    init {
+        val n = points.size
+        val speeds = IntArray(n)
+        var energyCount = 0
+        var powerCount = 0
+        var altitudeCount = 0
+        var bestSpeedIdx = -1
+        var bestSpeed = Double.NEGATIVE_INFINITY
+        var bestRegenIdx = -1
+        var bestRegenW = 0.0
+        for (i in 0 until n) {
+            val p = points[i]
+            val spd = p.speedKmh
+            speeds[i] = TripScrub.speedColor(spd ?: 0.0)
+            if (spd != null && (bestSpeedIdx < 0 || spd > bestSpeed)) {
+                bestSpeed = spd
+                bestSpeedIdx = i
+            }
+            if (p.batteryEnergyWh != null) energyCount++
+            val w = p.batteryPowerW
+            if (w != null) {
+                powerCount++
+                if (w < bestRegenW) {
+                    bestRegenW = w
+                    bestRegenIdx = i
+                }
+            }
+            if (p.altitude != null) altitudeCount++
+        }
+        speedColors = speeds
+        hasPower = energyCount >= 2
+        maxSpeedIndex = bestSpeedIdx.takeIf { it >= 0 }
+        maxRegenIndex = bestRegenIdx.takeIf { it >= 0 }
+        withPower = powerCount
+        withAltitude = altitudeCount
     }
-    val maxSpeedIndex = TripScrub.maxSpeedIndex(points)
-    val maxRegenIndex = TripScrub.maxRegenIndex(points)
-    val withPower = points.count { it.batteryPowerW != null }
-    val withAltitude = points.count { it.altitude != null }
+
+    internal fun powerKwAt(index: Int): Double? = powerKw[index].takeUnless { it.isNaN() }
 }
 
 internal const val SCRUB_TAG = "TripDetail"
@@ -134,7 +171,12 @@ internal fun ScrubPlayback(data: ScrubData, state: ScrubState) {
 
 /** Map with the values at the cursor over it and the time chart below (needs 2+ points). */
 @Composable
-internal fun ColumnScope.TripScrubPane(data: ScrubData, state: ScrubState, tileSource: String) {
+internal fun ColumnScope.TripScrubPane(
+    data: ScrubData,
+    state: ScrubState,
+    tileSource: String,
+    precomputedGeoPoints: List<GeoPoint>? = null,
+) {
     // Bottom of the values panel over the map, px: the route is fitted under it.
     var panelBottomPx by remember { mutableIntStateOf(0) }
     Box(
@@ -148,6 +190,7 @@ internal fun ColumnScope.TripScrubPane(data: ScrubData, state: ScrubState, tileS
             state = state,
             tileSource = tileSource,
             topInsetPx = panelBottomPx,
+            precomputedGeoPoints = precomputedGeoPoints,
             modifier = Modifier.fillMaxSize()
         )
         ScrubValuesPanel(
@@ -211,7 +254,7 @@ private fun CursorValues(data: ScrubData, i: Int) {
         p.speedKmh?.let { Math.round(it).toString() } ?: dash,
         stringResource(R.string.trip_scrub_unit_kmh).takeIf { p.speedKmh != null }
     )
-    val power = data.powerKw[i].takeIf { data.hasPower }
+    val power = data.powerKwAt(i).takeIf { data.hasPower }
     if (power == null) {
         ScrubValue(stringResource(R.string.trip_scrub_power), dash)
     } else {
@@ -516,11 +559,12 @@ private fun ScrubChart(data: ScrubData, state: ScrubState, modifier: Modifier = 
             .drawWithCache {
                 val w = size.width
                 val h = size.height
+                val widthPx = maxOf(1, w.toInt())
                 val top = 16.dp.toPx()
                 val bottom = 6.dp.toPx()
                 fun x(i: Int) = data.fractions[i] * w
 
-                val elevation = elevationPath(data, w, h)
+                val elevation = elevationPath(data, w, h, widthPx)
                 val themeColors = colors
                 val cachedLabelPaint = labelPaint
 
@@ -542,45 +586,72 @@ private fun ScrubChart(data: ScrubData, state: ScrubState, modifier: Modifier = 
                     )
                     grid = listOf(60, 120).map { y(it.toDouble()) to it.toString() }
                     area.moveTo(x(0), y(0.0))
-                    points.forEachIndexed { i, p ->
-                        val py = y(p.speedKmh ?: 0.0)
-                        if (i == 0) line.moveTo(x(i), py) else line.lineTo(x(i), py)
-                        area.lineTo(x(i), py)
+                    var first = true
+                    decimateChartRange(
+                        fractions = data.fractions,
+                        range = 0..points.lastIndex,
+                        widthPx = widthPx,
+                        valueAt = { points[it].speedKmh ?: 0.0 },
+                    ) { i ->
+                        val px = x(i)
+                        val py = y(points[i].speedKmh ?: 0.0)
+                        if (first) {
+                            line.moveTo(px, py)
+                            first = false
+                        } else {
+                            line.lineTo(px, py)
+                        }
+                        area.lineTo(px, py)
                     }
                     area.lineTo(x(points.lastIndex), y(0.0))
                     area.close()
                     data.maxSpeedIndex?.let { dot = Offset(x(it), y(points[it].speedKmh ?: 0.0)) }
                 } else {
-                    val known = data.powerKw.filterNotNull()
-                    val lo = minOf(-10.0, known.minOrNull() ?: 0.0)
-                    val hi = maxOf(0.0, known.maxOrNull() ?: 0.0)
+                    var lo = -10.0
+                    var hi = 0.0
+                    val powerKw = data.powerKw
+                    for (i in powerKw.indices) {
+                        val kw = powerKw[i]
+                        if (!kw.isNaN()) {
+                            if (kw < lo) lo = kw
+                            if (kw > hi) hi = kw
+                        }
+                    }
                     fun y(p: Double) = (top + (hi - p) / (hi - lo) * (h - top - bottom)).toFloat()
                     zeroY = y(0.0)
                     // Unknown power is a gap: each known stretch is its own shape down to zero.
-                    var last = -1
-                    fun closeStretch() {
-                        if (last < 0) return
-                        area.lineTo(x(last), zeroY)
+                    var stretchStart = -1
+                    fun emitStretch(from: Int, to: Int) {
+                        area.moveTo(x(from), zeroY)
+                        area2.moveTo(x(from), zeroY)
+                        decimateChartRange(
+                            fractions = data.fractions,
+                            range = from..to,
+                            widthPx = widthPx,
+                            valueAt = { powerKw[it] },
+                        ) { i ->
+                            val px = x(i)
+                            val kw = powerKw[i]
+                            area.lineTo(px, y(maxOf(0.0, kw)))
+                            area2.lineTo(px, y(minOf(0.0, kw)))
+                        }
+                        area.lineTo(x(to), zeroY)
                         area.close()
-                        area2.lineTo(x(last), zeroY)
+                        area2.lineTo(x(to), zeroY)
                         area2.close()
-                        last = -1
                     }
-                    data.powerKw.forEachIndexed { i, kw ->
-                        if (kw == null) {
-                            closeStretch()
-                            return@forEachIndexed
+                    for (i in powerKw.indices) {
+                        if (powerKw[i].isNaN()) {
+                            if (stretchStart >= 0) {
+                                emitStretch(stretchStart, i - 1)
+                                stretchStart = -1
+                            }
+                        } else if (stretchStart < 0) {
+                            stretchStart = i
                         }
-                        if (last < 0) {
-                            area.moveTo(x(i), zeroY)
-                            area2.moveTo(x(i), zeroY)
-                        }
-                        area.lineTo(x(i), y(maxOf(0.0, kw)))
-                        area2.lineTo(x(i), y(minOf(0.0, kw)))
-                        last = i
                     }
-                    closeStretch()
-                    data.maxRegenIndex?.let { i -> data.powerKw[i]?.let { dot = Offset(x(i), y(it)) } }
+                    if (stretchStart >= 0) emitStretch(stretchStart, powerKw.lastIndex)
+                    data.maxRegenIndex?.let { i -> data.powerKwAt(i)?.let { dot = Offset(x(i), y(it)) } }
                 }
                 val lineWidth = 2.5.dp.toPx()
                 val dotRadius = 4.dp.toPx()
@@ -652,16 +723,94 @@ private fun ScrubChart(data: ScrubData, state: ScrubState, modifier: Modifier = 
     }
 }
 
+/**
+ * Emits indices in [range] (skipping [Double.NaN]) decimated into min/max pixel-column
+ * buckets whenever `range` exceeds `widthPx * 2`. Produces at most `2 * widthPx` vertices for
+ * monotonic [fractions], preserving the 1:1 visual silhouette of every pixel column.
+ */
+internal inline fun decimateChartRange(
+    fractions: FloatArray,
+    range: IntRange,
+    widthPx: Int,
+    valueAt: (Int) -> Double,
+    emit: (Int) -> Unit,
+) {
+    if (range.isEmpty()) return
+    val from = range.first
+    val to = range.last
+    val count = to - from + 1
+    if (widthPx <= 0 || count <= widthPx * 2) {
+        for (i in from..to) {
+            if (!valueAt(i).isNaN()) emit(i)
+        }
+        return
+    }
+    var curCol = -1
+    var minIdx = -1
+    var maxIdx = -1
+    var minVal = 0.0
+    var maxVal = 0.0
+    for (i in from..to) {
+        val v = valueAt(i)
+        if (v.isNaN()) continue
+        val col = (fractions[i] * widthPx).toInt().coerceIn(0, widthPx - 1)
+        if (col != curCol) {
+            if (curCol >= 0) emitColumnExtrema(minIdx, maxIdx, emit)
+            curCol = col
+            minIdx = i
+            maxIdx = i
+            minVal = v
+            maxVal = v
+        } else {
+            if (v < minVal) {
+                minVal = v
+                minIdx = i
+            }
+            if (v > maxVal) {
+                maxVal = v
+                maxIdx = i
+            }
+        }
+    }
+    if (curCol >= 0) emitColumnExtrema(minIdx, maxIdx, emit)
+}
+
+internal inline fun emitColumnExtrema(minIdx: Int, maxIdx: Int, emit: (Int) -> Unit) {
+    when {
+        minIdx == maxIdx -> emit(minIdx)
+        minIdx < maxIdx -> {
+            emit(minIdx)
+            emit(maxIdx)
+        }
+        else -> {
+            emit(maxIdx)
+            emit(minIdx)
+        }
+    }
+}
+
 /** Altitude normalized to the trip's range, filling the lower 55 % of the chart; null under 2 points. */
-private fun elevationPath(data: ScrubData, w: Float, h: Float): Path? {
+private fun elevationPath(data: ScrubData, w: Float, h: Float, widthPx: Int): Path? {
     if (data.withAltitude < 2) return null
-    val alts = data.points.mapNotNull { it.altitude }
-    val lo = alts.min()
-    val span = (alts.max() - lo).takeIf { it > 0 } ?: 1.0
+    var lo = Double.POSITIVE_INFINITY
+    var hi = Double.NEGATIVE_INFINITY
+    val points = data.points
+    for (i in points.indices) {
+        val a = points[i].altitude ?: continue
+        if (a < lo) lo = a
+        if (a > hi) hi = a
+    }
+    if (!lo.isFinite()) return null
+    val span = (hi - lo).takeIf { it > 0 } ?: 1.0
     val path = Path()
     path.moveTo(0f, h)
-    data.points.forEachIndexed { i, p ->
-        val a = p.altitude ?: return@forEachIndexed
+    decimateChartRange(
+        fractions = data.fractions,
+        range = 0..points.lastIndex,
+        widthPx = widthPx,
+        valueAt = { points[it].altitude ?: Double.NaN },
+    ) { i ->
+        val a = points[i].altitude ?: return@decimateChartRange
         path.lineTo(data.fractions[i] * w, (h - (a - lo) / span * h * 0.55).toFloat())
     }
     path.lineTo(w, h)
