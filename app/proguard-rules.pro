@@ -39,6 +39,9 @@
 # instantiated in Kotlin and invoked from sherpa native code -- keep name+members.
 -keep class com.bydmate.app.voice.TtsSamplesCallback { *; }
 
+# TinyASR JNI bridge: libtinyasr_jni.so binds these native methods by exact class+method name.
+-keep class com.bydmate.app.voice.TinyAsrNative { *; }
+
 # The helper package runs under app_process via reflection (the bydmate_helper
 # binder daemon: HelperDaemon.main entry + HelperBinderProtocol transaction codes).
 # This also covers com.bydmate.app.helper.push, whose listener subclasses the vendor

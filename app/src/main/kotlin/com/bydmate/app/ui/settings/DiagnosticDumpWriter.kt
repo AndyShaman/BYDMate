@@ -530,12 +530,13 @@ class DiagnosticDumpWriter @Inject @Suppress("LongParameterList") constructor( /
                     } else {
                         com.bydmate.app.voice.AsrModelSpec.forLanguage(voiceLang)
                     }
-                    val activeManager = spec?.let { asrModels?.manager(it) } ?: gigaAmModelManager
+                    val activeManager = asrModels?.manager(spec) ?: gigaAmModelManager
                     val vadManager = asrModels?.vadManager() ?: gigaAmModelManager
-                    val modelReady = if (spec == null) "n/a" else activeManager.isModelReady().toString()
+                    val modelReady = activeManager.isModelReady()
                     val vadReady = vadManager.isVadReady()
-                    val ready = if (spec == null) vadReady else activeManager.isReady()
-                    appendLine("voice_asr: lang=${voiceLang.code} spec=${spec?.id ?: "cloud"} model_ready=$modelReady vad_ready=$vadReady")
+                    val ready = activeManager.isReady()
+                    val tinyVadSuffix = if (spec.isTinyAsr) " tinyasr_vad=${activeManager.isTinyAsrVadReady()}" else ""
+                    appendLine("voice_asr: lang=${voiceLang.code} spec=${spec.id} model_ready=$modelReady vad_ready=$vadReady$tinyVadSuffix")
                     fun counts(m: Map<String, Int>) = "recognizer=${m[com.bydmate.app.voice.AsrLoadGuard.ARTIFACT_RECOGNIZER] ?: 0}" +
                         "/vad=${m[com.bydmate.app.voice.AsrLoadGuard.ARTIFACT_VAD] ?: 0}"
                     appendLine("asr_model: ready=$ready tripped=${asrLoadGuard.isTripped()} " +

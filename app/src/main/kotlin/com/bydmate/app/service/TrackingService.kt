@@ -121,7 +121,6 @@ class TrackingService : Service(), LocationListener {
     @Inject lateinit var continuousAsr: com.bydmate.app.voice.ContinuousAsr
     @Inject lateinit var asrLoadGuard: com.bydmate.app.voice.AsrLoadGuard
     @Inject lateinit var asrModels: com.bydmate.app.voice.AsrModels
-    @Inject lateinit var openRouterSttClient: com.bydmate.app.voice.online.OpenRouterSttClient
     @Inject lateinit var voiceGate: com.bydmate.app.voice.VoiceGate
     @Named("ttsLoadGuard") @Inject lateinit var ttsLoadGuard: com.bydmate.app.voice.AsrLoadGuard
     @Inject lateinit var ttsModelManager: com.bydmate.app.voice.TtsModelManager
@@ -801,22 +800,12 @@ class TrackingService : Service(), LocationListener {
             }
         }
 
+        // Pre-warm the on-device ASR recognizer: building it now, off the main thread, means
+        // the first PTT's transcribe() doesn't pay the cold model-load cost before the mic
+        // starts recording (field defect: first words swallowed). Fire-and-forget, gated on the
+        // voice toggle so we don't load the model for drivers who never enabled voice.
         serviceScope.launch(Dispatchers.IO) {
-            openRouterSttClient.follow(
-                kotlinx.coroutines.flow.combine(
-                    settingsRepository.observeString(com.bydmate.app.data.repository.SettingsRepository.KEY_OPENROUTER_API_KEY),
-                    settingsRepository.observeString(com.bydmate.app.data.repository.SettingsRepository.KEY_OPENROUTER_MODEL),
-                ) { a, b -> a to b },
-            )
-        }
-
-        // Pre-warm the GigaAM recognizer (Task 5): building it now, off the main thread, means
-        // the first PTT's transcribe() doesn't pay the ~1 s cold model-load cost before the mic
-        // starts recording (historically ~1.3 s for v3; field defect: first words swallowed).
-        // Fire-and-forget, gated on the voice toggle so we don't load the model for drivers who
-        // never enabled voice.
-        serviceScope.launch(Dispatchers.IO) {
-            // Defer heavy ONNX pre-warm until this service instance receives its first fresh
+            // Defer heavy native pre-warm until this service instance receives its first fresh
             // vehicle snapshot (bounded wait) so cold start never contends with model load.
             withTimeoutOrNull(VOICE_PREWARM_WAIT_MS) { firstFreshTickReady.await() }
             runCatching {
@@ -825,9 +814,9 @@ class TrackingService : Service(), LocationListener {
                         .getString(com.bydmate.app.voice.VoiceLanguage.PREF_KEY, null),
                 )
                 val spec = asrModels.runnableSpec(voiceLang)
-                val selectedManager = spec?.let { asrModels.manager(it) }
+                val selectedManager = asrModels.manager(spec)
                 val vadManager = asrModels.vadManager()
-                // A tripped guard means the last ASR model loads did not finish: a corrupt .onnx
+                // A tripped guard means the last ASR model loads did not finish: a corrupt model
                 // aborting the process from native code (SIGABRT, no Java exception), or just a
                 // process kill mid-load. The files are checked against their known-good hashes
                 // and deleted only when that check says they are bad (AsrGuardRecovery).
@@ -842,9 +831,8 @@ class TrackingService : Service(), LocationListener {
                     } else {
                         null
                     }
-                    val recoveryManager = recoverySpec?.let { asrModels.manager(it) }
-                    val recovery = if (recoveryManager != null) {
-                        com.bydmate.app.voice.AsrGuardRecovery(asrLoadGuard, recoveryManager, journal)
+                    val recovery = if (recoverySpec != null) {
+                        com.bydmate.app.voice.AsrGuardRecovery(asrLoadGuard, asrModels.manager(recoverySpec), journal)
                     } else {
                         com.bydmate.app.voice.AsrGuardRecovery.vadOnly(asrLoadGuard, vadManager, journal)
                     }
@@ -852,7 +840,7 @@ class TrackingService : Service(), LocationListener {
                     Log.w(TAG, "ASR load guard tripped: $outcome (spec=${recoverySpec?.id ?: "vad"})")
                     Trace.event(TraceArea.VOICE, "asr-guard", "outcome" to outcome.name.lowercase())
                 }
-                val keptMark = (selectedManager?.unverifiedKeptBefore() == true) || vadManager.vadUnverifiedKeptBefore()
+                val keptMark = selectedManager.unverifiedKeptBefore() || vadManager.vadUnverifiedKeptBefore()
                 if (!com.bydmate.app.voice.AsrGuardRecovery.warmUpAtStart(outcome, keptMark)) {
                     Log.i(TAG, "ASR pre-warm skipped: outcome=$outcome kept_mark=$keptMark, loads on the first voice press")
                     return@runCatching

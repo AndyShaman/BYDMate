@@ -8,7 +8,6 @@ sealed interface ContinuousAsrEvent {
     data class Utterance(val text: String) : ContinuousAsrEvent
     object SpeechStart : ContinuousAsrEvent
     data class SilenceTick(val silentMs: Long) : ContinuousAsrEvent
-    data class DecodeFailed(val reason: String) : ContinuousAsrEvent
 }
 
 interface ContinuousAsr {

@@ -9,24 +9,22 @@ import java.util.IdentityHashMap
 
 /**
  * Routes [ContinuousAsr] calls to the engine matching the active [VoiceLanguage]'s runnable
- * [AsrModelSpec] (or the shared cloud engine when [runnable] returns null). Caches one engine per
- * spec and releases the previous engine once whenever the resolved spec changes, deferring release
- * while any [transcribe] session is still collecting on that engine.
+ * [AsrModelSpec]. Caches one engine per spec and releases the previous engine once whenever
+ * the resolved spec changes, deferring release while any [transcribe] session is still collecting.
  */
 class LanguageRoutedAsr(
     private val language: () -> VoiceLanguage,
-    private val runnable: (VoiceLanguage) -> AsrModelSpec? = AsrModelSpec::forLanguage,
-    private val engineFor: (AsrModelSpec?) -> ContinuousAsr,
+    private val runnable: (VoiceLanguage) -> AsrModelSpec = AsrModelSpec::forLanguage,
+    private val engineFor: (AsrModelSpec) -> ContinuousAsr,
 ) : ContinuousAsr {
 
     private val lock = Any()
-    private val engines = mutableMapOf<AsrModelSpec?, ContinuousAsr>()
+    private val engines = mutableMapOf<AsrModelSpec, ContinuousAsr>()
     private val inFlight = IdentityHashMap<ContinuousAsr, Int>()
     private val pendingRelease: MutableSet<ContinuousAsr> = Collections.newSetFromMap(IdentityHashMap())
     private var activeSpec: AsrModelSpec? = null
-    private var hasActive = false
 
-    private fun acquireCurrent(retainSession: Boolean = false): Pair<AsrModelSpec?, ContinuousAsr> {
+    private fun acquireCurrent(retainSession: Boolean = false): Pair<AsrModelSpec, ContinuousAsr> {
         val lang = language()
         val spec = runnable(lang)
         val targetSpec = AsrModelSpec.forLanguage(lang)
@@ -35,8 +33,9 @@ class LanguageRoutedAsr(
             val nextEngine = engines.getOrPut(spec) { engineFor(spec) }
             // Re-selecting an engine before its deferred release cancels that release.
             pendingRelease.remove(nextEngine)
-            if (hasActive && activeSpec != spec) {
-                val prevEngine = engines[activeSpec]
+            val prevSpec = activeSpec
+            if (prevSpec != null && prevSpec != spec) {
+                val prevEngine = engines[prevSpec]
                 if (prevEngine != null && prevEngine !== nextEngine) {
                     if ((inFlight[prevEngine] ?: 0) > 0) {
                         pendingRelease += prevEngine
@@ -46,7 +45,6 @@ class LanguageRoutedAsr(
                 }
             }
             activeSpec = spec
-            hasActive = true
             if (retainSession) {
                 inFlight[nextEngine] = (inFlight[nextEngine] ?: 0) + 1
             }
@@ -93,7 +91,6 @@ class LanguageRoutedAsr(
     override fun release() {
         val releaseNow = mutableListOf<ContinuousAsr>()
         synchronized(lock) {
-            hasActive = false
             activeSpec = null
             for (engine in engines.values) {
                 if ((inFlight[engine] ?: 0) > 0) {

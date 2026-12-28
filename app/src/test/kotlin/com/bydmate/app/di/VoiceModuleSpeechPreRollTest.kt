@@ -3,11 +3,11 @@ package com.bydmate.app.di
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.voice.AsrLoadGuard
+import com.bydmate.app.voice.AsrModelSpec
 import com.bydmate.app.voice.AsrModels
 import com.bydmate.app.voice.GigaAmAsrEngine
 import com.bydmate.app.voice.GigaAmModelManager
 import com.bydmate.app.voice.VoiceLanguage
-import com.bydmate.app.voice.online.OpenRouterSttClient
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.Assert.assertEquals
@@ -38,18 +38,17 @@ class VoiceModuleSpeechPreRollTest {
             .putString(VoiceLanguage.PREF_KEY, VoiceLanguage.PL.code)
             .commit()
         val models = mockk<AsrModels> {
-            every { runnableSpec(any()) } returns com.bydmate.app.voice.AsrModelSpec.TINYASR_PL
+            every { runnableSpec(any()) } returns AsrModelSpec.TINYASR_PL
             every { manager(any()) } returns mockk(relaxed = true)
         }
         val routed = VoiceModule.provideContinuousAsr(
             ctx,
             models,
             mockk<AsrLoadGuard>(),
-            mockk<OpenRouterSttClient>(relaxed = true),
         )
         routed.requiresWarmBeforeListening()
         val engines = routed.javaClass.getDeclaredField("engines").apply { isAccessible = true }.get(routed) as Map<*, *>
-        val tinyEngine = engines[com.bydmate.app.voice.AsrModelSpec.TINYASR_PL] as GigaAmAsrEngine
+        val tinyEngine = engines[AsrModelSpec.TINYASR_PL] as GigaAmAsrEngine
         val preRollMs = tinyEngine.javaClass.getDeclaredField("preRollMs").apply { isAccessible = true }.getInt(tinyEngine)
         assertEquals(400, preRollMs)
     }

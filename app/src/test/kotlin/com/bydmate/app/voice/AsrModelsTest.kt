@@ -3,20 +3,15 @@ package com.bydmate.app.voice
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AsrModelsTest {
 
-    private fun modelsWith(v3Ready: Boolean, v4Ready: Boolean): AsrModels {
-        val v3 = mockk<GigaAmModelManager>(relaxed = true).also {
-            every { it.isReady() } returns v3Ready
-        }
-        val v4 = mockk<GigaAmModelManager>(relaxed = true).also {
-            every { it.isReady() } returns v4Ready
-        }
-        return AsrModels { spec ->
-            if (spec == AsrModelSpec.GIGAAM_V4_RU_EN) v4 else v3
+    private fun modelsWith(
+        readySpecs: Set<AsrModelSpec>,
+    ): AsrModels = AsrModels { spec ->
+        mockk<GigaAmModelManager>(relaxed = true).also {
+            every { it.isReady() } returns (spec in readySpecs)
         }
     }
 
@@ -24,11 +19,11 @@ class AsrModelsTest {
     fun `runnableSpec for RU prefers v4 when ready regardless of v3 readiness`() {
         assertEquals(
             AsrModelSpec.GIGAAM_V4_RU_EN,
-            modelsWith(v3Ready = false, v4Ready = true).runnableSpec(VoiceLanguage.RU),
+            modelsWith(setOf(AsrModelSpec.GIGAAM_V4_RU_EN)).runnableSpec(VoiceLanguage.RU),
         )
         assertEquals(
             AsrModelSpec.GIGAAM_V4_RU_EN,
-            modelsWith(v3Ready = true, v4Ready = true).runnableSpec(VoiceLanguage.RU),
+            modelsWith(setOf(AsrModelSpec.GIGAAM_V3_RU, AsrModelSpec.GIGAAM_V4_RU_EN)).runnableSpec(VoiceLanguage.RU),
         )
     }
 
@@ -36,7 +31,7 @@ class AsrModelsTest {
     fun `runnableSpec for RU keeps running v3 while v4 is not ready yet`() {
         assertEquals(
             AsrModelSpec.GIGAAM_V3_RU,
-            modelsWith(v3Ready = true, v4Ready = false).runnableSpec(VoiceLanguage.RU),
+            modelsWith(setOf(AsrModelSpec.GIGAAM_V3_RU)).runnableSpec(VoiceLanguage.RU),
         )
     }
 
@@ -44,7 +39,7 @@ class AsrModelsTest {
     fun `runnableSpec for RU returns v4 when neither v4 nor v3 is ready`() {
         assertEquals(
             AsrModelSpec.GIGAAM_V4_RU_EN,
-            modelsWith(v3Ready = false, v4Ready = false).runnableSpec(VoiceLanguage.RU),
+            modelsWith(emptySet()).runnableSpec(VoiceLanguage.RU),
         )
     }
 
@@ -52,22 +47,40 @@ class AsrModelsTest {
     fun `runnableSpec for EN always returns v4 and never falls back to v3`() {
         assertEquals(
             AsrModelSpec.GIGAAM_V4_RU_EN,
-            modelsWith(v3Ready = true, v4Ready = false).runnableSpec(VoiceLanguage.EN),
+            modelsWith(setOf(AsrModelSpec.GIGAAM_V3_RU)).runnableSpec(VoiceLanguage.EN),
         )
         assertEquals(
             AsrModelSpec.GIGAAM_V4_RU_EN,
-            modelsWith(v3Ready = false, v4Ready = true).runnableSpec(VoiceLanguage.EN),
+            modelsWith(setOf(AsrModelSpec.GIGAAM_V4_RU_EN)).runnableSpec(VoiceLanguage.EN),
         )
         assertEquals(
             AsrModelSpec.GIGAAM_V4_RU_EN,
-            modelsWith(v3Ready = false, v4Ready = false).runnableSpec(VoiceLanguage.EN),
+            modelsWith(emptySet()).runnableSpec(VoiceLanguage.EN),
         )
     }
 
     @Test
-    fun `runnableSpec returns null for online-only languages`() {
-        val models = modelsWith(v3Ready = true, v4Ready = true)
-        assertNull(models.runnableSpec(VoiceLanguage.PL))
-        assertNull(models.runnableSpec(VoiceLanguage.DE))
+    fun `runnableSpec for ES keeps Canary while TinyASR is not ready and switches once TinyASR is ready`() {
+        assertEquals(
+            AsrModelSpec.CANARY_ES,
+            modelsWith(setOf(AsrModelSpec.CANARY_ES)).runnableSpec(VoiceLanguage.ES),
+        )
+        assertEquals(
+            AsrModelSpec.TINYASR_ES,
+            modelsWith(setOf(AsrModelSpec.CANARY_ES, AsrModelSpec.TINYASR_ES)).runnableSpec(VoiceLanguage.ES),
+        )
+        assertEquals(
+            AsrModelSpec.TINYASR_ES,
+            modelsWith(emptySet()).runnableSpec(VoiceLanguage.ES),
+        )
+    }
+
+    @Test
+    fun `runnableSpec returns dedicated TinyASR spec for each non-RU-EN language`() {
+        val models = modelsWith(emptySet())
+        assertEquals(AsrModelSpec.TINYASR_PL, models.runnableSpec(VoiceLanguage.PL))
+        assertEquals(AsrModelSpec.TINYASR_DE, models.runnableSpec(VoiceLanguage.DE))
+        assertEquals(AsrModelSpec.TINYASR_UZ, models.runnableSpec(VoiceLanguage.UZ))
+        assertEquals(AsrModelSpec.TINYASR_AR, models.runnableSpec(VoiceLanguage.AR))
     }
 }

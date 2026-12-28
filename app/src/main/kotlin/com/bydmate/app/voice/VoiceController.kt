@@ -310,8 +310,8 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                 startContinuousSession(ptt)
             }
         } else {
-            // ASR not ready (offline model missing for RU/EN, or cloud key / VAD missing for
-            // online languages): preserve the degraded UX -- overlay + journal ERROR.
+            // ASR not ready (on-device recognition model or shared VAD missing): preserve the
+            // degraded UX -- overlay + journal ERROR.
             if (!busy.compareAndSet(false, true)) return
             // A prior continuous-session hard stop (stopContinuousSession()) leaves stopRequested
             // set; only startContinuousSession() used to clear it. Without this reset, announce()
@@ -319,12 +319,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             // can never start a continuous session again to reset the flag (I-1).
             stopRequested.set(false)
             val identity = agentIdentity()
-            val msgRes = if (identity.language.offline) {
-                R.string.voice_error_model_missing
-            } else {
-                R.string.voice_error_cloud_stt_missing
-            }
-            val msg = appStrings.get(msgRes)
+            val msg = appStrings.get(R.string.voice_error_model_missing)
             // The message is in the UI language; only Russian speaks it verbatim, other voice
             // languages speak their own terse failed phrase.
             val spoken = if (identity.language == VoiceLanguage.RU) msg else identity.language.failed
@@ -332,7 +327,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             record(
                 VoiceJournalEntry(transcript = "", route = VoiceJournalEntry.Route.REFUSED, detail = "",
                     outcome = VoiceJournalEntry.Outcome.ERROR, reason = msg, refusal = VoiceRefusal.MODEL_MISSING),
-                if (identity.language.offline) "GigaAM model not ready" else "Cloud STT not ready"
+                "ASR model not ready"
             )
             busy.set(false)
             scheduleIdleReset()
@@ -379,7 +374,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
         // A voice archive that moved on (TtsVoice.archiveRevision) is fetched out-of-band, like
         // the stress dictionary above: the old voice keeps speaking until the new one lands.
         voiceModelDownloads?.updateOutdatedTts()
-        voiceModelDownloads?.migrateRussianAsr()
+        voiceModelDownloads?.migrateLegacyAsr()
         // Cancel any preview sample still queued or decoding before barge-in stops TTS.
         runCatching { voiceSamples?.stop() }
         // Barge-in: kill any ongoing TTS so it neither talks over the user nor bleeds into capture.
@@ -424,7 +419,6 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
             // road-noise case ("nothing happened") shows up in the voice history.
             var heardSpeech = false
             var utterances = 0
-            var decodeFailures = 0
             var lastForwardedCapturedAtMs: Long? = null
             try {
                 // Bail straight into finally if stopContinuousSession() cancelled this job before
@@ -488,10 +482,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                             heardSpeech = true
                             lastEventMs = System.currentTimeMillis()
                             lastTickSilentMs = 0L
-                            // Online-only cloud sessions can emit SpeechStart on noise segments
-                            // that transcribe to empty text; only a non-empty Utterance resets
-                            // their silence auto-stop countdown.
-                            if (agentIdentity().language.offline) silentMs = 0L
+                            silentMs = 0L
                             // The live VAD now detects speech while a routing child is in
                             // flight; clobbering Thinking here would violate the busy-drop
                             // contract (no state change while an utterance is being routed).
@@ -514,23 +505,6 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                                 silentMs += tickMs
                             }
                             if (silentMs >= SILENCE_AUTOSTOP_MS && !agentTurn) throw StopSession
-                        }
-                        is ContinuousAsrEvent.DecodeFailed -> {
-                            decodeFailures++
-                            lastEventMs = System.currentTimeMillis()
-                            earcon.fail()
-                            Log.w(TAG, "Cloud STT decode failed: ${ev.reason}")
-                            record(
-                                VoiceJournalEntry(
-                                    transcript = "",
-                                    route = VoiceJournalEntry.Route.REFUSED,
-                                    detail = "",
-                                    outcome = VoiceJournalEntry.Outcome.ERROR,
-                                    reason = ev.reason,
-                                    refusal = VoiceRefusal.CLOUD_STT_FAILED,
-                                ),
-                                "Cloud STT decode failed: ${ev.reason}",
-                            )
                         }
                         is ContinuousAsrEvent.Utterance -> {
                             utterances++
@@ -612,7 +586,7 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                 runCatching { hideListeningOverlay() }
                 sessionJob = null
                 // Before busy is released: a new session resets the reason.
-                val noDecodedPhrase = utterances == 0 && decodeFailures == 0
+                val noDecodedPhrase = utterances == 0
                 if (heardSpeech && noDecodedPhrase && stopReason?.startsWith("error") != true) {
                     record(VoiceJournalEntry(transcript = "", route = VoiceJournalEntry.Route.REFUSED, detail = "",
                         outcome = VoiceJournalEntry.Outcome.NOT_UNDERSTOOD,
