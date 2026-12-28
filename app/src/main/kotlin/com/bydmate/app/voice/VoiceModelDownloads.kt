@@ -270,46 +270,53 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
     }
 
     /**
-     * Migrates an existing Russian GigaAM v3 install to v4 in the background:
-     * - v4 already ready: deletes leftover v3 files (keeping shared VAD) only once v4 has loaded
-     *   successfully in native code, so a corrupt v4 unpack can still fall back to v3.
-     * - v3 ready and v4 missing: downloads v4 silently and leaves v3 on disk until the next
-     *   session start sees v4 loaded ok.
+     * Migrates legacy ASR installs in the background:
+     * - Russian: GigaAM v3 -> GigaAM v4
+     * - Spanish: Canary 180M -> TinyASR
+     * Keeps the legacy model on disk until the replacement has loaded successfully in native code.
      */
-    fun migrateRussianAsr() {
+    fun migrateLegacyAsr() {
         synchronized(jobsLock) {
             if (migrationJob?.isActive == true) return
             migrationJob = scope.launch {
                 val me = coroutineContext[Job]
                 try {
-                    val v3 = asrManager(AsrModelSpec.GIGAAM_V3_RU)
-                    val v4 = asrManager(AsrModelSpec.GIGAAM_V4_RU_EN)
-                    when {
-                        v4.isReady() -> when {
-                            v4.hasLoadedOk() && v3.hasFilesOnDisk() -> {
-                                Log.i(TAG, "migrate ru asr: v4 loaded ok, deleting leftover v3")
-                                deleteAsr(AsrModelSpec.GIGAAM_V3_RU)
-                            }
-                            v3.hasFilesOnDisk() ->
-                                Log.i(TAG, "migrate ru asr: v4 ready but not loaded ok yet, keeping v3")
-                            else ->
-                                Log.d(TAG, "migrate ru asr: v4 ready, no v3 on disk")
-                        }
-                        v3.isReady() -> {
-                            Log.i(TAG, "migrate ru asr: start v3 -> v4")
-                            startAsrDownload(AsrModelSpec.GIGAAM_V4_RU_EN, recordFailure = false).join()
-                            if (v4.isReady()) {
-                                Log.i(TAG, "migrate ru asr: v4 downloaded, keeping v3 until first load")
-                            } else {
-                                Log.w(TAG, "migrate ru asr: failed, keeping v3")
-                            }
-                        }
-                        else -> Log.d(TAG, "migrate ru asr: skip (neither v3 nor v4 ready)")
-                    }
+                    migrateSpec(AsrModelSpec.GIGAAM_V3_RU, AsrModelSpec.GIGAAM_V4_RU_EN, "ru")
+                    migrateSpec(AsrModelSpec.CANARY_ES, AsrModelSpec.TINYASR_ES, "es")
                 } finally {
                     synchronized(jobsLock) { if (migrationJob === me) migrationJob = null }
                 }
             }
+        }
+    }
+
+    /** Backwards-compatible entry point migrating legacy ASR installs (RU v3 -> v4, ES Canary -> TinyASR). */
+    fun migrateRussianAsr() = migrateLegacyAsr()
+
+    private suspend fun migrateSpec(legacySpec: AsrModelSpec, targetSpec: AsrModelSpec, label: String) {
+        val legacy = asrManager(legacySpec)
+        val target = asrManager(targetSpec)
+        when {
+            target.isReady() -> when {
+                target.hasLoadedOk() && legacy.hasFilesOnDisk() -> {
+                    Log.i(TAG, "migrate $label asr: ${targetSpec.id} loaded ok, deleting leftover ${legacySpec.id}")
+                    deleteAsr(legacySpec)
+                }
+                legacy.hasFilesOnDisk() ->
+                    Log.i(TAG, "migrate $label asr: ${targetSpec.id} ready but not loaded ok yet, keeping ${legacySpec.id}")
+                else ->
+                    Log.d(TAG, "migrate $label asr: ${targetSpec.id} ready, no ${legacySpec.id} on disk")
+            }
+            legacy.isReady() -> {
+                Log.i(TAG, "migrate $label asr: start ${legacySpec.id} -> ${targetSpec.id}")
+                startAsrDownload(targetSpec, recordFailure = false).join()
+                if (target.isReady()) {
+                    Log.i(TAG, "migrate $label asr: ${targetSpec.id} downloaded, keeping ${legacySpec.id} until first load")
+                } else {
+                    Log.w(TAG, "migrate $label asr: failed, keeping ${legacySpec.id}")
+                }
+            }
+            else -> Log.d(TAG, "migrate $label asr: skip (neither ${legacySpec.id} nor ${targetSpec.id} ready)")
         }
     }
 

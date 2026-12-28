@@ -31,15 +31,15 @@ class VoiceModuleSpeechPreRollTest {
         assertEquals(400, configuredDuration())
     }
 
-    @Test @Config(sdk = [32]) fun `cloud STT production provider enables 400 ms pre-roll on Android 12`() {
+    @Test @Config(sdk = [32]) fun `TinyASR production provider enables 400 ms pre-roll on Android 12`() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
             .edit()
             .putString(VoiceLanguage.PREF_KEY, VoiceLanguage.PL.code)
             .commit()
         val models = mockk<AsrModels> {
-            every { runnableSpec(any()) } returns null
-            every { vadManager() } returns mockk(relaxed = true)
+            every { runnableSpec(any()) } returns com.bydmate.app.voice.AsrModelSpec.TINYASR_PL
+            every { manager(any()) } returns mockk(relaxed = true)
         }
         val routed = VoiceModule.provideContinuousAsr(
             ctx,
@@ -47,11 +47,10 @@ class VoiceModuleSpeechPreRollTest {
             mockk<AsrLoadGuard>(),
             mockk<OpenRouterSttClient>(relaxed = true),
         )
-        // Trigger LanguageRoutedAsr engine resolution for the null-spec cloud branch.
         routed.requiresWarmBeforeListening()
         val engines = routed.javaClass.getDeclaredField("engines").apply { isAccessible = true }.get(routed) as Map<*, *>
-        val cloudEngine = engines[null] as GigaAmAsrEngine
-        val preRollMs = cloudEngine.javaClass.getDeclaredField("preRollMs").apply { isAccessible = true }.getInt(cloudEngine)
+        val tinyEngine = engines[com.bydmate.app.voice.AsrModelSpec.TINYASR_PL] as GigaAmAsrEngine
+        val preRollMs = tinyEngine.javaClass.getDeclaredField("preRollMs").apply { isAccessible = true }.getInt(tinyEngine)
         assertEquals(400, preRollMs)
     }
 }

@@ -1,28 +1,17 @@
 package com.bydmate.app.voice
 
 /**
- * True when the on-device recognition files needed for [language] are ready on disk:
- * the language's ASR model plus shared VAD for offline languages, or just the shared VAD
- * for online-only languages.
+ * True when the on-device recognition model and required shared VAD file(s) for [language]
+ * are ready on disk.
  */
-fun recognitionReadyFor(language: VoiceLanguage, models: AsrModels): Boolean {
-    val spec = models.runnableSpec(language)
-    return if (spec != null) models.manager(spec).isReady() else models.vadManager().isVadReady()
-}
+fun recognitionReadyFor(language: VoiceLanguage, models: AsrModels): Boolean =
+    models.manager(models.runnableSpec(language)).isReady()
 
 /**
- * Downloads the on-device recognition files needed for [language]: the language's ASR archive
- * plus shared VAD for offline languages, or only the shared VAD for online-only languages.
+ * Downloads the target on-device recognition model and required shared VAD file(s) for [language].
  */
 suspend fun downloadRecognitionFor(
     language: VoiceLanguage,
     models: AsrModels,
     onProgress: (GigaAmModelManager.Phase, Int) -> Unit,
-): Result<Unit> {
-    val spec = AsrModelSpec.forLanguage(language)
-    return if (spec != null) {
-        models.manager(spec).download(onProgress)
-    } else {
-        models.vadManager().downloadVad { pct -> onProgress(GigaAmModelManager.Phase.VAD, pct) }
-    }
-}
+): Result<Unit> = models.manager(AsrModelSpec.forLanguage(language)).download(onProgress)

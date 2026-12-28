@@ -27,10 +27,13 @@ class AsrGuardRecovery(
         override fun unverifiedKeptBefore() = manager.unverifiedKeptBefore()
         override suspend fun markUnverifiedKept() = manager.markUnverifiedKept()
         override suspend fun delete() {
-            // Keep the shared VAD intact for other languages when only the recognition model failed.
+            // Keep shared VAD files intact for other languages when only the recognition model failed.
             val vadIntact = manager.verifyVadIntegrity() == Integrity.INTACT
+            val tinyAsrVadIntact = !manager.isTinyAsr() ||
+                manager.verifyTinyAsrVadIntegrity() == Integrity.INTACT
             manager.delete()
             if (!vadIntact) manager.deleteVad()
+            if (!tinyAsrVadIntact) manager.deleteTinyAsrVad()
         }
     }
 
