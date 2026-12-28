@@ -35,11 +35,14 @@ object VoiceNormalizer {
 
     /** "%" -> "процентов", script-safe folding, hyphens and punctuation split tokens,
      *  "полокна" -> "пол окна". */
-    fun tokens(text: String): List<String> =
-        VoiceText.fold(text.replace("%", " процентов "))
-            .split(' ')
-            .filter { it.isNotEmpty() }
-            .flatMap { splitHalfNoun(it) }
+    fun tokens(text: String): List<String> {
+        val prepared = if ('%' in text) text.replace("%", " процентов ") else text
+        val folded = VoiceText.fold(prepared)
+        if (folded.isEmpty()) return emptyList()
+        val raw = folded.split(' ')
+        if (raw.none { it.startsWith("пол") }) return raw
+        return raw.flatMap { splitHalfNoun(it) }
+    }
 
     private fun splitHalfNoun(token: String): List<String> {
         val rest = token.removePrefix("пол")
