@@ -17,6 +17,7 @@ object VoiceText {
      * single spaces and trim.
      */
     fun fold(text: String): String {
+        fastFold(text)?.let { return it }
         val lowered = Normalizer.normalize(text, Normalizer.Form.NFC)
             .lowercase()
             .replace(COMBINING_MARKS, "")
@@ -27,6 +28,40 @@ object VoiceText {
             }
         }
         return mapped.replace(NON_WORD_RUN, " ").trim()
+    }
+
+    /** Zero-regex fast path when [text] already contains only lowercase ASCII/Cyrillic (no ё), digits, and spaces. */
+    private fun fastFold(text: String): String? {
+        var needsCollapse = false
+        var prevSpace = true
+        for (i in text.indices) {
+            val c = text[i]
+            if (c == ' ') {
+                if (prevSpace || i == text.lastIndex) needsCollapse = true
+                prevSpace = true
+            } else if (c in 'a'..'z' || c in 'а'..'я' || c in '0'..'9') {
+                prevSpace = false
+            } else {
+                return null
+            }
+        }
+        return if (!needsCollapse) text else collapseSpaces(text)
+    }
+
+    private fun collapseSpaces(text: String): String = buildString(text.length) {
+        var inSpace = true
+        for (c in text) {
+            if (c == ' ') {
+                if (!inSpace) {
+                    append(' ')
+                    inSpace = true
+                }
+            } else {
+                append(c)
+                inSpace = false
+            }
+        }
+        if (isNotEmpty() && last() == ' ') deleteCharAt(lastIndex)
     }
 
     /** True when [text] (ignoring trailing whitespace) ends with an ASCII or Arabic question mark. */

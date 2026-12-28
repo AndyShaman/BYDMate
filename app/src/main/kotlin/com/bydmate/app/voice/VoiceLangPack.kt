@@ -100,13 +100,14 @@ private fun splitByJoiners(words: List<String>, joiners: List<List<String>>): Li
 }
 
 private fun enTokens(text: String): List<String> {
-    val pre = text
-        .replace(EN_DEGREE, " degrees ")
-        .replace("%", " percent ")
-        .replace("+", " plus ")
-        .replace(EN_MINUS, " minus ")
-        .replace(EN_AC, " ac ")
-    return VoiceText.fold(pre).split(' ').filter { it.isNotEmpty() }
+    var pre = text
+    if ('°' in pre) pre = pre.replace(EN_DEGREE, " degrees ")
+    if ('%' in pre) pre = pre.replace("%", " percent ")
+    if ('+' in pre) pre = pre.replace("+", " plus ")
+    if ('-' in pre || '\u2212' in pre) pre = pre.replace(EN_MINUS, " minus ")
+    if ('/' in pre) pre = pre.replace(EN_AC, " ac ")
+    val folded = VoiceText.fold(pre)
+    return if (folded.isEmpty()) emptyList() else folded.split(' ')
 }
 
 private fun enDigits(tokens: List<String>): List<String> {
@@ -183,19 +184,23 @@ private val ES_FILLER_SEQUENCES: List<List<String>> = listOf(listOf("por", "favo
 private val ES_MINUS = Regex("""(?<![\p{L}\p{N}])[-−]\s*(?=\d)""")
 
 private fun esTokens(text: String): List<String> {
-    val pre = text
-        .replace(EN_DEGREE, " grados ")
-        .replace("%", " por ciento ")
-        .replace(ES_MINUS, " menos ")
-    val folded = VoiceText.fold(pre)
-        .replace('á', 'a')
-        .replace('é', 'e')
-        .replace('í', 'i')
-        .replace('ó', 'o')
-        .replace('ú', 'u')
-        .replace('ü', 'u')
-        .replace('ñ', 'n')
-    return folded.split(' ').filter { it.isNotEmpty() }
+    var pre = text
+    if ('°' in pre) pre = pre.replace(EN_DEGREE, " grados ")
+    if ('%' in pre) pre = pre.replace("%", " por ciento ")
+    if ('-' in pre || '\u2212' in pre) pre = pre.replace(ES_MINUS, " menos ")
+    var folded = VoiceText.fold(pre)
+    if (folded.isEmpty()) return emptyList()
+    if (folded.any { it.code > 0x7F }) {
+        folded = folded
+            .replace('á', 'a')
+            .replace('é', 'e')
+            .replace('í', 'i')
+            .replace('ó', 'o')
+            .replace('ú', 'u')
+            .replace('ü', 'u')
+            .replace('ñ', 'n')
+    }
+    return folded.split(' ')
 }
 
 private fun esDigits(tokens: List<String>): List<String> {

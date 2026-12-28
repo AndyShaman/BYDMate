@@ -33,11 +33,28 @@ object NluParser {
 
     private const val TAG = "NluParser"
 
-    // A corrupt resource must never surface as internal_error: a failed load is logged once
-    // per pack (by lazy) and every phrase after it goes to the agent instead, same as one the
-    // dictionary itself does not recognize.
-    private val dictionaries: Map<VoiceLangPack, Lazy<VoiceDictionary?>> =
-        VoiceLangPack.entries.associateWith { pack -> lazy { loadDictionary(pack) } }
+    private class CachedPack(val pack: VoiceLangPack, val dictionary: VoiceDictionary?)
+
+    // Keep at most the active language pack in memory so switching languages never pins all packs
+    // permanently. A failed load is cached as null for the active pack and logged once; every
+    // phrase after it goes to the agent instead.
+    private val lock = Any()
+    @Volatile private var activePack: CachedPack? = null
+
+    private fun dictionaryFor(pack: VoiceLangPack): VoiceDictionary? {
+        val cached = activePack
+        if (cached != null && cached.pack == pack) return cached.dictionary
+        return synchronized(lock) {
+            val current = activePack
+            if (current != null && current.pack == pack) {
+                current.dictionary
+            } else {
+                val loaded = loadDictionary(pack)
+                activePack = CachedPack(pack, loaded)
+                loaded
+            }
+        }
+    }
 
     private fun loadDictionary(pack: VoiceLangPack): VoiceDictionary? {
         val start = System.currentTimeMillis()
@@ -61,7 +78,7 @@ object NluParser {
             Log.i(TAG, "warm-up skipped: no offline dictionary for ${language.code}")
             return
         }
-        val dict = dictionaries.getValue(pack).value
+        val dict = dictionaryFor(pack)
         if (dict == null) {
             Log.w(TAG, "self-test (${language.code}): dictionary unavailable")
             return
@@ -73,7 +90,7 @@ object NluParser {
 
     fun parse(text: String, language: VoiceLanguage = VoiceLanguage.RU): ParseResult {
         val pack = VoiceLangPack.of(language) ?: return ParseResult.Unrecognized
-        return parse(text, dictionaries.getValue(pack).value, pack)
+        return parse(text, dictionaryFor(pack), pack)
     }
 
     /** [dict] is the loaded dictionary or null, exposed here so a failed load can be exercised
