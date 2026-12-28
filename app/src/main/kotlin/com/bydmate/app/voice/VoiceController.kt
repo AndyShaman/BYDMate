@@ -482,7 +482,10 @@ class VoiceController @Inject @Suppress("LongParameterList") constructor( // Hil
                             heardSpeech = true
                             lastEventMs = System.currentTimeMillis()
                             lastTickSilentMs = 0L
-                            silentMs = 0L
+                            // On non-offline languages TinyASR's internal VAD filters cabin noise
+                            // to empty text; only a non-empty Utterance resets their 30s silence
+                            // auto-stop timer so road noise cannot hold the mic open indefinitely.
+                            if (agentIdentity().language.offline) silentMs = 0L
                             // The live VAD now detects speech while a routing child is in
                             // flight; clobbering Thinking here would violate the busy-drop
                             // contract (no state change while an utterance is being routed).

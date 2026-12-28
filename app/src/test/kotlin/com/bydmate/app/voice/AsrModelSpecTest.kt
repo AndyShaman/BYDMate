@@ -2,7 +2,6 @@ package com.bydmate.app.voice
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -65,28 +64,36 @@ class AsrModelSpecTest {
     }
 
     @Test
-    fun `all 9 TinyASR specs have pinned commit URLs, sha256, and language tags`() {
+    fun `all 9 TinyASR specs and TinyASR VAD have pinned commit URLs, exact sha256, and language tags`() {
         val expected = listOf(
-            Triple(AsrModelSpec.TINYASR_ES, "en-es-it-pt.tzf.gz", "es"),
-            Triple(AsrModelSpec.TINYASR_PL, "pl-cs-sk.tzf.gz", "pl"),
-            Triple(AsrModelSpec.TINYASR_RO, "ro-sq.tzf.gz", "ro"),
-            Triple(AsrModelSpec.TINYASR_UK, "en-ru-uk.tzf.gz", "uk"),
-            Triple(AsrModelSpec.TINYASR_KK, "kk-ky.tzf.gz", "kk"),
-            Triple(AsrModelSpec.TINYASR_UZ, "uz.tzf.gz", "uz-Latn"),
-            Triple(AsrModelSpec.TINYASR_AR, "ar.tzf.gz", "ar"),
-            Triple(AsrModelSpec.TINYASR_DE, "fr-de.tzf.gz", "de"),
-            Triple(AsrModelSpec.TINYASR_TR, "tr-az.tzf.gz", "tr"),
+            listOf(AsrModelSpec.TINYASR_ES, "en-es-it-pt.tzf.gz", "es", "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20"),
+            listOf(AsrModelSpec.TINYASR_PL, "pl-cs-sk.tzf.gz", "pl", "571550b959e5214de3d8426db75cf108eda63bb532795200c32f0838fbb91849"),
+            listOf(AsrModelSpec.TINYASR_RO, "ro-sq.tzf.gz", "ro", "3ded1e7a2330cf38ebabbf1521d90f91ab6f3c32fbf01be009910fc190546d91"),
+            listOf(AsrModelSpec.TINYASR_UK, "en-ru-uk.tzf.gz", "uk", "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53"),
+            listOf(AsrModelSpec.TINYASR_KK, "kk-ky.tzf.gz", "kk", "8cebf29c2f128fbbeed46a93681f47303dc80d0418a723671ba56fe2c2da1f06"),
+            listOf(AsrModelSpec.TINYASR_UZ, "uz.tzf.gz", "uz-Latn", "525696fb30a35ca5adb5615faec55553f451b9c2aa5401b33fa15bec2ae833b6"),
+            listOf(AsrModelSpec.TINYASR_AR, "ar.tzf.gz", "ar", "5fe1ead077de58c3ad899b9ca8f25bf64797872ca8f8a380d41a8ed927e8cbb4"),
+            listOf(AsrModelSpec.TINYASR_DE, "fr-de.tzf.gz", "de", "bad824503ae2250abab9004e36e863746e540209e01200a2294314e185a6b226"),
+            listOf(AsrModelSpec.TINYASR_TR, "tr-az.tzf.gz", "tr", "84120b4649fa4d0d44888ef149d03cac9e4cdfd895d3dd17739f07cc63c85f67"),
         )
         val pinnedPrefix =
             "https://raw.githubusercontent.com/dkaraush/tinyasr/39021c5372df3d311c9968583c60331e03ab097b/models/"
-        for ((spec, filename, lang) in expected) {
+        assertEquals(pinnedPrefix + "silero_vad.onnx.gz", AsrModelSpec.TINYASR_VAD_URL)
+        assertEquals(
+            "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
+            AsrModelSpec.TINYASR_VAD_ARCHIVE_SHA256,
+        )
+        for (row in expected) {
+            val spec = row[0] as AsrModelSpec
+            val filename = row[1] as String
+            val lang = row[2] as String
+            val sha256 = row[3] as String
             assertEquals(AsrEngineKind.TINYASR, spec.engine)
             assertTrue(spec.id, spec.isTinyAsr)
             assertFalse(spec.id, spec.isCanary)
             assertEquals(spec.id, pinnedPrefix + filename, spec.url)
             assertEquals(spec.id, lang, spec.tinyAsrLang)
-            assertNotNull(spec.id, spec.archiveSha256)
-            assertEquals(spec.id, 64, spec.archiveSha256!!.length)
+            assertEquals(spec.id, sha256, spec.archiveSha256)
             assertTrue(spec.id, spec.sizeMb in 29..37)
             assertTrue(spec.id, spec in AsrModelSpec.ALL)
             assertEquals(spec, AsrModelSpec.byId(spec.id))

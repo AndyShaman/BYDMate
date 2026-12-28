@@ -77,7 +77,7 @@ internal fun AssistantLanguagePage(
         ttsSource = state.ttsSource,
         ttsVoice = state.ttsVoice,
         ttsReady = state.ttsReadyVoices,
-        agentConnConfigured = state.agentConnConfigured,
+        agentConnConfigured = state.anyAgentConnConfigured,
     )
 
     AssistantBackRow(onBack = onBack)

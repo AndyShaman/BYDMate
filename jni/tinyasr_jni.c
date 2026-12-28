@@ -1,4 +1,6 @@
 #define _GNU_SOURCE
+#include <android/log.h>
+#include <errno.h>
 #include <jni.h>
 #include <pthread.h>
 #include <sched.h>
@@ -10,6 +12,7 @@
 
 #include "tinyasr.h"
 
+#define LOG_TAG "TinyAsrJni"
 #define MAX_ASR_THREADS 4
 #define PUSH_CHUNK_SAMPLES 80000
 
@@ -73,21 +76,24 @@ static void detect_big_cores(void) {
 static int pin_to_big_cores(cpu_set_t *prev_mask, int *saved_prev) {
     pthread_once(&g_cpu_once, detect_big_cores);
     if (saved_prev != NULL) *saved_prev = 0;
-    if (g_has_big_mask && CPU_COUNT(&g_big_mask) > 0) {
-        if (prev_mask != NULL && saved_prev != NULL) {
-            CPU_ZERO(prev_mask);
-            if (sched_getaffinity(0, sizeof(*prev_mask), prev_mask) == 0) {
-                *saved_prev = 1;
-            }
+    if (g_has_big_mask && CPU_COUNT(&g_big_mask) > 0 && prev_mask != NULL && saved_prev != NULL) {
+        CPU_ZERO(prev_mask);
+        if (sched_getaffinity(0, sizeof(*prev_mask), prev_mask) != 0) {
+            __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "sched_getaffinity failed: %d", errno);
+            return g_big_count > 0 ? g_big_count : 1;
         }
-        sched_setaffinity(0, sizeof(g_big_mask), &g_big_mask);
+        if (sched_setaffinity(0, sizeof(g_big_mask), &g_big_mask) == 0) {
+            *saved_prev = 1;
+        } else {
+            __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "sched_setaffinity pin failed: %d", errno);
+        }
     }
     return g_big_count > 0 ? g_big_count : 1;
 }
 
 static void restore_affinity(const cpu_set_t *prev_mask, int saved_prev) {
-    if (saved_prev) {
-        sched_setaffinity(0, sizeof(*prev_mask), prev_mask);
+    if (saved_prev && sched_setaffinity(0, sizeof(*prev_mask), prev_mask) != 0) {
+        __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "sched_setaffinity restore failed: %d", errno);
     }
 }
 

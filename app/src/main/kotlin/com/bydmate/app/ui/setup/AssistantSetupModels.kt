@@ -6,7 +6,9 @@ import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import com.bydmate.app.agent.LlmConnectionResolver
 import com.bydmate.app.ui.settings.SettingsUiState
+import com.bydmate.app.voice.TtsVoiceCatalog
 import com.bydmate.app.voice.VoiceLanguage
+import com.bydmate.app.voice.online.OnlineVoiceCatalog
 import com.bydmate.app.voice.online.TtsRouter
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.StateFlow
@@ -94,14 +96,27 @@ internal fun isConnectionFilled(connection: String, settings: SettingsUiState?):
     }
 }
 
+internal fun requiresOpenRouterForTts(ttsSource: String?): Boolean =
+    ttsSource == OnlineVoiceCatalog.GEMINI || ttsSource == OnlineVoiceCatalog.SEED
+
 internal fun canAdvanceFor(
     step: SetupStep,
     mode: SetupMode,
     connection: String,
     settings: SettingsUiState?,
+    language: String = settings?.voiceLanguage ?: VoiceLanguage.RU.code,
 ): Boolean = when (step) {
     SetupStep.KEY -> isConnectionFilled(connection, settings)
-    SetupStep.VOICE -> mode != SetupMode.OFFLINE || settings?.ttsSource == TtsRouter.OFFLINE
+    SetupStep.VOICE -> when {
+        mode == SetupMode.OFFLINE -> settings?.ttsSource == TtsRouter.OFFLINE
+        settings != null && requiresOpenRouterForTts(settings.ttsSource) && settings.openRouterApiKey.isBlank() -> {
+            // Allow advancing without OpenRouter only for languages that have no local voices
+            // (KK, UZ), where next() disables TTS instead of enabling an unusable online voice.
+            val lang = VoiceLanguage.fromCode(language)
+            TtsVoiceCatalog.ALL.none { it.speaks(lang) }
+        }
+        else -> true
+    }
     else -> true
 }
 
@@ -124,6 +139,6 @@ internal fun initialSetupState(
         mode = mode,
         connection = connection,
         steps = stepsFor(mode),
-        canAdvance = canAdvanceFor(cur.step, mode, connection, settings),
+        canAdvance = canAdvanceFor(cur.step, mode, connection, settings, lang.code),
     )
 }

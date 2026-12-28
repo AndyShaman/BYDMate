@@ -238,7 +238,9 @@ internal class GigaAmAsrEngine @Suppress("LongParameterList") constructor(
                 AsrLoadGuard.ARTIFACT_RECOGNIZER,
                 modelManager.spec.id.takeIf { it.isNotBlank() },
             )
-            val handle = recognizerFactory()
+            val handle = runCatching { recognizerFactory() }
+                .onFailure { modelManager.markLoadFailed() }
+                .getOrThrow()
             loadGuard?.noteLoadSuccess(AsrLoadGuard.ARTIFACT_RECOGNIZER)
             recordIntegrity(model = true)
             handle.also { cachedRecognizer = it }

@@ -2259,27 +2259,25 @@ class VoiceControllerSessionTest {
         awaitVerify { verify(exactly = 1) { ttsEngine.speak(VoiceLanguage.DE.failed) } }
     }
 
-    @Test fun `speech start resets silence countdown for PL and RU alike`() {
+    @Test fun `empty noise segment does not reset silence countdown for PL and auto-stops at 30s`() {
         val fakeAsr = FakeContinuousAsr(ready = true)
-        val journal = VoiceJournal()
         val controller = makeController(
             fakeAsr,
             mockk(relaxed = true),
-            agentOrchestrator = answeringAgent("Gotowe."),
-            journal = journal,
             agentIdentity = { AgentIdentity("", AgentPersona.NAVIGATOR, language = VoiceLanguage.PL) },
         )
 
         startSession(controller, fakeAsr)
 
+        // 20s silence -> cabin noise triggers SpeechStart but TinyASR filters it to empty ->
+        // silence keeps accumulating and auto-stops at 30s instead of holding the mic open forever.
         fakeAsr.events.tryEmit(ContinuousAsrEvent.SilenceTick(20_000L))
         fakeAsr.events.tryEmit(ContinuousAsrEvent.SpeechStart)
         fakeAsr.events.tryEmit(ContinuousAsrEvent.SilenceTick(6_000L))
         fakeAsr.events.tryEmit(ContinuousAsrEvent.SilenceTick(11_000L))
-        fakeAsr.events.tryEmit(ContinuousAsrEvent.Utterance("otwórz okno"))
 
-        awaitTrue { journal.entries.value.size == 1 && controller.routingJobForTest() == null }
-        assertTrue(controller.listening.value)
+        awaitTrue { !controller.listening.value }
+        assertEquals(VoiceUiState.Idle, controller.state.value)
     }
 
     @Test fun `speech start still resets silence countdown for RU when no utterance follows`() {

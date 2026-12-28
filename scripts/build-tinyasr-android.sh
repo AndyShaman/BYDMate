@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Reproducibly builds app/src/main/jniLibs/arm64-v8a/libtinyasr_jni.so from pinned dkaraush/tinyasr.
 # Requirements: rustup (target aarch64-linux-android) and Android NDK >= 27.
+# Reference toolchain used for the vendored binary: rustc 1.101.0 + Android NDK 28.2.13676358.
 set -euo pipefail
 
 TINYASR_REPO="https://github.com/dkaraush/tinyasr.git"
@@ -48,10 +49,11 @@ fi
 git -C "$SRC_DIR" fetch -q --depth 1 --filter=blob:none origin "$TINYASR_COMMIT"
 git -C "$SRC_DIR" checkout -q --detach "$TINYASR_COMMIT"
 
-echo "Building libtinyasr.a from $TINYASR_COMMIT for aarch64-linux-android..."
+echo "Building libtinyasr.a from $TINYASR_COMMIT for aarch64-linux-android ($(rustc --version), NDK $(basename "$NDK_DIR"))..."
 CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC" \
 CC_aarch64_linux_android="$CC" \
 cargo build \
+    --locked \
     --manifest-path "$SRC_DIR/Cargo.toml" \
     --release \
     --target aarch64-linux-android \

@@ -15,7 +15,8 @@ Re-verify after any replacement:
 ## app/src/main/jniLibs/arm64-v8a/libtinyasr_jni.so
 
 - Source: https://github.com/dkaraush/tinyasr @ `39021c5372df3d311c9968583c60331e03ab097b` + `jni/tinyasr_jni.c`
-- SHA-256: 919a4ae175cebc442cd5042f3dda9af445e5f4d4d387d4616cc891e959d16b9f
+- SHA-256: 616451b61fd8c3cd20fa37f85558803f1448694b89288ae03fc2f8724ff5690f
+- Reference toolchain: `rustc 1.101.0` + Android NDK `28.2.13676358` (`cargo build --locked`)
 - License: GPL-3.0-or-later
 - Why vendored: CI does not install Rust or Android NDK; prebuilt arm64-v8a binary with 16 KB page alignment and version script (`jni/tinyasr_jni.map`) exporting only `TinyAsrNative` JNI entry points.
 - Rebuild from source (requires `rustup target add aarch64-linux-android` and Android NDK >= 27):

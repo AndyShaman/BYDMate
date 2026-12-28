@@ -1150,4 +1150,42 @@ class VoiceModelDownloadsTest {
         assertTrue(AsrModelSpec.TINYASR_ES.id in holder.state.value.asrReady)
         assertFalse(AsrModelSpec.CANARY_ES.id in holder.state.value.asrReady)
     }
+
+    @Test
+    fun `migrateLegacyAsr keeps canary-es and deletes broken tinyasr-es when load failed`() = runTest {
+        val canary = mockk<GigaAmModelManager>(relaxed = true)
+        val tinyEs = mockk<GigaAmModelManager>(relaxed = true)
+        var tinyReady = true
+        every { canary.spec } returns AsrModelSpec.CANARY_ES
+        every { tinyEs.spec } returns AsrModelSpec.TINYASR_ES
+        every { canary.isReady() } returns true
+        every { canary.hasFilesOnDisk() } returns true
+        every { tinyEs.isReady() } answers { tinyReady }
+        every { tinyEs.hasLoadedOk() } returns false
+        every { tinyEs.hasLoadFailed() } returns true
+        coEvery { tinyEs.delete() } coAnswers { tinyReady = false }
+
+        val holder = buildHolder(
+            asrManager = { spec ->
+                when (spec) {
+                    AsrModelSpec.CANARY_ES -> canary
+                    AsrModelSpec.TINYASR_ES -> tinyEs
+                    else -> mockk(relaxed = true)
+                }
+            },
+        )
+        advanceUntilIdle()
+
+        // readAsrReady() excludes load-failed tinyasr-es so UI/routing stay on canary-es.
+        assertTrue(AsrModelSpec.CANARY_ES.id in holder.state.value.asrReady)
+        assertFalse(AsrModelSpec.TINYASR_ES.id in holder.state.value.asrReady)
+
+        holder.migrateLegacyAsr()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { canary.delete() }
+        coVerify(exactly = 1) { tinyEs.delete() }
+        assertTrue(AsrModelSpec.CANARY_ES.id in holder.state.value.asrReady)
+        assertFalse(AsrModelSpec.TINYASR_ES.id in holder.state.value.asrReady)
+    }
 }

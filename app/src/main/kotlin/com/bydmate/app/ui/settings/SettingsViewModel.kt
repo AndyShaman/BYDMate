@@ -328,7 +328,9 @@ data class SettingsUiState(
         LlmConnectionResolver.ID_CUSTOM -> customConfigured
         else -> openRouterConfigured
     }
-    /** Online-only voice languages depend on cloud recognition and the agent, so the agent stays on. */
+    /** Matches [LlmConnectionResolver.primary]: true whenever any LLM connection slot is usable. */
+    val anyAgentConnConfigured: Boolean get() = openRouterConfigured || googleConfigured || customConfigured
+    /** Non-offline voice languages have no local command table, so the AI agent stays on. */
     val agentLocked: Boolean get() = !VoiceLanguage.fromCode(voiceLanguage).offline
     /** The saved log can go to the user's own bot: a finished recording, none running, a bot bound, not already sent (#324, #417). */
     val canSendLogToTelegram: Boolean get() = lastLogPath != null && !isRecordingLogs && tgBackupBinding != null && !lastLogSent

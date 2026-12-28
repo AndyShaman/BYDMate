@@ -14,8 +14,14 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 
 class LanguageRoutedAsrTest {
 
@@ -331,5 +337,115 @@ class LanguageRoutedAsrTest {
 
         withTimeout(2_000L) { collectJob.join() }
         assertEquals(2, receivedFrames.size)
+    }
+
+    @Test
+    fun `concurrent PL to DE to PL switch evicts released engine so new PL session gets fresh instance`() = runTest {
+        val currentLanguage = AtomicReference(VoiceLanguage.PL)
+        val inPlRelease = CountDownLatch(1)
+        val allowPlReleaseFinish = CountDownLatch(1)
+        val plCreated = AtomicInteger(0)
+        val createdPlEngines = mutableListOf<ContinuousAsr>()
+        val pl2TranscribeCalls = AtomicInteger(0)
+        val pl2ReleaseCalls = AtomicInteger(0)
+
+        val router = LanguageRoutedAsr({ currentLanguage.get() }) { spec ->
+            when (spec) {
+                AsrModelSpec.TINYASR_PL -> {
+                    val idx = plCreated.incrementAndGet()
+                    val eng = object : ContinuousAsr {
+                        override fun isReady(): Boolean = true
+                        override fun transcribe(pcm: Flow<ShortArray>): Flow<ContinuousAsrEvent> {
+                            if (idx == 2) pl2TranscribeCalls.incrementAndGet()
+                            return flowOf(ContinuousAsrEvent.Utterance("pl-$idx"))
+                        }
+                        override fun release() {
+                            if (idx == 1) {
+                                inPlRelease.countDown()
+                                check(allowPlReleaseFinish.await(5, TimeUnit.SECONDS))
+                            } else {
+                                pl2ReleaseCalls.incrementAndGet()
+                            }
+                        }
+                    }
+                    synchronized(createdPlEngines) { createdPlEngines += eng }
+                    eng
+                }
+                else -> RecordingAsr()
+            }
+        }
+
+        // Start on PL so plEngine #1 is cached.
+        router.warmUp()
+        assertEquals(1, plCreated.get())
+
+        // Thread 1 switches PL -> DE and pauses inside plEngine #1's release() outside the lock.
+        currentLanguage.set(VoiceLanguage.DE)
+        val switchToDe = thread { router.warmUp() }
+        assertTrue(inPlRelease.await(5, TimeUnit.SECONDS))
+
+        // While plEngine #1 is mid-release, Thread 2 switches back to PL and starts transcribing.
+        currentLanguage.set(VoiceLanguage.PL)
+        val events = router.transcribe(flowOf(ShortArray(160))).toList()
+
+        allowPlReleaseFinish.countDown()
+        switchToDe.join(5_000)
+
+        assertEquals(2, plCreated.get())
+        assertNotSame(createdPlEngines[0], createdPlEngines[1])
+        assertEquals(listOf(ContinuousAsrEvent.Utterance("pl-2")), events)
+        assertEquals(1, pl2TranscribeCalls.get())
+        assertEquals(0, pl2ReleaseCalls.get())
+    }
+
+    @Test
+    fun `warmUp and transcribe fall back to Canary ES when migrated TinyASR ES fails to load`() = runTest {
+        var tinyFailed = false
+        val tinyEngine = object : ContinuousAsr {
+            var warmUpCalls = 0
+            override fun isReady(): Boolean = true
+            override fun warmUp() {
+                warmUpCalls++
+                tinyFailed = true
+            }
+            override fun transcribe(pcm: Flow<ShortArray>): Flow<ContinuousAsrEvent> = flow {
+                tinyFailed = true
+                error("tinyasr_load_file failed")
+            }
+        }
+        val canaryEngine = RecordingAsr(event = ContinuousAsrEvent.Utterance("hola desde canary"))
+        val router = LanguageRoutedAsr(
+            language = { VoiceLanguage.ES },
+            runnable = { if (tinyFailed) AsrModelSpec.CANARY_ES else AsrModelSpec.TINYASR_ES },
+            engineFor = { spec ->
+                when (spec) {
+                    AsrModelSpec.TINYASR_ES -> tinyEngine
+                    AsrModelSpec.CANARY_ES -> canaryEngine
+                    else -> error("unexpected spec $spec")
+                }
+            },
+        )
+
+        // warmUp tries TinyASR ES, which fails and marks load-failed -> immediately warms Canary ES.
+        router.warmUp()
+        assertEquals(1, tinyEngine.warmUpCalls)
+        assertEquals(1, canaryEngine.warmUpCalls)
+
+        // Fresh scenario where transcribe() is the first call before warmUp() ran:
+        tinyFailed = false
+        val router2 = LanguageRoutedAsr(
+            language = { VoiceLanguage.ES },
+            runnable = { if (tinyFailed) AsrModelSpec.CANARY_ES else AsrModelSpec.TINYASR_ES },
+            engineFor = { spec ->
+                when (spec) {
+                    AsrModelSpec.TINYASR_ES -> tinyEngine
+                    AsrModelSpec.CANARY_ES -> canaryEngine
+                    else -> error("unexpected spec $spec")
+                }
+            },
+        )
+        val events = router2.transcribe(flowOf(ShortArray(160))).toList()
+        assertEquals(listOf(ContinuousAsrEvent.Utterance("hola desde canary")), events)
+        assertEquals(1, canaryEngine.transcribeCalls)
     }
 }

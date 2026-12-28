@@ -217,6 +217,102 @@ class TinyAsrModelManagerTest {
         assertTrue("intact shared sherpa silero_vad.onnx must survive", File(m.vadPath()).exists())
     }
 
+    @Test
+    fun `corrupt TinyASR model keeps both intact VADs, and corrupt sherpa VAD keeps intact TinyASR VAD`() = runBlocking {
+        val filesDir = tmp.newFolder("tiny_partial_corrupt")
+        val esGz = writeGz("es4.tzf.gz", "model-ok-4".toByteArray())
+        val tinyVadGz = writeGz("vad4.onnx.gz", "tiny-vad-ok-4".toByteArray())
+        val esSpec = AsrModelSpec.TINYASR_ES.copy(
+            url = "https://example.test/es4.tzf.gz",
+            archiveSha256 = GigaAmModelManager.sha256(esGz),
+        )
+        val http = fakeHttp(
+            mapOf(
+                esSpec.url to esGz.readBytes(),
+                AsrModelSpec.TINYASR_VAD_URL to tinyVadGz.readBytes(),
+                GigaAmModelManager.VAD_URL to "sherpa-vad-ok-4".toByteArray(),
+            ),
+        )
+        val m = managerWith(filesDir, http, esSpec, tinyAsrVadSha256 = GigaAmModelManager.sha256(tinyVadGz))
+        assertTrue(m.download { _, _ -> }.isSuccess)
+
+        // 1) Corrupt only model.tzf while both VADs stay intact -> deletes model only.
+        File(m.tinyAsrModelPath()).writeText("corrupt-model")
+        val guardPrefs1 = InMemorySharedPrefs()
+        repeat(AsrLoadGuard.TRIP_THRESHOLD) {
+            AsrLoadGuard(guardPrefs1).noteLoadBegin(AsrLoadGuard.ARTIFACT_RECOGNIZER, esSpec.id)
+        }
+        assertEquals(AsrGuardRecovery.Outcome.DELETED, AsrGuardRecovery(AsrLoadGuard(guardPrefs1), m, InMemorySharedPrefs()).run())
+        assertFalse(File(m.tinyAsrModelPath()).exists())
+        assertTrue(File(m.vadPath()).exists())
+        assertTrue(File(m.tinyAsrVadPath()).exists())
+
+        // Re-download model (reusing both intact VADs), then corrupt only sherpa VAD -> deletes sherpa VAD only.
+        assertTrue(m.download { _, _ -> }.isSuccess)
+        File(m.vadPath()).writeText("corrupt-sherpa-vad")
+        val guardPrefs2 = InMemorySharedPrefs()
+        repeat(AsrLoadGuard.TRIP_THRESHOLD) {
+            AsrLoadGuard(guardPrefs2).noteLoadBegin(AsrLoadGuard.ARTIFACT_RECOGNIZER, esSpec.id)
+        }
+        assertEquals(AsrGuardRecovery.Outcome.DELETED, AsrGuardRecovery(AsrLoadGuard(guardPrefs2), m, InMemorySharedPrefs()).run())
+        assertFalse(File(m.vadPath()).exists())
+        assertTrue(File(m.tinyAsrVadPath()).exists())
+    }
+
+    @Test
+    fun `markLoadFailed makes AsrModels fall back to Canary ES until cleared by re-download or successful load`() = runBlocking {
+        val filesDir = tmp.newFolder("tiny_load_failed_fallback")
+        val esGz = writeGz("es5.tzf.gz", "model-ok-5".toByteArray())
+        val tinyVadGz = writeGz("vad5.onnx.gz", "tiny-vad-ok-5".toByteArray())
+        val esSpec = AsrModelSpec.TINYASR_ES.copy(
+            url = "https://example.test/es5.tzf.gz",
+            archiveSha256 = GigaAmModelManager.sha256(esGz),
+        )
+        val http = fakeHttp(
+            mapOf(
+                esSpec.url to esGz.readBytes(),
+                AsrModelSpec.TINYASR_VAD_URL to tinyVadGz.readBytes(),
+                GigaAmModelManager.VAD_URL to "sherpa-vad-ok-5".toByteArray(),
+            ),
+        )
+        val tinyMgr = managerWith(filesDir, http, esSpec, tinyAsrVadSha256 = GigaAmModelManager.sha256(tinyVadGz))
+        assertTrue(tinyMgr.download { _, _ -> }.isSuccess)
+
+        // Seed ready Canary ES files alongside TinyASR ES.
+        val canaryDir = File(filesDir, "asr/${AsrModelSpec.CANARY_ES.dirName}").apply { mkdirs() }
+        File(canaryDir, "encoder.int8.onnx").writeText("enc")
+        File(canaryDir, "decoder.int8.onnx").writeText("dec")
+        File(canaryDir, "tokens.txt").writeText("tok")
+        val canaryMgr = managerWith(filesDir, http, AsrModelSpec.CANARY_ES)
+        assertTrue(canaryMgr.isReady())
+
+        val models = AsrModels { spec ->
+            when (spec) {
+                AsrModelSpec.TINYASR_ES -> tinyMgr
+                AsrModelSpec.CANARY_ES -> canaryMgr
+                else -> managerWith(filesDir, http, spec)
+            }
+        }
+        assertEquals(AsrModelSpec.TINYASR_ES, models.runnableSpec(VoiceLanguage.ES))
+
+        tinyMgr.markLoadFailed()
+        assertTrue(tinyMgr.hasLoadFailed())
+        assertEquals(AsrModelSpec.CANARY_ES, models.runnableSpec(VoiceLanguage.ES))
+
+        // Re-downloading replaces the directory and clears .load_failed.
+        assertTrue(tinyMgr.download { _, _ -> }.isSuccess)
+        assertFalse(tinyMgr.hasLoadFailed())
+        assertEquals(AsrModelSpec.TINYASR_ES, models.runnableSpec(VoiceLanguage.ES))
+
+        // Successful native load (recordIntegrityIfMissing) also clears .load_failed.
+        tinyMgr.markLoadFailed()
+        assertEquals(AsrModelSpec.CANARY_ES, models.runnableSpec(VoiceLanguage.ES))
+        tinyMgr.recordIntegrityIfMissing(model = true)
+        assertFalse(tinyMgr.hasLoadFailed())
+        assertTrue(tinyMgr.hasLoadedOk())
+        assertEquals(AsrModelSpec.TINYASR_ES, models.runnableSpec(VoiceLanguage.ES))
+    }
+
     private class InMemorySharedPrefs : SharedPreferences {
         private val map = mutableMapOf<String, Any?>()
         override fun getAll(): MutableMap<String, *> = map.toMutableMap()

@@ -1,5 +1,6 @@
 package com.bydmate.app.voice
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -18,13 +19,19 @@ class LanguageRoutedAsr(
     private val engineFor: (AsrModelSpec) -> ContinuousAsr,
 ) : ContinuousAsr {
 
+    private data class Acquired(
+        val spec: AsrModelSpec,
+        val targetSpec: AsrModelSpec,
+        val engine: ContinuousAsr,
+    )
+
     private val lock = Any()
     private val engines = mutableMapOf<AsrModelSpec, ContinuousAsr>()
     private val inFlight = IdentityHashMap<ContinuousAsr, Int>()
     private val pendingRelease: MutableSet<ContinuousAsr> = Collections.newSetFromMap(IdentityHashMap())
     private var activeSpec: AsrModelSpec? = null
 
-    private fun acquireCurrent(retainSession: Boolean = false): Pair<AsrModelSpec, ContinuousAsr> {
+    private fun acquireCurrent(retainSession: Boolean = false): Acquired {
         val lang = language()
         val spec = runnable(lang)
         val targetSpec = AsrModelSpec.forLanguage(lang)
@@ -40,6 +47,9 @@ class LanguageRoutedAsr(
                     if ((inFlight[prevEngine] ?: 0) > 0) {
                         pendingRelease += prevEngine
                     } else {
+                        // Evict from cache before releasing outside the lock so no concurrent
+                        // caller can re-acquire an engine that is about to be released.
+                        engines.remove(prevSpec)
                         releaseNow = prevEngine
                     }
                 }
@@ -51,7 +61,7 @@ class LanguageRoutedAsr(
             nextEngine
         }
         releaseNow?.release()
-        return targetSpec to next
+        return Acquired(spec, targetSpec, next)
     }
 
     private fun finishSession(engine: ContinuousAsr) {
@@ -59,7 +69,11 @@ class LanguageRoutedAsr(
             val remaining = (inFlight[engine] ?: 1) - 1
             if (remaining <= 0) {
                 inFlight.remove(engine)
-                pendingRelease.remove(engine)
+                val release = pendingRelease.remove(engine)
+                if (release) {
+                    engines.entries.removeAll { it.value === engine }
+                }
+                release
             } else {
                 inFlight[engine] = remaining
                 false
@@ -68,7 +82,7 @@ class LanguageRoutedAsr(
         if (shouldRelease) engine.release()
     }
 
-    private fun current(): ContinuousAsr = acquireCurrent().second
+    private fun current(): ContinuousAsr = acquireCurrent().engine
 
     override fun isReady(): Boolean = current().isReady()
 
@@ -76,15 +90,41 @@ class LanguageRoutedAsr(
 
     override fun requiresWarmBeforeListening(): Boolean = current().requiresWarmBeforeListening()
 
-    override fun warmUp() = current().warmUp()
+    override fun warmUp() {
+        val first = acquireCurrent()
+        first.engine.warmUp()
+        // If loading a migrated replacement failed and switched runnable() back to a legacy
+        // fallback (e.g. TinyASR ES -> Canary ES), warm up that fallback immediately.
+        if (runnable(language()) != first.spec) {
+            acquireCurrent().engine.warmUp()
+        }
+    }
 
     override fun transcribe(pcm: Flow<ShortArray>): Flow<ContinuousAsrEvent> = flow {
-        val (boundSpec, engine) = acquireCurrent(retainSession = true)
-        try {
-            val gatedPcm = pcm.takeWhile { AsrModelSpec.forLanguage(language()) == boundSpec }
-            emitAll(engine.transcribe(gatedPcm))
+        val first = acquireCurrent(retainSession = true)
+        var emitted = false
+        val err = try {
+            runCatching {
+                val gatedPcm = pcm.takeWhile { AsrModelSpec.forLanguage(language()) == first.targetSpec }
+                first.engine.transcribe(gatedPcm).collect { ev ->
+                    emitted = true
+                    emit(ev)
+                }
+            }.exceptionOrNull()
         } finally {
-            finishSession(engine)
+            finishSession(first.engine)
+        }
+        if (err != null) {
+            if (err is CancellationException || emitted || runnable(language()) == first.spec) {
+                throw err
+            }
+            val fallback = acquireCurrent(retainSession = true)
+            try {
+                val gatedPcm = pcm.takeWhile { AsrModelSpec.forLanguage(language()) == fallback.targetSpec }
+                emitAll(fallback.engine.transcribe(gatedPcm))
+            } finally {
+                finishSession(fallback.engine)
+            }
         }
     }
 
@@ -92,11 +132,14 @@ class LanguageRoutedAsr(
         val releaseNow = mutableListOf<ContinuousAsr>()
         synchronized(lock) {
             activeSpec = null
-            for (engine in engines.values) {
+            val iter = engines.entries.iterator()
+            while (iter.hasNext()) {
+                val engine = iter.next().value
                 if ((inFlight[engine] ?: 0) > 0) {
                     pendingRelease += engine
                 } else {
                     pendingRelease.remove(engine)
+                    iter.remove()
                     releaseNow += engine
                 }
             }

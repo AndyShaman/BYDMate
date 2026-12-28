@@ -9,9 +9,11 @@ class AsrModelsTest {
 
     private fun modelsWith(
         readySpecs: Set<AsrModelSpec>,
+        failedSpecs: Set<AsrModelSpec> = emptySet(),
     ): AsrModels = AsrModels { spec ->
         mockk<GigaAmModelManager>(relaxed = true).also {
             every { it.isReady() } returns (spec in readySpecs)
+            every { it.hasLoadFailed() } returns (spec in failedSpecs)
         }
     }
 
@@ -72,6 +74,24 @@ class AsrModelsTest {
         assertEquals(
             AsrModelSpec.TINYASR_ES,
             modelsWith(emptySet()).runnableSpec(VoiceLanguage.ES),
+        )
+    }
+
+    @Test
+    fun `runnableSpec falls back to Canary ES or GigaAM v3 RU when migrated replacement failed to load`() {
+        assertEquals(
+            AsrModelSpec.CANARY_ES,
+            modelsWith(
+                readySpecs = setOf(AsrModelSpec.CANARY_ES, AsrModelSpec.TINYASR_ES),
+                failedSpecs = setOf(AsrModelSpec.TINYASR_ES),
+            ).runnableSpec(VoiceLanguage.ES),
+        )
+        assertEquals(
+            AsrModelSpec.GIGAAM_V3_RU,
+            modelsWith(
+                readySpecs = setOf(AsrModelSpec.GIGAAM_V3_RU, AsrModelSpec.GIGAAM_V4_RU_EN),
+                failedSpecs = setOf(AsrModelSpec.GIGAAM_V4_RU_EN),
+            ).runnableSpec(VoiceLanguage.RU),
         )
     }
 

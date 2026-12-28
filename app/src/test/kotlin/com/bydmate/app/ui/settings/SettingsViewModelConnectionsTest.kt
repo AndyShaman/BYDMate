@@ -1004,4 +1004,33 @@ class SettingsViewModelConnectionsTest {
         assertEquals(TtsRouter.OFFLINE, voicePrefs.getString("tts_source", null))
         coVerify(exactly = 0) { tts.download(any(), any()) }
     }
+
+    @Test fun `anyAgentConnConfigured matches LlmConnectionResolver primary when custom is set while primaryConn is blank openrouter`() = runTest {
+        val vm = buildViewModel(useRealResolver = true)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // Default primaryConn is openrouter (unconfigured), while custom connection is fully set.
+        settingsRepo.setString(SettingsRepository.KEY_CUSTOM_BASE_URL, "https://llm.example/v1")
+        settingsRepo.setString(SettingsRepository.KEY_CUSTOM_API_KEY, "sk-custom")
+        settingsRepo.setString(SettingsRepository.KEY_CUSTOM_MODEL, "custom-model")
+        vm.reloadConnections()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val ui = vm.uiState.value
+        val resolved = LlmConnectionResolver(settingsRepo).primary()
+        assertEquals(LlmConnectionResolver.ID_CUSTOM, resolved?.id)
+        assertTrue(ui.anyAgentConnConfigured)
+
+        val needs = languageNeeds(
+            language = com.bydmate.app.voice.VoiceLanguage.DE,
+            openRouterKeySet = ui.openRouterApiKey.isNotBlank(),
+            asrReady = setOf(com.bydmate.app.voice.AsrModelSpec.TINYASR_DE.id),
+            vadReady = true,
+            ttsSource = TtsRouter.OFFLINE,
+            ttsVoice = "mark",
+            ttsReady = setOf("mark"),
+            agentConnConfigured = ui.anyAgentConnConfigured,
+        )
+        assertEquals(emptyList<LanguageNeed>(), needs)
+    }
 }

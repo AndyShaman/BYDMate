@@ -58,6 +58,8 @@ class GigaAmModelManager(
 
     private fun loadedOkMarker(dir: File = baseDir()) = File(dir, LOADED_OK_MARKER)
 
+    private fun loadFailedMarker(dir: File = baseDir()) = File(dir, LOAD_FAILED_MARKER)
+
     private fun vadManifest() = File(context.filesDir, "asr/silero_vad.onnx.sha256")
 
     private fun tinyAsrVadManifest() = File(context.filesDir, "asr/$TINYASR_VAD_KEY.sha256")
@@ -113,6 +115,17 @@ class GigaAmModelManager(
 
     /** True once this model dir has loaded successfully in native code at least once. */
     fun hasLoadedOk(): Boolean = loadedOkMarker().isFile
+
+    /** True when native loading failed for the files currently in this model dir (cleared on re-download or successful load). */
+    fun hasLoadFailed(): Boolean = loadFailedMarker().isFile
+
+    /** Marks the files currently in this model dir as unloadable so [AsrModels.runnableSpec] falls back to a ready legacy model. */
+    fun markLoadFailed() {
+        runCatching {
+            val dir = baseDir()
+            if (dir.isDirectory) loadFailedMarker(dir).createNewFile()
+        }
+    }
 
     /** True when any directory for this spec (model, staging, or v2 leftovers for v3) exists on disk. */
     fun hasFilesOnDisk(): Boolean =
@@ -285,6 +298,7 @@ class GigaAmModelManager(
                 mapOf(TINYASR_VAD_KEY to AsrArchiveIo.sha256(tinyAsrVadFile())),
             )
         }
+        loadFailedMarker(dir).delete()
         val marker = loadedOkMarker(dir)
         if (!marker.isFile) marker.createNewFile()
     }
@@ -480,6 +494,7 @@ class GigaAmModelManager(
         private const val TINYASR_VAD_KEY = "tinyasr_silero_vad.onnx"
         private const val MODEL_MANIFEST = "sha256.txt"
         private const val LOADED_OK_MARKER = ".loaded_ok"
+        private const val LOAD_FAILED_MARKER = ".load_failed"
 
         /** Hex SHA-256 of [file], streamed. */
         internal fun sha256(file: File): String = AsrArchiveIo.sha256(file)
@@ -516,7 +531,10 @@ class AsrModels(
     /** Manager owning the shared VAD file (always V3). */
     fun vadManager(): GigaAmModelManager = manager(AsrModelSpec.GIGAAM_V3_RU)
 
-    /** Spec to load and run for [language]: keeps legacy v3 (RU) or Canary (ES) until the new target is ready. */
+    /** Spec to load and run for [language]: keeps legacy v3 (RU) or Canary (ES) until the new target is ready and loadable. */
     fun runnableSpec(language: VoiceLanguage): AsrModelSpec =
-        AsrModelSpec.runnableForLanguage(language) { manager(it).isReady() }
+        AsrModelSpec.runnableForLanguage(language) { spec ->
+            val mgr = manager(spec)
+            mgr.isReady() && !mgr.hasLoadFailed()
+        }
 }

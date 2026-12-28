@@ -82,7 +82,7 @@ class AssistantSetupViewModel internal constructor(
                     _state.value = next
                 } else {
                     _state.update { cur ->
-                        cur.copy(canAdvance = canAdvanceFor(cur.step, cur.mode, cur.connection, settings))
+                        cur.copy(canAdvance = canAdvanceFor(cur.step, cur.mode, cur.connection, settings, cur.language))
                     }
                 }
             }
@@ -135,12 +135,18 @@ class AssistantSetupViewModel internal constructor(
                 port?.selectPrimaryConn(cur.connection)
             }
             SetupStep.VOICE -> {
-                Log.i(TAG, "write setTtsEnabled=true")
-                port?.setTtsEnabled(true)
                 val s = port?.settings?.value
-                if (s != null && s.ttsSource == TtsRouter.OFFLINE && s.ttsVoice !in downloads.state.value.ttsReady) {
-                    Log.i(TAG, "start offline tts download voice=${s.ttsVoice}")
-                    downloads.downloadTts(s.ttsVoice)
+                val onlineMissingOpenRouter =
+                    s != null && requiresOpenRouterForTts(s.ttsSource) && s.openRouterApiKey.isBlank()
+                val enableTts = !onlineMissingOpenRouter
+                Log.i(TAG, "write setTtsEnabled=$enableTts")
+                port?.setTtsEnabled(enableTts)
+                val missingOfflineVoice = s?.takeIf { enableTts && it.ttsSource == TtsRouter.OFFLINE }
+                    ?.ttsVoice
+                    ?.takeIf { it !in downloads.state.value.ttsReady }
+                if (missingOfflineVoice != null) {
+                    Log.i(TAG, "start offline tts download voice=$missingOfflineVoice")
+                    downloads.downloadTts(missingOfflineVoice)
                 }
             }
             else -> Unit
@@ -168,7 +174,7 @@ class AssistantSetupViewModel internal constructor(
         _state.update {
             it.copy(
                 step = prev,
-                canAdvance = canAdvanceFor(prev, it.mode, it.connection, port?.settings?.value),
+                canAdvance = canAdvanceFor(prev, it.mode, it.connection, port?.settings?.value, it.language),
             )
         }
     }
@@ -219,7 +225,7 @@ class AssistantSetupViewModel internal constructor(
         _state.update { cur ->
             val base = cur.copy(
                 step = target,
-                canAdvance = canAdvanceFor(target, cur.mode, cur.connection, port?.settings?.value),
+                canAdvance = canAdvanceFor(target, cur.mode, cur.connection, port?.settings?.value, cur.language),
                 micNeeded = micNeeded,
             )
             if (clearTest) {

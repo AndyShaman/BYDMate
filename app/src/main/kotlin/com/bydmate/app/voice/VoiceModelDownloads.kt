@@ -102,7 +102,10 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
     }
 
     private fun readAsrReady(): Set<String> =
-        AsrModelSpec.ALL.filter { asrManager(it).isReady() }.map { it.id }.toSet()
+        AsrModelSpec.ALL
+            .filter { asrManager(it).let { mgr -> mgr.isReady() && !mgr.hasLoadFailed() } }
+            .map { it.id }
+            .toSet()
 
     /** Re-reads on-disk readiness from the managers without clearing progress of downloads in flight. */
     fun refresh() {
@@ -289,6 +292,10 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
                                 Log.i(TAG, "migrate $label asr: ${targetSpec.id} loaded ok, deleting leftover ${legacySpec.id}")
                                 deleteAsr(legacySpec)
                             }
+                            target.isReady() && target.hasLoadFailed() && legacy.isReady() -> {
+                                Log.w(TAG, "migrate $label asr: ${targetSpec.id} load failed, keeping ${legacySpec.id} and clearing broken replacement")
+                                deleteAsr(targetSpec)
+                            }
                             target.isReady() ->
                                 Log.d(TAG, "migrate $label asr: ${targetSpec.id} ready, keeping ${legacySpec.id} if present")
                             legacy.isReady() -> {
@@ -337,7 +344,12 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
                             }
                         }
                     }
-                    if (result.isSuccess) scope.launch { runCatching { continuousAsr.warmUp() } }
+                    if (result.isSuccess) {
+                        scope.launch {
+                            runCatching { continuousAsr.warmUp() }
+                            if (manager.hasLoadFailed()) refresh()
+                        }
+                    }
                 } finally {
                     synchronized(jobsLock) { if (asrJobs[spec.id] === me) asrJobs.remove(spec.id) }
                 }

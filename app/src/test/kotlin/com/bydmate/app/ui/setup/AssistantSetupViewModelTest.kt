@@ -1108,4 +1108,75 @@ class AssistantSetupViewModelTest {
         coVerify(exactly = 0) { deReady.download(any()) }
         coVerify(exactly = 0) { v3Unused.downloadVad(any()) }
     }
+
+    @Test
+    fun `DE with Google Direct blocks VOICE advance on Gemini without OpenRouter key and allows offline voice`() =
+        runTest(testDispatcher) {
+            val deMissing = mockk<GigaAmModelManager>(relaxed = true).also {
+                every { it.isReady() } returns false
+                coEvery { it.download(any()) } returns Result.success(Unit)
+            }
+            val port = FakeSettingsPort(
+                SettingsUiState(loaded = true, googleApiKey = "g-key", ttsSource = "gemini", ttsVoice = "mark"),
+            )
+            val vm = buildViewModel(downloads = buildDownloads(asrManager = { deMissing }))
+            vm.attach(port)
+            advanceUntilIdle()
+
+            vm.chooseLanguage("de")
+            advanceSteps(vm, 2) // LANGUAGE -> MODE -> CONNECTION
+            vm.chooseConnection(LlmConnectionResolver.ID_GOOGLE)
+            advanceSteps(vm, 2) // CONNECTION -> KEY -> VOICE
+
+            assertEquals(SetupStep.VOICE, vm.state.value.step)
+            assertEquals(listOf(LlmConnectionResolver.ID_GOOGLE), port.selectPrimaryConnCalls)
+            assertFalse(vm.state.value.canAdvance)
+
+            // Switching to local offline voice unlocks VOICE and enables TTS.
+            port.settings.value = port.settings.value.copy(ttsSource = TtsRouter.OFFLINE, ttsVoice = "mark")
+            advanceUntilIdle()
+            assertTrue(vm.state.value.canAdvance)
+
+            vm.next() // -> RECOGNITION
+            advanceUntilIdle()
+            assertEquals(SetupStep.RECOGNITION, vm.state.value.step)
+            assertEquals(listOf(true), port.ttsEnabledCalls)
+            coVerify(exactly = 1) { deMissing.download(any()) }
+        }
+
+    @Test
+    fun `KK with Custom LLM allows VOICE advance without OpenRouter key and disables TTS`() =
+        runTest(testDispatcher) {
+            val kkMissing = mockk<GigaAmModelManager>(relaxed = true).also {
+                every { it.isReady() } returns false
+                coEvery { it.download(any()) } returns Result.success(Unit)
+            }
+            val port = FakeSettingsPort(
+                SettingsUiState(
+                    loaded = true,
+                    customBaseUrl = "https://llm.example/v1",
+                    customApiKey = "sk-custom",
+                    customModel = "m-custom",
+                    ttsSource = "gemini",
+                ),
+            )
+            val vm = buildViewModel(downloads = buildDownloads(asrManager = { kkMissing }))
+            vm.attach(port)
+            advanceUntilIdle()
+
+            vm.chooseLanguage("kk")
+            advanceSteps(vm, 2) // LANGUAGE -> MODE -> CONNECTION
+            vm.chooseConnection(LlmConnectionResolver.ID_CUSTOM)
+            advanceSteps(vm, 2) // CONNECTION -> KEY -> VOICE
+
+            assertEquals(SetupStep.VOICE, vm.state.value.step)
+            assertEquals(listOf(LlmConnectionResolver.ID_CUSTOM), port.selectPrimaryConnCalls)
+            assertTrue(vm.state.value.canAdvance)
+
+            vm.next() // -> RECOGNITION (disables TTS because KK has no local voice and OpenRouter key is absent)
+            advanceUntilIdle()
+            assertEquals(SetupStep.RECOGNITION, vm.state.value.step)
+            assertEquals(listOf(false), port.ttsEnabledCalls)
+            coVerify(exactly = 1) { kkMissing.download(any()) }
+        }
 }

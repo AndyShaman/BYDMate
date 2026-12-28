@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -199,24 +200,10 @@ fun AssistantSetupScreen(
                                 onTestSaved = { settingsVm.testConnection(state.connection) },
                                 onStored = { settingsVm.reloadConnections() },
                             )
-                            SetupStep.VOICE -> VoiceChooser(
-                                agentGender = settings.agentGender,
-                                selectedVoiceId = settings.ttsVoice,
-                                selectedSource = settings.ttsSource,
-                                readyVoices = settings.ttsReadyVoices,
-                                downloadProgress = settings.ttsDownloadProgress,
-                                downloadFailed = settings.ttsDownloadFailed,
-                                openRouterKeySet = settings.openRouterApiKey.isNotBlank(),
-                                minimaxKeySet = settings.minimaxKeySet,
-                                onSelectGender = settingsVm::setAgentGender,
-                                onSelectOffline = { voiceId ->
-                                    settingsVm.setTtsVoice(voiceId)
-                                    settingsVm.setTtsSource(TtsRouter.OFFLINE)
-                                },
-                                onSelectOnline = settingsVm::setTtsSource,
-                                onListenOffline = settingsVm::listenOfflineVoice,
-                                onListenOnline = settingsVm::listenOnlineVoice,
-                                voiceLanguage = selectedLanguage,
+                            SetupStep.VOICE -> VoiceStepContent(
+                                settings = settings,
+                                settingsVm = settingsVm,
+                                selectedLanguage = selectedLanguage,
                                 showOnline = state.mode != SetupMode.OFFLINE,
                             )
                             SetupStep.RECOGNITION -> LanguageRecognitionPanel(
@@ -556,6 +543,47 @@ private fun ConnectionStepContent(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun VoiceStepContent(
+    settings: SettingsUiState,
+    settingsVm: SettingsViewModel,
+    selectedLanguage: VoiceLanguage,
+    showOnline: Boolean,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        VoiceChooser(
+            agentGender = settings.agentGender,
+            selectedVoiceId = settings.ttsVoice,
+            selectedSource = settings.ttsSource,
+            readyVoices = settings.ttsReadyVoices,
+            downloadProgress = settings.ttsDownloadProgress,
+            downloadFailed = settings.ttsDownloadFailed,
+            openRouterKeySet = settings.openRouterApiKey.isNotBlank(),
+            minimaxKeySet = settings.minimaxKeySet,
+            onSelectGender = settingsVm::setAgentGender,
+            onSelectOffline = { voiceId ->
+                settingsVm.setTtsVoice(voiceId)
+                settingsVm.setTtsSource(TtsRouter.OFFLINE)
+            },
+            onSelectOnline = settingsVm::setTtsSource,
+            onListenOffline = settingsVm::listenOfflineVoice,
+            onListenOnline = settingsVm::listenOnlineVoice,
+            voiceLanguage = selectedLanguage,
+            showOnline = showOnline,
+        )
+        if (showOnline && settings.openRouterApiKey.isBlank()) {
+            SetupStatusBanner(
+                icon = Icons.Outlined.Info,
+                title = stringResource(R.string.settings_tts_keys_openrouter_hint),
+                tone = SetupBannerTone.Neutral,
+            )
         }
     }
 }
