@@ -171,6 +171,7 @@ internal class CompiledRuleCache {
         val actions: String,
     )
 
+    private val lock = Any()
     private var maxLruEntries: Int = MIN_LRU_CAPACITY
     private val bodyLru = object : LinkedHashMap<RuleCompileKey, CompiledRuleBody>(INITIAL_CAPACITY, LOAD_FACTOR, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<RuleCompileKey, CompiledRuleBody>?): Boolean =
@@ -178,11 +179,13 @@ internal class CompiledRuleCache {
     }
     private var lastSnapshot: CompiledRuleSnapshot? = null
 
-    @VisibleForTesting
-    internal var compileCount: Int = 0
-        private set
+    private var compileCounter: Int = 0
 
-    fun resolve(rules: List<RuleEntity>): CompiledRuleSnapshot {
+    @VisibleForTesting
+    internal val compileCount: Int
+        get() = synchronized(lock) { compileCounter }
+
+    fun resolve(rules: List<RuleEntity>): CompiledRuleSnapshot = synchronized(lock) {
         val prev = lastSnapshot
         if (prev != null && sameRuleReferences(rules, prev.compiled)) {
             return prev
@@ -194,19 +197,20 @@ internal class CompiledRuleCache {
         val ids = HashSet<Long>(rules.size * 2)
         for (rule in rules) {
             ids.add(rule.id)
-            compiled.add(CompiledRule(rule, getOrCompileBody(rule)))
+            compiled.add(CompiledRule(rule, getOrCompileBodyLocked(rule)))
         }
         val activeIds = if (prev != null && prev.activeIds == ids) prev.activeIds else ids
         return CompiledRuleSnapshot(rules, compiled, activeIds).also { lastSnapshot = it }
     }
 
-    fun compileRule(rule: RuleEntity): CompiledRule =
-        CompiledRule(rule, getOrCompileBody(rule))
+    fun compileRule(rule: RuleEntity): CompiledRule = synchronized(lock) {
+        CompiledRule(rule, getOrCompileBodyLocked(rule))
+    }
 
-    private fun getOrCompileBody(rule: RuleEntity): CompiledRuleBody {
+    private fun getOrCompileBodyLocked(rule: RuleEntity): CompiledRuleBody {
         val key = RuleCompileKey(rule.id, rule.triggers, rule.triggerLogic, rule.constraints, rule.actions)
         return bodyLru[key] ?: CompiledRuleBody.compile(rule).also {
-            compileCount++
+            compileCounter++
             bodyLru[key] = it
         }
     }

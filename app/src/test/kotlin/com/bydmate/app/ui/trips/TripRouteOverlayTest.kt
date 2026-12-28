@@ -329,15 +329,21 @@ class TripRouteOverlayTest {
     fun `onSingleTapConfirmed at viewport edge still hits route segment 35px outside viewRect at density 1`() {
         val center = GeoPoint(53.90, 27.56)
         val proj = countingProjection(zoom = 14.0, size = 400 to 400, center = center)
-        // Build a visible left segment around x=40..80 (far from right edge) and an offscreen
-        // right segment ~35px beyond the right edge (x ~ 435), still inside the 50px tap radius of x=395.
+        // Build a visible left segment around x=40..80, an intermediate waypoint far offscreen
+        // (x=520, y=520) so the connecting segment does NOT cross viewRect into rightA, and an
+        // offscreen right segment ~35px beyond the right edge (x ~ 435), still inside the 50px
+        // tap radius of x=395.
         val leftA = proj.fromPixels(40, 200)
         val leftB = proj.fromPixels(80, 200)
+        val farOff1 = proj.fromPixels(80, 520)
+        val farOff2 = proj.fromPixels(520, 520)
         val rightA = proj.fromPixels(435, 180)
         val rightB = proj.fromPixels(435, 220)
         val pts = listOf(
             GeoPoint(leftA.latitude, leftA.longitude),
             GeoPoint(leftB.latitude, leftB.longitude),
+            GeoPoint(farOff1.latitude, farOff1.longitude),
+            GeoPoint(farOff2.latitude, farOff2.longitude),
             GeoPoint(rightA.latitude, rightA.longitude),
             GeoPoint(rightB.latitude, rightB.longitude),
         )

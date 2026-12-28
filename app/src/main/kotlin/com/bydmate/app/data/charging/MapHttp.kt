@@ -3,14 +3,16 @@
 package com.bydmate.app.data.charging
 
 import com.bydmate.app.BuildConfig
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Response
@@ -143,6 +145,7 @@ internal suspend fun <T> raceHedged(tasks: List<HedgedTask<T>>): T = coroutineSc
     }
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 private suspend fun <T> receiveOrHedgeTimeout(
     results: Channel<HedgeOutcome<T>>,
     tasks: List<HedgedTask<T>>,
@@ -152,5 +155,10 @@ private suspend fun <T> receiveOrHedgeTimeout(
     results.tryReceive().getOrNull()?.let { return it }
     if (nextIdx >= tasks.size) return results.receive()
     val waitMs = (startMs + tasks[nextIdx].hedgeDelayMs - monotonicMs()).coerceAtLeast(0L)
-    return if (waitMs == 0L) null else withTimeoutOrNull(waitMs) { results.receive() }
+    if (waitMs == 0L) return null
+    // select is atomic: onTimeout never consumes/drops a channel element handed off on the boundary.
+    return select {
+        results.onReceive { it }
+        onTimeout(waitMs) { null }
+    }
 }

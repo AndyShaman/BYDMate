@@ -262,4 +262,29 @@ class AutomationEngineHotTickTest {
         for (rule in rules) cache.compileRule(rule)
         assertEquals("512 distinct rules must stay resident inside >=512 LRU cache", 512, cache.compileCount)
     }
+
+    @Test
+    fun `CompiledRuleCache is thread-safe under concurrent resolve and compileRule calls`() {
+        val cache = CompiledRuleCache()
+        val rules = buildFillerRules(count = 600, startId = 1L)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(8)
+        try {
+            val tasks = List(8) { threadIdx ->
+                java.util.concurrent.Callable {
+                    repeat(60) { iter ->
+                        if ((threadIdx + iter) % 2 == 0) {
+                            val snap = cache.resolve(rules.subList(0, 120))
+                            assertEquals(120, snap.compiled.size)
+                        } else {
+                            val rule = rules[(threadIdx * 73 + iter * 17) % rules.size]
+                            assertEquals(rule.id, cache.compileRule(rule).rule.id)
+                        }
+                    }
+                }
+            }
+            pool.invokeAll(tasks).forEach { it.get() }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
 }
