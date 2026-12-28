@@ -24,10 +24,10 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,10 +61,7 @@ fun AppLaunchPickerDialog(
 ) {
     val colors = BydTheme.colors
     val context = LocalContext.current
-    val apps by produceState<List<InstalledApp>?>(initialValue = LaunchableAppsCache.peek(), context) {
-        val cached = LaunchableAppsCache.peek()
-        value = cached ?: withContext(Dispatchers.IO) { queryLaunchableApps(context) }
-    }
+    val apps = rememberLaunchableApps(context)
     var search by remember { mutableStateOf("") }
     var minimize by remember { mutableStateOf(initialMinimize) }
 
@@ -197,10 +194,7 @@ fun MultiAppPickerDialog(
 ) {
     val colors = BydTheme.colors
     val context = LocalContext.current
-    val apps by produceState<List<InstalledApp>?>(initialValue = LaunchableAppsCache.peek(), context) {
-        val cached = LaunchableAppsCache.peek()
-        value = cached ?: withContext(Dispatchers.IO) { queryLaunchableApps(context) }
-    }
+    val apps = rememberLaunchableApps(context)
     var search by remember { mutableStateOf("") }
     val selection = remember { mutableStateListOf<String>().apply { addAll(selectedPackages) } }
 
@@ -308,6 +302,17 @@ fun MultiAppPickerDialog(
             }
         },
     )
+}
+
+@Composable
+private fun rememberLaunchableApps(context: Context): List<InstalledApp>? {
+    var apps by remember(context) { mutableStateOf(LaunchableAppsCache.peek()) }
+    LaunchedEffect(context) {
+        if (apps == null) {
+            apps = withContext(Dispatchers.IO) { queryLaunchableApps(context) }
+        }
+    }
+    return apps
 }
 
 /**
