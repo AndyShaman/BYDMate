@@ -8,12 +8,15 @@ Full releases with APK builds: <https://github.com/AndyShaman/BYDMate/releases>.
 
 ## [Unreleased]
 
+## [5.3.0] - 2026-12-28
+
 ### Added
 - Fuel tank capacity in liters for hybrids (DM-i / DM-o): you can enter your tank size from the car manual (20-150 L) in Settings ("Car & Tariffs"). Once set, the Home screen, the Fuel details window, the Car screen, and voice assistant responses show estimated remaining liters and liters to full alongside the percentage, and Floating Widget settings let you choose between percentage and liters. Empty by default and hidden on pure EVs.
 
 ### Changed
 - On-device speech recognition for all eleven assistant languages: Spanish (replacing the 147 MB Canary 180M model), Polish, Romanian, Ukrainian, Kazakh, Uzbek, Arabic, German, and Turkish now run locally on the head unit via the compact TinyASR model (30-36 MB per language) without sending audio to the cloud. Russian and English stay on GigaAM v4. The eight newly offline languages no longer require an OpenRouter key: the AI assistant now works with Google Direct and custom LLM servers too (existing Spanish Canary 180M installations smoothly switch to TinyASR after download).
-- BYDMate license switched from PolyForm Noncommercial 1.0.0 to GNU GPL v3 (`GPL-3.0-or-later`).
+- Major runtime speedup and lower memory usage: noticeably lower RAM footprint and faster cold start, instant voice button response and offline command loading, smooth map playback and scrubbing on long trips, streaming backup and restore without out-of-memory errors on large databases, faster tariff recalculation, charts, automations, and trip import, fewer unnecessary flash writes, and more resilient handling of slow connections, disconnects, and voice-agent failover.
+- BYDMate license switched from PolyForm Noncommercial 1.0.0 to GNU GPL v3 (GPL-3.0-or-later).
 
 ### Fixed
 - Trips chart: switching the chart metric (consumption / cost / distance) no longer shows bars from the previous metric under the new unit while recalculating (PR #607, thanks @stevenwsg).
@@ -431,7 +434,8 @@ Full releases with APK builds: <https://github.com/AndyShaman/BYDMate/releases>.
 - Maneuver arrow on HUD and cluster: clears properly after passing a turn and no longer disappears while stopped when the navigator is quiet (#294, #301).
 - Floating widget on cars where the cluster and projection displays run as separate apps (Leopard 8, DiLink 5.1): their background windows are no longer treated as foreground app switches on the center screen (#303).
 
-[Unreleased]: https://github.com/AndyShaman/BYDMate/compare/v5.2.1...HEAD
+[Unreleased]: https://github.com/AndyShaman/BYDMate/compare/v5.3.0...HEAD
+[5.3.0]: https://github.com/AndyShaman/BYDMate/compare/v5.2.1...v5.3.0
 [5.2.1]: https://github.com/AndyShaman/BYDMate/compare/v5.2.0...v5.2.1
 [5.2.0]: https://github.com/AndyShaman/BYDMate/compare/v5.1.1...v5.2.0
 [5.1.1]: https://github.com/AndyShaman/BYDMate/compare/v5.1.0...v5.1.1
