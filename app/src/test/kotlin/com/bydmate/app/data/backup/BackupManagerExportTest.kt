@@ -166,12 +166,22 @@ class BackupManagerExportTest {
     fun `old reader of v3 17 5 rejects a partial archive`() {
         every { appDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)", null) } answers { checkpointCursor(busy = 0) }
         val zip = manager().export(setOf(BackupPart.TABLES, BackupPart.SETTINGS))
+        val dest = File(tmp.root, "read-check.db")
 
         assertThrows(IllegalStateException::class.java) {
-            zip.inputStream().use { BackupManager.readBackupEntries(it, AppStrings(context), dbEntryNames = setOf("bydmate.db")) }
+            zip.inputStream().use {
+                BackupManager.readBackupEntries(
+                    it,
+                    dest,
+                    AppStrings(context),
+                    BackupReadOptions(dbEntryNames = setOf("bydmate.db")),
+                )
+            }
         }
-        val entries = zip.inputStream().use { BackupManager.readBackupEntries(it, AppStrings(context)) }
+        assertFalse(dest.exists())
+        val entries = zip.inputStream().use { BackupManager.readBackupEntries(it, dest, AppStrings(context)) }
         assertTrue(entries.partial)
+        assertTrue(dest.exists() && entries.dbSizeBytes == dest.length())
     }
 
     /** Base names export() may pick for the next few seconds, so a test crossing a second still collides. */

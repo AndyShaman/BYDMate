@@ -23,10 +23,15 @@ import com.bydmate.app.voice.AudioCapture
 import com.bydmate.app.voice.AutoVoiceDuck
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -44,13 +49,23 @@ data class BackupManifest(
     val createdAt: Long,
 )
 
-/** Parsed + size-validated contents of a backup zip. */
+/** Parsed + size-validated contents of a backup zip; the database was streamed directly to [dbFile]. */
 internal class BackupEntries(
-    val dbBytes: ByteArray,
+    val dbFile: File,
+    val dbSizeBytes: Long,
     val prefsJson: String,
     val manifestJson: String,
     /** The database came as `bydmate.part.db`: an archive without some of the parts. */
     val partial: Boolean = false,
+)
+
+/** Size caps and accepted database entry names for [BackupManager.readBackupEntries]. */
+internal data class BackupReadOptions(
+    val maxEntryBytes: Long = BackupManager.MAX_ENTRY_BYTES,
+    val maxTotalBytes: Long = BackupManager.MAX_TOTAL_BYTES,
+    val maxPrefsBytes: Long = BackupManager.MAX_PREFS_BYTES,
+    val maxManifestBytes: Long = BackupManager.MAX_MANIFEST_BYTES,
+    val dbEntryNames: Set<String> = setOf(BackupManager.ENTRY_DB, BackupManager.ENTRY_PART_DB),
 )
 
 /**
@@ -159,8 +174,8 @@ class BackupManager(
         internal fun isExcluded(patterns: Set<String>, key: String): Boolean =
             patterns.any { if (it.endsWith('*')) key.startsWith(it.dropLast(1)) else key == it }
 
-        private const val ENTRY_DB = "bydmate.db"
-        private const val ENTRY_PART_DB = "bydmate.part.db"
+        internal const val ENTRY_DB = "bydmate.db"
+        internal const val ENTRY_PART_DB = "bydmate.part.db"
         private const val MANIFEST_PARTS = "parts"
         private const val ENTRY_PREFS = "prefs.json"
         private const val ENTRY_MANIFEST = "manifest.json"
@@ -284,53 +299,80 @@ class BackupManager(
         // A heavy multi-year Room DB is tens of MB; these leave large headroom.
         internal const val MAX_ENTRY_BYTES = 512L * 1024 * 1024
         internal const val MAX_TOTAL_BYTES = 768L * 1024 * 1024
+        internal const val MAX_PREFS_BYTES = 512L * 1024
+        internal const val MAX_MANIFEST_BYTES = 64L * 1024
         internal const val MAX_ENTRIES = 16
 
         /**
          * Reads and validates the three expected zip entries with hard size limits.
-         * Duplicate expected entries (also both database names at once), oversized data or a
-         * missing entry fail fast, BEFORE any destructive restore step.
-         *
-         * [dbEntryNames] = the database entry names accepted; `setOf("bydmate.db")` is what v3.17.5
-         * and older read, so they reject a partial archive instead of swapping it in whole.
+         * The database entry (`bydmate.db` or `bydmate.part.db`) is streamed directly to
+         * [dbDestFile] in 64 KB chunks; only small JSON entries (`prefs.json`, `manifest.json`)
+         * are buffered in memory. Duplicate expected entries (including both database names at
+         * once), oversized data, or a missing entry fail fast and delete [dbDestFile] (plus
+         * SQLite side files) BEFORE any destructive restore step.
          */
         internal fun readBackupEntries(
             stream: InputStream,
+            dbDestFile: File,
             strings: AppStrings,
-            maxEntryBytes: Long = MAX_ENTRY_BYTES,
-            maxTotalBytes: Long = MAX_TOTAL_BYTES,
-            dbEntryNames: Set<String> = setOf(ENTRY_DB, ENTRY_PART_DB),
+            options: BackupReadOptions = BackupReadOptions(),
         ): BackupEntries {
-            // Entry bytes by slot: ENTRY_DB for either database name, the entry name otherwise.
-            val found = mutableMapOf<String, ByteArray>()
             var dbEntryName: String? = null
+            var dbBytesCount = 0L
+            var prefsJson: String? = null
+            var manifestJson: String? = null
             var total = 0L
-            ZipInputStream(stream).use { zip ->
-                generateSequence { zip.nextEntry }.forEachIndexed { index, entry ->
-                    check(index < MAX_ENTRIES) { strings.get(R.string.backup_error_too_many_entries) }
-                    val slot = when (entry.name) {
-                        in dbEntryNames -> ENTRY_DB
-                        ENTRY_PREFS, ENTRY_MANIFEST -> entry.name
-                        else -> null
+            var success = false
+            try {
+                ZipInputStream(BufferedInputStream(stream, BackupDatabaseFiles.STREAM_BUFFER_BYTES)).use { zip ->
+                    generateSequence { zip.nextEntry }.forEachIndexed { index, entry ->
+                        check(index < MAX_ENTRIES) { strings.get(R.string.backup_error_too_many_entries) }
+                        val remaining = options.maxTotalBytes - total
+                        when (entry.name) {
+                            in options.dbEntryNames -> {
+                                check(dbEntryName == null) { strings.get(R.string.backup_error_duplicate_entry, entry.name) }
+                                val out = BufferedOutputStream(FileOutputStream(dbDestFile), BackupDatabaseFiles.STREAM_BUFFER_BYTES)
+                                dbBytesCount = out.use { copyEntryBounded(zip, it, options.maxEntryBytes, remaining, strings) }
+                                total += dbBytesCount
+                                dbEntryName = entry.name
+                            }
+                            ENTRY_PREFS -> {
+                                check(prefsJson == null) { strings.get(R.string.backup_error_duplicate_entry, entry.name) }
+                                val out = ByteArrayOutputStream()
+                                total += copyEntryBounded(
+                                    zip, out, minOf(options.maxEntryBytes, options.maxPrefsBytes), remaining, strings,
+                                )
+                                prefsJson = out.toString(Charsets.UTF_8.name())
+                            }
+                            ENTRY_MANIFEST -> {
+                                check(manifestJson == null) { strings.get(R.string.backup_error_duplicate_entry, entry.name) }
+                                val out = ByteArrayOutputStream()
+                                total += copyEntryBounded(
+                                    zip, out, minOf(options.maxEntryBytes, options.maxManifestBytes), remaining, strings,
+                                )
+                                manifestJson = out.toString(Charsets.UTF_8.name())
+                            }
+                        }
+                        zip.closeEntry()
                     }
-                    if (slot != null) {
-                        check(slot !in found) { strings.get(R.string.backup_error_duplicate_entry, entry.name) }
-                        val bytes = readEntryBounded(zip, maxEntryBytes, strings)
-                        total += bytes.size
-                        check(total <= maxTotalBytes) { strings.get(R.string.backup_error_too_large) }
-                        found[slot] = bytes
-                        if (slot == ENTRY_DB) dbEntryName = entry.name
-                    }
-                    zip.closeEntry()
                 }
+                val resolvedDb = dbEntryName
+                val resolvedPrefs = prefsJson
+                val resolvedManifest = manifestJson
+                check(resolvedDb != null && resolvedPrefs != null && resolvedManifest != null) {
+                    strings.get(R.string.backup_error_incomplete, "$ENTRY_DB, $ENTRY_PREFS, $ENTRY_MANIFEST")
+                }
+                success = true
+                return BackupEntries(
+                    dbFile = dbDestFile,
+                    dbSizeBytes = dbBytesCount,
+                    prefsJson = resolvedPrefs,
+                    manifestJson = resolvedManifest,
+                    partial = resolvedDb == ENTRY_PART_DB,
+                )
+            } finally {
+                if (!success) BackupDatabaseFiles.deleteWithSideFiles(dbDestFile)
             }
-            fun take(slot: String) = found[slot] ?: throw incompleteBackup(strings)
-            return BackupEntries(
-                dbBytes = take(ENTRY_DB),
-                prefsJson = take(ENTRY_PREFS).toString(Charsets.UTF_8),
-                manifestJson = take(ENTRY_MANIFEST).toString(Charsets.UTF_8),
-                partial = dbEntryName == ENTRY_PART_DB,
-            )
         }
 
         /** Parts listed in a manifest; a manifest without `parts` comes from a full archive. */
@@ -339,28 +381,29 @@ class BackupManager(
             return (0 until array.length()).mapNotNull { BackupPart.fromId(array.optString(it)) }.toSet()
         }
 
-        /** Largest manifest.json [archiveParts] reads; a real one is under 200 bytes. */
-        private const val MAX_MANIFEST_BYTES = 64L * 1024
-
         private fun incompleteBackup(strings: AppStrings) = IllegalStateException(
             strings.get(R.string.backup_error_incomplete, "$ENTRY_DB, $ENTRY_PREFS, $ENTRY_MANIFEST")
         )
 
-        /** Read the current zip entry, failing fast once [limit] bytes are exceeded. */
-        private fun readEntryBounded(zip: ZipInputStream, limit: Long, strings: AppStrings): ByteArray {
-            val out = java.io.ByteArrayOutputStream()
-            val buf = ByteArray(64 * 1024)
-            var total = 0L
+        /** Stream the current zip entry into [out] in 64 KB chunks, enforcing entry and total byte caps. */
+        private fun copyEntryBounded(
+            zip: ZipInputStream,
+            out: OutputStream,
+            entryLimit: Long,
+            remainingTotal: Long,
+            strings: AppStrings,
+        ): Long {
+            val buf = ByteArray(BackupDatabaseFiles.STREAM_BUFFER_BYTES)
+            var written = 0L
             while (true) {
                 val n = zip.read(buf)
                 if (n < 0) break
-                total += n
-                if (total > limit) {
-                    throw IllegalStateException(strings.get(R.string.backup_error_entry_too_large))
-                }
+                written += n
+                check(written <= entryLimit) { strings.get(R.string.backup_error_entry_too_large) }
+                check(written <= remainingTotal) { strings.get(R.string.backup_error_too_large) }
                 out.write(buf, 0, n)
             }
-            return out.toByteArray()
+            return written
         }
 
         private fun putTyped(editor: SharedPreferences.Editor, key: String, value: Any?) {
@@ -413,87 +456,98 @@ class BackupManager(
         .let { File(dir, BACKUP_FILE_PREFIX + it) }
 
     private fun exportUnlocked(parts: Set<BackupPart>): File {
-        // 1-2. Self-contained snapshot of the live database.
-        // 3. Runtime state never travels, so even a full archive goes through the trimmed copy.
-        val dbSnapshot = BackupDatabaseFiles.trimmedCopy(withLiveSnapshot { it }, parts, context.cacheDir, strings)
+        context.cacheDir.mkdirs()
+        val snapshotFile = File.createTempFile("backup_export_", ".db", context.cacheDir)
+        try {
+            // 1-2. Self-contained snapshot of the live database (write lock held only for raw copy).
+            withLiveSnapshotTo(snapshotFile)
+            // 3. Runtime state never travels, so even a full archive goes through the trim pass.
+            BackupDatabaseFiles.trimmedCopy(snapshotFile, parts, strings)
 
-        // 4. Collect SharedPreferences. Every whitelisted file is written, even an empty one:
-        //    restore reads "file absent" as "made before this file joined the whitelist".
-        val prefsJson = if (BackupPart.SETTINGS in parts) {
-            val prefsData = mutableMapOf<String, Map<String, Any?>>()
-            for (name in prefsFileNames) {
-                val excluded = excludedPrefsKeys[name].orEmpty()
-                prefsData[name] = context.getSharedPreferences(name, Context.MODE_PRIVATE).all
-                    .filterKeys { !isExcluded(excluded, it) }
+            // 4. Collect SharedPreferences. Every whitelisted file is written, even an empty one:
+            //    restore reads "file absent" as "made before this file joined the whitelist".
+            val prefsJson = if (BackupPart.SETTINGS in parts) {
+                val prefsData = mutableMapOf<String, Map<String, Any?>>()
+                for (name in prefsFileNames) {
+                    val excluded = excludedPrefsKeys[name].orEmpty()
+                    prefsData[name] = context.getSharedPreferences(name, Context.MODE_PRIVATE).all
+                        .filterKeys { !isExcluded(excluded, it) }
+                }
+                serializePrefs(prefsData)
+            } else {
+                "{}"
             }
-            serializePrefs(prefsData)
-        } else {
-            "{}"
+
+            // 5. Build manifest
+            val versionCode = try {
+                context.packageManager.getPackageInfo(context.packageName, 0).versionCode
+            } catch (_: Exception) { 0 }
+            val manifest = BackupManifest(
+                appVersionCode = versionCode,
+                dbSchemaVersion = AppDatabase.SCHEMA_VERSION,
+                createdAt = System.currentTimeMillis(),
+            )
+            val manifestJson = JSONObject().apply {
+                put("appVersionCode", manifest.appVersionCode)
+                put("dbSchemaVersion", manifest.dbSchemaVersion)
+                put("createdAt", manifest.createdAt)
+                put(MANIFEST_PARTS, JSONArray(BackupPart.entries.filter { it in parts }.map { it.id }))
+            }.toString()
+
+            // 6. Write zip to Downloads, streaming the trimmed DB in 64 KB chunks.
+            val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            if (!downloadsDir.exists()) downloadsDir.mkdirs()
+            val zipFile = freeBackupFile(downloadsDir, timestamp)
+
+            ZipOutputStream(BufferedOutputStream(FileOutputStream(zipFile), BackupDatabaseFiles.STREAM_BUFFER_BYTES)).use { zip ->
+                zip.putNextEntry(ZipEntry(if (parts == BackupPart.ALL) ENTRY_DB else ENTRY_PART_DB))
+                FileInputStream(snapshotFile).use { it.copyTo(zip, BackupDatabaseFiles.STREAM_BUFFER_BYTES) }
+                zip.closeEntry()
+
+                zip.putNextEntry(ZipEntry(ENTRY_PREFS))
+                zip.write(prefsJson.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+
+                zip.putNextEntry(ZipEntry(ENTRY_MANIFEST))
+                zip.write(manifestJson.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+
+            return zipFile
+        } finally {
+            BackupDatabaseFiles.deleteWithSideFiles(snapshotFile)
         }
-
-        // 5. Build manifest
-        val versionCode = try {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionCode
-        } catch (_: Exception) { 0 }
-        val manifest = BackupManifest(
-            appVersionCode = versionCode,
-            dbSchemaVersion = AppDatabase.SCHEMA_VERSION,
-            createdAt = System.currentTimeMillis(),
-        )
-        val manifestJson = JSONObject().apply {
-            put("appVersionCode", manifest.appVersionCode)
-            put("dbSchemaVersion", manifest.dbSchemaVersion)
-            put("createdAt", manifest.createdAt)
-            put(MANIFEST_PARTS, JSONArray(BackupPart.entries.filter { it in parts }.map { it.id }))
-        }.toString()
-
-        // 6. Write zip to Downloads
-        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        if (!downloadsDir.exists()) downloadsDir.mkdirs()
-        val zipFile = freeBackupFile(downloadsDir, timestamp)
-
-        ZipOutputStream(FileOutputStream(zipFile)).use { zip ->
-            zip.putNextEntry(ZipEntry(if (parts == BackupPart.ALL) ENTRY_DB else ENTRY_PART_DB))
-            zip.write(dbSnapshot)
-            zip.closeEntry()
-
-            zip.putNextEntry(ZipEntry(ENTRY_PREFS))
-            zip.write(prefsJson.toByteArray(Charsets.UTF_8))
-            zip.closeEntry()
-
-            zip.putNextEntry(ZipEntry(ENTRY_MANIFEST))
-            zip.write(manifestJson.toByteArray(Charsets.UTF_8))
-            zip.closeEntry()
-        }
-
-        return zipFile
     }
 
     /**
-     * Runs [block] on the bytes of the live database with the WAL folded in, while the write
-     * transaction that read them is still open: no writer commits until [block] returns.
-     * Caller holds [exportLock].
+     * Streams a self-contained snapshot of the live database (WAL folded in) to [dest] in 64 KB
+     * chunks while holding the SQLite write transaction.
      *
-     * 1. Fold WAL so the DB file is self-contained, and PROVE it happened (AC-02).
-     *    PRAGMA wal_checkpoint(TRUNCATE) returns one row (busy, log, checkpointed);
-     *    busy=1 means a concurrent reader/writer blocked the checkpoint and the WAL
-     *    still holds frames absent from the main file — exporting would snapshot
-     *    stale data while telling the user "success".
-     * 2. Read the DB bytes under the write lock: beginTransaction() blocks writers,
-     *    so nothing lands in the WAL between the checkpoint and the file read. A
-     *    writer may still slip in between step 1 and the lock — detected via the
-     *    WAL file size (TRUNCATE leaves it at 0 bytes) and retried.
+     * Lock semantics:
+     * - For export ([onSnapshot] empty): the write transaction is held ONLY for the raw file copy
+     *   and WAL-length verification (`busy == 0` and `walFile.length() == 0L`), then immediately
+     *   ended before trimming or zipping.
+     * - For partial-restore merge ([onSnapshot] runs [BackupDatabaseFiles.merge]): the write
+     *   transaction stays open through the merge so no concurrent writer commits to the live
+     *   database between the snapshot and the swap, and is released before closing the DB in
+     *   [swapIn].
+     *
+     * Caller holds [exportLock].
      */
-    private fun <T> withLiveSnapshot(block: (ByteArray) -> T): T {
+    private inline fun withLiveSnapshotTo(dest: File, onSnapshot: (File) -> Unit = {}) {
         val dbFile = context.getDatabasePath(AppDatabase.FILE_NAME)
         val walFile = File(dbFile.parentFile, "bydmate.db-wal")
         val supportDb = appDatabase.openHelper.writableDatabase
-        for (attempt in 1..3) {
-            if (!checkpointTruncate()) continue
+        repeat(3) {
+            if (!checkpointTruncate()) return@repeat
             supportDb.beginTransaction()
             try {
-                if (walFile.length() == 0L) return block(dbFile.readBytes())
+                if (walFile.length() == 0L) {
+                    BackupDatabaseFiles.copyFile(dbFile, dest)
+                    onSnapshot(dest)
+                    return
+                }
             } finally {
                 supportDb.endTransaction()
             }
@@ -523,11 +577,15 @@ class BackupManager(
     /** Parts [file] carries, read from its manifest alone; the restore dialog offers only these. */
     fun archiveParts(file: File): Set<BackupPart> {
         val manifestJson = try {
-            ZipInputStream(file.inputStream()).use { zip ->
+            ZipInputStream(BufferedInputStream(file.inputStream(), BackupDatabaseFiles.STREAM_BUFFER_BYTES)).use { zip ->
                 generateSequence { zip.nextEntry }
                     .take(MAX_ENTRIES)
                     .firstOrNull { it.name == ENTRY_MANIFEST }
-                    ?.let { readEntryBounded(zip, MAX_MANIFEST_BYTES, strings).toString(Charsets.UTF_8) }
+                    ?.let {
+                        val out = ByteArrayOutputStream()
+                        copyEntryBounded(zip, out, MAX_MANIFEST_BYTES, MAX_MANIFEST_BYTES, strings)
+                        out.toString(Charsets.UTF_8.name())
+                    }
             }
         } catch (e: IOException) {
             throw IllegalStateException(strings.get(R.string.backup_error_open_failed), e)
@@ -560,61 +618,61 @@ class BackupManager(
             } catch (e: IOException) {
                 throw IllegalStateException(strings.get(R.string.backup_error_open_failed), e)
             }
-            // 1-2. Read + validate the zip entries under hard size limits (AC-13).
-            val entries = inputStream.use { readBackupEntries(it, strings) }
-
-            // ---------------------------------------------------------------------
-            // PRE-VALIDATION — everything that can fail MUST be checked here, before
-            // a single destructive operation runs. A backup with a valid manifest but
-            // a corrupt DB or malformed prefs.json must be rejected while the live DB
-            // is still intact, never half-applied.
-            // ---------------------------------------------------------------------
-
-            // 2a. Manifest schema compatibility
-            val manifestObj = JSONObject(entries.manifestJson)
-            val backupSchema = manifestObj.getInt("dbSchemaVersion")
-            check(isRestorable(backupSchema, AppDatabase.SCHEMA_VERSION)) {
-                BackupDatabaseFiles.newerArchiveMessage(backupSchema, strings)
-            }
-
-            // 2b. Parts: a trimmed database must never pass for a full one.
-            val archiveParts = manifestParts(manifestObj)
-            check(entries.partial != (archiveParts == BackupPart.ALL)) {
-                strings.get(R.string.backup_error_parts_mismatch)
-            }
-            val selected = parts intersect archiveParts
-            check(selected.isNotEmpty()) { strings.get(R.string.backup_error_no_selected_parts) }
-
-            // 2c. Deserialize prefs now — malformed JSON throws here, before any destructive step.
-            val prefsMap = deserializePrefs(entries.prefsJson)
-
-            // 2d. Write the DB bytes to a temp file and verify it is a real, intact SQLite
-            //     database. openDatabase rejects a non-SQLite file; quick_check catches
-            //     structural corruption. Bad file -> throw, temp deleted, live DB untouched.
             val targetDbFile = context.getDatabasePath(AppDatabase.FILE_NAME)
             val dbDir = targetDbFile.parentFile
             dbDir?.mkdirs()
             val tmpDbFile = File(dbDir, "bydmate.db.restore.tmp")
             BackupDatabaseFiles.deleteWithSideFiles(tmpDbFile)
-            tmpDbFile.writeBytes(entries.dbBytes)
-            val dbSchema = BackupDatabaseFiles.validate(tmpDbFile, strings)
-            // 2e. The database itself must be of the schema the manifest names: a full archive is
-            //     swapped in as is, and Room would fail on the next start.
-            if (dbSchema != backupSchema) {
-                BackupDatabaseFiles.deleteWithSideFiles(tmpDbFile)
-                error(strings.get(R.string.backup_error_version_mismatch))
-            }
+            try {
+                // 1-2. Stream DB entry directly to tmpDbFile under hard size limits (AC-13);
+                //      only small JSON entries stay in memory.
+                val entries = inputStream.use { readBackupEntries(it, tmpDbFile, strings) }
 
-            if (selected == BackupPart.ALL) {
-                // An archive of v3.17.5 or older carries when each rule last fired on the source
-                // device: a later clock there would hold cooldown rules back here.
-                SQLiteDatabase.openDatabase(tmpDbFile.path, null, SQLiteDatabase.OPEN_READWRITE)
-                    .use { it.execSQL("UPDATE automation_rules SET last_triggered_at = NULL") }
-                // Under the export lock: an auto backup running at this moment must not
-                // checkpoint or read the database while it is closed and swapped.
-                synchronized(exportLock) { swapIn(tmpDbFile, prefsMap) }
-            } else {
-                mergeAndSwap(tmpDbFile, selected, prefsMap.takeIf { BackupPart.SETTINGS in selected })
+                // ---------------------------------------------------------------------
+                // PRE-VALIDATION — everything that can fail MUST be checked here, before
+                // a single destructive operation runs. A backup with a valid manifest but
+                // a corrupt DB or malformed prefs.json must be rejected while the live DB
+                // is still intact, never half-applied.
+                // ---------------------------------------------------------------------
+
+                // 2a. Manifest schema compatibility
+                val manifestObj = JSONObject(entries.manifestJson)
+                val backupSchema = manifestObj.getInt("dbSchemaVersion")
+                check(isRestorable(backupSchema, AppDatabase.SCHEMA_VERSION)) {
+                    BackupDatabaseFiles.newerArchiveMessage(backupSchema, strings)
+                }
+
+                // 2b. Parts: a trimmed database must never pass for a full one.
+                val archiveParts = manifestParts(manifestObj)
+                check(entries.partial != (archiveParts == BackupPart.ALL)) {
+                    strings.get(R.string.backup_error_parts_mismatch)
+                }
+                val selected = parts intersect archiveParts
+                check(selected.isNotEmpty()) { strings.get(R.string.backup_error_no_selected_parts) }
+
+                // 2c. Deserialize prefs now — malformed JSON throws here, before any destructive step.
+                val prefsMap = deserializePrefs(entries.prefsJson)
+
+                // 2d. Verify the streamed DB file is a real, intact SQLite database. openDatabase
+                //     rejects a non-SQLite file; quick_check catches structural corruption.
+                val dbSchema = BackupDatabaseFiles.validate(tmpDbFile, strings)
+                // 2e. The database itself must be of the schema the manifest names: a full archive is
+                //     swapped in as is, and Room would fail on the next start.
+                check(dbSchema == backupSchema) { strings.get(R.string.backup_error_version_mismatch) }
+
+                if (selected == BackupPart.ALL) {
+                    // An archive of v3.17.5 or older carries when each rule last fired on the source
+                    // device: a later clock there would hold cooldown rules back here.
+                    SQLiteDatabase.openDatabase(tmpDbFile.path, null, SQLiteDatabase.OPEN_READWRITE)
+                        .use { it.execSQL("UPDATE automation_rules SET last_triggered_at = NULL") }
+                    // Under the export lock: an auto backup running at this moment must not
+                    // checkpoint or read the database while it is closed and swapped.
+                    synchronized(exportLock) { swapIn(tmpDbFile, prefsMap) }
+                } else {
+                    mergeAndSwap(tmpDbFile, selected, prefsMap.takeIf { BackupPart.SETTINGS in selected })
+                }
+            } finally {
+                BackupDatabaseFiles.deleteWithSideFiles(tmpDbFile)
             }
             // Caller is responsible for restarting the process after this returns.
         }
@@ -634,9 +692,8 @@ class BackupManager(
                 BackupDatabaseFiles.deleteWithSideFiles(mergedFile)
                 // The write transaction of the snapshot stays open through the merge, so nothing
                 // committed to the live database in the meantime is lost with the swap.
-                withLiveSnapshot { bytes ->
-                    mergedFile.writeBytes(bytes)
-                    BackupDatabaseFiles.merge(mergedFile, archiveFile, selected, strings)
+                withLiveSnapshotTo(mergedFile) {
+                    BackupDatabaseFiles.merge(it, archiveFile, selected, strings)
                 }
                 // Residual window: a writer that starts between the end of that transaction and
                 // the close in swapIn commits to the old file and is lost. The process restarts
