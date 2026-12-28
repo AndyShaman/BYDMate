@@ -9,7 +9,7 @@
 [![Android](https://img.shields.io/badge/Android-10%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack_Compose-Material3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
-[![License](https://img.shields.io/badge/License-PolyForm_Noncommercial-blue?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/badge/License-GPLv3-blue?style=flat-square)](LICENSE)
 [![GitHub release](https://img.shields.io/github/v/release/AndyShaman/BYDMate?style=flat-square)](https://github.com/AndyShaman/BYDMate/releases)
 [![Website](https://img.shields.io/badge/Website-bydmate.app-4ADE80?style=flat-square)](https://bydmate.app/)
 [![Sponsor](https://img.shields.io/badge/Поддержать-FF69B4?style=flat-square&logo=githubsponsors&logoColor=white)](SUPPORT.md)
@@ -1490,8 +1490,8 @@ cd BYDMate
 
 ## Лицензия
 
-**PolyForm Noncommercial 1.0.0** — исходный код открыт, только некоммерческое использование.
-См. [LICENSE](LICENSE) для деталей.
+**GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** - свободная лицензия с открытым исходным кодом.
+См. [LICENSE](LICENSE) для деталей и [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) для сторонних компонентов.
 
 Copyright (C) 2026 [AndyShaman](https://github.com/AndyShaman)
 
