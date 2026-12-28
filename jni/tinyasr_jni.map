@@ -1,0 +1,6 @@
+{
+    global:
+        Java_com_bydmate_app_voice_TinyAsrNative_*;
+    local:
+        *;
+};
