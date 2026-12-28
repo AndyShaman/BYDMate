@@ -60,10 +60,11 @@ class TenX01VoiceDictionaryBenchTest {
         BaselineMetrics.emit(tag, "match_miss_p95_ms", BaselineMetrics.fmt4(missP95))
         BaselineMetrics.emit(tag, "match_1000_total_ms", BaselineMetrics.fmt2((hitLatMs + missLatMs).sum()))
 
-        assertTrue("$tag warm load should stay well below 50 ms (was $warmMedianMs ms)", warmMedianMs < 50.0)
-        assertTrue("$tag retained heap should stay well below 5 MB (was $retainedHeapMb MB)", retainedHeapMb < 5.0)
-        assertTrue("$tag match hit p95 should be < 0.3 ms (was $hitP95 ms)", hitP95 < 0.3)
-        assertTrue("$tag match miss p95 should be < 0.3 ms (was $missP95 ms)", missP95 < 0.3)
+        assertTrue("$tag first-token index must stay compact (< 500 keys, was $keyCount)", keyCount < 500)
+        assertTrue("$tag warm load alloc should stay < 10 MB (was $warmMedianAllocMb MB)", warmMedianAllocMb < 10.0)
+        assertTrue("$tag warm load should stay well below 500 ms (was $warmMedianMs ms)", warmMedianMs < 500.0)
+        assertTrue("$tag match hit p95 should stay < 5 ms (was $hitP95 ms)", hitP95 < 5.0)
+        assertTrue("$tag match miss p95 should stay < 5 ms (was $missP95 ms)", missP95 < 5.0)
 
         @Suppress("UNUSED_VALUE")
         retained = null

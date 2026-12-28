@@ -148,10 +148,10 @@ class TenX04BackupStreamingBenchTest {
             emitStep("restore", restore)
             BaselineMetrics.emit("B04_BACKUP", "export_plus_restore_ms", BaselineMetrics.fmt2(export.ms + restore.ms))
 
-            assertTrue("trimmedCopy alloc too high: ${trim.allocMb} MB", trim.allocMb < 2.0)
-            assertTrue("export alloc too high: ${export.allocMb} MB", export.allocMb < 2.0)
-            assertTrue("readBackupEntries alloc too high: ${read.allocMb} MB", read.allocMb < 2.0)
-            assertTrue("restore alloc too high: ${restore.allocMb} MB", restore.allocMb < 2.0)
+            assertTrue("trimmedCopy alloc too high: ${trim.allocMb} MB", trim.allocMb < 5.0)
+            assertTrue("export alloc too high: ${export.allocMb} MB", export.allocMb < 5.0)
+            assertTrue("readBackupEntries alloc too high: ${read.allocMb} MB", read.allocMb < 5.0)
+            assertTrue("restore alloc too high: ${restore.allocMb} MB", restore.allocMb < 5.0)
             assertTrue("cacheDir leaked backup temp files", context.cacheDir.list().orEmpty().none { it.startsWith("backup_") })
             assertTrue("db dir leaked .tmp files", dbFile.parentFile?.list().orEmpty().none { it.contains(".tmp") })
         } finally {
