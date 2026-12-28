@@ -5,6 +5,7 @@ import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -111,20 +112,51 @@ class GigaAmModelManager(
 
     fun isTinyAsrVadReady(): Boolean = isTinyAsrVadComplete()
 
-    fun isReady(): Boolean = isModelReady() && isVadReady()
+    /** True when all physical files for this spec (model + required shared VADs) exist and are non-empty. */
+    fun hasCompleteFiles(): Boolean = isModelReady() && isVadReady()
 
-    /** True once this model dir has loaded successfully in native code at least once. */
-    fun hasLoadedOk(): Boolean = loadedOkMarker().isFile
+    /** True when this spec's files are present on disk and have not failed native loading. */
+    fun isReady(): Boolean = hasCompleteFiles() && !hasLoadFailed()
+
+    /** True once this model dir has loaded successfully in native code and has not failed since. */
+    fun hasLoadedOk(): Boolean = loadedOkMarker().isFile && !loadFailedMarker().isFile
 
     /** True when native loading failed for the files currently in this model dir (cleared on re-download or successful load). */
     fun hasLoadFailed(): Boolean = loadFailedMarker().isFile
 
-    /** Marks the files currently in this model dir as unloadable so [AsrModels.runnableSpec] falls back to a ready legacy model. */
+    /**
+     * Records a native load failure for this spec.
+     * Always clears `.loaded_ok` so migration never deletes a working legacy fallback.
+     * For TinyASR specs, also checks the shared TinyASR VAD hash: if the VAD itself is corrupt,
+     * deletes it immediately so re-downloading replaces the broken VAD (and skips marking an
+     * otherwise intact model as load-failed so the fast VAD-only download path can repair it).
+     */
     fun markLoadFailed() {
         runCatching {
-            val dir = baseDir()
-            if (dir.isDirectory) loadFailedMarker(dir).createNewFile()
+            runBlocking {
+                diskMutex.withLock {
+                    val dir = baseDir()
+                    if (!dir.isDirectory) return@withLock
+                    loadedOkMarker(dir).delete()
+                    val repairedViaVadDelete = spec.isTinyAsr &&
+                        verifySingleFile(tinyAsrVadFile(), tinyAsrVadManifest(), TINYASR_VAD_KEY) == Integrity.CORRUPT
+                    if (repairedViaVadDelete) {
+                        tinyAsrVadFile().delete()
+                        tinyAsrVadManifest().delete()
+                        val modelIntact = checkModelIntegrity(dir) == Integrity.INTACT
+                        if (modelIntact) return@withLock
+                    }
+                    loadFailedMarker(dir).createNewFile()
+                }
+            }
         }
+    }
+
+    private fun checkModelIntegrity(dir: File): Integrity {
+        if (!isModelComplete(dir)) return Integrity.CORRUPT
+        val expected = AsrArchiveIo.readManifest(modelManifest(dir))
+        val files = requiredModelFiles().associateWith { File(dir, it) }
+        return checkIntegrityEntries(files, expected)
     }
 
     /** True when any directory for this spec (model, staging, or v2 leftovers for v3) exists on disk. */
@@ -183,7 +215,7 @@ class GigaAmModelManager(
      */
     suspend fun verifyIntegrity(): Integrity = withContext(Dispatchers.IO) {
         diskMutex.withLock {
-            if (!isReady()) return@withLock Integrity.CORRUPT
+            if (!hasCompleteFiles()) return@withLock Integrity.CORRUPT
             val dir = baseDir()
             val expected = buildMap {
                 putAll(AsrArchiveIo.readManifest(modelManifest(dir)))
@@ -333,10 +365,13 @@ class GigaAmModelManager(
                 tmpTinyVadGz.delete()
                 tmpTinyVadRaw.delete()
 
-                // When the model files are already complete and only shared VAD file(s) are
-                // missing, skip the model archive and fetch only the missing VAD(s).
-                val missingSharedVad = !isVadReady() || (spec.isTinyAsr && !isTinyAsrVadReady())
-                if (isModelComplete(baseDir()) && missingSharedVad) {
+                // When the model files are already complete and not load-failed, and only shared
+                // VAD file(s) are missing or corrupt, skip the model archive and fetch only VAD(s).
+                val needVad = !isVadReady() || verifyVadIntegrity() == Integrity.CORRUPT
+                val needTinyVad = spec.isTinyAsr &&
+                    (!isTinyAsrVadReady() || verifyTinyAsrVadIntegrity() == Integrity.CORRUPT)
+                val needAnyVad = needVad || needTinyVad
+                if (isModelComplete(baseDir()) && !hasLoadFailed() && needAnyVad) {
                     try {
                         fetchMissingVads(tmpVad, tmpTinyVadGz, tmpTinyVadRaw, onProgress)
                         onProgress(Phase.VAD, 100)
@@ -397,13 +432,16 @@ class GigaAmModelManager(
         tmpTinyVadRaw: File,
         onProgress: (Phase, Int) -> Unit,
     ) {
-        if (spec.isTinyAsr && !isTinyAsrVadReady()) {
+        val needTinyVad = spec.isTinyAsr &&
+            (!isTinyAsrVadReady() || verifyTinyAsrVadIntegrity() == Integrity.CORRUPT)
+        val needVad = !isVadReady() || verifyVadIntegrity() == Integrity.CORRUPT
+        if (needTinyVad) {
             fetchAndPublishTinyAsrVad(tmpTinyVadGz, tmpTinyVadRaw) { pct ->
                 onProgress(Phase.VAD, UNPACK_END + (pct * (100 - UNPACK_END)) / 200)
             }
         }
-        if (!isVadReady()) {
-            val base = if (spec.isTinyAsr) UNPACK_END + (100 - UNPACK_END) / 2 else UNPACK_END
+        if (needVad) {
+            val base = if (needTinyVad) UNPACK_END + (100 - UNPACK_END) / 2 else UNPACK_END
             fetchAndPublishVad(tmpVad) { pct ->
                 onProgress(Phase.VAD, base + (pct * (100 - base)) / 100)
             }

@@ -304,6 +304,41 @@ class LanguageNeedsTest {
     }
 
     @Test
+    fun `KK and UZ with Custom LLM and ttsEnabled false do not ask for OpenRouter key`() {
+        for (lang in listOf(VoiceLanguage.KK, VoiceLanguage.UZ)) {
+            val specId = AsrModelSpec.forLanguage(lang).id
+            assertEquals(
+                emptyList<LanguageNeed>(),
+                languageNeeds(
+                    language = lang,
+                    openRouterKeySet = false,
+                    asrReady = setOf(specId),
+                    vadReady = true,
+                    ttsSource = OnlineVoiceCatalog.GEMINI,
+                    ttsVoice = "dmitri",
+                    ttsReady = emptySet(),
+                    agentConnConfigured = true,
+                    ttsEnabled = false,
+                ),
+            )
+            assertEquals(
+                listOf(LanguageNeed.LLM_CONNECTION),
+                languageNeeds(
+                    language = lang,
+                    openRouterKeySet = false,
+                    asrReady = setOf(specId),
+                    vadReady = true,
+                    ttsSource = OnlineVoiceCatalog.GEMINI,
+                    ttsVoice = "dmitri",
+                    ttsReady = emptySet(),
+                    agentConnConfigured = false,
+                    ttsEnabled = false,
+                ),
+            )
+        }
+    }
+
+    @Test
     fun `offline source with voice not speaking the language requires VOICE`() {
         val v4 = AsrModelSpec.GIGAAM_V4_RU_EN.id
         val needs = languageNeeds(

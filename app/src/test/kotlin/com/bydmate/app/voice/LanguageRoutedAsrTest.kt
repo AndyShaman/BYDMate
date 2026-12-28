@@ -448,4 +448,63 @@ class LanguageRoutedAsrTest {
         assertEquals(listOf(ContinuousAsrEvent.Utterance("hola desde canary")), events)
         assertEquals(1, canaryEngine.transcribeCalls)
     }
+
+    @Test
+    fun `transcribe does not retry on another language when language switches PL to DE during load failure`() = runTest {
+        var currentLanguage = VoiceLanguage.PL
+        val plEngine = object : ContinuousAsr {
+            override fun isReady(): Boolean = true
+            override fun transcribe(pcm: Flow<ShortArray>): Flow<ContinuousAsrEvent> = flow {
+                currentLanguage = VoiceLanguage.DE
+                error("pl native load failed")
+            }
+        }
+        val deEngine = RecordingAsr(event = ContinuousAsrEvent.Utterance("unexpected-de"))
+        val router = LanguageRoutedAsr(
+            language = { currentLanguage },
+            runnable = AsrModelSpec::forLanguage,
+            engineFor = { spec ->
+                when (spec) {
+                    AsrModelSpec.TINYASR_PL -> plEngine
+                    AsrModelSpec.TINYASR_DE -> deEngine
+                    else -> error("unexpected spec $spec")
+                }
+            },
+        )
+
+        val err = runCatching { router.transcribe(flowOf(ShortArray(160))).toList() }.exceptionOrNull()
+        assertEquals("pl native load failed", err?.message)
+        assertEquals(0, deEngine.transcribeCalls)
+    }
+
+    @Test
+    fun `transcribe does not retry on fallback when pcm stream fails after subscription`() = runTest {
+        var switchedToFallback = false
+        val tinyEngine = object : ContinuousAsr {
+            override fun isReady(): Boolean = true
+            override fun transcribe(pcm: Flow<ShortArray>): Flow<ContinuousAsrEvent> = flow {
+                pcm.collect { }
+            }
+        }
+        val canaryEngine = RecordingAsr(event = ContinuousAsrEvent.Utterance("should-not-run"))
+        val router = LanguageRoutedAsr(
+            language = { VoiceLanguage.ES },
+            runnable = { if (switchedToFallback) AsrModelSpec.CANARY_ES else AsrModelSpec.TINYASR_ES },
+            engineFor = { spec ->
+                when (spec) {
+                    AsrModelSpec.TINYASR_ES -> tinyEngine
+                    AsrModelSpec.CANARY_ES -> canaryEngine
+                    else -> error("unexpected spec $spec")
+                }
+            },
+        )
+
+        val failingMic = flow<ShortArray> {
+            switchedToFallback = true
+            error("mic read error")
+        }
+        val err = runCatching { router.transcribe(failingMic).toList() }.exceptionOrNull()
+        assertEquals("mic read error", err?.message)
+        assertEquals(0, canaryEngine.transcribeCalls)
+    }
 }

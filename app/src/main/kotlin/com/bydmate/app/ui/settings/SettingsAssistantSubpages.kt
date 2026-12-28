@@ -78,6 +78,7 @@ internal fun AssistantLanguagePage(
         ttsVoice = state.ttsVoice,
         ttsReady = state.ttsReadyVoices,
         agentConnConfigured = state.anyAgentConnConfigured,
+        ttsEnabled = state.ttsEnabled,
     )
 
     AssistantBackRow(onBack = onBack)
@@ -662,7 +663,7 @@ internal fun AssistantMorePage(
                 else
                     stringResource(R.string.agent_test_model_button),
                 onClick = { viewModel.testAgentModel() },
-                enabled = state.agentConnConfigured && !state.modelTestRunning,
+                enabled = state.anyAgentConnConfigured && !state.modelTestRunning,
                 secondButtonLabel = stringResource(R.string.agent_chat_open),
                 onSecondClick = onNavigateToAgentChat,
                 secondButtonEnabled = state.agentEnabled,

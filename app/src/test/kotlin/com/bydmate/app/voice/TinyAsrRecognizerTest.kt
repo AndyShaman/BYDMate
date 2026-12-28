@@ -176,8 +176,12 @@ class TinyAsrRecognizerTest {
         assertTrue(enteredDecode.await(5, TimeUnit.SECONDS))
 
         val closeThread = thread { handle.close() }
-        // Give close() a chance to reach the lock while decode() is blocked inside transcribeFile.
-        Thread.sleep(50)
+        // Wait until closeThread actually blocks on handle's synchronized lock while decode() holds it.
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (closeThread.state != Thread.State.BLOCKED && System.nanoTime() < deadline) {
+            Thread.yield()
+        }
+        assertEquals(Thread.State.BLOCKED, closeThread.state)
         assertEquals(0, synchronized(freeCount) { freeCount.size })
 
         allowFinish.countDown()

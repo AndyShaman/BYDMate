@@ -288,13 +288,13 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
                         val legacy = asrManager(legacySpec)
                         val target = asrManager(targetSpec)
                         when {
+                            target.hasLoadFailed() && legacy.isReady() -> {
+                                Log.w(TAG, "migrate $label asr: ${targetSpec.id} load failed, keeping ${legacySpec.id} and clearing broken replacement")
+                                deleteAsr(targetSpec)
+                            }
                             target.isReady() && target.hasLoadedOk() && legacy.hasFilesOnDisk() -> {
                                 Log.i(TAG, "migrate $label asr: ${targetSpec.id} loaded ok, deleting leftover ${legacySpec.id}")
                                 deleteAsr(legacySpec)
-                            }
-                            target.isReady() && target.hasLoadFailed() && legacy.isReady() -> {
-                                Log.w(TAG, "migrate $label asr: ${targetSpec.id} load failed, keeping ${legacySpec.id} and clearing broken replacement")
-                                deleteAsr(targetSpec)
                             }
                             target.isReady() ->
                                 Log.d(TAG, "migrate $label asr: ${targetSpec.id} ready, keeping ${legacySpec.id} if present")
@@ -324,7 +324,7 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
                         _state.update { it.withAsrProgress(spec.id, phase, pct) }
                     }
                     coroutineContext.ensureActive()
-                    val ready = manager.isReady()
+                    val ready = manager.isReady() && !manager.hasLoadFailed()
                     val vadReady = gigaAm.isVadReady() || manager.isVadReady()
                     val refreshedAsrReady = if (result.isSuccess) readAsrReady() else null
                     val err = result.exceptionOrNull()
@@ -347,7 +347,7 @@ class VoiceModelDownloads @Suppress("LongParameterList") internal constructor(
                     if (result.isSuccess) {
                         scope.launch {
                             runCatching { continuousAsr.warmUp() }
-                            if (manager.hasLoadFailed()) refresh()
+                            if (!manager.isReady() || manager.hasLoadFailed()) refresh()
                         }
                     }
                 } finally {

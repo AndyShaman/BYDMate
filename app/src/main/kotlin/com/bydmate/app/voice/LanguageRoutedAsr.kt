@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.takeWhile
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -20,6 +21,7 @@ class LanguageRoutedAsr(
 ) : ContinuousAsr {
 
     private data class Acquired(
+        val lang: VoiceLanguage,
         val spec: AsrModelSpec,
         val targetSpec: AsrModelSpec,
         val engine: ContinuousAsr,
@@ -61,7 +63,7 @@ class LanguageRoutedAsr(
             nextEngine
         }
         releaseNow?.release()
-        return Acquired(spec, targetSpec, next)
+        return Acquired(lang, spec, targetSpec, next)
     }
 
     private fun finishSession(engine: ContinuousAsr) {
@@ -90,22 +92,37 @@ class LanguageRoutedAsr(
 
     override fun requiresWarmBeforeListening(): Boolean = current().requiresWarmBeforeListening()
 
+    private fun canRetrySameLanguageFallback(
+        first: Acquired,
+        pcmSubscribed: Boolean,
+        emitted: Boolean,
+    ): Boolean {
+        if (pcmSubscribed || emitted) return false
+        return language() == first.lang && runnable(first.lang) != first.spec
+    }
+
     override fun warmUp() {
         val first = acquireCurrent()
         first.engine.warmUp()
         // If loading a migrated replacement failed and switched runnable() back to a legacy
-        // fallback (e.g. TinyASR ES -> Canary ES), warm up that fallback immediately.
-        if (runnable(language()) != first.spec) {
-            acquireCurrent().engine.warmUp()
+        // fallback for the same language (e.g. TinyASR ES -> Canary ES), warm up that fallback.
+        if (language() == first.lang && runnable(first.lang) != first.spec) {
+            val fallback = acquireCurrent()
+            if (fallback.lang == first.lang && fallback.spec != first.spec) {
+                fallback.engine.warmUp()
+            }
         }
     }
 
     override fun transcribe(pcm: Flow<ShortArray>): Flow<ContinuousAsrEvent> = flow {
         val first = acquireCurrent(retainSession = true)
+        var pcmSubscribed = false
         var emitted = false
         val err = try {
             runCatching {
-                val gatedPcm = pcm.takeWhile { AsrModelSpec.forLanguage(language()) == first.targetSpec }
+                val gatedPcm = pcm
+                    .onStart { pcmSubscribed = true }
+                    .takeWhile { AsrModelSpec.forLanguage(language()) == first.targetSpec }
                 first.engine.transcribe(gatedPcm).collect { ev ->
                     emitted = true
                     emit(ev)
@@ -115,12 +132,13 @@ class LanguageRoutedAsr(
             finishSession(first.engine)
         }
         if (err != null) {
-            if (err is CancellationException || emitted || runnable(language()) == first.spec) {
+            if (err is CancellationException || !canRetrySameLanguageFallback(first, pcmSubscribed, emitted)) {
                 throw err
             }
             val fallback = acquireCurrent(retainSession = true)
             try {
-                val gatedPcm = pcm.takeWhile { AsrModelSpec.forLanguage(language()) == fallback.targetSpec }
+                if (fallback.lang != first.lang || fallback.spec == first.spec) throw err
+                val gatedPcm = pcm.takeWhile { AsrModelSpec.forLanguage(language()) == first.targetSpec }
                 emitAll(fallback.engine.transcribe(gatedPcm))
             } finally {
                 finishSession(fallback.engine)

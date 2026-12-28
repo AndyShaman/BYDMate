@@ -5,6 +5,9 @@ import android.content.SharedPreferences
 import com.bydmate.app.voice.GigaAmModelManager.Integrity
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -279,11 +282,7 @@ class TinyAsrModelManagerTest {
         assertTrue(tinyMgr.download { _, _ -> }.isSuccess)
 
         // Seed ready Canary ES files alongside TinyASR ES.
-        val canaryDir = File(filesDir, "asr/${AsrModelSpec.CANARY_ES.dirName}").apply { mkdirs() }
-        File(canaryDir, "encoder.int8.onnx").writeText("enc")
-        File(canaryDir, "decoder.int8.onnx").writeText("dec")
-        File(canaryDir, "tokens.txt").writeText("tok")
-        val canaryMgr = managerWith(filesDir, http, AsrModelSpec.CANARY_ES)
+        val canaryMgr = seedCanaryEs(filesDir, http)
         assertTrue(canaryMgr.isReady())
 
         val models = AsrModels { spec ->
@@ -311,6 +310,151 @@ class TinyAsrModelManagerTest {
         assertFalse(tinyMgr.hasLoadFailed())
         assertTrue(tinyMgr.hasLoadedOk())
         assertEquals(AsrModelSpec.TINYASR_ES, models.runnableSpec(VoiceLanguage.ES))
+    }
+
+    private fun seedCanaryEs(filesDir: File, http: OkHttpClient): GigaAmModelManager {
+        val canaryDir = File(filesDir, "asr/${AsrModelSpec.CANARY_ES.dirName}").apply { mkdirs() }
+        File(canaryDir, "encoder.int8.onnx").writeText("enc")
+        File(canaryDir, "decoder.int8.onnx").writeText("dec")
+        File(canaryDir, "tokens.txt").writeText("tok")
+        return managerWith(filesDir, http, AsrModelSpec.CANARY_ES)
+    }
+
+    @Test
+    fun `loaded-ok then load-failed clears loaded-ok and preserves Canary ES on real migrateLegacyAsr`() = runBlocking {
+        val filesDir = tmp.newFolder("tiny_ok_then_fail")
+        val esGz = writeGz("es6.tzf.gz", "model-ok-6".toByteArray())
+        val tinyVadGz = writeGz("vad6.onnx.gz", "tiny-vad-ok-6".toByteArray())
+        val esSpec = AsrModelSpec.TINYASR_ES.copy(
+            url = "https://example.test/es6.tzf.gz",
+            archiveSha256 = GigaAmModelManager.sha256(esGz),
+        )
+        val http = fakeHttp(
+            mapOf(
+                esSpec.url to esGz.readBytes(),
+                AsrModelSpec.TINYASR_VAD_URL to tinyVadGz.readBytes(),
+                GigaAmModelManager.VAD_URL to "sherpa-vad-ok-6".toByteArray(),
+            ),
+        )
+        val tinyEs = managerWith(filesDir, http, esSpec, tinyAsrVadSha256 = GigaAmModelManager.sha256(tinyVadGz))
+        assertTrue(tinyEs.download { _, _ -> }.isSuccess)
+        val canary = seedCanaryEs(filesDir, http)
+
+        // Step 1: TinyASR ES loads OK once -> .loaded_ok exists.
+        tinyEs.recordIntegrityIfMissing(model = true)
+        assertTrue(tinyEs.hasLoadedOk())
+        assertTrue(tinyEs.isReady())
+
+        // Step 2: Later load fails -> .loaded_ok is cleared and .load_failed is set.
+        tinyEs.markLoadFailed()
+        assertFalse(tinyEs.hasLoadedOk())
+        assertTrue(tinyEs.hasLoadFailed())
+        assertFalse(tinyEs.isReady())
+        assertTrue(tinyEs.hasCompleteFiles())
+
+        val models = AsrModels { spec ->
+            when (spec) {
+                AsrModelSpec.TINYASR_ES -> tinyEs
+                AsrModelSpec.CANARY_ES -> canary
+                else -> managerWith(filesDir, http, spec)
+            }
+        }
+        assertTrue(recognitionReadyFor(VoiceLanguage.ES, models))
+        assertEquals(AsrModelSpec.CANARY_ES, models.runnableSpec(VoiceLanguage.ES))
+
+        // Step 3: Real migrateLegacyAsr() preserves Canary ES and deletes broken TinyASR ES.
+        val downloads = VoiceModelDownloads(
+            tts = mockk(relaxed = true),
+            gigaAm = canary,
+            ruStressMarker = RuStressMarker { null },
+            continuousAsr = mockk(relaxed = true),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+            asrManager = models::manager,
+        )
+        downloads.migrateLegacyAsr()
+        assertTrue("working Canary ES must survive migration", canary.isReady())
+        assertTrue(canary.hasFilesOnDisk())
+        assertFalse("broken TinyASR ES must be deleted by migration", tinyEs.hasFilesOnDisk())
+    }
+
+    @Test
+    fun `load-failed PL reports not ready consistently across manager, engine, and recognitionReadyFor`() = runBlocking {
+        val filesDir = tmp.newFolder("tiny_pl_unified_ready")
+        val plGz = writeGz("pl6.tzf.gz", "model-pl-6".toByteArray())
+        val tinyVadGz = writeGz("vad_pl6.onnx.gz", "tiny-vad-pl-6".toByteArray())
+        val plSpec = AsrModelSpec.TINYASR_PL.copy(
+            url = "https://example.test/pl6.tzf.gz",
+            archiveSha256 = GigaAmModelManager.sha256(plGz),
+        )
+        val http = fakeHttp(
+            mapOf(
+                plSpec.url to plGz.readBytes(),
+                AsrModelSpec.TINYASR_VAD_URL to tinyVadGz.readBytes(),
+                GigaAmModelManager.VAD_URL to "sherpa-vad-pl-6".toByteArray(),
+            ),
+        )
+        val tinyPl = managerWith(filesDir, http, plSpec, tinyAsrVadSha256 = GigaAmModelManager.sha256(tinyVadGz))
+        assertTrue(tinyPl.download { _, _ -> }.isSuccess)
+        val models = AsrModels { spec -> if (spec == AsrModelSpec.TINYASR_PL) tinyPl else managerWith(filesDir, http, spec) }
+
+        assertTrue(tinyPl.isReady())
+        assertTrue(GigaAmAsrEngine(tinyPl).isReady())
+        assertTrue(recognitionReadyFor(VoiceLanguage.PL, models))
+
+        tinyPl.markLoadFailed()
+        assertFalse(tinyPl.isReady())
+        assertTrue(tinyPl.hasCompleteFiles())
+        assertFalse(GigaAmAsrEngine(tinyPl).isReady())
+        assertFalse(recognitionReadyFor(VoiceLanguage.PL, models))
+    }
+
+    @Test
+    fun `corrupt TinyASR VAD is deleted on markLoadFailed and re-fetched on download without re-fetching intact model`() = runBlocking {
+        val filesDir = tmp.newFolder("tiny_corrupt_vad_retry")
+        val esGz = writeGz("es7.tzf.gz", "model-ok-7".toByteArray())
+        val tinyVadGz = writeGz("vad7.onnx.gz", "tiny-vad-ok-7".toByteArray())
+        val esSpec = AsrModelSpec.TINYASR_ES.copy(
+            url = "https://example.test/es7.tzf.gz",
+            archiveSha256 = GigaAmModelManager.sha256(esGz),
+        )
+        val hits = mutableMapOf<String, Int>()
+        val http = fakeHttp(
+            mapOf(
+                esSpec.url to esGz.readBytes(),
+                AsrModelSpec.TINYASR_VAD_URL to tinyVadGz.readBytes(),
+                GigaAmModelManager.VAD_URL to "sherpa-vad-ok-7".toByteArray(),
+            ),
+            hits,
+        )
+        val tinyVadSha = GigaAmModelManager.sha256(tinyVadGz)
+        val tinyEs = managerWith(filesDir, http, esSpec, tinyAsrVadSha256 = tinyVadSha)
+        assertTrue(tinyEs.download { _, _ -> }.isSuccess)
+        tinyEs.recordIntegrityIfMissing(model = true)
+        assertEquals(1, hits[esSpec.url])
+        assertEquals(1, hits[AsrModelSpec.TINYASR_VAD_URL])
+
+        // Corrupt only tinyasr_silero_vad.onnx with non-zero bytes -> native load fails.
+        File(tinyEs.tinyAsrVadPath()).writeText("corrupted-v5-bytes")
+        tinyEs.markLoadFailed()
+
+        assertFalse("corrupt TinyASR VAD must be removed immediately", File(tinyEs.tinyAsrVadPath()).exists())
+        assertFalse("loaded_ok must be cleared on failure", tinyEs.hasLoadedOk())
+        assertFalse("intact model.tzf should stay clean for VAD-only repair", tinyEs.hasLoadFailed())
+        assertFalse(tinyEs.isReady())
+
+        // Re-downloading repairs ONLY TinyASR VAD without downloading model.tzf.gz again.
+        assertTrue(tinyEs.download { _, _ -> }.isSuccess)
+        assertEquals(1, hits[esSpec.url])
+        assertEquals(2, hits[AsrModelSpec.TINYASR_VAD_URL])
+        assertTrue(tinyEs.isReady())
+        assertEquals(Integrity.INTACT, tinyEs.verifyIntegrity())
+
+        // Even without markLoadFailed(), a direct download() detects corrupt VAD and replaces it.
+        File(tinyEs.tinyAsrVadPath()).writeText("corrupted-again")
+        assertTrue(tinyEs.download { _, _ -> }.isSuccess)
+        assertEquals(1, hits[esSpec.url])
+        assertEquals(3, hits[AsrModelSpec.TINYASR_VAD_URL])
+        assertEquals(Integrity.INTACT, tinyEs.verifyIntegrity())
     }
 
     private class InMemorySharedPrefs : SharedPreferences {

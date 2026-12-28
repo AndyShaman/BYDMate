@@ -1188,4 +1188,57 @@ class VoiceModelDownloadsTest {
         assertTrue(AsrModelSpec.CANARY_ES.id in holder.state.value.asrReady)
         assertFalse(AsrModelSpec.TINYASR_ES.id in holder.state.value.asrReady)
     }
+
+    @Test
+    fun `migrateLegacyAsr never deletes canary-es when tinyasr-es has both loadedOk and loadFailed`() = runTest {
+        val canary = mockk<GigaAmModelManager>(relaxed = true)
+        val tinyEs = mockk<GigaAmModelManager>(relaxed = true)
+        var tinyReady = true
+        every { canary.spec } returns AsrModelSpec.CANARY_ES
+        every { tinyEs.spec } returns AsrModelSpec.TINYASR_ES
+        every { canary.isReady() } returns true
+        every { canary.hasFilesOnDisk() } returns true
+        every { tinyEs.isReady() } answers { tinyReady }
+        every { tinyEs.hasLoadedOk() } returns true
+        every { tinyEs.hasLoadFailed() } returns true
+        coEvery { tinyEs.delete() } coAnswers { tinyReady = false }
+
+        val holder = buildHolder(
+            asrManager = { spec ->
+                when (spec) {
+                    AsrModelSpec.CANARY_ES -> canary
+                    AsrModelSpec.TINYASR_ES -> tinyEs
+                    else -> mockk(relaxed = true)
+                }
+            },
+        )
+        advanceUntilIdle()
+
+        holder.migrateLegacyAsr()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { canary.delete() }
+        coVerify(exactly = 1) { tinyEs.delete() }
+    }
+
+    @Test
+    fun `failed re-download of load-failed model does not restore it into asrReady`() = runTest {
+        val tinyPl = mockk<GigaAmModelManager>(relaxed = true)
+        every { tinyPl.spec } returns AsrModelSpec.TINYASR_PL
+        every { tinyPl.isReady() } returns true
+        every { tinyPl.hasLoadFailed() } returns true
+        coEvery { tinyPl.download(any()) } returns Result.failure(java.io.IOException("offline"))
+
+        val holder = buildHolder(
+            asrManager = { spec -> if (spec == AsrModelSpec.TINYASR_PL) tinyPl else mockk(relaxed = true) },
+        )
+        advanceUntilIdle()
+        assertFalse(AsrModelSpec.TINYASR_PL.id in holder.state.value.asrReady)
+
+        holder.downloadAsr(AsrModelSpec.TINYASR_PL)
+        advanceUntilIdle()
+
+        assertFalse(AsrModelSpec.TINYASR_PL.id in holder.state.value.asrReady)
+        assertTrue(AsrModelSpec.TINYASR_PL.id in holder.state.value.asrFailure)
+    }
 }

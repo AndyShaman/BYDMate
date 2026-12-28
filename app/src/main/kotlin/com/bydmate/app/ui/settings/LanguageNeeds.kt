@@ -28,6 +28,7 @@ fun languageNeeds(
     ttsVoice: String,
     ttsReady: Set<String>,
     agentConnConfigured: Boolean = openRouterKeySet,
+    ttsEnabled: Boolean = true,
 ): List<LanguageNeed> = buildList {
     val asrSpec = AsrModelSpec.runnableForLanguage(language) { it.id in asrReady }
     if (asrSpec.id !in asrReady) {
@@ -36,12 +37,13 @@ fun languageNeeds(
         // ASR model download bundles VAD, so ask for VAD alone only when the model is already on disk.
         add(LanguageNeed.SPEECH_DETECTOR)
     }
-    val needsOpenRouterForTts = ttsSource == OnlineVoiceCatalog.GEMINI || ttsSource == OnlineVoiceCatalog.SEED
+    val needsOpenRouterForTts = ttsEnabled &&
+        (ttsSource == OnlineVoiceCatalog.GEMINI || ttsSource == OnlineVoiceCatalog.SEED)
     when {
         needsOpenRouterForTts && !openRouterKeySet -> add(LanguageNeed.OPENROUTER_KEY)
         !language.offline && !agentConnConfigured -> add(LanguageNeed.LLM_CONNECTION)
     }
-    if (ttsSource == TtsRouter.OFFLINE && TtsVoiceCatalog.ALL.any { it.speaks(language) }) {
+    if (ttsEnabled && ttsSource == TtsRouter.OFFLINE && TtsVoiceCatalog.ALL.any { it.speaks(language) }) {
         val voice = TtsVoiceCatalog.byId(ttsVoice)
         if (!voice.speaks(language) || voice.id !in ttsReady) {
             add(LanguageNeed.VOICE)
