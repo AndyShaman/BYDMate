@@ -333,8 +333,10 @@ private fun SplitLaunchBlock(viewModel: SettingsViewModel) {
     var pendingKeyConflict by remember { mutableStateOf<Triple<Int, Set<Int>, List<RuleEntity>>?>(null) }
     // Non-null while asking whether the split tap may replace the app the left tap opens now.
     var replaceAppLabel by remember { mutableStateOf<String?>(null) }
-    val widgetOn by widgetPrefs.enabledFlow().collectAsStateWithLifecycle(initialValue = widgetPrefs.isEnabled())
-    val leftTap by widgetPrefs.leftTapAppFlow().collectAsStateWithLifecycle(
+    val widgetOnFlow = remember(widgetPrefs) { widgetPrefs.enabledFlow() }
+    val widgetOn by widgetOnFlow.collectAsStateWithLifecycle(initialValue = widgetPrefs.isEnabled())
+    val leftTapFlow = remember(widgetPrefs) { widgetPrefs.leftTapAppFlow() }
+    val leftTap by leftTapFlow.collectAsStateWithLifecycle(
         initialValue = WidgetPreferences.LeftTapAppState(
             enabled = widgetPrefs.isLeftTapZoningEnabled(),
             packageName = widgetPrefs.getLeftTapAppPackage(),

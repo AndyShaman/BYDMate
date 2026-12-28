@@ -2,8 +2,10 @@ package com.bydmate.app.ui.components
 
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -24,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -35,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bydmate.app.R
 import com.bydmate.app.ui.theme.BydTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 data class InstalledApp(val packageName: String, val label: String)
 
@@ -55,13 +61,17 @@ fun AppLaunchPickerDialog(
 ) {
     val colors = BydTheme.colors
     val context = LocalContext.current
-    val apps = remember { queryLaunchableApps(context) }
+    val apps by produceState<List<InstalledApp>?>(initialValue = LaunchableAppsCache.peek(), context) {
+        val cached = LaunchableAppsCache.peek()
+        value = cached ?: withContext(Dispatchers.IO) { queryLaunchableApps(context) }
+    }
     var search by remember { mutableStateOf("") }
     var minimize by remember { mutableStateOf(initialMinimize) }
 
     val filtered = remember(search, apps, excludedPackages) {
+        val list = apps ?: return@remember emptyList()
         val q = search.trim().lowercase()
-        val base = if (excludedPackages.isEmpty()) apps else apps.filter { it.packageName !in excludedPackages }
+        val base = if (excludedPackages.isEmpty()) list else list.filter { it.packageName !in excludedPackages }
         if (q.isEmpty()) base
         else base.filter { it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
     }
@@ -119,36 +129,47 @@ fun AppLaunchPickerDialog(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(320.dp),
-                ) {
-                    items(filtered, key = { it.packageName }, contentType = { "app" }) { app ->
-                        val selected = app.packageName == currentPackage
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clickable { onSelect(app.packageName, app.label) }
-                                .background(if (selected) colors.accentGreenBg else Color.Transparent)
-                                .padding(horizontal = 8.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(app.label, fontSize = 14.sp, color = colors.textPrimary, maxLines = 1)
-                                Text(app.packageName, fontSize = 11.sp, color = colors.textMuted, maxLines = 1)
+                if (apps == null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(320.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(color = colors.accentGreen)
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(320.dp),
+                    ) {
+                        items(filtered, key = { it.packageName }, contentType = { "app" }) { app ->
+                            val selected = app.packageName == currentPackage
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clickable { onSelect(app.packageName, app.label) }
+                                    .background(if (selected) colors.accentGreenBg else Color.Transparent)
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(app.label, fontSize = 14.sp, color = colors.textPrimary, maxLines = 1)
+                                    Text(app.packageName, fontSize = 11.sp, color = colors.textMuted, maxLines = 1)
+                                }
                             }
                         }
-                    }
-                    if (filtered.isEmpty()) {
-                        item(key = "empty", contentType = "empty") {
-                            Text(
-                                stringResource(R.string.applauncher_empty),
-                                color = colors.textMuted,
-                                fontSize = 13.sp,
-                                modifier = Modifier.padding(8.dp),
-                            )
+                        if (filtered.isEmpty()) {
+                            item(key = "empty", contentType = "empty") {
+                                Text(
+                                    stringResource(R.string.applauncher_empty),
+                                    color = colors.textMuted,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(8.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -176,14 +197,18 @@ fun MultiAppPickerDialog(
 ) {
     val colors = BydTheme.colors
     val context = LocalContext.current
-    val apps = remember { queryLaunchableApps(context) }
+    val apps by produceState<List<InstalledApp>?>(initialValue = LaunchableAppsCache.peek(), context) {
+        val cached = LaunchableAppsCache.peek()
+        value = cached ?: withContext(Dispatchers.IO) { queryLaunchableApps(context) }
+    }
     var search by remember { mutableStateOf("") }
     val selection = remember { mutableStateListOf<String>().apply { addAll(selectedPackages) } }
 
     val filtered = remember(search, apps) {
+        val list = apps ?: return@remember emptyList()
         val q = search.trim().lowercase()
-        if (q.isEmpty()) apps
-        else apps.filter { it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
+        if (q.isEmpty()) list
+        else list.filter { it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
     }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
@@ -212,50 +237,61 @@ fun MultiAppPickerDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(320.dp),
-                ) {
-                    items(filtered, key = { it.packageName }, contentType = { "app" }) { app ->
-                        val checked = app.packageName in selection
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clickable {
-                                    if (checked) selection.remove(app.packageName)
-                                    else selection.add(app.packageName)
+                if (apps == null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(320.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(color = colors.accentGreen)
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(320.dp),
+                    ) {
+                        items(filtered, key = { it.packageName }, contentType = { "app" }) { app ->
+                            val checked = app.packageName in selection
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clickable {
+                                        if (checked) selection.remove(app.packageName)
+                                        else selection.add(app.packageName)
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = {
+                                        if (it) selection.add(app.packageName)
+                                        else selection.remove(app.packageName)
+                                    },
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = colors.accentGreen,
+                                        uncheckedColor = colors.cardBorder,
+                                        checkmarkColor = colors.onAccent,
+                                    ),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(app.label, fontSize = 14.sp, color = colors.textPrimary, maxLines = 1)
+                                    Text(app.packageName, fontSize = 11.sp, color = colors.textMuted, maxLines = 1)
                                 }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(
-                                checked = checked,
-                                onCheckedChange = {
-                                    if (it) selection.add(app.packageName)
-                                    else selection.remove(app.packageName)
-                                },
-                                colors = CheckboxDefaults.colors(
-                                    checkedColor = colors.accentGreen,
-                                    uncheckedColor = colors.cardBorder,
-                                    checkmarkColor = colors.onAccent,
-                                ),
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(app.label, fontSize = 14.sp, color = colors.textPrimary, maxLines = 1)
-                                Text(app.packageName, fontSize = 11.sp, color = colors.textMuted, maxLines = 1)
                             }
                         }
-                    }
-                    if (filtered.isEmpty()) {
-                        item(key = "empty", contentType = "empty") {
-                            Text(
-                                stringResource(R.string.applauncher_empty),
-                                color = colors.textMuted,
-                                fontSize = 13.sp,
-                                modifier = Modifier.padding(8.dp),
-                            )
+                        if (filtered.isEmpty()) {
+                            item(key = "empty", contentType = "empty") {
+                                Text(
+                                    stringResource(R.string.applauncher_empty),
+                                    color = colors.textMuted,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(8.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -274,7 +310,52 @@ fun MultiAppPickerDialog(
     )
 }
 
-fun queryLaunchableApps(context: Context): List<InstalledApp> {
+/**
+ * Process-scoped TTL cache for launchable apps so reopening any app picker avoids
+ * repeating `PackageManager.queryIntentActivities` + `loadLabel` Binder IPCs.
+ */
+internal object LaunchableAppsCache {
+    const val TTL_MS: Long = 60_000L
+
+    @Volatile
+    private var cachedApps: List<InstalledApp>? = null
+
+    @Volatile
+    private var cachedAtMs: Long = 0L
+
+    internal var clockMs: () -> Long = { SystemClock.elapsedRealtime() }
+
+    /** Returns the cached list when fresh, or null on miss/expiry without doing IPC. */
+    fun peek(): List<InstalledApp>? {
+        val now = clockMs()
+        val snapshot = cachedApps
+        return if (snapshot != null && (now - cachedAtMs) in 0L until TTL_MS) snapshot else null
+    }
+
+    /** Returns the cached list when fresh, otherwise queries [PackageManager] and caches it. */
+    fun get(context: Context): List<InstalledApp> {
+        peek()?.let { return it }
+        return synchronized(this) {
+            peek()?.let { return it }
+            val loaded = queryLaunchableAppsUncached(context)
+            cachedApps = loaded
+            cachedAtMs = clockMs()
+            loaded
+        }
+    }
+
+    internal fun clearForTest() {
+        synchronized(this) {
+            cachedApps = null
+            cachedAtMs = 0L
+            clockMs = { SystemClock.elapsedRealtime() }
+        }
+    }
+}
+
+fun queryLaunchableApps(context: Context): List<InstalledApp> = LaunchableAppsCache.get(context)
+
+private fun queryLaunchableAppsUncached(context: Context): List<InstalledApp> {
     val pm = context.packageManager
     val intent = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
     val resolved = pm.queryIntentActivities(intent, 0)

@@ -75,10 +75,14 @@ private fun ScreensWidgetOverview(onSelectSubpage: (String?) -> Unit) {
         EntryPointAccessors.fromApplication(context.applicationContext, ClusterEntryPoint::class.java)
     }
     val widgetPrefs = remember(context) { WidgetPreferences(context) }
-    val widgetEnabled by widgetPrefs.enabledFlow().collectAsStateWithLifecycle(initialValue = widgetPrefs.isEnabled())
-    val widgetMode by widgetPrefs.visibilityModeFlow().collectAsStateWithLifecycle(initialValue = widgetPrefs.getVisibilityMode())
-    val hideApps by widgetPrefs.hideInAppsFlow().collectAsStateWithLifecycle(initialValue = widgetPrefs.getHideInApps())
-    val showApps by widgetPrefs.showInAppsFlow().collectAsStateWithLifecycle(initialValue = widgetPrefs.getShowInApps())
+    val widgetEnabledFlow = remember(widgetPrefs) { widgetPrefs.enabledFlow() }
+    val widgetEnabled by widgetEnabledFlow.collectAsStateWithLifecycle(initialValue = widgetPrefs.isEnabled())
+    val widgetModeFlow = remember(widgetPrefs) { widgetPrefs.visibilityModeFlow() }
+    val widgetMode by widgetModeFlow.collectAsStateWithLifecycle(initialValue = widgetPrefs.getVisibilityMode())
+    val hideAppsFlow = remember(widgetPrefs) { widgetPrefs.hideInAppsFlow() }
+    val hideApps by hideAppsFlow.collectAsStateWithLifecycle(initialValue = widgetPrefs.getHideInApps())
+    val showAppsFlow = remember(widgetPrefs) { widgetPrefs.showInAppsFlow() }
+    val showApps by showAppsFlow.collectAsStateWithLifecycle(initialValue = widgetPrefs.getShowInApps())
 
     val clusterPrefs = remember(context) {
         context.getSharedPreferences(ClusterProjectionManager.PREFS_NAME, Context.MODE_PRIVATE)

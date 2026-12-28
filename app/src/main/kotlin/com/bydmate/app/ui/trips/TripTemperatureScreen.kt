@@ -1,13 +1,13 @@
 package com.bydmate.app.ui.trips
 
 import android.graphics.Paint as AndroidPaint
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,8 +20,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
@@ -34,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bydmate.app.R
 import com.bydmate.app.domain.trips.TripTemperatureStats
 import com.bydmate.app.ui.components.BydBackButton
+import com.bydmate.app.ui.components.LocalConsumptionThresholds
 import com.bydmate.app.ui.components.consumptionColor
 import com.bydmate.app.ui.tech.SectionHeader
 import com.bydmate.app.ui.tech.TechCard
@@ -141,6 +144,76 @@ private fun ChartCard(stats: TripTemperatureStats, chartHeight: Dp) {
     }
 }
 
+internal const val SCATTER_CELL_PX = 2f
+private const val SCATTER_DOT_ALPHA = 0.85f
+
+internal data class ScatterPlotBounds(
+    val leftPad: Float,
+    val topPad: Float,
+    val plotWidth: Float,
+    val plotHeight: Float,
+)
+
+internal data class CachedScatterDot(
+    val x: Float,
+    val y: Float,
+    val color: Color,
+    val big: Boolean,
+)
+
+/**
+ * Deduplicates overlapping scatter points onto a [cellSizePx] pixel grid while preserving
+ * `big = true` whenever any long trip falls inside a cell.
+ */
+internal fun deduplicateScatterDots(
+    stats: TripTemperatureStats,
+    pointColors: List<Color>,
+    bounds: ScatterPlotBounds,
+    cellSizePx: Float = SCATTER_CELL_PX,
+): List<CachedScatterDot> {
+    val points = stats.points
+    if (points.isEmpty() || bounds.plotWidth <= 0f || bounds.plotHeight <= 0f) return emptyList()
+    val xRange = stats.tempAxis
+    val yRange = stats.consumptionAxis
+    val xSpan = xRange.max - xRange.min
+    val ySpan = yRange.max - yRange.min
+    if (xSpan <= 0.0 || ySpan <= 0.0) return emptyList()
+
+    val xScale = bounds.plotWidth / xSpan
+    val yScale = bounds.plotHeight / ySpan
+    val initialCap = minOf(points.size, 1024)
+    val cellIndex = HashMap<Long, Int>(initialCap)
+    val result = ArrayList<CachedScatterDot>(initialCap)
+
+    for (i in points.indices) {
+        val p = points[i]
+        val x = bounds.leftPad + ((p.tempC - xRange.min) * xScale).toFloat()
+        val y = bounds.topPad + bounds.plotHeight - ((p.kwhPer100km - yRange.min) * yScale).toFloat()
+        val cx = (x / cellSizePx).toInt()
+        val cy = (y / cellSizePx).toInt()
+        val key = (cx.toLong() shl 32) or (cy.toLong() and 0xFFFF_FFFFL)
+        val existingIdx = cellIndex[key]
+        if (existingIdx == null) {
+            cellIndex[key] = result.size
+            result.add(
+                CachedScatterDot(
+                    x = x,
+                    y = y,
+                    color = pointColors[i].copy(alpha = SCATTER_DOT_ALPHA),
+                    big = p.big,
+                )
+            )
+        } else if (p.big && !result[existingIdx].big) {
+            val prev = result[existingIdx]
+            result[existingIdx] = prev.copy(
+                color = pointColors[i].copy(alpha = SCATTER_DOT_ALPHA),
+                big = true,
+            )
+        }
+    }
+    return result
+}
+
 /**
  * Scatter of trip consumption against outside temperature, on the same grid as the trips
  * bar chart: monospace axis labels, one dot per trip, a median line only when the data is wide
@@ -149,8 +222,11 @@ private fun ChartCard(stats: TripTemperatureStats, chartHeight: Dp) {
 @Composable
 private fun ScatterChart(stats: TripTemperatureStats) {
     val colors = BydTheme.colors
+    val thresholds = LocalConsumptionThresholds.current
     val density = LocalDensity.current.density
-    val pointColors = stats.points.map { consumptionColor(it.kwhPer100km) }
+    val pointColors = remember(stats.points, thresholds, colors) {
+        stats.points.map { consumptionColor(it.kwhPer100km, thresholds.good, thresholds.bad, colors) }
+    }
     val trendColor = colors.accentBlue
     val gridColor = colors.chartGrid
     val axisPaint = remember(colors, density) {
@@ -162,63 +238,90 @@ private fun ScatterChart(stats: TripTemperatureStats) {
         }
     }
 
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        val leftPad = 40f * density
-        val bottomPad = 22f * density
-        val topPad = 6f * density
-        val plotWidth = size.width - leftPad
-        val plotHeight = size.height - bottomPad - topPad
-        if (plotWidth <= 0f || plotHeight <= 0f) return@Canvas
+    Spacer(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val leftPad = 40f * density
+                val bottomPad = 22f * density
+                val topPad = 6f * density
+                val plotWidth = size.width - leftPad
+                val plotHeight = size.height - bottomPad - topPad
+                if (plotWidth <= 0f || plotHeight <= 0f) {
+                    return@drawWithCache onDrawBehind {}
+                }
 
-        val xRange = stats.tempAxis
-        val yRange = stats.consumptionAxis
-        fun xOf(tempC: Double): Float =
-            leftPad + (((tempC - xRange.min) / (xRange.max - xRange.min)) * plotWidth).toFloat()
-        fun yOf(kwh: Double): Float =
-            topPad + plotHeight - (((kwh - yRange.min) / (yRange.max - yRange.min)) * plotHeight).toFloat()
+                val xRange = stats.tempAxis
+                val yRange = stats.consumptionAxis
+                fun xOf(tempC: Double): Float =
+                    leftPad + (((tempC - xRange.min) / (xRange.max - xRange.min)) * plotWidth).toFloat()
+                fun yOf(kwh: Double): Float =
+                    topPad + plotHeight - (((kwh - yRange.min) / (yRange.max - yRange.min)) * plotHeight).toFloat()
 
-        // Horizontal grid every 5 kWh/100 km, labelled on the left.
-        var kwh = yRange.min
-        while (kwh <= yRange.max + 0.001) {
-            val y = yOf(kwh)
-            drawLine(gridColor, Offset(leftPad, y), Offset(size.width, y), strokeWidth = 1f)
-            axisPaint.textAlign = AndroidPaint.Align.RIGHT
-            drawContext.canvas.nativeCanvas.drawText(
-                "%.0f".format(kwh), leftPad - 6f * density, y + 4f * density, axisPaint
-            )
-            kwh += 5.0
-        }
+                val gridRows = buildList {
+                    var kwh = yRange.min
+                    while (kwh <= yRange.max + 0.001) {
+                        add(yOf(kwh) to "%.0f".format(kwh))
+                        kwh += 5.0
+                    }
+                }
+                val tempTicks = buildList {
+                    var temp = xRange.min
+                    while (temp <= xRange.max + 0.001) {
+                        add(xOf(temp) to "%.0f".format(temp))
+                        temp += 10.0
+                    }
+                }
+                val dots = deduplicateScatterDots(
+                    stats = stats,
+                    pointColors = pointColors,
+                    bounds = ScatterPlotBounds(leftPad, topPad, plotWidth, plotHeight),
+                )
+                val trendSegments = stats.trend.zipWithNext { a, b ->
+                    Offset(xOf(a.tempC), yOf(a.kwhPer100km)) to Offset(xOf(b.tempC), yOf(b.kwhPer100km))
+                }
+                val smallRadius = 3.2f * density
+                val bigRadius = 5f * density
+                val trendStroke = 2f * density
+                val yLabelX = leftPad - 6f * density
+                val yLabelOffset = 4f * density
+                val xLabelY = size.height - 6f * density
 
-        // Temperature ticks every 10 °C along the bottom.
-        var temp = xRange.min
-        while (temp <= xRange.max + 0.001) {
-            val x = xOf(temp)
-            axisPaint.textAlign = AndroidPaint.Align.CENTER
-            drawContext.canvas.nativeCanvas.drawText(
-                "%.0f".format(temp), x, size.height - 6f * density, axisPaint
-            )
-            temp += 10.0
-        }
+                onDrawBehind {
+                    // Horizontal grid every 5 kWh/100 km, labelled on the left.
+                    axisPaint.textAlign = AndroidPaint.Align.RIGHT
+                    for ((y, label) in gridRows) {
+                        drawLine(gridColor, Offset(leftPad, y), Offset(size.width, y), strokeWidth = 1f)
+                        drawContext.canvas.nativeCanvas.drawText(label, yLabelX, y + yLabelOffset, axisPaint)
+                    }
 
-        // The trips themselves; a long drive gets the bigger dot.
-        stats.points.forEachIndexed { i, p ->
-            drawCircle(
-                color = pointColors[i].copy(alpha = 0.85f),
-                radius = if (p.big) 5f * density else 3.2f * density,
-                center = Offset(xOf(p.tempC), yOf(p.kwhPer100km)),
-            )
-        }
+                    // Temperature ticks every 10 °C along the bottom.
+                    axisPaint.textAlign = AndroidPaint.Align.CENTER
+                    for ((x, label) in tempTicks) {
+                        drawContext.canvas.nativeCanvas.drawText(label, x, xLabelY, axisPaint)
+                    }
 
-        // Median per 5 °C bin.
-        stats.trend.zipWithNext { a, b ->
-            drawLine(
-                color = trendColor,
-                start = Offset(xOf(a.tempC), yOf(a.kwhPer100km)),
-                end = Offset(xOf(b.tempC), yOf(b.kwhPer100km)),
-                strokeWidth = 2f * density,
-            )
-        }
-    }
+                    // Deduplicated trip dots; a long drive gets the bigger dot.
+                    for (dot in dots) {
+                        drawCircle(
+                            color = dot.color,
+                            radius = if (dot.big) bigRadius else smallRadius,
+                            center = Offset(dot.x, dot.y),
+                        )
+                    }
+
+                    // Median per 5 °C bin.
+                    for ((start, end) in trendSegments) {
+                        drawLine(
+                            color = trendColor,
+                            start = start,
+                            end = end,
+                            strokeWidth = trendStroke,
+                        )
+                    }
+                }
+            }
+    )
 }
 
 @Composable

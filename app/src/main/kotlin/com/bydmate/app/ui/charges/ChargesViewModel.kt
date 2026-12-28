@@ -21,13 +21,20 @@ import com.bydmate.app.util.CalendarPeriods
 import com.bydmate.app.util.appLocalizedContext
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.zone.ZoneRules
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -123,19 +130,342 @@ data class ChargesUiState(
 /** Days of daily 12 V minimums the «Зарядки» chart shows. */
 private const val V12_DAYS = 60
 
+/** Maximum points kept for mini health line charts after extrema-preserving decimation. */
+internal const val MAX_CHART_POINTS = 180
+
 /** The SoH range a BMS reading is trusted in (DailyBatteryRules.validBmsSoh). */
 private const val SOH_CHART_MIN = 50.0
 private const val SOH_CHART_MAX = 100.0
 
+private const val SECONDS_PER_DAY = 86_400L
+private const val MILLIS_PER_SECOND = 1_000L
+
+/**
+ * Local calendar epoch day for [ts] in [zone], matching `LocalDate.ofInstant(ts, zone).toEpochDay()`
+ * without allocating `SimpleDateFormat` or `LocalDate` objects per snapshot.
+ */
+internal fun epochDay(ts: Long, zone: ZoneId = ZoneId.systemDefault()): Long =
+    ZoneOffsetCache(zone.rules).epochDay(ts)
+
+/**
+ * Caches the current half-open constant-offset interval `[T_k, T_{k+1})` from [ZoneRules] so
+ * scanning thousands of timestamps in a single timezone pays at most 1-3 rule lookups total
+ * instead of allocating an [Instant] per timestamp, while staying exact across DST boundaries.
+ */
+internal class ZoneOffsetCache(private val rules: ZoneRules) {
+    private var validFromSec: Long = Long.MAX_VALUE
+    private var validUntilSec: Long = Long.MIN_VALUE
+    private var cachedOffsetSec: Int = 0
+
+    init {
+        if (rules.isFixedOffset) {
+            cachedOffsetSec = rules.getOffset(Instant.EPOCH).totalSeconds
+            validFromSec = Long.MIN_VALUE
+            validUntilSec = Long.MAX_VALUE
+        }
+    }
+
+    fun epochDay(tsMs: Long): Long {
+        val epochSec = Math.floorDiv(tsMs, MILLIS_PER_SECOND)
+        val offsetSec = if (epochSec in validFromSec until validUntilSec) {
+            cachedOffsetSec
+        } else {
+            refreshWindow(epochSec)
+        }
+        return Math.floorDiv(epochSec + offsetSec, SECONDS_PER_DAY)
+    }
+
+    private fun refreshWindow(epochSec: Long): Int {
+        val inst = Instant.ofEpochSecond(epochSec)
+        val offset = rules.getOffset(inst).totalSeconds
+        val prev = rules.previousTransition(Instant.ofEpochSecond(epochSec + 1L))
+        val next = rules.nextTransition(inst)
+        validFromSec = prev?.toEpochSecond() ?: Long.MIN_VALUE
+        validUntilSec = next?.toEpochSecond() ?: Long.MAX_VALUE
+        cachedOffsetSec = offset
+        return offset
+    }
+}
+
+/**
+ * Decimates [series] to at most [maxPoints] values while preserving the first point,
+ * the last point, and each bucket's local minimum and maximum in chronological order.
+ */
+internal fun decimateSeries(series: List<Float>, maxPoints: Int = MAX_CHART_POINTS): List<Float> {
+    if (maxPoints <= 0 || series.isEmpty()) return emptyList()
+    if (series.size <= maxPoints) return series
+    val array = FloatArray(series.size) { series[it] }
+    return decimateFloatArray(array, array.size, maxPoints)
+}
+
+private fun decimateFloatArray(
+    series: FloatArray,
+    size: Int,
+    maxPoints: Int = MAX_CHART_POINTS,
+): List<Float> {
+    if (maxPoints <= 0 || size <= 0) return emptyList()
+    if (size <= maxPoints) return List(size) { series[it] }
+    if (maxPoints < 4) return decimateTinyArray(series, size, maxPoints)
+
+    val interiorCount = size - 2
+    val bucketCount = (maxPoints - 2) / 2
+    val out = ArrayList<Float>(maxPoints)
+    out.add(series[0])
+    for (b in 0 until bucketCount) {
+        val start = 1 + ((b.toLong() * interiorCount) / bucketCount).toInt()
+        val end = 1 + (((b + 1L) * interiorCount) / bucketCount).toInt()
+        if (start < end) {
+            appendBucketExtrema(series, start, end, out)
+        }
+    }
+    out.add(series[size - 1])
+    return out
+}
+
+private fun decimateTinyArray(series: FloatArray, size: Int, maxPoints: Int): List<Float> = when (maxPoints) {
+    1 -> listOf(series[0])
+    2 -> listOf(series[0], series[size - 1])
+    else -> listOf(series[0], series[size / 2], series[size - 1])
+}
+
+private fun appendBucketExtrema(series: FloatArray, start: Int, end: Int, out: MutableList<Float>) {
+    var minIdx = start
+    var maxIdx = start
+    var minVal = series[start]
+    var maxVal = series[start]
+    for (i in (start + 1) until end) {
+        val v = series[i]
+        if (v < minVal) {
+            minVal = v
+            minIdx = i
+        }
+        if (v > maxVal) {
+            maxVal = v
+            maxIdx = i
+        }
+    }
+    when {
+        minIdx == maxIdx -> out.add(minVal)
+        minIdx < maxIdx -> {
+            out.add(minVal)
+            out.add(maxVal)
+        }
+        else -> {
+            out.add(maxVal)
+            out.add(minVal)
+        }
+    }
+}
+
+private data class ComputedHealthSeries(
+    val sohSeries: List<Float>,
+    val sohOdometerRange: Pair<Double, Double>?,
+    val v12DailySeries: List<Float>,
+    val v12DateRange: Pair<Long, Long>?,
+    val capacitySeries: List<Float>,
+    val cellDeltaSeries: List<Float>,
+    val batTempSeries: List<Float>,
+)
+
+private object HealthSeriesAggregator {
+    fun compute(snapshots: List<BatterySnapshotEntity>): ComputedHealthSeries {
+        val offsetCache = ZoneOffsetCache(ZoneId.systemDefault().rules)
+        val count = snapshots.size
+        val sohBuf = FloatArray(count)
+        val capBuf = FloatArray(count)
+        val deltaBuf = FloatArray(count)
+        val tempBuf = FloatArray(count)
+        var capCount = 0
+        var deltaCount = 0
+        var tempCount = 0
+        val sohTrack = SohTracker(sohBuf)
+        val v12Track = DailyMinV12Tracker()
+
+        for (row in snapshots) {
+            val day = resolveSnapshotDay(row, offsetCache)
+            sohTrack.accept(row, day)
+            v12Track.accept(row, day)
+            row.calculatedCapacityKwh?.let { capBuf[capCount++] = it.toFloat() }
+            row.cellDeltaV?.let { deltaBuf[deltaCount++] = it.toFloat() }
+            row.batTempAvg?.let { tempBuf[tempCount++] = it.toFloat() }
+        }
+
+        val v12Days = v12Track.recentDays()
+        return ComputedHealthSeries(
+            sohSeries = decimateFloatArray(sohBuf, sohTrack.size),
+            sohOdometerRange = sohTrack.odometerRange(),
+            v12DailySeries = v12Days.mapNotNull { it.voltage12v?.toFloat() },
+            v12DateRange = if (v12Days.isNotEmpty()) v12Days.first().timestamp to v12Days.last().timestamp else null,
+            capacitySeries = decimateFloatArray(capBuf, capCount),
+            cellDeltaSeries = decimateFloatArray(deltaBuf, deltaCount),
+            batTempSeries = decimateFloatArray(tempBuf, tempCount),
+        )
+    }
+
+    private fun resolveSnapshotDay(
+        row: BatterySnapshotEntity,
+        offsetCache: ZoneOffsetCache,
+    ): Long {
+        val needsDay = row.voltage12v != null ||
+            (row.sohPercent != null && row.sohPercent in SOH_CHART_MIN..SOH_CHART_MAX)
+        return if (needsDay) offsetCache.epochDay(row.timestamp) else Long.MIN_VALUE
+    }
+
+    private class DailyMinV12Tracker {
+        private val orderedDays = ArrayList<BatterySnapshotEntity>(64)
+        private var orderedDayKeys = LongArray(64)
+        private var outOfOrderMap: HashMap<Long, BatterySnapshotEntity>? = null
+        private var lastDay: Long = Long.MIN_VALUE
+        private var lastMin: Double = Double.MAX_VALUE
+
+        fun accept(row: BatterySnapshotEntity, day: Long) {
+            val v12 = row.voltage12v ?: return
+            val map = outOfOrderMap
+            if (map != null) {
+                acceptOutOfOrder(map, row, day, v12)
+                return
+            }
+            when {
+                day == lastDay -> {
+                    if (v12 < lastMin) {
+                        lastMin = v12
+                        orderedDays[orderedDays.lastIndex] = row
+                    }
+                }
+                day > lastDay -> appendOrdered(day, row, v12)
+                else -> switchToMapFallback(row, day, v12)
+            }
+        }
+
+        private fun appendOrdered(day: Long, row: BatterySnapshotEntity, v12: Double) {
+            val idx = orderedDays.size
+            if (idx == orderedDayKeys.size) {
+                orderedDayKeys = orderedDayKeys.copyOf(orderedDayKeys.size * 2)
+            }
+            orderedDayKeys[idx] = day
+            orderedDays.add(row)
+            lastDay = day
+            lastMin = v12
+        }
+
+        private fun switchToMapFallback(row: BatterySnapshotEntity, day: Long, v12: Double) {
+            val fallback = HashMap<Long, BatterySnapshotEntity>(orderedDays.size * 2 + 1)
+            for (i in orderedDays.indices) {
+                fallback[orderedDayKeys[i]] = orderedDays[i]
+            }
+            outOfOrderMap = fallback
+            acceptOutOfOrder(fallback, row, day, v12)
+        }
+
+        private fun acceptOutOfOrder(
+            map: HashMap<Long, BatterySnapshotEntity>,
+            row: BatterySnapshotEntity,
+            day: Long,
+            v12: Double,
+        ) {
+            val existing = map[day]
+            if (existing == null || v12 < (existing.voltage12v ?: Double.MAX_VALUE)) {
+                map[day] = row
+            }
+        }
+
+        fun recentDays(): List<BatterySnapshotEntity> {
+            val map = outOfOrderMap
+            if (map == null) {
+                val startIdx = (orderedDays.size - V12_DAYS).coerceAtLeast(0)
+                return if (startIdx == 0) orderedDays else orderedDays.subList(startIdx, orderedDays.size)
+            }
+            val sorted = map.entries.sortedBy { it.key }
+            val startIdx = (sorted.size - V12_DAYS).coerceAtLeast(0)
+            return List(sorted.size - startIdx) { idx -> sorted[startIdx + idx].value }
+        }
+    }
+
+    private class SohTracker(private val buffer: FloatArray) {
+        var size: Int = 0
+            private set
+        private var first: BatterySnapshotEntity? = null
+        private var last: BatterySnapshotEntity? = null
+        private var prevValue: Double? = null
+        private var prevDay: Long = Long.MIN_VALUE
+
+        fun accept(row: BatterySnapshotEntity, day: Long) {
+            val sohVal = row.sohPercent ?: return
+            if (sohVal !in SOH_CHART_MIN..SOH_CHART_MAX) return
+            if (prevValue == null || prevValue != sohVal || prevDay != day) {
+                buffer[size++] = sohVal.toFloat()
+                if (first == null) first = row
+                last = row
+                prevValue = sohVal
+                prevDay = day
+            }
+        }
+
+        fun odometerRange(): Pair<Double, Double>? {
+            val lo = first?.odometerKm
+            val hi = last?.odometerKm
+            return if (lo != null && hi != null) lo to hi else null
+        }
+    }
+}
+
+private class MonthBucketBuilder(
+    val yearMonth: Int,
+    val yearMonthKey: String,
+    val firstTs: Long,
+) {
+    val days = ArrayList<ChargesDayGroup>()
+    var totalKwh: Double = 0.0
+    var sessionCount: Int = 0
+    var totalCost: Double = 0.0
+
+    fun addDay(dayGroup: ChargesDayGroup) {
+        days.add(dayGroup)
+        totalKwh += dayGroup.totalKwh
+        sessionCount += dayGroup.sessionCount
+        totalCost += dayGroup.totalCost
+    }
+
+    fun build(monthLabelFmt: SimpleDateFormat, reusableDate: Date): ChargesMonthGroup {
+        reusableDate.time = firstTs
+        return ChargesMonthGroup(
+            yearMonth = yearMonthKey,
+            label = monthLabelFmt.format(reusableDate).replaceFirstChar { it.uppercase() },
+            totalKwh = totalKwh,
+            sessionCount = sessionCount,
+            totalCost = totalCost,
+            days = days,
+        )
+    }
+}
+
 @HiltViewModel
-class ChargesViewModel @Inject constructor(
-    @ApplicationContext private val appContext: Context,
+class ChargesViewModel @Suppress("LongParameterList") constructor(
+    private val appContext: Context,
     private val chargeRepository: ChargeRepository,
     private val batterySnapshotDao: BatterySnapshotDao,
     private val settingsRepository: SettingsRepository,
     private val batteryStateRepository: BatteryStateRepository,
-    private val costCalculator: CostCalculator
+    private val costCalculator: CostCalculator,
+    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
+
+    @Inject constructor(
+        @ApplicationContext appContext: Context,
+        chargeRepository: ChargeRepository,
+        batterySnapshotDao: BatterySnapshotDao,
+        settingsRepository: SettingsRepository,
+        batteryStateRepository: BatteryStateRepository,
+        costCalculator: CostCalculator,
+    ) : this(
+        appContext = appContext,
+        chargeRepository = chargeRepository,
+        batterySnapshotDao = batterySnapshotDao,
+        settingsRepository = settingsRepository,
+        batteryStateRepository = batteryStateRepository,
+        costCalculator = costCalculator,
+        computeDispatcher = Dispatchers.Default,
+    )
 
     private val _uiState = MutableStateFlow(ChargesUiState())
     val uiState: StateFlow<ChargesUiState> = _uiState.asStateFlow()
@@ -200,23 +530,25 @@ class ChargesViewModel @Inject constructor(
             val (from, to) = dateRangeFor(period)
 
             chargeRepository.getChargesByDateRange(from, to).collect { rawCharges ->
-                val nonEmpty = rawCharges.filter { (it.kwhCharged ?: 0.0) >= 0.05 }
-                val filtered = when (typeFilter) {
-                    ChargeTypeFilter.ALL -> nonEmpty
-                    // gunState is the raw autoservice value and on Leopard 3 returns
-                    // sentinel -10011 (FID_GUN_CONNECT_STATE closed). Filter by `type`
-                    // which the classifier resolves correctly (gun→observed power→heuristic).
-                    ChargeTypeFilter.AC -> nonEmpty.filter { it.type == "AC" }
-                    ChargeTypeFilter.DC -> nonEmpty.filter { it.type == "DC" }
+                val (months, periodSummary) = withContext(computeDispatcher) {
+                    val nonEmpty = rawCharges.filter { (it.kwhCharged ?: 0.0) >= 0.05 }
+                    val filtered = when (typeFilter) {
+                        ChargeTypeFilter.ALL -> nonEmpty
+                        // gunState is the raw autoservice value and on Leopard 3 returns
+                        // sentinel -10011 (FID_GUN_CONNECT_STATE closed). Filter by `type`
+                        // which the classifier resolves correctly (gun→observed power→heuristic).
+                        ChargeTypeFilter.AC -> nonEmpty.filter { it.type == "AC" }
+                        ChargeTypeFilter.DC -> nonEmpty.filter { it.type == "DC" }
+                    }
+
+                    val grouped = groupChargesByMonthDay(filtered)
+                    val summary = ChargeSummary(
+                        sessionCount = filtered.size,
+                        totalKwh = filtered.sumOf { it.kwhCharged ?: 0.0 },
+                        totalCost = filtered.sumOf { it.cost ?: 0.0 }
+                    )
+                    grouped to summary
                 }
-
-                val months = groupChargesByMonthDay(filtered)
-
-                val periodSummary = ChargeSummary(
-                    sessionCount = filtered.size,
-                    totalKwh = filtered.sumOf { it.kwhCharged ?: 0.0 },
-                    totalCost = filtered.sumOf { it.cost ?: 0.0 }
-                )
 
                 val autoExpandMonth = months.firstOrNull()?.yearMonth
                 val autoExpandDay = months.firstOrNull()?.days?.firstOrNull()?.date
@@ -236,75 +568,59 @@ class ChargesViewModel @Inject constructor(
     }
 
     internal fun groupChargesByMonthDay(charges: List<ChargeEntity>): List<ChargesMonthGroup> {
+        if (charges.isEmpty()) return emptyList()
         // @ApplicationContext is not localized — use the app-selected language so
         // weekday/month headers and today/yesterday labels match the app's locale.
         val ctx = appContext.appLocalizedContext()
         val appLocale = ctx.resources.configuration.locales[0]
-        val monthKeyFmt = SimpleDateFormat("yyyy-MM", Locale.US)
-        val dayKeyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val dayOfWeekFmt = SimpleDateFormat("EEE", appLocale)
+        val dayLabelFmt = SimpleDateFormat("dd MMM", appLocale)
         val monthLabelFmt = SimpleDateFormat("LLLL yyyy", appLocale)
 
-        val todayCal = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-        }
-        val todayKey = dayKeyFmt.format(todayCal.time)
-        val yesterdayCal = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-            add(Calendar.DAY_OF_YEAR, -1)
-        }
-        val yesterdayKey = dayKeyFmt.format(yesterdayCal.time)
+        val offsetCache = ZoneOffsetCache(ZoneId.systemDefault().rules)
+        val todayDay = offsetCache.epochDay(System.currentTimeMillis())
+        val yesterdayDay = todayDay - 1L
 
-        val monthMap = linkedMapOf<String, MutableList<ChargeEntity>>()
+        val dayBuckets = HashMap<Long, MutableList<ChargeEntity>>()
         for (charge in charges) {
-            val key = monthKeyFmt.format(Date(charge.startTs))
-            monthMap.getOrPut(key) { mutableListOf() }.add(charge)
+            val day = offsetCache.epochDay(charge.startTs)
+            dayBuckets.getOrPut(day) { ArrayList(2) }.add(charge)
         }
 
-        return monthMap.entries
-            .sortedByDescending { it.key }
-            .map { (monthKey, monthCharges) ->
-                val dayMap = linkedMapOf<String, MutableList<ChargeEntity>>()
-                for (charge in monthCharges) {
-                    val dk = dayKeyFmt.format(Date(charge.startTs))
-                    dayMap.getOrPut(dk) { mutableListOf() }.add(charge)
-                }
+        val sortedDays = dayBuckets.entries.sortedByDescending { it.key }
+        val reusableDate = Date(0L)
+        val monthGroups = ArrayList<ChargesMonthGroup>()
+        var currentMonth: MonthBucketBuilder? = null
 
-                val days = dayMap.entries
-                    .sortedByDescending { it.key }
-                    .map { (dayKey, dayCharges) ->
-                        val dow = dayOfWeekFmt.format(Date(dayCharges.first().startTs))
-                        val dayLabel = when (dayKey) {
-                            todayKey -> ctx.getString(R.string.charges_day_today, dow)
-                            yesterdayKey -> ctx.getString(R.string.charges_day_yesterday)
-                            else -> {
-                                val ddMmm = SimpleDateFormat("dd MMM", appLocale).format(Date(dayCharges.first().startTs))
-                                "$ddMmm ($dow)"
-                            }
-                        }
-                        ChargesDayGroup(
-                            date = dayKey,
-                            label = dayLabel,
-                            dayOfWeek = dow,
-                            totalKwh = dayCharges.sumOf { it.kwhCharged ?: 0.0 },
-                            sessionCount = dayCharges.size,
-                            totalCost = dayCharges.sumOf { it.cost ?: 0.0 },
-                            charges = dayCharges
-                        )
-                    }
-
-                val firstTs = monthCharges.first().startTs
-                ChargesMonthGroup(
-                    yearMonth = monthKey,
-                    label = monthLabelFmt.format(Date(firstTs)).replaceFirstChar { it.uppercase() },
-                    totalKwh = monthCharges.sumOf { it.kwhCharged ?: 0.0 },
-                    sessionCount = monthCharges.size,
-                    totalCost = monthCharges.sumOf { it.cost ?: 0.0 },
-                    days = days
-                )
+        for ((day, dayCharges) in sortedDays) {
+            val ld = LocalDate.ofEpochDay(day)
+            val ym = ld.year * 100 + ld.monthValue
+            if (currentMonth == null || currentMonth.yearMonth != ym) {
+                currentMonth?.let { monthGroups.add(it.build(monthLabelFmt, reusableDate)) }
+                val monthKey = "${ld.year}-${ld.monthValue.toString().padStart(2, '0')}"
+                currentMonth = MonthBucketBuilder(ym, monthKey, dayCharges.first().startTs)
             }
+
+            reusableDate.time = dayCharges.first().startTs
+            val dow = dayOfWeekFmt.format(reusableDate)
+            val dayLabel = when (day) {
+                todayDay -> ctx.getString(R.string.charges_day_today, dow)
+                yesterdayDay -> ctx.getString(R.string.charges_day_yesterday)
+                else -> "${dayLabelFmt.format(reusableDate)} ($dow)"
+            }
+            val dayGroup = ChargesDayGroup(
+                date = ld.toString(),
+                label = dayLabel,
+                dayOfWeek = dow,
+                totalKwh = dayCharges.sumOf { it.kwhCharged ?: 0.0 },
+                sessionCount = dayCharges.size,
+                totalCost = dayCharges.sumOf { it.cost ?: 0.0 },
+                charges = dayCharges,
+            )
+            currentMonth.addDay(dayGroup)
+        }
+        currentMonth?.let { monthGroups.add(it.build(monthLabelFmt, reusableDate)) }
+        return monthGroups
     }
 
     private fun loadAutoserviceState() {
@@ -364,53 +680,32 @@ class ChargesViewModel @Inject constructor(
 
     private fun loadHealthSeries() {
         viewModelScope.launch {
-            batterySnapshotDao.getAll().collect { raw -> publishHealthSeries(raw.reversed()) }
+            batterySnapshotDao.getAll().collect { raw ->
+                val computed = withContext(computeDispatcher) {
+                    HealthSeriesAggregator.compute(raw.reversed())
+                }
+                applyHealthSeries(computed)
+            }
         }
     }
 
-    private fun publishHealthSeries(snapshots: List<BatterySnapshotEntity>) {
-        val sohPoints = sohPoints(snapshots)
-        val soh = sohPoints.mapNotNull { it.sohPercent?.toFloat() }
-        // The axis labels belong to the edge points; one without an odometer leaves the axis unlabelled.
-        val firstOdo = sohPoints.firstOrNull()?.odometerKm
-        val lastOdo = sohPoints.lastOrNull()?.odometerKm
-        val v12Days = snapshots
-            .filter { it.voltage12v != null }
-            .groupBy { dayKey(it.timestamp) }
-            .toSortedMap()
-            .values
-            .map { day -> day.minBy { it.voltage12v ?: Double.MAX_VALUE } }
-            .takeLast(V12_DAYS)
-        val cap = snapshots.mapNotNull { it.calculatedCapacityKwh?.toFloat() }
-        val cellDelta = snapshots.mapNotNull { it.cellDeltaV?.toFloat() }
-        val batTemp = snapshots.mapNotNull { it.batTempAvg?.toFloat() }
+    internal fun publishHealthSeries(snapshots: List<BatterySnapshotEntity>) {
+        applyHealthSeries(HealthSeriesAggregator.compute(snapshots))
+    }
+
+    private fun applyHealthSeries(computed: ComputedHealthSeries) {
         _uiState.update {
             it.copy(
-                sohSeries = soh,
-                sohOdometerRange = if (firstOdo != null && lastOdo != null) firstOdo to lastOdo else null,
-                v12DailySeries = v12Days.mapNotNull { it.voltage12v?.toFloat() },
-                v12DateRange = if (v12Days.isNotEmpty()) v12Days.first().timestamp to v12Days.last().timestamp else null,
-                capacitySeries = cap,
-                cellDeltaSeries = cellDelta,
-                batTempSeries = batTemp,
+                sohSeries = computed.sohSeries,
+                sohOdometerRange = computed.sohOdometerRange,
+                v12DailySeries = computed.v12DailySeries,
+                v12DateRange = computed.v12DateRange,
+                capacitySeries = computed.capacitySeries,
+                cellDeltaSeries = computed.cellDeltaSeries,
+                batTempSeries = computed.batTempSeries,
             )
         }
     }
-
-    /**
-     * BMS SoH points, oldest first: one per day, plus every change within a day, so the daily
-     * rows of a steady SoH do not flood the chart while a real step stays visible.
-     */
-    private fun sohPoints(oldestFirst: List<BatterySnapshotEntity>): List<BatterySnapshotEntity> {
-        val out = mutableListOf<BatterySnapshotEntity>()
-        for (row in oldestFirst.filter { it.sohPercent?.let { soh -> soh in SOH_CHART_MIN..SOH_CHART_MAX } == true }) {
-            val prev = out.lastOrNull()
-            if (prev == null || prev.sohPercent != row.sohPercent || dayKey(prev.timestamp) != dayKey(row.timestamp)) out += row
-        }
-        return out
-    }
-
-    private fun dayKey(ts: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ts))
 
     private fun dateRangeFor(period: ChargesPeriod): Pair<Long, Long> {
         val now = System.currentTimeMillis()
