@@ -1,6 +1,5 @@
 package com.bydmate.app.ui.charges
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,9 +33,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -61,8 +62,13 @@ import com.bydmate.app.ui.tech.voltage12vColor
 import androidx.compose.ui.graphics.PathEffect
 import kotlin.math.roundToInt
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
+
+private val CHARGE_TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
 
 @Composable
 fun ChargesScreen(
@@ -488,8 +494,11 @@ private fun ChargeRow(
     onLongClick: () -> Unit,
 ) {
     val colors = BydTheme.colors
-    val timeFmt = SimpleDateFormat("HH:mm", Locale.US)
-    val startTime = timeFmt.format(Date(charge.startTs))
+    val startTime = remember(charge.startTs) {
+        Instant.ofEpochMilli(charge.startTs)
+            .atZone(ZoneId.systemDefault())
+            .format(CHARGE_TIME_FORMATTER)
+    }
 
     val socText = when {
         charge.socStart != null && charge.socEnd != null -> "${charge.socStart}% → ${charge.socEnd}%"
@@ -664,13 +673,19 @@ private fun ChargesStatsPanel(
         }
         // The day's lowest 12 V: the resting voltage, before the DC-DC lifts it to 13.9 V.
         if (v12DailySeries.size >= 2) {
-            val dayFormat = SimpleDateFormat("dd MMM", Locale.getDefault())
+            val locale = Locale.getDefault()
+            val v12AxisLabels = remember(v12DateRange, locale) {
+                v12DateRange?.let { (from, to) ->
+                    val dayFormat = SimpleDateFormat("dd MMM", locale)
+                    dayFormat.format(Date(from)) to dayFormat.format(Date(to))
+                }
+            }
             MiniLineChart(
                 series = v12DailySeries,
                 title = stringResource(R.string.charges_chart_12v_title),
                 lineColor = voltage12vColor(v12DailySeries.last().toDouble(), colors),
                 valueFormat = { "%.1f".format(it) },
-                axisLabels = v12DateRange?.let { (from, to) -> dayFormat.format(Date(from)) to dayFormat.format(Date(to)) },
+                axisLabels = v12AxisLabels,
                 warnGuide = BatteryThresholds.V12_WARN.toFloat(),
                 critGuide = BatteryThresholds.V12_CRIT.toFloat(),
                 yMinOverride = minOf(v12DailySeries.min(), V12_CHART_FLOOR),
@@ -843,61 +858,84 @@ private fun MiniLineChart(
                 }
             }
             Spacer(modifier = Modifier.width(6.dp))
-            Canvas(
+            Spacer(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
                     .heightIn(min = 60.dp)
-            ) {
-                val w = size.width
-                val h = size.height
-                val pad = 4.dp.toPx()
-
-                // Top + bottom grid lines so the chart has a clear frame.
-                drawLine(
-                    color = colors.chartGrid,
-                    start = Offset(pad, pad),
-                    end = Offset(w - pad, pad),
-                    strokeWidth = 0.5.dp.toPx()
-                )
-                drawLine(
-                    color = colors.chartGrid,
-                    start = Offset(pad, h - pad),
-                    end = Offset(w - pad, h - pad),
-                    strokeWidth = 0.5.dp.toPx()
-                )
-
-                val path = Path()
-                series.forEachIndexed { index, value ->
-                    val x = pad + (index.toFloat() / (series.size - 1)) * (w - pad * 2)
-                    val y = if (isFlat) {
-                        // Constant series: draw line at vertical center instead
-                        // of pinning it to the bottom (range≈0 collapses y to h-pad).
-                        h / 2f
-                    } else {
-                        val range = maxVal - minVal
-                        pad + (1f - (value - minVal) / range) * (h - pad * 2)
-                    }
-                    if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                if (!isFlat) {
-                    val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
-                    listOfNotNull(
-                        warnGuide?.let { it to colors.socYellow },
-                        critGuide?.let { it to colors.socRed },
-                    ).filter { (value, _) -> value in minVal..maxVal }.forEach { (value, color) ->
-                        val gy = pad + (1f - (value - minVal) / (maxVal - minVal)) * (h - pad * 2)
-                        drawLine(
-                            color = color.copy(alpha = GUIDE_ALPHA),
-                            start = Offset(pad, gy),
-                            end = Offset(w - pad, gy),
-                            strokeWidth = 1.dp.toPx(),
-                            pathEffect = dash,
+                    .drawWithCache {
+                        val w = size.width
+                        val h = size.height
+                        val pad = 4.dp.toPx()
+                        val gridStroke = 0.5.dp.toPx()
+                        val guideStroke = 1.dp.toPx()
+                        val lineStroke = Stroke(
+                            width = 2.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round,
                         )
+                        val range = maxVal - minVal
+                        val lastIdx = (series.size - 1).coerceAtLeast(1)
+                        val path = Path()
+                        series.forEachIndexed { index, value ->
+                            val x = pad + (index.toFloat() / lastIdx) * (w - pad * 2)
+                            val y = if (isFlat) {
+                                // Constant series: draw line at vertical center instead
+                                // of pinning it to the bottom (range≈0 collapses y to h-pad).
+                                h / 2f
+                            } else {
+                                pad + (1f - (value - minVal) / range) * (h - pad * 2)
+                            }
+                            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        }
+                        val dash = if (!isFlat) {
+                            PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
+                        } else {
+                            null
+                        }
+                        val guides = if (!isFlat) {
+                            buildList {
+                                warnGuide?.takeIf { it in minVal..maxVal }?.let { value ->
+                                    val gy = pad + (1f - (value - minVal) / range) * (h - pad * 2)
+                                    add(gy to colors.socYellow.copy(alpha = GUIDE_ALPHA))
+                                }
+                                critGuide?.takeIf { it in minVal..maxVal }?.let { value ->
+                                    val gy = pad + (1f - (value - minVal) / range) * (h - pad * 2)
+                                    add(gy to colors.socRed.copy(alpha = GUIDE_ALPHA))
+                                }
+                            }
+                        } else {
+                            emptyList()
+                        }
+                        onDrawBehind {
+                            // Top + bottom grid lines so the chart has a clear frame.
+                            drawLine(
+                                color = colors.chartGrid,
+                                start = Offset(pad, pad),
+                                end = Offset(w - pad, pad),
+                                strokeWidth = gridStroke,
+                            )
+                            drawLine(
+                                color = colors.chartGrid,
+                                start = Offset(pad, h - pad),
+                                end = Offset(w - pad, h - pad),
+                                strokeWidth = gridStroke,
+                            )
+                            if (dash != null) {
+                                for ((gy, guideColor) in guides) {
+                                    drawLine(
+                                        color = guideColor,
+                                        start = Offset(pad, gy),
+                                        end = Offset(w - pad, gy),
+                                        strokeWidth = guideStroke,
+                                        pathEffect = dash,
+                                    )
+                                }
+                            }
+                            drawPath(path, lineColor, style = lineStroke)
+                        }
                     }
-                }
-                drawPath(path, lineColor, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-            }
+            )
         }
         axisLabels?.let { (start, end) ->
             // Indented by the y-axis column (36 dp) plus its 6 dp gap, so the labels sit under the line.

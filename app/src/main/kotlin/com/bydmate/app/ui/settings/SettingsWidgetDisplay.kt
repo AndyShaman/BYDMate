@@ -90,7 +90,8 @@ internal fun WidgetSection() {
         onDispose { WidgetController.setPreviewMode(context, false) }
     }
     val prefs = remember { WidgetPreferences(context) }
-    val enabled by prefs.enabledFlow().collectAsStateWithLifecycle(initialValue = prefs.isEnabled())
+    val enabledFlow = remember(prefs) { prefs.enabledFlow() }
+    val enabled by enabledFlow.collectAsStateWithLifecycle(initialValue = prefs.isEnabled())
     // Read split feature state once at composition time to gate the left-tap mode chip.
     val splitFeatureEnabled = remember {
         EntryPointAccessors.fromApplication(context.applicationContext, ClusterEntryPoint::class.java)
@@ -110,27 +111,36 @@ internal fun WidgetSection() {
         prefs.fuelUnitFlowFor(splitEntryPoint.vehicleKindMonitor().kind)
     }
     val fuelUnit by fuelUnitFlow.collectAsStateWithLifecycle(initialValue = WidgetFuelUnit.PERCENT)
-    val look by prefs.lookFlow().collectAsStateWithLifecycle(initialValue = prefs.getLook())
-    val scale by prefs.scaleFlow().collectAsStateWithLifecycle(initialValue = prefs.getScale())
-    val leftTapApp by prefs.leftTapAppFlow().collectAsStateWithLifecycle(
+    val lookFlow = remember(prefs) { prefs.lookFlow() }
+    val look by lookFlow.collectAsStateWithLifecycle(initialValue = prefs.getLook())
+    val scaleFlow = remember(prefs) { prefs.scaleFlow() }
+    val scale by scaleFlow.collectAsStateWithLifecycle(initialValue = prefs.getScale())
+    val leftTapAppFlow = remember(prefs) { prefs.leftTapAppFlow() }
+    val leftTapApp by leftTapAppFlow.collectAsStateWithLifecycle(
         initialValue = WidgetPreferences.LeftTapAppState(
             enabled = prefs.isLeftTapZoningEnabled(),
             packageName = prefs.getLeftTapAppPackage(),
             label = prefs.getLeftTapAppLabel(),
         ),
     )
-    val buttonsEnabled by prefs.buttonsEnabledFlow().collectAsStateWithLifecycle(
+    val buttonsEnabledFlow = remember(prefs) { prefs.buttonsEnabledFlow() }
+    val buttonsEnabled by buttonsEnabledFlow.collectAsStateWithLifecycle(
         initialValue = prefs.isButtonsEnabled(),
     )
-    val hideOnYoutube by prefs.hideOnYoutubeFlow()
+    val hideOnYoutubeFlow = remember(prefs) { prefs.hideOnYoutubeFlow() }
+    val hideOnYoutube by hideOnYoutubeFlow
         .collectAsStateWithLifecycle(initialValue = prefs.isHideOnYoutube())
-    val visibilityMode by prefs.visibilityModeFlow()
+    val visibilityModeFlow = remember(prefs) { prefs.visibilityModeFlow() }
+    val visibilityMode by visibilityModeFlow
         .collectAsStateWithLifecycle(initialValue = prefs.getVisibilityMode())
-    val hideInApps by prefs.hideInAppsFlow()
+    val hideInAppsFlow = remember(prefs) { prefs.hideInAppsFlow() }
+    val hideInApps by hideInAppsFlow
         .collectAsStateWithLifecycle(initialValue = prefs.getHideInApps())
-    val showInApps by prefs.showInAppsFlow()
+    val showInAppsFlow = remember(prefs) { prefs.showInAppsFlow() }
+    val showInApps by showInAppsFlow
         .collectAsStateWithLifecycle(initialValue = prefs.getShowInApps())
-    val whitelistHome by prefs.whitelistHomeFlow()
+    val whitelistHomeFlow = remember(prefs) { prefs.whitelistHomeFlow() }
+    val whitelistHome by whitelistHomeFlow
         .collectAsStateWithLifecycle(initialValue = prefs.isWhitelistHome())
     var showLeftTapPicker by remember { mutableStateOf(false) }
     var showHideInAppsPicker by remember { mutableStateOf(false) }

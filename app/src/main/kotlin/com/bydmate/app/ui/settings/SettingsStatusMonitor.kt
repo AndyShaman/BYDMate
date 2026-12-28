@@ -252,7 +252,8 @@ private fun ServiceTrafficLightCard(
     val colors = BydTheme.colors
     val context = LocalContext.current
     val widgetPrefs = remember(context) { WidgetPreferences(context) }
-    val widgetEnabled by widgetPrefs.enabledFlow().collectAsStateWithLifecycle(initialValue = widgetPrefs.isEnabled())
+    val widgetEnabledFlow = remember(widgetPrefs) { widgetPrefs.enabledFlow() }
+    val widgetEnabled by widgetEnabledFlow.collectAsStateWithLifecycle(initialValue = widgetPrefs.isEnabled())
     val canDrawOverlays = remember(resumeEpoch, repairTick, widgetEnabled) { AndroidSettings.canDrawOverlays(context) }
     val a11yConnected by SteeringWheelKeyService.connected.collectAsStateWithLifecycle()
     val notifConnected by MediaSessionListenerService.connected.collectAsStateWithLifecycle()
