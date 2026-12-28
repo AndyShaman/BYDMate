@@ -207,9 +207,10 @@ fun TripsScreen(
 
             // Right: chart panel (35%)
             ChartPanel(
-                bars = state.chartBars,
+                // Never label bars with a newer metric than the one that produced them.
+                bars = if (state.chartBarsMetric == state.chartMetric) state.chartBars else emptyList(),
                 metric = state.chartMetric,
-                selectedIndex = state.selectedBarIndex,
+                selectedIndex = if (state.chartBarsMetric == state.chartMetric) state.selectedBarIndex else null,
                 currencySymbol = state.currencySymbol,
                 stopsOnly = state.filter == TripFilter.STOPS_ONLY,
                 onMetricChange = { viewModel.setChartMetric(it) },
