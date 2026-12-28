@@ -467,9 +467,17 @@ class LlmAgentBackendTest {
     }
 
     @Test
-    fun `chatRaw without onDelta enforces TTFB timeout on dead primary and succeeds on fallback`() = kotlinx.coroutines.runBlocking {
+    fun `chatRaw without onDelta enforces first-body-byte TTFB timeout on stalled body and succeeds on fallback`() = kotlinx.coroutines.runBlocking {
         val primaryServer = okhttp3.mockwebserver.MockWebServer().apply {
-            enqueue(okhttp3.mockwebserver.MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE))
+            // Immediate 200 OK headers followed by a 5s stalled body: TTFB timer must stay armed
+            // until the first body byte arrives and hand over to fallback well before 5s.
+            enqueue(
+                okhttp3.mockwebserver.MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Type", "application/json")
+                    .setBodyDelay(5, java.util.concurrent.TimeUnit.SECONDS)
+                    .setBody("""{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"слишком поздно"}}]}""")
+            )
             start()
         }
         val fallbackServer = okhttp3.mockwebserver.MockWebServer().apply {
@@ -488,13 +496,41 @@ class LlmAgentBackendTest {
                 coEvery { fallback() } returns conn("openrouter", fallbackServer.url("/v1").toString().trimEnd('/'))
             }
             val realBackend = LlmAgentBackend(realClient, localResolver)
+            val t0 = System.nanoTime()
             val reply = realBackend.chat(listOf(AgentMessage.User("q")), tools = null, onDelta = null).getOrThrow()
+            val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
             assertEquals("запасной ответ", reply.content)
+            assertTrue("Fallback must trigger on ~250ms TTFB, not 5s body delay (took ${elapsedMs}ms)", elapsedMs < 2_500L)
             assertEquals(1, primaryServer.requestCount)
             assertEquals(1, fallbackServer.requestCount)
         } finally {
             primaryServer.shutdown()
             fallbackServer.shutdown()
+        }
+    }
+
+    @Test
+    fun `chatRaw skips short TTFB deadline for openrouter server-side web_search`() = kotlinx.coroutines.runBlocking {
+        val server = okhttp3.mockwebserver.MockWebServer().apply {
+            enqueue(
+                okhttp3.mockwebserver.MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Type", "application/json")
+                    .setBodyDelay(350, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    .setBody("""{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"результат поиска"}}]}""")
+            )
+            start()
+        }
+        try {
+            val realClient = OpenRouterClient(okhttp3.OkHttpClient()).apply { ttfbTimeoutMs = 120L }
+            val tools = JSONArray().put(JSONObject().put("type", "openrouter:web_search"))
+            val res = realClient.chatRaw(
+                server.url("/v1").toString().trimEnd('/'),
+                "k", "m", JSONArray().put(JSONObject().put("role", "user").put("content", "q")), tools, null,
+            ).getOrThrow()
+            assertEquals("результат поиска", res.getString("content"))
+        } finally {
+            server.shutdown()
         }
     }
 }

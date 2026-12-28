@@ -36,32 +36,66 @@ internal class LiveTripIndex(liveTrips: List<TripEntity>) {
     private val sorted: List<TripEntity> = liveTrips.sortedBy { it.startTs }
     private val starts: LongArray = LongArray(sorted.size) { sorted[it].startTs }
     private val nextUnmatched: IntArray = IntArray(sorted.size + 1) { it }
+    // 1-based predecessor DSU: index i + 1 represents sorted[i]; 0 means no unmatched element <= i.
+    private val prevUnmatched: IntArray = IntArray(sorted.size + 1) { it }
 
     fun takeMatch(startTsMs: Long): TripEntity? {
+        if (starts.isEmpty()) return null
         val minTs = startTsMs - IMPORTER_DEDUP_WINDOW_MS + 1L
         val maxTs = startTsMs + IMPORTER_DEDUP_WINDOW_MS - 1L
+        val pos = lowerBound(startTsMs)
+        val right = findNextUnmatched(pos).takeIf { it < starts.size && starts[it] <= maxTs }
+        val left = (findPrevUnmatched(pos) - 1).takeIf { it >= 0 && starts[it] >= minTs }
+        val chosen = pickNearest(startTsMs, left, right) ?: return null
+        consume(chosen)
+        return sorted[chosen]
+    }
+
+    private fun pickNearest(target: Long, left: Int?, right: Int?): Int? = when {
+        left == null -> right
+        right == null -> left
+        else -> {
+            val leftDist = target - starts[left]
+            val rightDist = starts[right] - target
+            if (rightDist < leftDist) right else left
+        }
+    }
+
+    private fun consume(idx: Int) {
+        nextUnmatched[idx] = findNextUnmatched(idx + 1)
+        prevUnmatched[idx + 1] = findPrevUnmatched(idx)
+    }
+
+    private fun lowerBound(target: Long): Int {
         var lo = 0
         var hi = starts.size
         while (lo < hi) {
             val mid = (lo + hi) ushr 1
-            if (starts[mid] < minTs) lo = mid + 1 else hi = mid
+            if (starts[mid] < target) lo = mid + 1 else hi = mid
         }
-        val idx = findNextUnmatched(lo)
-        if (idx >= starts.size || starts[idx] > maxTs) return null
-        nextUnmatched[idx] = findNextUnmatched(idx + 1)
-        return sorted[idx]
+        return lo
     }
 
     private fun findNextUnmatched(start: Int): Int {
         var root = start
-        while (nextUnmatched[root] != root) {
-            root = nextUnmatched[root]
-        }
+        while (nextUnmatched[root] != root) root = nextUnmatched[root]
         var cur = start
         while (cur != root) {
             val next = nextUnmatched[cur]
             nextUnmatched[cur] = root
             cur = next
+        }
+        return root
+    }
+
+    private fun findPrevUnmatched(startOneBased: Int): Int {
+        var root = startOneBased
+        while (prevUnmatched[root] != root) root = prevUnmatched[root]
+        var cur = startOneBased
+        while (cur != root) {
+            val prev = prevUnmatched[cur]
+            prevUnmatched[cur] = root
+            cur = prev
         }
         return root
     }
@@ -376,17 +410,14 @@ internal suspend fun resolveEnergySyncRecords(
     val localMaxId = if (localStats.cnt > 0) localStats.maxBydId else null
     val maxKnownId = listOfNotNull(localMaxId, tripTombstoneDao.maxBydId()).maxOrNull()
     if (maxKnownId == null) {
-        val loaded = energyDataReader.readSyncSnapshot(lastImportTs, null, Long.MIN_VALUE, nowSec)?.takeIf { it.loaded }
+        val loaded = energyDataReader.readSyncSnapshot(lastImportTs, null, null, Long.MIN_VALUE, nowSec)?.takeIf { it.loaded }
         val records = (loaded?.incrementalRecords ?: energyDataReader.readTripsSince(lastImportTs))
             .filter { it.startTimestamp > lastImportTs }
         return SyncInput(records = records, sourceRecycled = false, firstDetected = false, nextPrefixDigest = loaded?.nextPrefixDigest)
     }
     val expectedPrefix = energyDataReader.loadPrefixDigest(context)
-    val loaded = energyDataReader.readSyncSnapshot(lastImportTs, expectedPrefix, maxKnownId, nowSec)?.takeIf { it.loaded }
-    if (loaded != null &&
-        loaded.steadyStateVerified &&
-        HistoryImporterBatchSupport.isSummarySteadyState(loaded.summary, localStats, maxKnownId)
-    ) {
+    val loaded = energyDataReader.readSyncSnapshot(lastImportTs, expectedPrefix, localStats, maxKnownId, nowSec)?.takeIf { it.loaded }
+    if (loaded != null && loaded.steadyStateVerified) {
         return SyncInput(
             records = loaded.incrementalRecords.filter { it.startTimestamp > lastImportTs },
             sourceRecycled = false,

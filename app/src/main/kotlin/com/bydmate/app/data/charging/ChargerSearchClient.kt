@@ -5,6 +5,7 @@ import com.bydmate.app.data.automation.PlaceGeometry
 import com.bydmate.app.diagnostics.Trace
 import com.bydmate.app.diagnostics.TraceArea
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -109,7 +110,7 @@ class ChargerSearchClient @Inject constructor(private val http: OkHttpClient) {
         radiusM: Int,
         connector: ChargeConnector,
     ): Pair<Found?, ChargerSource?> = coroutineScope {
-        val betaJob = async { beta.stations().getOrNull() }
+        val betaJob = async(start = CoroutineStart.UNDISPATCHED) { beta.stations().getOrNull() }
         withTimeoutOrNull(betaHeadStartMs) { betaJob.await() }
         if (betaJob.isCompleted) {
             val betaSnap = if (betaJob.isCancelled) null else betaJob.await()

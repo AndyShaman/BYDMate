@@ -44,6 +44,7 @@ private const val MIN_PIXEL_STEP_SQ = MIN_PIXEL_STEP * MIN_PIXEL_STEP
 private const val COLOR_BREAK_MIN_PX = 0.5f
 private const val COLOR_BREAK_MIN_PX_SQ = COLOR_BREAK_MIN_PX * COLOR_BREAK_MIN_PX
 private const val COLOR_DIFF_THRESHOLD = 12
+private const val TAP_THRESHOLD_DP = 50f
 private const val TAP_VERTEX_PAD_PX = 8f
 private const val TAP_TAIL_CLUSTER_PX_SQ = (MIN_PIXEL_STEP + 2f) * (MIN_PIXEL_STEP + 2f)
 private const val MAX_MERCATOR_LAT = 85.0
@@ -508,20 +509,25 @@ private class TripTrackCache(private val density: Float) {
         decBuffer.clear()
 
         val pxPerDegLon = projection.worldMapSize / 360.0
-        val margin = maxOf(32f, 24f * density)
+        val maxPxPerDegLat = pxPerDegLon / index.cosMaxAbsLat
+        // Keep visible segment margin >= tap threshold + vertex pad so a route just outside
+        // the viewport edge remains tappable inside the 50dp hit radius at any screen density.
+        val margin = maxOf(32f, TAP_THRESHOLD_DP * density + TAP_VERTEX_PAD_PX)
         val state = TrackDecimationCursor(
             overlay = overlay,
             viewRect = viewRect,
             margin = margin,
             pxPerDegLon = pxPerDegLon,
-            maxPxPerDegLat = pxPerDegLon / index.cosMaxAbsLat,
+            maxPxPerDegLat = maxPxPerDegLat,
         )
 
         val bb = projection.boundingBox
         val lonSpan = bb.lonEast - bb.lonWest
         val cullChunks = lonSpan >= 0.0 && lonSpan < 180.0
-        val latPad = maxOf(abs(bb.latNorth - bb.latSouth) * VIEW_GEO_PAD_FRACTION, VIEW_GEO_PAD_MIN_DEG)
-        val lonPad = maxOf(abs(lonSpan) * VIEW_GEO_PAD_FRACTION, VIEW_GEO_PAD_MIN_DEG)
+        val marginDegLat = if (maxPxPerDegLat > 0.0) margin / maxPxPerDegLat else 0.0
+        val marginDegLon = if (pxPerDegLon > 0.0) margin / pxPerDegLon else 0.0
+        val latPad = maxOf(abs(bb.latNorth - bb.latSouth) * VIEW_GEO_PAD_FRACTION, VIEW_GEO_PAD_MIN_DEG, marginDegLat)
+        val lonPad = maxOf(abs(lonSpan) * VIEW_GEO_PAD_FRACTION, VIEW_GEO_PAD_MIN_DEG, marginDegLon)
         val viewMinLat = minOf(bb.latSouth, bb.latNorth) - latPad
         val viewMaxLat = maxOf(bb.latSouth, bb.latNorth) + latPad
         val viewMinLon = bb.lonWest - lonPad
@@ -1079,7 +1085,7 @@ internal class TripRouteOverlay(
             projection = mapView.projection,
             tapX = event.x,
             tapY = event.y,
-            threshold = 50f * density,
+            threshold = TAP_THRESHOLD_DP * density,
             screen = screen,
         )
         if (best >= 0) {

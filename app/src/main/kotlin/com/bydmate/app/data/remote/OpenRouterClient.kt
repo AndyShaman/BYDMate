@@ -192,40 +192,22 @@ class OpenRouterClient @Inject constructor(
         val call = rawClient.newCall(request)
         val firstByteReceived = AtomicBoolean(false)
         val ttfbTimedOut = AtomicBoolean(false)
-        val ttfbWatcher = launch {
-            delay(ttfbTimeoutMs)
-            if (firstByteReceived.compareAndSet(false, true)) {
-                ttfbTimedOut.set(true)
-                call.cancel()
+        val ttfbWatcher = if (!hasServerWebSearchTool(tools)) {
+            launch {
+                delay(ttfbTimeoutMs)
+                if (firstByteReceived.compareAndSet(false, true)) {
+                    ttfbTimedOut.set(true)
+                    call.cancel()
+                }
             }
+        } else {
+            null
+        }
+        val onFirstByte: () -> Unit = {
+            if (firstByteReceived.compareAndSet(false, true)) ttfbWatcher?.cancel()
         }
         try {
-            val message = suspendCancellableCoroutine<JSONObject> { cont ->
-                cont.invokeOnCancellation { call.cancel() }
-                call.enqueue(object : Callback {
-                    override fun onFailure(call: Call, e: IOException) {
-                        if (cont.isActive) cont.resumeWithException(e)
-                    }
-
-                    override fun onResponse(call: Call, response: Response) {
-                        if (firstByteReceived.compareAndSet(false, true)) ttfbWatcher.cancel()
-                        val parsed = try {
-                            response.use { resp ->
-                                if (!resp.isSuccessful) throw LlmHttpException(resp.code)
-                                val bodyStr = resp.body?.string().takeUnless { it.isNullOrBlank() }
-                                    ?: throw IOException("LLM: empty body")
-                                val choice = JSONObject(bodyStr).getJSONArray("choices").getJSONObject(0)
-                                choice.getJSONObject("message").withFinishReason(choice)
-                            }
-                        } catch (e: Exception) {
-                            if (cont.isActive) cont.resumeWithException(e)
-                            return
-                        }
-                        if (cont.isActive) cont.resume(parsed)
-                    }
-                })
-            }
-            Result.success(message)
+            Result.success(awaitRawMessage(call, onFirstByte))
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
@@ -239,7 +221,7 @@ class OpenRouterClient @Inject constructor(
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
-            ttfbWatcher.cancel()
+            ttfbWatcher?.cancel()
         }
     }
 
@@ -400,20 +382,63 @@ class OpenRouterClient @Inject constructor(
             }
         }
     }
+}
 
-    /** Copies the choice's finish_reason onto the message, which is all the agent sees. */
-    private fun JSONObject.withFinishReason(choice: JSONObject): JSONObject = apply {
-        choice.optString("finish_reason").takeIf { it.isNotBlank() }?.let { put(FINISH_REASON, it) }
-    }
+private fun JSONObject.withFinishReason(choice: JSONObject): JSONObject = apply {
+    choice.optString("finish_reason").takeIf { it.isNotBlank() }?.let { put(OpenRouterClient.FINISH_REASON, it) }
 }
 
 private fun parseWholeCompletion(rawBody: String, onDelta: (String) -> Unit): JSONObject {
     val bodyStr = rawBody.takeUnless { it.isBlank() } ?: throw IOException("LLM: empty body")
     val choice = JSONObject(bodyStr).getJSONArray("choices").getJSONObject(0)
-    val msg = choice.getJSONObject("message")
-    choice.optString("finish_reason").takeIf { it.isNotBlank() }?.let { msg.put(OpenRouterClient.FINISH_REASON, it) }
+    val msg = choice.getJSONObject("message").withFinishReason(choice)
     if (!msg.isNull("content")) {
         msg.optString("content").takeIf { it.isNotEmpty() }?.let(onDelta)
     }
     return msg
+}
+
+@Suppress("TooGenericExceptionCaught") // OkHttp callback must surface any parse/IO error via continuation
+private suspend fun awaitRawMessage(call: Call, onFirstByte: () -> Unit): JSONObject =
+    suspendCancellableCoroutine { cont ->
+        cont.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (cont.isActive) cont.resumeWithException(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                val parsed = try {
+                    readRawResponse(response, onFirstByte)
+                } catch (e: Exception) {
+                    if (cont.isActive) cont.resumeWithException(e)
+                    return
+                }
+                if (cont.isActive) cont.resume(parsed)
+            }
+        })
+    }
+
+private fun readRawResponse(response: Response, onFirstByte: () -> Unit): JSONObject =
+    response.use { resp ->
+        if (!resp.isSuccessful) {
+            onFirstByte()
+            throw LlmHttpException(resp.code)
+        }
+        val body = resp.body ?: throw IOException("LLM: empty body")
+        // Keep the TTFB watcher armed until the first body byte arrives
+        // (catches 200 OK headers followed by a stalled body).
+        body.source().request(1)
+        onFirstByte()
+        val bodyStr = body.string().takeUnless { it.isNullOrBlank() } ?: throw IOException("LLM: empty body")
+        val choice = JSONObject(bodyStr).getJSONArray("choices").getJSONObject(0)
+        choice.getJSONObject("message").withFinishReason(choice)
+    }
+
+private fun hasServerWebSearchTool(tools: JSONArray?): Boolean {
+    if (tools == null) return false
+    for (i in 0 until tools.length()) {
+        if (tools.optJSONObject(i)?.optString("type") == "openrouter:web_search") return true
+    }
+    return false
 }

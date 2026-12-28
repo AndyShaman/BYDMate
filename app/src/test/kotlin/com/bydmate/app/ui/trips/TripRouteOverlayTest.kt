@@ -324,4 +324,55 @@ class TripRouteOverlayTest {
         assertEquals("Tap inside dense >64-point run must match exact brute-force index", expected, actual)
         overlay.onDetach(mapView)
     }
+
+    @Test
+    fun `onSingleTapConfirmed at viewport edge still hits route segment 35px outside viewRect at density 1`() {
+        val center = GeoPoint(53.90, 27.56)
+        val proj = countingProjection(zoom = 14.0, size = 400 to 400, center = center)
+        // Build a visible left segment around x=40..80 (far from right edge) and an offscreen
+        // right segment ~35px beyond the right edge (x ~ 435), still inside the 50px tap radius of x=395.
+        val leftA = proj.fromPixels(40, 200)
+        val leftB = proj.fromPixels(80, 200)
+        val rightA = proj.fromPixels(435, 180)
+        val rightB = proj.fromPixels(435, 220)
+        val pts = listOf(
+            GeoPoint(leftA.latitude, leftA.longitude),
+            GeoPoint(leftB.latitude, leftB.longitude),
+            GeoPoint(rightA.latitude, rightA.longitude),
+            GeoPoint(rightB.latitude, rightB.longitude),
+        )
+        val overlay = TripRouteOverlay(1.0f, 1.0f, DarkBydColors).apply {
+            geoPoints = pts
+            colors = IntArray(pts.size) { 0xFF4ADE80.toInt() }
+        }
+        val mapView = mockk<MapView>(relaxed = true)
+        every { mapView.projection } returns proj
+        overlay.draw(CountingCanvas(), mapView, false)
+
+        val tapX = 395f
+        val tapY = 200f
+        val p = Point()
+        var expected = -1
+        var bestD2 = Float.MAX_VALUE
+        for (i in pts.indices) {
+            proj.toPixels(pts[i], p)
+            val dx = p.x - tapX
+            val dy = p.y - tapY
+            val d2 = dx * dx + dy * dy
+            if (d2 < bestD2) {
+                bestD2 = d2
+                expected = i
+            }
+        }
+        assertTrue("Offscreen point must lie within 50px tap threshold", bestD2 <= 50f * 50f)
+
+        var actual = -1
+        overlay.onTap = { actual = it }
+        val hit = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_UP, tapX, tapY, 0)
+        assertTrue("Edge tap within 50dp of offscreen route must succeed", overlay.onSingleTapConfirmed(hit, mapView))
+        hit.recycle()
+
+        assertEquals("Edge tap must match brute-force index", expected, actual)
+        overlay.onDetach(mapView)
+    }
 }

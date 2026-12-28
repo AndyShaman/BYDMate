@@ -3,6 +3,7 @@ package com.bydmate.app.data.local
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.util.Log
+import com.bydmate.app.data.local.dao.LinkedTripStats
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -81,9 +82,16 @@ open class EnergyDataReader @Inject constructor(
             "EnergyConsumption.db"
         )
 
-        /** Clears the verified prefix digest so the next sync performs a full #348 scan. */
-        internal fun clearPrefixDigest(context: Context, synchronous: Boolean = false): Boolean {
+        /**
+         * Clears both the source-file change fingerprint and the verified prefix digest so
+         * after a backup restore the next sync runs even if the BYD DB file has not changed
+         * on disk since before the restore, and performs a full #348 scan.
+         */
+        internal fun clearSyncState(context: Context, synchronous: Boolean = false): Boolean {
             val editor = context.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE).edit()
+                .remove("lastModified")
+                .remove("fileSize")
+                .remove("filePath")
                 .remove(KEY_PREFIX_WATERMARK)
                 .remove(KEY_PREFIX_COUNT)
                 .remove(KEY_PREFIX_DIGEST)
@@ -133,14 +141,7 @@ open class EnergyDataReader @Inject constructor(
     /** Force re-detection on next [peekSourceChanged]. Used by one-shot recovery flows. */
     fun resetWatermark(context: Context) {
         availabilityCache = null
-        context.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE).edit()
-            .remove("lastModified")
-            .remove("fileSize")
-            .remove("filePath")
-            .remove(KEY_PREFIX_WATERMARK)
-            .remove(KEY_PREFIX_COUNT)
-            .remove(KEY_PREFIX_DIGEST)
-            .apply()
+        clearSyncState(context, synchronous = false)
     }
 
     /** Loads the last verified prefix digest of BYD's EnergyConsumption table, if present. */
@@ -171,6 +172,7 @@ open class EnergyDataReader @Inject constructor(
     open suspend fun readSyncSnapshot(
         sinceTimestampSec: Long,
         expectedPrefix: EnergyDataPrefixDigest?,
+        localStats: LinkedTripStats?,
         maxKnownId: Long,
         nowSec: Long,
     ): EnergyDataSyncSnapshot? = withContext(Dispatchers.IO) {
@@ -179,7 +181,7 @@ open class EnergyDataReader @Inject constructor(
         if (sourceDb == null) return@withContext emptySyncSnapshot()
         val localDb = copyToLocal(sourceDb)
         SQLiteDatabase.openDatabase(localDb.absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { database ->
-            buildSyncSnapshot(database, sinceTimestampSec, expectedPrefix, maxKnownId, nowSec)
+            buildSyncSnapshot(database, sinceTimestampSec, expectedPrefix, localStats, maxKnownId, nowSec)
         }
     }
 
@@ -336,7 +338,7 @@ open class EnergyDataReader @Inject constructor(
             .firstOrNull { it.exists() && it.length() > 0 }
     }
 
-    internal fun copyToLocal(source: File): File {
+    internal open fun copyToLocal(source: File): File {
         val extDir = context.getExternalFilesDir(null)
             ?: throw EnergyDataException("ExternalFilesDir не доступен")
         val localFile = File(extDir, LOCAL_DB_NAME)
@@ -447,10 +449,12 @@ private fun emptySyncSnapshot(): EnergyDataSyncSnapshot = EnergyDataSyncSnapshot
     allRecords = emptyList(),
 )
 
+@Suppress("LongParameterList") // single-copy snapshot decision helper
 private fun buildSyncSnapshot(
     database: SQLiteDatabase,
     sinceTimestampSec: Long,
     expectedPrefix: EnergyDataPrefixDigest?,
+    localStats: LinkedTripStats?,
     maxKnownId: Long,
     nowSec: Long,
 ): EnergyDataSyncSnapshot {
@@ -459,9 +463,9 @@ private fun buildSyncSnapshot(
         expectedPrefix.watermarkSec == sinceTimestampSec &&
         expectedPrefix.rowCount == scan.prefixCount &&
         expectedPrefix.sha256Hex == scan.prefixHex
-    val steadyState = prefixMatches &&
-        !scan.hasNewRowIdCollision &&
-        (scan.summary.maxId ?: Long.MIN_VALUE) >= maxKnownId
+    val summarySteady = localStats != null &&
+        HistoryImporterBatchSupport.isSummarySteadyState(scan.summary, localStats, maxKnownId)
+    val steadyState = prefixMatches && !scan.hasNewRowIdCollision && summarySteady
     val nextDigest = if (!scan.hasFutureRow) {
         EnergyDataPrefixDigest(
             watermarkSec = maxOf(sinceTimestampSec, scan.maxNonFutureTs),

@@ -306,7 +306,7 @@ class TenX03DbBatchCostHistoryBenchTest {
                 records.filter { it.startTimestamp > since }
             }
             coEvery { readSourceSummary() } returns summary
-            coEvery { readSyncSnapshot(any(), any(), any(), any()) } answers {
+            coEvery { readSyncSnapshot(any(), any(), any(), any(), any()) } answers {
                 val since = firstArg<Long>()
                 EnergyDataSyncSnapshot(
                     summary = summary,

@@ -673,13 +673,14 @@ class BackupManager(
         File(dbDir, "bydmate.db-wal").delete()
         File(dbDir, "bydmate.db-shm").delete()
 
-        // Clear device-local DB-dependent caches (thinning watermarks + energydata prefix digest)
-        // so restored older history gets thinned and verified cleanly on next start.
+        // Clear device-local DB-dependent caches (thinning watermarks + energydata sync fingerprint
+        // and prefix digest) so restored older history gets thinned and re-synced even if the BYD
+        // source file has not changed since before the restore.
         if (!DataThinningWorker.resetWatermarks(context)) {
             Log.w(TAG, "Failed to clear data_thinning_watermarks during restore")
         }
-        if (!EnergyDataReader.clearPrefixDigest(context, synchronous = true)) {
-            Log.w(TAG, "Failed to clear energydata prefix digest during restore")
+        if (!EnergyDataReader.clearSyncState(context, synchronous = true)) {
+            Log.w(TAG, "Failed to clear energydata sync state during restore")
         }
 
         // 5. Restore SharedPreferences.

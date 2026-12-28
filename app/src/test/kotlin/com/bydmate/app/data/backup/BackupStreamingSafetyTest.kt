@@ -155,25 +155,33 @@ class BackupStreamingSafetyTest {
     }
 
     @Test
-    fun `restore clears device-local thinning watermarks and energydata prefix digest`() {
+    fun `restore clears thinning watermarks and energydata sync state so unchanged source still re-syncs`() {
         val zip = manager().export(BackupPart.ALL)
         val thinPrefs = context.getSharedPreferences(DataThinningWorker.PREFS_NAME, Context.MODE_PRIVATE)
         thinPrefs.edit()
             .putLong(DataThinningWorker.KEY_TRIP_30D, 999_999_999_000L)
             .putLong(DataThinningWorker.KEY_CHARGE_7D, 999_999_999_000L)
             .commit()
-        val syncPrefs = context.getSharedPreferences("energydata_sync", Context.MODE_PRIVATE)
-        syncPrefs.edit()
+
+        val fakeEnergyDir = tmp.newFolder("energy_unchanged_after_restore")
+        File(fakeEnergyDir, "EC_database.db").writeBytes(ByteArray(64) { 1 })
+        val reader = object : EnergyDataReader(context) {
+            override fun energyDataDir(): File = fakeEnergyDir
+        }
+        reader.markSourceProcessed(context)
+        context.getSharedPreferences("energydata_sync", Context.MODE_PRIVATE).edit()
             .putLong("prefixWatermark", 1_700_000_000L)
             .putInt("prefixCount", 50)
             .putString("prefixDigest", "deadbeef")
             .commit()
+        assertFalse("Before restore, unchanged BYD source file reports no change", reader.peekSourceChanged(context))
 
         manager().restore(zip, BackupPart.ALL)
 
         assertEquals(0L, thinPrefs.getLong(DataThinningWorker.KEY_TRIP_30D, 0L))
         assertEquals(0L, thinPrefs.getLong(DataThinningWorker.KEY_CHARGE_7D, 0L))
-        assertNull(EnergyDataReader(context).loadPrefixDigest(context))
+        assertNull(reader.loadPrefixDigest(context))
+        assertTrue("After restore, unchanged BYD source file must re-trigger sync", reader.peekSourceChanged(context))
         zip.delete()
     }
 

@@ -259,16 +259,30 @@ class BackupRestoreLimitsTest {
     @Test
     fun `unknown entry exceeding maxTotalBytes fails fast instead of unbounded inflate`() {
         val dest = destFile()
-        val zip = zipOf("bomb.bin" to ByteArray(20_000), *validEntries())
+        val zipBefore = zipOf("bomb.bin" to ByteArray(20_000), *validEntries())
         assertThrows(IllegalStateException::class.java) {
             BackupManager.readBackupEntries(
-                ByteArrayInputStream(zip),
+                ByteArrayInputStream(zipBefore),
                 dest,
                 strings,
                 BackupReadOptions(maxEntryBytes = 5_000, maxTotalBytes = 10_000),
             )
         }
         assertFalse(dest.exists())
+
+        // Trailing unknown entry AFTER valid entries: no later copyEntryBounded runs,
+        // so skipEntryBounded itself must enforce maxTotalBytes.
+        val dest2 = destFile("trailing.db")
+        val zipAfter = zipOf(*validEntries(), "bomb.bin" to ByteArray(20_000))
+        assertThrows(IllegalStateException::class.java) {
+            BackupManager.readBackupEntries(
+                ByteArrayInputStream(zipAfter),
+                dest2,
+                strings,
+                BackupReadOptions(maxEntryBytes = 5_000, maxTotalBytes = 10_000),
+            )
+        }
+        assertFalse(dest2.exists())
     }
 
     @Test

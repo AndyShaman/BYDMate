@@ -135,14 +135,9 @@ class TenX03HistoryImporterPerfParityTest {
     private fun realReader(dir: File, copyCount: AtomicInteger): EnergyDataReader =
         object : EnergyDataReader(context) {
             override fun energyDataDir(): File = dir
-            override suspend fun readSyncSnapshot(
-                sinceTimestampSec: Long,
-                expectedPrefix: EnergyDataPrefixDigest?,
-                maxKnownId: Long,
-                nowSec: Long,
-            ): EnergyDataSyncSnapshot? {
+            override fun copyToLocal(source: File): File {
                 copyCount.incrementAndGet()
-                return super.readSyncSnapshot(sinceTimestampSec, expectedPrefix, maxKnownId, nowSec)
+                return super.copyToLocal(source)
             }
         }
 
@@ -267,6 +262,42 @@ class TenX03HistoryImporterPerfParityTest {
     }
 
     @Test
+    fun `fallback caused by older local minStartTs still copies BYD DB only once`() = runBlocking {
+        val dir = tmp.newFolder("energy_single_copy_local_older")
+        val t1 = baseSec + 10L * 3600L
+        val t2 = baseSec + 11L * 3600L
+        val t3 = baseSec + 12L * 3600L
+        val initial = listOf(rec(10L, t1), rec(11L, t2))
+        writeEnergyDb(dir, initial)
+
+        val copyCount = AtomicInteger(0)
+        val reader = realReader(dir, copyCount)
+
+        // Sync 1 imports 10..11 and primes prefix digest
+        assertEquals(2, importer(reader = reader).syncFromEnergyData().trips)
+
+        // Insert an older local linked trip (simulating older history before source minStartTs)
+        db.tripDao().insert(
+            TripEntity(
+                startTs = (t1 - 86_400L) * 1000L,
+                endTs = (t1 - 85_000L) * 1000L,
+                distanceKm = 10.0,
+                kwhConsumed = 2.0,
+                source = "energydata",
+                bydId = 1L,
+            )
+        )
+
+        // Add row 12 -> prefix digest still matches 10..11, but localStats.minStartTs rejects steady-state
+        writeEnergyDb(dir, initial + rec(12L, t3)).setLastModified(System.currentTimeMillis() + 5_000L)
+        copyCount.set(0)
+        val res = importer(reader = reader).syncFromEnergyData()
+
+        assertEquals(1, res.trips)
+        assertEquals("Even when localStats rejects steady-state, BYD DB must be copied exactly once", 1, copyCount.get())
+    }
+
+    @Test
     fun `batch rollback preserves LastSessionRepository SOC bookmarks for retry sync`() = runBlocking {
         val t1 = baseSec + 10_000L
         val t2 = baseSec + 20_000L
@@ -328,6 +359,37 @@ class TenX03HistoryImporterPerfParityTest {
         assertEquals(3.2, merged.kwhConsumed!!, 1e-9)
         assertEquals(80, merged.socStart)
         assertEquals(setOf(1L, 2L, 4L), all.mapNotNull { it.bydId }.toSet())
+    }
+
+    @Test
+    fun `deduplicateWithExisting matches adjacent live trips to nearest BYD record in DESC order without swapping`() = runBlocking {
+        // Live trips at 12:00 (SOC 80->70) and 12:04 (SOC 70->60); BYD records arrive in
+        // EnergyDataReader.readTrips() DESC order (12:04 first, then 12:00).
+        val t1200 = baseSec + 12L * 3600L
+        val t1204 = t1200 + 240L
+        val live1200Id = db.tripDao().insert(
+            TripEntity(startTs = t1200 * 1000L, distanceKm = 5.0, kwhConsumed = 1.0, socStart = 80, socEnd = 70, source = "live")
+        )
+        val live1204Id = db.tripDao().insert(
+            TripEntity(startTs = t1204 * 1000L, distanceKm = 9.0, kwhConsumed = 1.5, socStart = 70, socEnd = 60, source = "live")
+        )
+
+        val descRecords = listOf(
+            rec(2L, t1204, kwh = 5.1),
+            rec(1L, t1200, kwh = 2.2),
+        )
+        coEvery { energyReader.readTrips() } returns descRecords
+
+        importer().deduplicateWithExisting()
+
+        val trip1200 = db.tripDao().getById(live1200Id)!!
+        val trip1204 = db.tripDao().getById(live1204Id)!!
+        assertEquals("Live 12:00 must keep BYD 12:00 (id=1)", 1L, trip1200.bydId)
+        assertEquals(2.2, trip1200.kwhConsumed!!, 1e-9)
+        assertEquals(80, trip1200.socStart)
+        assertEquals("Live 12:04 must keep BYD 12:04 (id=2)", 2L, trip1204.bydId)
+        assertEquals(5.1, trip1204.kwhConsumed!!, 1e-9)
+        assertEquals(70, trip1204.socStart)
     }
 
     @Test

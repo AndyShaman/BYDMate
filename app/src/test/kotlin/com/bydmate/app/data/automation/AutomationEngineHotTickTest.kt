@@ -256,10 +256,10 @@ class AutomationEngineHotTickTest {
     @Test
     fun `CompiledRuleCache retains at least 512 distinct rules without thrashing`() {
         val cache = CompiledRuleCache()
-        val rules = buildFillerRules(count = 300, startId = 1L)
+        val rules = buildFillerRules(count = 512, startId = 1L)
         for (rule in rules) cache.compileRule(rule)
-        assertEquals(300, cache.compileCount)
+        assertEquals(512, cache.compileCount)
         for (rule in rules) cache.compileRule(rule)
-        assertEquals("300 distinct rules must stay resident inside >=512 LRU cache", 300, cache.compileCount)
+        assertEquals("512 distinct rules must stay resident inside >=512 LRU cache", 512, cache.compileCount)
     }
 }
