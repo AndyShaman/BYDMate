@@ -7,7 +7,7 @@ import androidx.room.PrimaryKey
 
 @Entity(
     tableName = "trip_points",
-    indices = [Index("trip_id"), Index("timestamp")]
+    indices = [Index(value = ["trip_id", "timestamp"]), Index(value = ["timestamp"])]
 )
 data class TripPointEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

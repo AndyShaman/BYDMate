@@ -58,14 +58,14 @@ import com.bydmate.app.data.local.entity.VehicleWriteLogEntity
         CounterSnapshotEntity::class,
         CellSnapshotEntity::class
     ],
-    version = 28,
+    version = 29,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         /** Current Room schema version. Must match the @Database(version = ...) annotation above. */
-        const val SCHEMA_VERSION = 28
+        const val SCHEMA_VERSION = 29
 
         /** Room database file name in the app database directory. */
         const val FILE_NAME = "bydmate.db"

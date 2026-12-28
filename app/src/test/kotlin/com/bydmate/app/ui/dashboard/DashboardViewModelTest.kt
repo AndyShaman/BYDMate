@@ -116,6 +116,9 @@ class DashboardViewModelTest {
         override suspend fun getRecentForEma(limit: Int): List<TripEntity> = emptyList()
         override suspend fun getRecentForEmaFiltered(minKm: Double, limit: Int): List<TripEntity> = emptyList()
         override fun observeCounterStats(from: Long, landedFrom: Long): Flow<TripCounterStats> = flowOf(TripCounterStats(0.0, 0.0, 0.0, 0.0, 0.0, 0, 0L, 0.0, 0.0, 0L, 0, 0.0, 0.0, 0L))
+        override suspend fun getLandedSessionTotals(sessionStart: Long): com.bydmate.app.data.local.dao.LandedSessionTotals =
+            com.bydmate.app.data.local.dao.LandedSessionTotals(0.0, 0.0, 0L)
+        override suspend fun getTripWindowsInRange(minTs: Long, maxTs: Long): List<com.bydmate.app.data.local.dao.TripWindow> = emptyList()
         override fun observeHasDrivingTripInRange(from: Long, to: Long, minKm: Double, maxKm: Double): Flow<Boolean> = flowOf(false)
     }
 
@@ -124,7 +127,9 @@ class DashboardViewModelTest {
         override suspend fun getByTripId(tripId: Long): List<TripPointEntity> = emptyList()
         override suspend fun getCount(): Int = 0
         override suspend fun unattachedRange(): com.bydmate.app.data.local.dao.UnattachedPointRange? = null
+        override suspend fun getUnattachedTimestamps(): List<Long> = emptyList()
         override suspend fun thinOldPoints(cutoff: Long, intervalMs: Long): Int = 0
+        override suspend fun thinOldPointsInRange(fromTs: Long, cutoffTs: Long, intervalMs: Long): Int = 0
         override suspend fun attachToTrip(tripId: Long, from: Long, to: Long): Int = 0
         override suspend fun deleteByTripId(tripId: Long): Int = 0
     }

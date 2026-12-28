@@ -8,6 +8,7 @@ import com.bydmate.app.data.local.entity.RuleEntity
 import com.bydmate.app.di.AppModule
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,8 +28,8 @@ class Migration27to28Test {
     )
 
     @Test
-    fun `schema version is 28`() {
-        assertEquals(28, AppDatabase.SCHEMA_VERSION)
+    fun `schema version is at least 28`() {
+        assertTrue(AppDatabase.SCHEMA_VERSION >= 28)
     }
 
     @Test

@@ -21,26 +21,26 @@ class DataThinningTiersTest {
     fun `trip points are thinned only past 30 days, to 1 per 5 s`() = runBlocking {
         val trips = mockk<TripPointDao>()
         val charges = mockk<ChargePointDao>()
-        coEvery { trips.thinOldPoints(any(), any()) } returns 0
-        coEvery { charges.thinOldPoints(any(), any()) } returns 0
+        coEvery { trips.thinOldPointsInRange(any(), any(), any()) } returns 0
+        coEvery { charges.thinOldPointsInRange(any(), any(), any()) } returns 0
 
         DataThinningWorker.thin(trips, charges, now)
 
-        coVerify(exactly = 1) { trips.thinOldPoints(now - 30 * day, 5_000L) }
-        coVerify(exactly = 1) { trips.thinOldPoints(any(), any()) }
+        coVerify(exactly = 1) { trips.thinOldPointsInRange(0L, now - 30 * day, 5_000L) }
+        coVerify(exactly = 1) { trips.thinOldPointsInRange(any(), any(), any()) }
     }
 
     @Test
     fun `charge points keep the 15 s tier after 7 days and the 60 s tier after 30 days`() = runBlocking {
         val trips = mockk<TripPointDao>()
         val charges = mockk<ChargePointDao>()
-        coEvery { trips.thinOldPoints(any(), any()) } returns 0
-        coEvery { charges.thinOldPoints(any(), any()) } returns 0
+        coEvery { trips.thinOldPointsInRange(any(), any(), any()) } returns 0
+        coEvery { charges.thinOldPointsInRange(any(), any(), any()) } returns 0
 
         DataThinningWorker.thin(trips, charges, now)
 
-        coVerify(exactly = 1) { charges.thinOldPoints(now - 7 * day, 15_000L) }
-        coVerify(exactly = 1) { charges.thinOldPoints(now - 30 * day, 60_000L) }
-        coVerify(exactly = 2) { charges.thinOldPoints(any(), any()) }
+        coVerify(exactly = 1) { charges.thinOldPointsInRange(0L, now - 7 * day, 15_000L) }
+        coVerify(exactly = 1) { charges.thinOldPointsInRange(0L, now - 30 * day, 60_000L) }
+        coVerify(exactly = 2) { charges.thinOldPointsInRange(any(), any(), any()) }
     }
 }

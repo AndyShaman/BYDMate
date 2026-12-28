@@ -2,14 +2,34 @@ package com.bydmate.app.data.repository
 
 import com.bydmate.app.data.charging.AutoserviceChargingDetector
 import com.bydmate.app.data.local.dao.BatterySnapshotDao
+import com.bydmate.app.data.local.dao.DailyBatterySnapshotDao
 import com.bydmate.app.data.local.entity.BatterySnapshotEntity
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class BatteryHealthRepository @Inject constructor(
-    private val batterySnapshotDao: BatterySnapshotDao
+class BatteryHealthRepository private constructor(
+    private val batterySnapshotDao: BatterySnapshotDao,
+    private val dailyBatterySnapshotDao: DailyBatterySnapshotDao?,
+    @Suppress("UNUSED_PARAMETER") internalInit: Boolean,
 ) {
+    @Inject constructor(
+        batterySnapshotDao: BatterySnapshotDao,
+        dailyBatterySnapshotDao: DailyBatterySnapshotDao,
+    ) : this(
+        batterySnapshotDao = batterySnapshotDao,
+        dailyBatterySnapshotDao = dailyBatterySnapshotDao,
+        internalInit = false,
+    )
+
+    constructor(
+        batterySnapshotDao: BatterySnapshotDao,
+    ) : this(
+        batterySnapshotDao = batterySnapshotDao,
+        dailyBatterySnapshotDao = null,
+        internalInit = false,
+    )
+
     @Volatile private var cachedLastSoh: Double? = null
     @Volatile private var sohLoaded: Boolean = false
 
@@ -31,7 +51,11 @@ class BatteryHealthRepository @Inject constructor(
     /** Cached last recorded valid SoH (%) so 1 Hz range ticks never run a Room query. */
     suspend fun getLastSoh(): Double? {
         if (!sohLoaded) {
-            val loaded = batterySnapshotDao.getLastValidSoh()
+            val loaded = if (dailyBatterySnapshotDao != null) {
+                dailyBatterySnapshotDao.getLastValidSoh()
+            } else {
+                batterySnapshotDao.getLastValidSoh()
+            }
             if (!sohLoaded) {
                 cachedLastSoh = loaded
                 sohLoaded = true

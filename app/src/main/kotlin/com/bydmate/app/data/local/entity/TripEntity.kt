@@ -7,7 +7,12 @@ import androidx.room.PrimaryKey
 
 @Entity(
     tableName = "trips",
-    indices = [Index(value = ["start_ts"]), Index(value = ["byd_id"])]
+    indices = [
+        Index(value = ["start_ts"]),
+        Index(value = ["byd_id"]),
+        Index(value = ["end_ts"]),
+        Index(value = ["cost"]),
+    ]
 )
 data class TripEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

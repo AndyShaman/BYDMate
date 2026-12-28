@@ -17,7 +17,11 @@ import androidx.room.PrimaryKey
 @Suppress("LongParameterList") // one constructor parameter per table column
 @Entity(
     tableName = "cell_snapshots",
-    indices = [Index(value = ["timestamp"])]
+    indices = [
+        Index(value = ["timestamp"]),
+        Index(value = ["day_key", "timestamp"]),
+        Index(value = ["honest", "timestamp"]),
+    ]
 )
 class CellSnapshotEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
