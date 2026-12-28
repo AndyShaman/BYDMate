@@ -195,17 +195,45 @@ class LastSessionRepository @Inject constructor(
      * among candidates, the session whose endTs is nearest to tripEndTs.
      */
     fun takeMatch(tripEndTs: Long): Snapshot? = synchronized(lock) {
-        val best = completed
+        val best = findBestMatchLocked(tripEndTs, emptyList()) ?: return null
+        completed.remove(best)
+        persistCompletedLocked()
+        return best
+    }
+
+    /**
+     * Read-only twin of [takeMatch] for transactional batch imports: returns the best matching
+     * bookmark not yet claimed in [excluded] without mutating [completed] or SharedPreferences.
+     * Call [consumeMatches] only after the enclosing DB transaction commits.
+     */
+    fun peekMatch(tripEndTs: Long, excluded: Collection<Snapshot> = emptyList()): Snapshot? =
+        synchronized(lock) { findBestMatchLocked(tripEndTs, excluded) }
+
+    /** Consumes bookmarks previously matched by [peekMatch] in a single SharedPreferences write. */
+    fun consumeMatches(matches: Collection<Snapshot>) = synchronized(lock) {
+        if (matches.isEmpty()) return
+        var removedAny = false
+        for (snapshot in matches) {
+            if (completed.remove(snapshot)) removedAny = true
+        }
+        if (removedAny) persistCompletedLocked()
+    }
+
+    private fun findBestMatchLocked(tripEndTs: Long, excluded: Collection<Snapshot>): Snapshot? {
+        val candidates = if (excluded.isEmpty()) {
+            completed
+        } else {
+            ArrayList(completed).apply {
+                for (used in excluded) remove(used)
+            }
+        }
+        return candidates
             .filter { s ->
                 val st = s.startTs
                 val en = s.endTs
                 st != null && en != null && tripEndTs in st..(en + END_TOLERANCE_MS)
             }
             .minByOrNull { abs((it.endTs ?: 0L) - tripEndTs) }
-            ?: return null
-        completed.remove(best)
-        persistCompletedLocked()
-        return best
     }
 
     private fun trimLocked(nowTs: Long) {

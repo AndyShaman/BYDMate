@@ -465,4 +465,36 @@ class LlmAgentBackendTest {
         coVerify(exactly = 1) { client.chatStream("https://custom/v1", any(), any(), any(), any(), any(), any()) }
         coVerify(exactly = 1) { client.chatStream("https://openrouter/v1", any(), any(), any(), any(), any(), any()) }
     }
+
+    @Test
+    fun `chatRaw without onDelta enforces TTFB timeout on dead primary and succeeds on fallback`() = kotlinx.coroutines.runBlocking {
+        val primaryServer = okhttp3.mockwebserver.MockWebServer().apply {
+            enqueue(okhttp3.mockwebserver.MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE))
+            start()
+        }
+        val fallbackServer = okhttp3.mockwebserver.MockWebServer().apply {
+            enqueue(
+                okhttp3.mockwebserver.MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Type", "application/json")
+                    .setBody("""{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"запасной ответ"}}]}""")
+            )
+            start()
+        }
+        try {
+            val realClient = OpenRouterClient(okhttp3.OkHttpClient()).apply { ttfbTimeoutMs = 250L }
+            val localResolver = mockk<LlmConnectionResolver> {
+                coEvery { primary() } returns conn("custom", primaryServer.url("/v1").toString().trimEnd('/'))
+                coEvery { fallback() } returns conn("openrouter", fallbackServer.url("/v1").toString().trimEnd('/'))
+            }
+            val realBackend = LlmAgentBackend(realClient, localResolver)
+            val reply = realBackend.chat(listOf(AgentMessage.User("q")), tools = null, onDelta = null).getOrThrow()
+            assertEquals("запасной ответ", reply.content)
+            assertEquals(1, primaryServer.requestCount)
+            assertEquals(1, fallbackServer.requestCount)
+        } finally {
+            primaryServer.shutdown()
+            fallbackServer.shutdown()
+        }
+    }
 }

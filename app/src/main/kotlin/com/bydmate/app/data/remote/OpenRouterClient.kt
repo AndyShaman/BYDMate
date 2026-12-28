@@ -162,6 +162,7 @@ class OpenRouterClient @Inject constructor(
 
     private val rawClient: OkHttpClient by lazy {
         httpClient.newBuilder()
+            .connectTimeout(STREAM_CONNECT_TIMEOUT_SEC, TimeUnit.SECONDS)
             .callTimeout(RAW_CALL_TIMEOUT_SEC, TimeUnit.SECONDS)
             .build()
     }
@@ -169,8 +170,9 @@ class OpenRouterClient @Inject constructor(
     /**
      * Raw chat-completions call for the voice agent: full message history plus optional
      * tool schemas, against any OpenAI-compatible [baseUrl] (OpenRouter, Google, or a custom
-     * endpoint). Returns choices[0].message (content and/or tool_calls). Failures surface
-     * as Result.failure — unlike [chat], the agent needs to voice the error.
+     * endpoint). Returns choices[0].message (content and/or tool_calls). Enforces the same
+     * [ttfbTimeoutMs] pre-response deadline as [chatStream] so a dead primary hands over to
+     * fallback even when streaming is disabled (`onDelta == null`).
      */
     @Suppress("TooGenericExceptionCaught")
     suspend fun chatRaw(
@@ -188,6 +190,15 @@ class OpenRouterClient @Inject constructor(
             return@withContext Result.failure(e)
         }
         val call = rawClient.newCall(request)
+        val firstByteReceived = AtomicBoolean(false)
+        val ttfbTimedOut = AtomicBoolean(false)
+        val ttfbWatcher = launch {
+            delay(ttfbTimeoutMs)
+            if (firstByteReceived.compareAndSet(false, true)) {
+                ttfbTimedOut.set(true)
+                call.cancel()
+            }
+        }
         try {
             val message = suspendCancellableCoroutine<JSONObject> { cont ->
                 cont.invokeOnCancellation { call.cancel() }
@@ -197,6 +208,7 @@ class OpenRouterClient @Inject constructor(
                     }
 
                     override fun onResponse(call: Call, response: Response) {
+                        if (firstByteReceived.compareAndSet(false, true)) ttfbWatcher.cancel()
                         val parsed = try {
                             response.use { resp ->
                                 if (!resp.isSuccessful) throw LlmHttpException(resp.code)
@@ -216,8 +228,18 @@ class OpenRouterClient @Inject constructor(
             Result.success(message)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: IOException) {
+            currentCoroutineContext().ensureActive()
+            val mapped = if (ttfbTimedOut.get()) {
+                SocketTimeoutException("LLM TTFB timeout after ${ttfbTimeoutMs}ms")
+            } else {
+                e
+            }
+            Result.failure(mapped)
         } catch (e: Exception) {
             Result.failure(e)
+        } finally {
+            ttfbWatcher.cancel()
         }
     }
 

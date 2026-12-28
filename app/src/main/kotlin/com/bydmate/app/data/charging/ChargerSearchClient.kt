@@ -110,14 +110,15 @@ class ChargerSearchClient @Inject constructor(private val http: OkHttpClient) {
         connector: ChargeConnector,
     ): Pair<Found?, ChargerSource?> = coroutineScope {
         val betaJob = async { beta.stations().getOrNull() }
-        val betaEarly = withTimeoutOrNull(betaHeadStartMs) { betaJob.await() }
+        withTimeoutOrNull(betaHeadStartMs) { betaJob.await() }
         if (betaJob.isCompleted) {
-            betaEarly?.let { snap ->
+            val betaSnap = if (betaJob.isCancelled) null else betaJob.await()
+            betaSnap?.let { snap ->
                 val near = snap.stations.filter { PlaceGeometry.distanceMeters(lat, lon, it.lat, it.lon) <= radiusM }
                 logCounts(ChargerSource.BETA, snap.stations.size, near, connector, snap.fromCache)
                 if (near.isNotEmpty()) return@coroutineScope Found(ChargerSource.BETA, near) to null
             }
-            val emptyFromBeta = if (betaEarly != null) ChargerSource.BETA else null
+            val emptyFromBeta = if (betaSnap != null) ChargerSource.BETA else null
             val gw = gateway.stations().getOrNull()
             gw?.let { all ->
                 val near = all.filter { PlaceGeometry.distanceMeters(lat, lon, it.lat, it.lon) <= radiusM }

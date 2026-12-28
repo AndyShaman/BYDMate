@@ -280,6 +280,19 @@ class ChargerSearchClientTest {
         assertEquals(ChargerSource.BETA, again.source)
         assertEquals(1, beta.requestCount)
     }
+
+    @Test fun beta_completing_right_as_headstart_expires_is_not_dropped_when_gateway_fails() = runBlocking {
+        // Warm BETA snapshot so beta.stations() completes immediately from cache even when
+        // betaHeadStartMs = 0L causes withTimeoutOrNull(0L) to return null before checking betaJob.isCompleted.
+        beta.dispatcher = QueueDispatcher()
+        beta.enqueue(MockResponse().setBody(betaFixture))
+        client.find(libLat, libLon, 30_000, ChargeConnector.GBT).getOrThrow()
+
+        client.betaHeadStartMs = 0L
+        val found = client.find(libLat, libLon, 30_000, ChargeConnector.GBT).getOrThrow()
+        assertEquals(ChargerSource.BETA, found.source)
+        assertTrue(found.stations.isNotEmpty())
+    }
 }
 
 /** Overpass as seen on 28.09: 406 for an `okhttp/x.y.z` User-Agent, [body] for any other. */

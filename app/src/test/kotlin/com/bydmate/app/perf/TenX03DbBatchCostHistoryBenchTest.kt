@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.data.local.BydTripRecord
 import com.bydmate.app.data.local.EnergyDataReader
 import com.bydmate.app.data.local.EnergyDataSummary
+import com.bydmate.app.data.local.EnergyDataSyncSnapshot
 import com.bydmate.app.data.local.HistoryImporter
 import com.bydmate.app.data.local.LocalePreferences
 import com.bydmate.app.data.local.dao.TripDao
@@ -305,6 +306,16 @@ class TenX03DbBatchCostHistoryBenchTest {
                 records.filter { it.startTimestamp > since }
             }
             coEvery { readSourceSummary() } returns summary
+            coEvery { readSyncSnapshot(any(), any(), any(), any()) } answers {
+                val since = firstArg<Long>()
+                EnergyDataSyncSnapshot(
+                    summary = summary,
+                    steadyStateVerified = true,
+                    nextPrefixDigest = null,
+                    incrementalRecords = records.filter { it.startTimestamp > since },
+                    allRecords = null,
+                )
+            }
         }
     }
 

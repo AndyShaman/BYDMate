@@ -1,5 +1,6 @@
 package com.bydmate.app.data.local
 
+import android.content.Context
 import android.util.Log
 import androidx.room.withTransaction
 import com.bydmate.app.data.local.dao.LinkedTripRef
@@ -23,6 +24,7 @@ internal data class SyncInput(
     val records: List<BydTripRecord>,
     val sourceRecycled: Boolean,
     val firstDetected: Boolean,
+    val nextPrefixDigest: EnergyDataPrefixDigest? = null,
 )
 
 internal class BulkLookupCache(
@@ -33,7 +35,7 @@ internal class BulkLookupCache(
 internal class LiveTripIndex(liveTrips: List<TripEntity>) {
     private val sorted: List<TripEntity> = liveTrips.sortedBy { it.startTs }
     private val starts: LongArray = LongArray(sorted.size) { sorted[it].startTs }
-    private val matched: BooleanArray = BooleanArray(sorted.size)
+    private val nextUnmatched: IntArray = IntArray(sorted.size + 1) { it }
 
     fun takeMatch(startTsMs: Long): TripEntity? {
         val minTs = startTsMs - IMPORTER_DEDUP_WINDOW_MS + 1L
@@ -44,42 +46,121 @@ internal class LiveTripIndex(liveTrips: List<TripEntity>) {
             val mid = (lo + hi) ushr 1
             if (starts[mid] < minTs) lo = mid + 1 else hi = mid
         }
-        var idx = lo
-        while (idx < starts.size && starts[idx] <= maxTs) {
-            if (!matched[idx]) {
-                matched[idx] = true
-                return sorted[idx]
-            }
-            idx++
+        val idx = findNextUnmatched(lo)
+        if (idx >= starts.size || starts[idx] > maxTs) return null
+        nextUnmatched[idx] = findNextUnmatched(idx + 1)
+        return sorted[idx]
+    }
+
+    private fun findNextUnmatched(start: Int): Int {
+        var root = start
+        while (nextUnmatched[root] != root) {
+            root = nextUnmatched[root]
         }
-        return null
+        var cur = start
+        while (cur != root) {
+            val next = nextUnmatched[cur]
+            nextUnmatched[cur] = root
+            cur = next
+        }
+        return root
     }
 }
 
 internal class BydRecordIndex(private val records: List<BydTripRecord>) {
+    private enum class InputOrder { DESCENDING, ASCENDING, UNSORTED }
+
+    private class TimeIndex(
+        val sorted: List<BydTripRecord>,
+        val startSecs: LongArray,
+        val originalIdx: IntArray,
+        val order: InputOrder,
+    )
+
     private val byId: HashMap<Long, BydTripRecord> = HashMap<Long, BydTripRecord>(records.size * 2).apply {
         for (rec in records) putIfAbsent(rec.id, rec)
     }
-    private val timeLookup: Pair<List<BydTripRecord>, LongArray> by lazy(LazyThreadSafetyMode.NONE) {
-        val sorted = records.sortedBy { it.startTimestamp }
-        sorted to LongArray(sorted.size) { sorted[it].startTimestamp }
-    }
+    private val timeIndex: TimeIndex by lazy(LazyThreadSafetyMode.NONE) { buildTimeIndex(records) }
 
     fun matchTrip(trip: TripEntity): BydTripRecord? {
         if (trip.bydId != null) {
             return byId[trip.bydId]?.takeUnless { isRecycledStartTs(trip.startTs, it) }
         }
-        val (sorted, startSecs) = timeLookup
+        val index = timeIndex
+        if (index.startSecs.isEmpty()) return null
         val targetSec = trip.startTs / 1000L
         val minSec = targetSec - (IMPORTER_TIME_FALLBACK_WINDOW_SEC - 1L)
         val maxSec = targetSec + (IMPORTER_TIME_FALLBACK_WINDOW_SEC - 1L)
+        val lo = lowerBound(index.startSecs, minSec)
+        val hi = upperBound(index.startSecs, maxSec)
+        if (lo > hi) return null
+        return when (index.order) {
+            // Descending input (EnergyDataReader.readTrips): ties sorted by originalIdx DESC, so hi has smallest originalIdx.
+            InputOrder.DESCENDING -> index.sorted[hi]
+            // Ascending input: ties sorted by originalIdx ASC, so lo has smallest originalIdx.
+            InputOrder.ASCENDING -> index.sorted[lo]
+            // Arbitrary order: pick the match with the earliest position in records, matching records.firstOrNull.
+            InputOrder.UNSORTED -> {
+                var bestPos = lo
+                var bestOrig = index.originalIdx[lo]
+                for (i in (lo + 1)..hi) {
+                    val orig = index.originalIdx[i]
+                    if (orig < bestOrig) {
+                        bestOrig = orig
+                        bestPos = i
+                    }
+                }
+                index.sorted[bestPos]
+            }
+        }
+    }
+
+    private fun buildTimeIndex(records: List<BydTripRecord>): TimeIndex {
+        val order = detectOrder(records)
+        val comparator = when (order) {
+            InputOrder.DESCENDING -> compareBy<IndexedValue<BydTripRecord>>({ it.value.startTimestamp }, { -it.index })
+            else -> compareBy<IndexedValue<BydTripRecord>>({ it.value.startTimestamp }, { it.index })
+        }
+        val indexed = records.withIndex().sortedWith(comparator)
+        return TimeIndex(
+            sorted = indexed.map { it.value },
+            startSecs = LongArray(indexed.size) { indexed[it].value.startTimestamp },
+            originalIdx = IntArray(indexed.size) { indexed[it].index },
+            order = order,
+        )
+    }
+
+    private fun detectOrder(records: List<BydTripRecord>): InputOrder {
+        var asc = true
+        var desc = true
+        for (i in 1 until records.size) {
+            val prev = records[i - 1].startTimestamp
+            val cur = records[i].startTimestamp
+            if (cur < prev) asc = false
+            if (cur > prev) desc = false
+            if (!asc && !desc) return InputOrder.UNSORTED
+        }
+        return if (desc) InputOrder.DESCENDING else InputOrder.ASCENDING
+    }
+
+    private fun lowerBound(arr: LongArray, target: Long): Int {
         var lo = 0
-        var hi = startSecs.size
+        var hi = arr.size
         while (lo < hi) {
             val mid = (lo + hi) ushr 1
-            if (startSecs[mid] < minSec) lo = mid + 1 else hi = mid
+            if (arr[mid] < target) lo = mid + 1 else hi = mid
         }
-        return if (lo < startSecs.size && startSecs[lo] <= maxSec) sorted[lo] else null
+        return lo
+    }
+
+    private fun upperBound(arr: LongArray, target: Long): Int {
+        var lo = 0
+        var hi = arr.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (arr[mid] <= target) lo = mid + 1 else hi = mid
+        }
+        return lo - 1
     }
 }
 
@@ -274,6 +355,73 @@ internal object HistoryImporterBatchSupport {
         }
         return true
     }
+}
+
+@Suppress("LongParameterList") // sync snapshot/fallback resolver extracted from HistoryImporter
+internal suspend fun resolveEnergySyncRecords(
+    context: Context,
+    energyDataReader: EnergyDataReader,
+    tripDao: TripDao,
+    tripTombstoneDao: TripTombstoneDao,
+    lastImportTs: Long,
+    remembered: Boolean,
+    nowSec: Long,
+    detectRecycled: suspend (List<BydTripRecord>) -> Boolean,
+): SyncInput {
+    if (remembered) {
+        val incremental = energyDataReader.readTripsSince(lastImportTs).filter { it.startTimestamp > lastImportTs }
+        return SyncInput(records = incremental, sourceRecycled = true, firstDetected = false)
+    }
+    val localStats = tripDao.getLinkedTripStats()
+    val localMaxId = if (localStats.cnt > 0) localStats.maxBydId else null
+    val maxKnownId = listOfNotNull(localMaxId, tripTombstoneDao.maxBydId()).maxOrNull()
+    if (maxKnownId == null) {
+        val loaded = energyDataReader.readSyncSnapshot(lastImportTs, null, Long.MIN_VALUE, nowSec)?.takeIf { it.loaded }
+        val records = (loaded?.incrementalRecords ?: energyDataReader.readTripsSince(lastImportTs))
+            .filter { it.startTimestamp > lastImportTs }
+        return SyncInput(records = records, sourceRecycled = false, firstDetected = false, nextPrefixDigest = loaded?.nextPrefixDigest)
+    }
+    val expectedPrefix = energyDataReader.loadPrefixDigest(context)
+    val loaded = energyDataReader.readSyncSnapshot(lastImportTs, expectedPrefix, maxKnownId, nowSec)?.takeIf { it.loaded }
+    if (loaded != null &&
+        loaded.steadyStateVerified &&
+        HistoryImporterBatchSupport.isSummarySteadyState(loaded.summary, localStats, maxKnownId)
+    ) {
+        return SyncInput(
+            records = loaded.incrementalRecords.filter { it.startTimestamp > lastImportTs },
+            sourceRecycled = false,
+            firstDetected = false,
+            nextPrefixDigest = loaded.nextPrefixDigest,
+        )
+    }
+    val fullSource = loaded?.allRecords ?: energyDataReader.readTripsSince(0L)
+    return buildFullSyncInput(fullSource, lastImportTs, nowSec, loaded?.nextPrefixDigest, detectRecycled)
+}
+
+internal suspend fun buildFullSyncInput(
+    fullSource: List<BydTripRecord>,
+    lastImportTs: Long,
+    nowSec: Long,
+    nextPrefixDigest: EnergyDataPrefixDigest?,
+    detectRecycled: suspend (List<BydTripRecord>) -> Boolean,
+): SyncInput {
+    val firstDetected = detectRecycled(fullSource.filterNot { HistoryImporter.isFromFuture(it.startTimestamp, nowSec) })
+    val records = if (firstDetected) {
+        Log.w(
+            IMPORTER_TAG,
+            "energydata source recycled, first detection: watermark $lastImportTs reset, " +
+                "re-reading all ${fullSource.size} rows",
+        )
+        fullSource
+    } else {
+        fullSource.filter { it.startTimestamp > lastImportTs }
+    }
+    return SyncInput(
+        records = records,
+        sourceRecycled = firstDetected,
+        firstDetected = firstDetected,
+        nextPrefixDigest = if (firstDetected) null else nextPrefixDigest,
+    )
 }
 
 internal suspend inline fun <T> AppDatabase?.runImporterTx(crossinline block: suspend () -> T): T =

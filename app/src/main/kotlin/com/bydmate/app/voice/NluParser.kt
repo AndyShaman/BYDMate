@@ -41,6 +41,8 @@ object NluParser {
     private val lock = Any()
     @Volatile private var activePack: CachedPack? = null
 
+    internal fun activeLanguageForTest(): VoiceLanguage? = activePack?.pack?.language
+
     private fun dictionaryFor(pack: VoiceLangPack): VoiceDictionary? {
         val cached = activePack
         if (cached != null && cached.pack == pack) return cached.dictionary

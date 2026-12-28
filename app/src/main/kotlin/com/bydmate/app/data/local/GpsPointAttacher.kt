@@ -55,8 +55,9 @@ internal suspend fun attachUnattachedGpsPoints(
 
 /**
  * Selects trips (preserving [windows] `start_ts DESC` overlap priority) that contain at least one
- * unclaimed timestamp from sorted [unattachedTs]. Each timestamp is claimed at most once via
- * path-compressed skip links so overlapping older trips are also skipped when fully shadowed.
+ * unclaimed timestamp from sorted [unattachedTs]. Runs in O(N + M) when [windows] are ordered by
+ * descending `startTs` (as returned by [TripDao.getTripWindowsInRange]) using a single monotone
+ * cursor + path-compressed skip links; falls back to binary search for unsorted callers.
  */
 internal fun findMatchingTrips(
     windows: List<TripWindow>,
@@ -65,23 +66,39 @@ internal fun findMatchingTrips(
     if (windows.isEmpty() || unattachedTs.isEmpty()) return emptyList()
     val nextUnclaimed = IntArray(unattachedTs.size + 1) { it }
     val matching = ArrayList<TripWindow>()
+    val isDescending = isDescendingByStart(windows)
+    var cursor = unattachedTs.size
     for (trip in windows) {
-        if (claimWindow(unattachedTs, nextUnclaimed, trip.startTs, trip.endTs)) {
+        val firstIdx = if (isDescending) {
+            while (cursor > 0 && unattachedTs[cursor - 1] >= trip.startTs) cursor--
+            cursor
+        } else {
+            lowerBound(unattachedTs, trip.startTs)
+        }
+        if (claimWindow(unattachedTs, nextUnclaimed, firstIdx, trip.startTs, trip.endTs)) {
             matching.add(trip)
         }
     }
     return matching
 }
 
+private fun isDescendingByStart(windows: List<TripWindow>): Boolean {
+    for (i in 1 until windows.size) {
+        if (windows[i].startTs > windows[i - 1].startTs) return false
+    }
+    return true
+}
+
 private fun claimWindow(
     unattachedTs: List<Long>,
     nextUnclaimed: IntArray,
+    firstIdx: Int,
     startTs: Long,
     endTs: Long,
 ): Boolean {
     if (startTs > endTs) return false
     val size = unattachedTs.size
-    var idx = findNextUnclaimed(nextUnclaimed, lowerBound(unattachedTs, startTs))
+    var idx = findNextUnclaimed(nextUnclaimed, firstIdx)
     if (idx >= size || unattachedTs[idx] > endTs) return false
     while (idx < size && unattachedTs[idx] <= endTs) {
         val next = findNextUnclaimed(nextUnclaimed, idx + 1)

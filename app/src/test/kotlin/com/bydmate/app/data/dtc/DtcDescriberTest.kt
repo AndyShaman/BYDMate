@@ -98,4 +98,30 @@ class DtcDescriberTest {
         assertEquals(first, second)
         assertEquals(1, rowsOpens.get())
     }
+
+    @Test fun `result cache evicts oldest entry past 256 distinct keys`() = runBlocking {
+        val dtcDir = listOf(File("src/main/assets/dtc"), File("app/src/main/assets/dtc"))
+            .first { it.isDirectory }
+        val rowsOpens = AtomicInteger(0)
+        val describer = DtcDescriber(
+            open = { name ->
+                if (name == "rows.tsv") rowsOpens.incrementAndGet()
+                FileReader(File(dtcDir, name), Charsets.UTF_8)
+            },
+            autoType = { 260 },
+            energy = { DtcEnergy.EV },
+            dispatcher = Dispatchers.Unconfined,
+        )
+        val firstKey = DtcFound(0x712, DtcRow("B1108-11", 0x09, DtcKind.NOW), DtcBlockName(DtcBlock.BODY, 0x712))
+        describer.describe(listOf(firstKey))
+        val fillKeys = List(260) { i ->
+            val code = String.format(java.util.Locale.US, "U%04X-00", i + 1)
+            DtcFound(0x712, DtcRow(code, 0x09, DtcKind.NOW), DtcBlockName(DtcBlock.BODY, 0x712))
+        }
+        describer.describe(fillKeys)
+        assertEquals("Cache must stay bounded at 256 entries", 256, describer.cacheSizeForTest())
+        val opensBefore = rowsOpens.get()
+        describer.describe(listOf(firstKey))
+        assertEquals("Evicted oldest key must re-open rows.tsv", opensBefore + 1, rowsOpens.get())
+    }
 }

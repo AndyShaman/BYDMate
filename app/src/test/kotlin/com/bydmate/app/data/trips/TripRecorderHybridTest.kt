@@ -518,7 +518,7 @@ class TripRecorderHybridTest {
         assertEquals(306.0 - 302.4, trip.captured.fuelLiters!!, 1e-9)
     }
 
-    @Test fun `DM-i setLastOn throttles writes to 15s while driving, skips unchanged counters, and records PerfMetrics`() = runTest {
+    @Test fun `DM-i setLastOn throttles writes to 15s while driving or idling ON, flushes on OFF, and preserves fresh onTs on power cut`() = runTest {
         com.bydmate.app.diagnostics.PerfMetrics.resetForTest(nowElapsedMs = 1L)
         val rec = recorder(VehicleKind.HYBRID)
 
@@ -537,16 +537,53 @@ class TripRecorderHybridTest {
         coVerify(exactly = 2) { lastState.setLastOn(any(), any(), any(), any()) }
         coVerify(exactly = 1) { lastState.setLastOn(15_000L, 100.15, 4001.0, 1001.5) }
 
-        // Stationary ON ticks past 15 s with unchanged counters -> zero extra writes
-        rec.at(35_000L, hybrid(powerState = 2, mileage = 1001.5, fuel = 100.15, hev = 4001))
-        rec.at(55_000L, hybrid(powerState = 2, mileage = 1001.5, fuel = 100.15, hev = 4001))
+        // Stationary ON ticks (idling with ignition ON, unchanged counters) still refresh onTs every 15s
+        // so a hard power cut during idling never closes the trip with a minutes-old timestamp.
+        rec.at(25_000L, hybrid(powerState = 2, mileage = 1001.5, fuel = 100.15, hev = 4001))
         coVerify(exactly = 2) { lastState.setLastOn(any(), any(), any(), any()) }
 
-        // PerfMetrics recorded the 2 SQL writes
+        rec.at(35_000L, hybrid(powerState = 2, mileage = 1001.5, fuel = 100.15, hev = 4001))
+        coVerify(exactly = 3) { lastState.setLastOn(any(), any(), any(), any()) }
+        coVerify(exactly = 1) { lastState.setLastOn(35_000L, 100.15, 4001.0, 1001.5) }
+
+        // Move past the 60 s odometer-growth window (last growth was at 15_000L) while still idling ON
+        rec.at(76_000L, hybrid(powerState = 2, mileage = 1001.5, fuel = 100.15, hev = 4001))
+        coVerify(exactly = 4) { lastState.setLastOn(any(), any(), any(), any()) }
+        coVerify(exactly = 1) { lastState.setLastOn(76_000L, 100.15, 4001.0, 1001.5) }
+
+        rec.at(82_000L, hybrid(powerState = 2, mileage = 1001.5, fuel = 100.15, hev = 4001))
+        coVerify(exactly = 4) { lastState.setLastOn(any(), any(), any(), any()) }
+
+        // First true non-ON tick (past 60s odometer window, powerState=0) flushes 82_000L immediately;
+        // subsequent silent OFF ticks write nothing.
+        rec.at(85_000L, hybrid(powerState = 0, mileage = 1001.5))
+        coVerify(exactly = 5) { lastState.setLastOn(any(), any(), any(), any()) }
+        coVerify(exactly = 1) { lastState.setLastOn(82_000L, 100.15, 4001.0, 1001.5) }
+
+        rec.at(90_000L, hybrid(powerState = 0, mileage = 1001.5))
+        rec.at(95_000L, hybrid(powerState = 0, mileage = 1001.5))
+        coVerify(exactly = 5) { lastState.setLastOn(any(), any(), any(), any()) }
+
+        // PerfMetrics recorded the 5 SQL writes
         val summary = com.bydmate.app.diagnostics.PerfMetrics.maybeEmitSummary(
             nowElapsedMs = 1L + com.bydmate.app.diagnostics.PerfMetrics.SUMMARY_INTERVAL_MS,
             sink = {},
         )
-        assertEquals(true, summary?.contains("sql=0r/2w"))
+        assertEquals(true, summary?.contains("sql=0r/5w"))
+
+        // Verify cold-start recovery after hard power cut during stationary ON uses the refreshed onTs
+        val savedOnTs = 76_000L
+        coEvery { lastState.getCurrent() } returns LastStateEntity(
+            ts = 76_000L, soc = 50, mileage = 1001.5, totalElec = 500.0, ignition = 1,
+            openTripId = 1L, tripStartTs = 1L, tripStartSoc = 55, tripStartMileage = 1000.0, tripStartTotalElec = 499.0,
+            tripStartFuelTotal = 100.0, tripStartMileageHev = 4000.0,
+            onTs = savedOnTs, onFuelTotal = 100.15, onMileageHev = 4001.0, onMileage = 1001.5,
+        )
+        val coldRec = recorder(VehicleKind.HYBRID)
+        clock = 10 * 60_000L
+        coldRec.reconcileColdStart()
+        val trip = slot<TripEntity>()
+        coVerify(exactly = 1) { tripDao.insert(capture(trip)) }
+        assertEquals(savedOnTs, trip.captured.endTs)
     }
 }

@@ -392,18 +392,24 @@ private fun round1(v: Double): Double = (v * 10.0).roundToLong() / 10.0
 
 private data class PersistedLastOn(
     val writeMs: Long,
+    val edgeMs: Long,
     val fuelTotalL: Double?,
     val mileageHevKm: Double?,
     val odometerKm: Double?,
 ) {
-    fun matches(edge: ReadableOnTick): Boolean =
-        fuelTotalL == edge.fuelTotalL && mileageHevKm == edge.mileageHevKm && odometerKm == edge.odometerKm
+    fun matches(edge: ReadableOnTick, currentEdgeMs: Long): Boolean =
+        edgeMs == currentEdgeMs &&
+            fuelTotalL == edge.fuelTotalL &&
+            mileageHevKm == edge.mileageHevKm &&
+            odometerKm == edge.odometerKm
 }
 
 /**
- * DM-i: persists [endEdge] to `last_state` on the first ON tick / ignition transition, when
- * counters changed and [TripRecorder.SET_LAST_ON_INTERVAL_MS] elapsed, or when stopping with
- * unpersisted counters so a power cut right after parking keeps the latest end edge.
+ * DM-i: persists [endEdge] to `last_state` on the first ON tick / ignition transition, every
+ * [TripRecorder.SET_LAST_ON_INTERVAL_MS] while the car stays ON (even if counters are stationary,
+ * so a sudden power cut while idling still has a fresh `onTs`), and immediately on the first
+ * non-ON tick when any timestamp or counter update is unpersisted. Subsequent silent OFF ticks
+ * with unchanged [endEdge] perform zero writes.
  */
 @Suppress("LongParameterList") // DAO + edge + cache + clock + edge flags
 private suspend fun maybePersistHybridLastOn(
@@ -415,17 +421,16 @@ private suspend fun maybePersistHybridLastOn(
     isOnTick: Boolean,
 ): PersistedLastOn? {
     val edgeMs = endEdge.tickMs ?: return prev
-    val countersChanged = prev == null || !prev.matches(endEdge)
+    if (prev != null && prev.matches(endEdge, edgeMs)) return prev
     val shouldWrite = when {
         prev == null || isTransition -> true
-        !countersChanged -> false
         !isOnTick -> true
         else -> nowMs - prev.writeMs !in 0L until TripRecorder.SET_LAST_ON_INTERVAL_MS
     }
     if (!shouldWrite) return prev
     com.bydmate.app.diagnostics.PerfMetrics.recordSqlWrite()
     lastStateDao.setLastOn(edgeMs, endEdge.fuelTotalL, endEdge.mileageHevKm, endEdge.odometerKm)
-    return PersistedLastOn(nowMs, endEdge.fuelTotalL, endEdge.mileageHevKm, endEdge.odometerKm)
+    return PersistedLastOn(nowMs, edgeMs, endEdge.fuelTotalL, endEdge.mileageHevKm, endEdge.odometerKm)
 }
 
 /**
@@ -444,7 +449,7 @@ private fun resumeHybrid(
     val saved = lastOnOfOpenTrip(state, hybrid = true) ?: return null
     val onTs = saved.onTs ?: return null
     endEdge.seed(onTs, saved.onFuelTotal, saved.onMileageHev, saved.onMileage)
-    return PersistedLastOn(onTs, saved.onFuelTotal, saved.onMileageHev, saved.onMileage)
+    return PersistedLastOn(onTs, onTs, saved.onFuelTotal, saved.onMileageHev, saved.onMileage)
 }
 
 /** Distinguishes an unread/cold `powerState == null` or moving tick from a confirmed ACC/OFF state. */

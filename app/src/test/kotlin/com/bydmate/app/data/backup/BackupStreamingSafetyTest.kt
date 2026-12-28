@@ -6,10 +6,14 @@ import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.data.backup.BackupFixtures.count
 import com.bydmate.app.data.backup.BackupFixtures.setting
 import com.bydmate.app.data.backup.BackupFixtures.text
+import com.bydmate.app.data.local.DataThinningWorker
+import com.bydmate.app.data.local.EnergyDataReader
 import com.bydmate.app.data.local.database.AppDatabase
 import com.bydmate.app.util.AppStrings
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -124,17 +128,52 @@ class BackupStreamingSafetyTest {
     fun `export releases live DB write transaction before trimming and zipping`() {
         var txActive = false
         var endedCount = 0
+        var txActiveDuringTrim: Boolean? = null
         every { supportDb.beginTransaction() } answers { txActive = true }
         every { supportDb.endTransaction() } answers {
             txActive = false
             endedCount++
         }
 
-        val zip = manager().export(BackupPart.ALL)
+        mockkObject(BackupDatabaseFiles)
+        try {
+            every { BackupDatabaseFiles.trimmedCopy(any(), any(), any(), any()) } answers {
+                txActiveDuringTrim = txActive
+                callOriginal()
+            }
 
-        assertFalse(txActive)
-        assertEquals(1, endedCount)
-        assertNoLeakedTempFiles()
+            val zip = manager().export(BackupPart.ALL)
+
+            assertFalse("Write transaction must already be closed when trimmedCopy starts", txActiveDuringTrim ?: true)
+            assertFalse(txActive)
+            assertEquals(1, endedCount)
+            assertNoLeakedTempFiles()
+            zip.delete()
+        } finally {
+            unmockkObject(BackupDatabaseFiles)
+        }
+    }
+
+    @Test
+    fun `restore clears device-local thinning watermarks and energydata prefix digest`() {
+        val zip = manager().export(BackupPart.ALL)
+        val thinPrefs = context.getSharedPreferences(DataThinningWorker.PREFS_NAME, Context.MODE_PRIVATE)
+        thinPrefs.edit()
+            .putLong(DataThinningWorker.KEY_TRIP_30D, 999_999_999_000L)
+            .putLong(DataThinningWorker.KEY_CHARGE_7D, 999_999_999_000L)
+            .commit()
+        val syncPrefs = context.getSharedPreferences("energydata_sync", Context.MODE_PRIVATE)
+        syncPrefs.edit()
+            .putLong("prefixWatermark", 1_700_000_000L)
+            .putInt("prefixCount", 50)
+            .putString("prefixDigest", "deadbeef")
+            .commit()
+
+        manager().restore(zip, BackupPart.ALL)
+
+        assertEquals(0L, thinPrefs.getLong(DataThinningWorker.KEY_TRIP_30D, 0L))
+        assertEquals(0L, thinPrefs.getLong(DataThinningWorker.KEY_CHARGE_7D, 0L))
+        assertNull(EnergyDataReader(context).loadPrefixDigest(context))
         zip.delete()
     }
 

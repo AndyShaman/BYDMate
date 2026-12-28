@@ -44,8 +44,8 @@ private const val MIN_PIXEL_STEP_SQ = MIN_PIXEL_STEP * MIN_PIXEL_STEP
 private const val COLOR_BREAK_MIN_PX = 0.5f
 private const val COLOR_BREAK_MIN_PX_SQ = COLOR_BREAK_MIN_PX * COLOR_BREAK_MIN_PX
 private const val COLOR_DIFF_THRESHOLD = 12
-private const val TAP_REFINE_RADIUS = 64
-private const val TAP_FALLBACK_SAMPLES = 256
+private const val TAP_VERTEX_PAD_PX = 8f
+private const val TAP_TAIL_CLUSTER_PX_SQ = (MIN_PIXEL_STEP + 2f) * (MIN_PIXEL_STEP + 2f)
 private const val MAX_MERCATOR_LAT = 85.0
 private const val VIEW_GEO_PAD_FRACTION = 0.15
 private const val VIEW_GEO_PAD_MIN_DEG = 0.0005
@@ -248,9 +248,6 @@ private class DecimatedTrackBuffer {
     var breakBefore = BooleanArray(256)
     var count = 0
 
-    var nearestK = -1
-    var nearestD2 = Float.MAX_VALUE
-
     fun clear() {
         count = 0
     }
@@ -270,22 +267,6 @@ private class DecimatedTrackBuffer {
         y[k] = py
         color[k] = argb
         breakBefore[k] = isBreak
-    }
-
-    fun findNearest(tapX: Float, tapY: Float) {
-        var best = -1
-        var bestD2 = Float.MAX_VALUE
-        for (k in 0 until count) {
-            val dx = x[k] - tapX
-            val dy = y[k] - tapY
-            val d2 = dx * dx + dy * dy
-            if (d2 < bestD2) {
-                bestD2 = d2
-                best = k
-            }
-        }
-        nearestK = best
-        nearestD2 = bestD2
     }
 }
 
@@ -713,36 +694,110 @@ private class TripTrackCache(private val density: Float) {
         val viewRect = projection.screenRect
         val thresholdSq = threshold * threshold
         if (decBuffer.count > 0 && key.matchesCamera(projection, viewRect)) {
-            decBuffer.findNearest(tapX, tapY)
-            val bestK = decBuffer.nearestK
-            val missCutoff = threshold + 8f
-            if (bestK < 0 || decBuffer.nearestD2 > missCutoff * missCutoff) return -1
-            val center = decBuffer.idx[bestK]
-            val prevSample = if (bestK > 0) decBuffer.idx[bestK - 1] else center
-            val nextSample = if (bestK + 1 < decBuffer.count) decBuffer.idx[bestK + 1] else center
-            val lo = maxOf(prevSample, center - TAP_REFINE_RADIUS)
-            val hi = minOf(nextSample, center + TAP_REFINE_RADIUS)
-            return refineTapWindow(geoPoints, projection, screen, tapX, tapY, lo..hi, thresholdSq)
+            return findExactTapFromDecimated(decBuffer, geoPoints, projection, tapX, tapY, threshold, thresholdSq, screen)
         }
-        val n = geoPoints.size
-        val step = maxOf(1, n / TAP_FALLBACK_SAMPLES)
-        var coarseBest = 0
-        var coarseD2 = Float.MAX_VALUE
-        var i = 0
-        while (i < n) {
-            projection.toPixels(geoPoints[i], screen)
-            val dx = screen.x - tapX
-            val dy = screen.y - tapY
-            val d2 = dx * dx + dy * dy
-            if (d2 < coarseD2) {
-                coarseD2 = d2
-                coarseBest = i
-            }
-            i += step
+        return refineTapWindow(geoPoints, projection, screen, tapX, tapY, geoPoints.indices, thresholdSq)
+    }
+}
+
+private class TapSearchState(val tapX: Float, val tapY: Float) {
+    var best = -1
+    var bestD2 = Float.MAX_VALUE
+    var lastScanned = -1
+
+    fun offer(index: Int, sx: Float, sy: Float) {
+        val dx = sx - tapX
+        val dy = sy - tapY
+        val d2 = dx * dx + dy * dy
+        if (d2 < bestD2) {
+            bestD2 = d2
+            best = index
         }
-        val lo = maxOf(0, coarseBest - step)
-        val hi = minOf(n - 1, coarseBest + step)
-        return refineTapWindow(geoPoints, projection, screen, tapX, tapY, lo..hi, thresholdSq)
+    }
+}
+
+@Suppress("LongParameterList") // exact tap search bounded by decimated visible vertices
+private fun findExactTapFromDecimated(
+    decBuffer: DecimatedTrackBuffer,
+    geoPoints: List<GeoPoint>,
+    projection: Projection,
+    tapX: Float,
+    tapY: Float,
+    threshold: Float,
+    thresholdSq: Float,
+    screen: Point,
+): Int {
+    val count = decBuffer.count
+    var bestVertexD2 = Float.MAX_VALUE
+    for (k in 0 until count) {
+        val vdx = decBuffer.x[k] - tapX
+        val vdy = decBuffer.y[k] - tapY
+        val d2 = vdx * vdx + vdy * vdy
+        if (d2 < bestVertexD2) bestVertexD2 = d2
+    }
+    val maxMiss = threshold + TAP_VERTEX_PAD_PX
+    if (bestVertexD2 > maxMiss * maxMiss) return -1
+
+    // Every skipped point stays within MIN_PIXEL_STEP of its decimated vertex, and bestVertexD2
+    // upper-bounds the true minimum distance. By triangle inequality only vertices within
+    // min(threshold, sqrt(bestVertexD2)) + TAP_VERTEX_PAD_PX can own the global nearest point.
+    val searchRadius = minOf(threshold, kotlin.math.sqrt(bestVertexD2)) + TAP_VERTEX_PAD_PX
+    val searchRadiusSq = searchRadius * searchRadius
+    val state = TapSearchState(tapX, tapY)
+    for (k in 0 until count) {
+        val vx = decBuffer.x[k]
+        val vy = decBuffer.y[k]
+        val vdx = vx - tapX
+        val vdy = vy - tapY
+        if (vdx * vdx + vdy * vdy > searchRadiusSq) continue
+
+        val spanLo = if (k > 0 && !decBuffer.breakBefore[k]) decBuffer.idx[k - 1] else decBuffer.idx[k]
+        val isBreakEnd = k + 1 >= count || decBuffer.breakBefore[k + 1]
+        val spanHi = if (!isBreakEnd) decBuffer.idx[k + 1] else decBuffer.idx[k]
+        scanTapSpan(geoPoints, projection, screen, spanLo, spanHi, state)
+        if (isBreakEnd) scanTailCluster(geoPoints, projection, screen, spanHi + 1, vx, vy, state)
+    }
+    return if (state.best >= 0 && state.bestD2 <= thresholdSq) state.best else -1
+}
+
+@Suppress("LongParameterList") // internal tap span projector sharing reusable Point
+private fun scanTapSpan(
+    geoPoints: List<GeoPoint>,
+    projection: Projection,
+    screen: Point,
+    spanLo: Int,
+    spanHi: Int,
+    state: TapSearchState,
+) {
+    val start = maxOf(spanLo, state.lastScanned + 1)
+    for (i in start..spanHi) {
+        projection.toPixels(geoPoints[i], screen)
+        state.offer(i, screen.x.toFloat(), screen.y.toFloat())
+    }
+    if (spanHi > state.lastScanned) state.lastScanned = spanHi
+}
+
+@Suppress("LongParameterList") // scans points skipped after a break-end vertex within 2px cluster
+private fun scanTailCluster(
+    geoPoints: List<GeoPoint>,
+    projection: Projection,
+    screen: Point,
+    firstAfterBreak: Int,
+    vx: Float,
+    vy: Float,
+    state: TapSearchState,
+) {
+    var i = maxOf(firstAfterBreak, state.lastScanned + 1)
+    while (i < geoPoints.size) {
+        projection.toPixels(geoPoints[i], screen)
+        val sx = screen.x.toFloat()
+        val sy = screen.y.toFloat()
+        state.offer(i, sx, sy)
+        state.lastScanned = i
+        val cdx = sx - vx
+        val cdy = sy - vy
+        if (cdx * cdx + cdy * cdy > TAP_TAIL_CLUSTER_PX_SQ) break
+        i++
     }
 }
 

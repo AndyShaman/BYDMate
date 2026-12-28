@@ -49,6 +49,10 @@ class DataThinningWorker @AssistedInject constructor(
         private const val INTERVAL_60S = 60_000L
         private const val INTERVAL_5S = 5_000L
 
+        /** Clears device-local thinning watermarks (called on DB restore so restored history thins). */
+        internal fun resetWatermarks(context: Context): Boolean =
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().commit()
+
         internal suspend fun thin(
             tripPointDao: TripPointDao,
             chargePointDao: ChargePointDao,

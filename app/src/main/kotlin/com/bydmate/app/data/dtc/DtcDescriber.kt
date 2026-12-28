@@ -41,6 +41,8 @@ class DtcDescriber(
             size > MAX_CACHE_ENTRIES
     }
 
+    internal fun cacheSizeForTest(): Int = synchronized(cacheLock) { resultCache.size }
+
     /** Every found code that has a description; the rest are absent from the map. */
     suspend fun describe(found: List<DtcFound>): Map<DtcFound, DtcDescription> {
         if (found.isEmpty()) return emptyMap()

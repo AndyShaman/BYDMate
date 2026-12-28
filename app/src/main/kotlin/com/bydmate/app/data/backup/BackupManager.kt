@@ -13,6 +13,8 @@ import com.bydmate.app.cluster.ClusterJournal
 import com.bydmate.app.cluster.ClusterProjectionManager
 import com.bydmate.app.data.automation.AutomationEngine
 import com.bydmate.app.data.autoservice.AdbRestorePreferencesImpl
+import com.bydmate.app.data.local.DataThinningWorker
+import com.bydmate.app.data.local.EnergyDataReader
 import com.bydmate.app.data.local.database.AppDatabase
 import com.bydmate.app.hud.HudAmapClusterLoop
 import com.bydmate.app.hud.HudController
@@ -36,6 +38,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
@@ -177,8 +180,8 @@ class BackupManager(
         internal const val ENTRY_DB = "bydmate.db"
         internal const val ENTRY_PART_DB = "bydmate.part.db"
         private const val MANIFEST_PARTS = "parts"
-        private const val ENTRY_PREFS = "prefs.json"
-        private const val ENTRY_MANIFEST = "manifest.json"
+        internal const val ENTRY_PREFS = "prefs.json"
+        internal const val ENTRY_MANIFEST = "manifest.json"
 
         private const val BACKUP_FILE_PREFIX = "bydmate_backup_"
         private const val BACKUP_FILE_SUFFIX = ".zip"
@@ -317,59 +320,19 @@ class BackupManager(
             strings: AppStrings,
             options: BackupReadOptions = BackupReadOptions(),
         ): BackupEntries {
-            var dbEntryName: String? = null
-            var dbBytesCount = 0L
-            var prefsJson: String? = null
-            var manifestJson: String? = null
-            var total = 0L
+            val acc = BackupReadAccumulator()
             var success = false
             try {
                 ZipInputStream(BufferedInputStream(stream, BackupDatabaseFiles.STREAM_BUFFER_BYTES)).use { zip ->
                     generateSequence { zip.nextEntry }.forEachIndexed { index, entry ->
                         check(index < MAX_ENTRIES) { strings.get(R.string.backup_error_too_many_entries) }
-                        val remaining = options.maxTotalBytes - total
-                        when (entry.name) {
-                            in options.dbEntryNames -> {
-                                check(dbEntryName == null) { strings.get(R.string.backup_error_duplicate_entry, entry.name) }
-                                val out = BufferedOutputStream(FileOutputStream(dbDestFile), BackupDatabaseFiles.STREAM_BUFFER_BYTES)
-                                dbBytesCount = out.use { copyEntryBounded(zip, it, options.maxEntryBytes, remaining, strings) }
-                                total += dbBytesCount
-                                dbEntryName = entry.name
-                            }
-                            ENTRY_PREFS -> {
-                                check(prefsJson == null) { strings.get(R.string.backup_error_duplicate_entry, entry.name) }
-                                val out = ByteArrayOutputStream()
-                                total += copyEntryBounded(
-                                    zip, out, minOf(options.maxEntryBytes, options.maxPrefsBytes), remaining, strings,
-                                )
-                                prefsJson = out.toString(Charsets.UTF_8.name())
-                            }
-                            ENTRY_MANIFEST -> {
-                                check(manifestJson == null) { strings.get(R.string.backup_error_duplicate_entry, entry.name) }
-                                val out = ByteArrayOutputStream()
-                                total += copyEntryBounded(
-                                    zip, out, minOf(options.maxEntryBytes, options.maxManifestBytes), remaining, strings,
-                                )
-                                manifestJson = out.toString(Charsets.UTF_8.name())
-                            }
-                        }
+                        consumeBackupZipEntry(zip, entry, dbDestFile, options, strings, acc)
                         zip.closeEntry()
                     }
                 }
-                val resolvedDb = dbEntryName
-                val resolvedPrefs = prefsJson
-                val resolvedManifest = manifestJson
-                check(resolvedDb != null && resolvedPrefs != null && resolvedManifest != null) {
-                    strings.get(R.string.backup_error_incomplete, "$ENTRY_DB, $ENTRY_PREFS, $ENTRY_MANIFEST")
-                }
+                val result = acc.build(dbDestFile, strings)
                 success = true
-                return BackupEntries(
-                    dbFile = dbDestFile,
-                    dbSizeBytes = dbBytesCount,
-                    prefsJson = resolvedPrefs,
-                    manifestJson = resolvedManifest,
-                    partial = resolvedDb == ENTRY_PART_DB,
-                )
+                return result
             } finally {
                 if (!success) BackupDatabaseFiles.deleteWithSideFiles(dbDestFile)
             }
@@ -384,27 +347,6 @@ class BackupManager(
         private fun incompleteBackup(strings: AppStrings) = IllegalStateException(
             strings.get(R.string.backup_error_incomplete, "$ENTRY_DB, $ENTRY_PREFS, $ENTRY_MANIFEST")
         )
-
-        /** Stream the current zip entry into [out] in 64 KB chunks, enforcing entry and total byte caps. */
-        private fun copyEntryBounded(
-            zip: ZipInputStream,
-            out: OutputStream,
-            entryLimit: Long,
-            remainingTotal: Long,
-            strings: AppStrings,
-        ): Long {
-            val buf = ByteArray(BackupDatabaseFiles.STREAM_BUFFER_BYTES)
-            var written = 0L
-            while (true) {
-                val n = zip.read(buf)
-                if (n < 0) break
-                written += n
-                check(written <= entryLimit) { strings.get(R.string.backup_error_entry_too_large) }
-                check(written <= remainingTotal) { strings.get(R.string.backup_error_too_large) }
-                out.write(buf, 0, n)
-            }
-            return written
-        }
 
         private fun putTyped(editor: SharedPreferences.Editor, key: String, value: Any?) {
             when (value) {
@@ -574,19 +516,10 @@ class BackupManager(
     fun listBackups(): List<File> =
         listBackupFiles(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS))
 
-    /** Parts [file] carries, read from its manifest alone; the restore dialog offers only these. */
+    /** Parts [file] carries, read from its manifest alone via the ZIP central directory. */
     fun archiveParts(file: File): Set<BackupPart> {
         val manifestJson = try {
-            ZipInputStream(BufferedInputStream(file.inputStream(), BackupDatabaseFiles.STREAM_BUFFER_BYTES)).use { zip ->
-                generateSequence { zip.nextEntry }
-                    .take(MAX_ENTRIES)
-                    .firstOrNull { it.name == ENTRY_MANIFEST }
-                    ?.let {
-                        val out = ByteArrayOutputStream()
-                        copyEntryBounded(zip, out, MAX_MANIFEST_BYTES, MAX_MANIFEST_BYTES, strings)
-                        out.toString(Charsets.UTF_8.name())
-                    }
-            }
+            readManifestFromZipFile(file, strings)
         } catch (e: IOException) {
             throw IllegalStateException(strings.get(R.string.backup_error_open_failed), e)
         } ?: throw incompleteBackup(strings)
@@ -740,6 +673,15 @@ class BackupManager(
         File(dbDir, "bydmate.db-wal").delete()
         File(dbDir, "bydmate.db-shm").delete()
 
+        // Clear device-local DB-dependent caches (thinning watermarks + energydata prefix digest)
+        // so restored older history gets thinned and verified cleanly on next start.
+        if (!DataThinningWorker.resetWatermarks(context)) {
+            Log.w(TAG, "Failed to clear data_thinning_watermarks during restore")
+        }
+        if (!EnergyDataReader.clearPrefixDigest(context, synchronous = true)) {
+            Log.w(TAG, "Failed to clear energydata prefix digest during restore")
+        }
+
         // 5. Restore SharedPreferences.
         // FULL REPLACE of every whitelisted file, except the per-device keys in
         // excludedPrefsKeys, which keep this device's values. A file absent from the backup
@@ -765,4 +707,123 @@ class BackupManager(
             }
         }
     }
+}
+
+private class BackupReadAccumulator {
+    var dbEntryName: String? = null
+    var dbBytesCount = 0L
+    var prefsJson: String? = null
+    var manifestJson: String? = null
+    var total = 0L
+
+    fun build(dbDestFile: File, strings: AppStrings): BackupEntries {
+        val resolvedDb = dbEntryName
+        val resolvedPrefs = prefsJson
+        val resolvedManifest = manifestJson
+        check(resolvedDb != null && resolvedPrefs != null && resolvedManifest != null) {
+            strings.get(
+                R.string.backup_error_incomplete,
+                "${BackupManager.ENTRY_DB}, ${BackupManager.ENTRY_PREFS}, ${BackupManager.ENTRY_MANIFEST}",
+            )
+        }
+        return BackupEntries(
+            dbFile = dbDestFile,
+            dbSizeBytes = dbBytesCount,
+            prefsJson = resolvedPrefs,
+            manifestJson = resolvedManifest,
+            partial = resolvedDb == BackupManager.ENTRY_PART_DB,
+        )
+    }
+}
+
+@Suppress("LongParameterList") // streaming zip-entry dispatcher for BackupManager.readBackupEntries
+private fun consumeBackupZipEntry(
+    zip: ZipInputStream,
+    entry: ZipEntry,
+    dbDestFile: File,
+    options: BackupReadOptions,
+    strings: AppStrings,
+    acc: BackupReadAccumulator,
+) {
+    val remaining = options.maxTotalBytes - acc.total
+    when (entry.name) {
+        in options.dbEntryNames -> {
+            check(acc.dbEntryName == null) { strings.get(R.string.backup_error_duplicate_entry, entry.name) }
+            val out = BufferedOutputStream(FileOutputStream(dbDestFile), BackupDatabaseFiles.STREAM_BUFFER_BYTES)
+            acc.dbBytesCount = out.use { copyEntryBounded(zip, it, options.maxEntryBytes, remaining, strings) }
+            acc.total += acc.dbBytesCount
+            acc.dbEntryName = entry.name
+        }
+        BackupManager.ENTRY_PREFS -> {
+            check(acc.prefsJson == null) { strings.get(R.string.backup_error_duplicate_entry, entry.name) }
+            val out = ByteArrayOutputStream()
+            acc.total += copyEntryBounded(zip, out, minOf(options.maxEntryBytes, options.maxPrefsBytes), remaining, strings)
+            acc.prefsJson = out.toString(Charsets.UTF_8.name())
+        }
+        BackupManager.ENTRY_MANIFEST -> {
+            check(acc.manifestJson == null) { strings.get(R.string.backup_error_duplicate_entry, entry.name) }
+            val out = ByteArrayOutputStream()
+            acc.total += copyEntryBounded(zip, out, minOf(options.maxEntryBytes, options.maxManifestBytes), remaining, strings)
+            acc.manifestJson = out.toString(Charsets.UTF_8.name())
+        }
+        else -> acc.total += skipEntryBounded(zip, remaining, strings)
+    }
+}
+
+private fun readManifestFromZipFile(file: File, strings: AppStrings): String? =
+    ZipFile(file).use { zip ->
+        val entries = zip.entries()
+        var count = 0
+        var manifestEntry: ZipEntry? = null
+        while (entries.hasMoreElements() && count < BackupManager.MAX_ENTRIES) {
+            val entry = entries.nextElement()
+            count++
+            if (entry.name == BackupManager.ENTRY_MANIFEST) {
+                manifestEntry = entry
+                break
+            }
+        }
+        manifestEntry?.let { entry ->
+            zip.getInputStream(entry).use { input ->
+                val out = ByteArrayOutputStream()
+                copyEntryBounded(input, out, BackupManager.MAX_MANIFEST_BYTES, BackupManager.MAX_MANIFEST_BYTES, strings)
+                out.toString(Charsets.UTF_8.name())
+            }
+        }
+    }
+
+private fun copyEntryBounded(
+    input: InputStream,
+    out: OutputStream,
+    entryLimit: Long,
+    remainingTotal: Long,
+    strings: AppStrings,
+): Long {
+    val buf = ByteArray(BackupDatabaseFiles.STREAM_BUFFER_BYTES)
+    var written = 0L
+    while (true) {
+        val n = input.read(buf)
+        if (n < 0) break
+        written += n
+        check(written <= entryLimit) { strings.get(R.string.backup_error_entry_too_large) }
+        check(written <= remainingTotal) { strings.get(R.string.backup_error_too_large) }
+        out.write(buf, 0, n)
+    }
+    return written
+}
+
+private fun skipEntryBounded(
+    input: InputStream,
+    remainingTotal: Long,
+    strings: AppStrings,
+): Long {
+    val buf = ByteArray(BackupDatabaseFiles.STREAM_BUFFER_BYTES)
+    var skipped = 0L
+    while (true) {
+        val n = input.read(buf)
+        if (n < 0) break
+        skipped += n
+        check(skipped <= remainingTotal) { strings.get(R.string.backup_error_too_large) }
+    }
+    return skipped
 }

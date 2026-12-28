@@ -274,4 +274,54 @@ class TripRouteOverlayTest {
 
         overlay.onDetach(mapView)
     }
+
+    @Test
+    fun `onSingleTapConfirmed selects exact nearest index inside a dense 200-point same-color run`() {
+        // 200 consecutive same-color points packed within ~1.8 px between vertices 0 and 201,
+        // far wider than the old TAP_REFINE_RADIUS=64 cap.
+        val pts = ArrayList<GeoPoint>(210)
+        val baseLat = 53.90
+        val baseLon = 27.56
+        for (i in 0..200) {
+            pts.add(GeoPoint(baseLat + i * 0.0000004, baseLon + i * 0.0000004))
+        }
+        // Then move noticeably away so vertex 201+ is emitted
+        for (i in 1..9) {
+            pts.add(GeoPoint(baseLat + 0.00008 + i * 0.001, baseLon + 0.00008 + i * 0.001))
+        }
+        val colors = IntArray(pts.size) { 0xFF4ADE80.toInt() }
+        val overlay = TripRouteOverlay(2.0f, 1.0f, DarkBydColors).apply {
+            geoPoints = pts
+            this.colors = colors
+        }
+        val proj = countingProjection(zoom = 14.0, center = pts[100])
+        val mapView = mockk<MapView>(relaxed = true)
+        every { mapView.projection } returns proj
+        overlay.draw(CountingCanvas(), mapView, false)
+
+        val targetPx = proj.toPixels(pts[110], null)
+        // Compute exact brute-force baseline winner
+        val p = Point()
+        var expected = -1
+        var bestD2 = Float.MAX_VALUE
+        for (i in pts.indices) {
+            proj.toPixels(pts[i], p)
+            val dx = p.x - targetPx.x.toFloat()
+            val dy = p.y - targetPx.y.toFloat()
+            val d2 = dx * dx + dy * dy
+            if (d2 < bestD2) {
+                bestD2 = d2
+                expected = i
+            }
+        }
+
+        var actual = -1
+        overlay.onTap = { actual = it }
+        val hit = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_UP, targetPx.x.toFloat(), targetPx.y.toFloat(), 0)
+        assertTrue(overlay.onSingleTapConfirmed(hit, mapView))
+        hit.recycle()
+
+        assertEquals("Tap inside dense >64-point run must match exact brute-force index", expected, actual)
+        overlay.onDetach(mapView)
+    }
 }

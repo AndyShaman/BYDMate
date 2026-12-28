@@ -257,6 +257,21 @@ class BackupRestoreLimitsTest {
     }
 
     @Test
+    fun `unknown entry exceeding maxTotalBytes fails fast instead of unbounded inflate`() {
+        val dest = destFile()
+        val zip = zipOf("bomb.bin" to ByteArray(20_000), *validEntries())
+        assertThrows(IllegalStateException::class.java) {
+            BackupManager.readBackupEntries(
+                ByteArrayInputStream(zip),
+                dest,
+                strings,
+                BackupReadOptions(maxEntryBytes = 5_000, maxTotalBytes = 10_000),
+            )
+        }
+        assertFalse(dest.exists())
+    }
+
+    @Test
     fun `too many entries fails`() {
         val dest = destFile()
         val junk = Array(20) { i -> "junk$i" to ByteArray(1) }

@@ -252,4 +252,14 @@ class AutomationEngineHotTickTest {
         engine.evaluate(diParsData(exteriorTemp = -2), tripStartedAt = 1L)
         assertFalse(harness.powerOffWiper.wanted)
     }
+
+    @Test
+    fun `CompiledRuleCache retains at least 512 distinct rules without thrashing`() {
+        val cache = CompiledRuleCache()
+        val rules = buildFillerRules(count = 300, startId = 1L)
+        for (rule in rules) cache.compileRule(rule)
+        assertEquals(300, cache.compileCount)
+        for (rule in rules) cache.compileRule(rule)
+        assertEquals("300 distinct rules must stay resident inside >=512 LRU cache", 300, cache.compileCount)
+    }
 }

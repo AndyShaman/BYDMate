@@ -223,6 +223,9 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
         // each trip to its own driving session instead of sharing one snapshot.
 
         if (bydRecords.isEmpty()) {
+            if (!skippedFutureRow && syncInput.nextPrefixDigest != null) {
+                energyDataReader.savePrefixDigest(context, syncInput.nextPrefixDigest)
+            }
             return ImportResult(trips = 0, details = "Нет новых записей")
         }
 
@@ -246,6 +249,7 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
 
         for (chunk in bydRecords.chunked(IMPORTER_SYNC_TX_CHUNK_SIZE)) {
             var chunkMutated = false
+            val pendingBookmarks = if (appDatabase != null) ArrayList<LastSessionRepository.Snapshot>() else null
             appDatabase.runImporterTx {
                 for (byd in chunk) {
                     // Before maxTs and before any filter: a future row must not move the watermark (#348)
@@ -339,11 +343,13 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
                     } else null
 
                     // SOC enrichment: match this trip's endTs to a recorded driving session and
-                    // graft its SOC bookmarks. Containment on endTs (within [sessionStart ..
-                    // sessionEnd + 30s]) avoids enriching trips that ended before the session
-                    // started; takeMatch consumes the bookmark so it can't bind to another trip in
-                    // the same batch. Null when no session window contains endTs.
-                    val sessionMatch = lastSessionRepository.takeMatch(endTsMs)
+                    // graft its SOC bookmarks. Under a Room transaction, peek here and consume
+                    // only after the chunk commits so a rollback never loses session bookmarks.
+                    val sessionMatch = if (pendingBookmarks != null) {
+                        lastSessionRepository.peekMatch(endTsMs, pendingBookmarks)?.also { pendingBookmarks.add(it) }
+                    } else {
+                        lastSessionRepository.takeMatch(endTsMs)
+                    }
                     val socStart = sessionMatch?.startSoc
                     val socEnd = sessionMatch?.endSoc
                     // The session bookmark carries the outside temperature too — energydata has
@@ -390,12 +396,18 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
                     chunkMutated = true
                 }
             }
+            if (!pendingBookmarks.isNullOrEmpty()) {
+                lastSessionRepository.consumeMatches(pendingBookmarks)
+            }
             if (chunkMutated && appDatabase != null) {
                 tripRepository.invalidateCaches()
             }
         }
 
         settingsRepository.setLastEnergyImportTs(maxTs)
+        if (!skippedFutureRow && syncInput.nextPrefixDigest != null) {
+            energyDataReader.savePrefixDigest(context, syncInput.nextPrefixDigest)
+        }
 
         Log.d(TAG, "Sync done: $tripsImported trips, $idleDrainsImported idle, $skippedDuplicate dups, " +
             "$recycledIds recycled ids (source recycled=$sourceRecycled), $implausibleKwh implausible kwh")
@@ -412,42 +424,16 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
         lastImportTs: Long,
         remembered: Boolean,
         nowSec: Long,
-    ): SyncInput {
-        if (remembered) {
-            val incremental = energyDataReader.readTripsSince(lastImportTs)
-                .filter { it.startTimestamp > lastImportTs }
-            return SyncInput(records = incremental, sourceRecycled = true, firstDetected = false)
-        }
-        val localStats = tripDao.getLinkedTripStats()
-        val localMaxId = if (localStats.cnt > 0) localStats.maxBydId else null
-        val maxKnownId = listOfNotNull(localMaxId, tripTombstoneDao.maxBydId()).maxOrNull()
-        if (maxKnownId == null) {
-            val incremental = energyDataReader.readTripsSince(lastImportTs)
-                .filter { it.startTimestamp > lastImportTs }
-            return SyncInput(records = incremental, sourceRecycled = false, firstDetected = false)
-        }
-        val summary = energyDataReader.readSourceSummary()
-        if (HistoryImporterBatchSupport.isSummarySteadyState(summary, localStats, maxKnownId)) {
-            val incremental = energyDataReader.readTripsSince(lastImportTs)
-                .filter { it.startTimestamp > lastImportTs }
-            val hasCollision = incremental.any { !isFromFuture(it.startTimestamp, nowSec) && it.id <= maxKnownId }
-            if (!hasCollision) {
-                return SyncInput(records = incremental, sourceRecycled = false, firstDetected = false)
-            }
-        }
-        val fullSource = energyDataReader.readTripsSince(0L)
-        val firstDetected = sourceRecycled(
-            fullSource.filterNot { isFromFuture(it.startTimestamp, nowSec) }, lastImportTs,
-        ) { clearImportWatermark() }
-        val records = if (firstDetected) {
-            Log.w(TAG, "energydata source recycled, first detection: watermark $lastImportTs reset, " +
-                "re-reading all ${fullSource.size} rows")
-            fullSource
-        } else {
-            fullSource.filter { it.startTimestamp > lastImportTs }
-        }
-        return SyncInput(records = records, sourceRecycled = firstDetected, firstDetected = firstDetected)
-    }
+    ): SyncInput = resolveEnergySyncRecords(
+        context = context,
+        energyDataReader = energyDataReader,
+        tripDao = tripDao,
+        tripTombstoneDao = tripTombstoneDao,
+        lastImportTs = lastImportTs,
+        remembered = remembered,
+        nowSec = nowSec,
+        detectRecycled = { nonFuture -> sourceRecycled(nonFuture, lastImportTs) { clearImportWatermark() } },
+    )
 
     /** Unlinks the old trip from a recycled id, so later lookups and tombstones by id mean the new record. */
     private suspend fun releaseRecycledId(tripId: Long, existingStartTs: Long, byd: BydTripRecord) {

@@ -197,5 +197,12 @@ class VoiceDictionaryAstParityTest {
         } finally {
             pool.shutdownNow()
         }
+        // Switching languages sequentially retains only the most recent active pack.
+        NluParser.parse("закрой люк", VoiceLanguage.RU)
+        assertEquals(VoiceLanguage.RU, NluParser.activeLanguageForTest())
+        NluParser.parse("close the sunroof", VoiceLanguage.EN)
+        assertEquals(VoiceLanguage.EN, NluParser.activeLanguageForTest())
+        NluParser.parse("cierra el techo", VoiceLanguage.ES)
+        assertEquals(VoiceLanguage.ES, NluParser.activeLanguageForTest())
     }
 }
