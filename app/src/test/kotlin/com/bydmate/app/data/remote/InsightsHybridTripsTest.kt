@@ -49,7 +49,12 @@ class InsightsHybridTripsTest {
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val now = System.currentTimeMillis()
         val tripDao = mockk<TripDao>()
-        coEvery { tripDao.getAllSnapshot() } returns (list ?: trips(now))
+        val sourceTrips = list ?: trips(now)
+        coEvery { tripDao.getInRangeSnapshot(any(), any()) } answers {
+            val from = firstArg<Long>()
+            val to = secondArg<Long>()
+            sourceTrips.filter { it.startTs in from..to }.sortedBy { it.startTs }
+        }
         val settings = mockk<SettingsRepository>()
         coEvery { settings.getCurrency() } returns SettingsRepository.CURRENCIES.first()
         val monitor = kind?.let { k -> mockk<VehicleKindMonitor> { every { this@mockk.kind } returns MutableStateFlow(k) } }

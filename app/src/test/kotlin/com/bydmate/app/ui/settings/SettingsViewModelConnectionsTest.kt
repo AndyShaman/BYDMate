@@ -115,6 +115,7 @@ class SettingsViewModelConnectionsTest {
     private class StubTripDao : TripDao {
         override suspend fun insert(trip: TripEntity): Long = 0L
         override suspend fun update(trip: TripEntity) {}
+        override suspend fun updateCost(id: Long, cost: Double?, fuelCost: Double?) = Unit
         override fun getAll(): Flow<List<TripEntity>> = flowOf(emptyList())
         override suspend fun getById(id: Long): TripEntity? = null
         override fun getByDateRange(from: Long, to: Long): Flow<List<TripEntity>> = flowOf(emptyList())
@@ -128,6 +129,12 @@ class SettingsViewModelConnectionsTest {
         override suspend fun getLiveTrips(): List<TripEntity> = emptyList()
         override suspend fun getSameTripByTime(startTs: Long, windowMs: Long): TripEntity? = null
         override suspend fun getAllSnapshot(): List<TripEntity> = emptyList()
+        override suspend fun getInRangeSnapshot(from: Long, to: Long): List<TripEntity> = emptyList()
+        override suspend fun getLinkedTripsProjection(): List<com.bydmate.app.data.local.dao.LinkedTripRef> = emptyList()
+        override suspend fun getLinkedTripStats(): com.bydmate.app.data.local.dao.LinkedTripStats =
+            com.bydmate.app.data.local.dao.LinkedTripStats(null, null, null, 0)
+        override suspend fun getEnergyDataTripsWithoutOdometer(since: Long, sinceStart: Long): List<TripEntity> = emptyList()
+        override suspend fun getSocSpans(): List<com.bydmate.app.data.local.dao.TripSocSpan> = emptyList()
         override suspend fun unlinkBydId(id: Long, bydId: Long): Int = 0
         override suspend fun getWithEnergyInRange(from: Long, to: Long): List<TripEntity> = emptyList()
         override suspend fun deleteById(id: Long) {}
@@ -157,11 +164,15 @@ class SettingsViewModelConnectionsTest {
     private class StubChargeDao : ChargeDao {
         override suspend fun insert(charge: ChargeEntity): Long = 0L
         override suspend fun update(charge: ChargeEntity) {}
+        override suspend fun updateCost(id: Long, cost: Double?) = Unit
         override fun getAll(): Flow<List<ChargeEntity>> = flowOf(emptyList())
         override suspend fun getById(id: Long): ChargeEntity? = null
         override fun getByDateRange(from: Long, to: Long): Flow<List<ChargeEntity>> = flowOf(emptyList())
         override suspend fun getPeriodSummary(from: Long, to: Long): ChargeSummary = ChargeSummary(0, 0.0, 0.0)
         override suspend fun getAllAutoserviceCharges(): List<ChargeEntity> = emptyList()
+        override suspend fun getAutoserviceLifetimeAggregate(): com.bydmate.app.data.local.dao.AutoserviceLifetimeAggregate =
+            com.bydmate.app.data.local.dao.AutoserviceLifetimeAggregate(0.0, 0.0, 0)
+        override suspend fun getSocSpans(): List<com.bydmate.app.data.local.dao.ChargeSocSpan> = emptyList()
         override suspend fun hasLegacyCharges(): Boolean = false
         override suspend fun deleteEmpty(): Int = 0
         override suspend fun getCompletedSince(since: Long): List<ChargeEntity> = emptyList()

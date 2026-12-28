@@ -68,14 +68,12 @@ class ChargeRepository @Inject constructor(
         chargeDao.getCompletedSince(since)
 
     suspend fun getLifetimeStats(): LifetimeChargingStats {
-        val all = chargeDao.getAllAutoserviceCharges()
-        val ac = all.filter { it.type == "AC" }.sumOf { it.kwhCharged ?: 0.0 }
-        val dc = all.filter { it.type == "DC" }.sumOf { it.kwhCharged ?: 0.0 }
+        val agg = chargeDao.getAutoserviceLifetimeAggregate()
         return LifetimeChargingStats(
-            totalKwhAdded = ac + dc,
-            acKwh = ac,
-            dcKwh = dc,
-            sessionCount = all.size
+            totalKwhAdded = agg.acKwh + agg.dcKwh,
+            acKwh = agg.acKwh,
+            dcKwh = agg.dcKwh,
+            sessionCount = agg.sessionCount,
         )
     }
 

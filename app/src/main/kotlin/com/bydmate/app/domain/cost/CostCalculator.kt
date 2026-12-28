@@ -1,12 +1,13 @@
 package com.bydmate.app.domain.cost
 
 import android.util.Log
+import androidx.room.withTransaction
 import com.bydmate.app.data.local.dao.ChargeDao
 import com.bydmate.app.data.local.dao.TariffPeriodDao
 import com.bydmate.app.data.local.dao.TripDao
+import com.bydmate.app.data.local.database.AppDatabase
 import com.bydmate.app.data.local.entity.TariffPeriodEntity
 import com.bydmate.app.data.local.entity.TripEntity
-import com.bydmate.app.data.local.entity.TariffPeriodEntity.Companion.TRIP_RULE_CHARGES
 import com.bydmate.app.data.repository.SettingsRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,12 +47,24 @@ data class MeasuredLosses(
  * goes through here, so a rate change made retroactively lands everywhere at once.
  */
 @Singleton
-class CostCalculator @Inject constructor(
+class CostCalculator(
     private val tariffPeriodDao: TariffPeriodDao,
     private val chargeDao: ChargeDao,
     private val tripDao: TripDao,
     private val settingsRepository: SettingsRepository,
 ) {
+    private var appDatabase: AppDatabase? = null
+
+    @Inject
+    constructor(
+        tariffPeriodDao: TariffPeriodDao,
+        chargeDao: ChargeDao,
+        tripDao: TripDao,
+        settingsRepository: SettingsRepository,
+        appDatabase: AppDatabase,
+    ) : this(tariffPeriodDao, chargeDao, tripDao, settingsRepository) {
+        this.appDatabase = appDatabase
+    }
 
     private val _pricingVersion = MutableStateFlow(0L)
 
@@ -104,18 +117,21 @@ class CostCalculator @Inject constructor(
             return RecalcResult()
         }
 
-        val chargePass = repriceCharges(schedule, fromTs, toTs)
-
         val capacity = settingsRepository.getBatteryCapacity()
-        // Built after the charge pass so the weighted price sees the new costs, and from the
-        // FULL history so a trip at the start of the range is still priced off older charges.
-        val timeline = BatteryPriceTimeline(chargeDao.getCompletedForPricing(toTs), capacity)
-        val tripsUpdated = repriceTrips(schedule, timeline, fromTs, toTs)
+        val result = appDatabase.runInTx {
+            val chargePass = repriceCharges(schedule, fromTs, toTs)
 
-        Log.i(TAG, "recalc from=$fromTs to=$toTs charges=${chargePass.charges} trips=$tripsUpdated " +
-            "skippedManual=${chargePass.skippedManual}")
+            // Built after the charge pass so the weighted price sees the new costs, and from the
+            // FULL history so a trip at the start of the range is still priced off older charges.
+            val timeline = BatteryPriceTimeline(chargeDao.getCompletedForPricing(toTs), capacity)
+            val tripsUpdated = repriceTrips(schedule, timeline, fromTs, toTs)
+            chargePass.copy(trips = tripsUpdated)
+        }
+
+        Log.i(TAG, "recalc from=$fromTs to=$toTs charges=${result.charges} trips=${result.trips} " +
+            "skippedManual=${result.skippedManual}")
         _pricingVersion.update { it + 1 }
-        return chargePass.copy(trips = tripsUpdated)
+        return result
     }
 
     /** Charge half of [recalculate]; the trip count of the result stays at zero. */
@@ -135,7 +151,7 @@ class CostCalculator @Inject constructor(
                 TariffSchedule.chargeCost(period, charge.type, charge.kwhCharged, charge.meterKwh)
             }
             if (cost != null && charge.cost != cost) {
-                chargeDao.update(charge.copy(cost = cost))
+                chargeDao.updateCost(charge.id, cost)
                 updated++
             }
         }
@@ -157,7 +173,7 @@ class CostCalculator @Inject constructor(
             val fuelCost = fuelCost(trip, period.fuelPricePerLiter)
             val cost = if (fuelCost == null) electricityCost else (electricityCost ?: 0.0) + fuelCost
             if (trip.cost != cost || trip.fuelCost != fuelCost) {
-                tripDao.update(trip.copy(cost = cost, fuelCost = fuelCost))
+                tripDao.updateCost(trip.id, cost, fuelCost)
                 updated++
             }
         }
@@ -184,20 +200,23 @@ class CostCalculator @Inject constructor(
             chargeDao.getCompletedForPricing(priceable.maxOf { it.startTs }),
             settingsRepository.getBatteryCapacity(),
         )
-        var priced = 0
-        for (trip in priceable) {
-            val kwh = trip.kwhConsumed
-            val period = schedule.periodAt(trip.startTs)
-            // A trip priced before its litres arrived keeps its cost as the electricity part.
-            val electricityCost = trip.cost
-                ?: if (kwh != null && period != null) kwh * tripRate(period, trip.startTs, timeline) else null
-            val fuelCost = fuelCost(trip, period?.fuelPricePerLiter)
-            when {
-                fuelCost != null -> tripDao.update(trip.copy(cost = (electricityCost ?: 0.0) + fuelCost, fuelCost = fuelCost))
-                electricityCost != null -> tripDao.update(trip.copy(cost = electricityCost))
-                else -> continue
+        val priced = appDatabase.runInTx {
+            var count = 0
+            for (trip in priceable) {
+                val kwh = trip.kwhConsumed
+                val period = schedule.periodAt(trip.startTs)
+                // A trip priced before its litres arrived keeps its cost as the electricity part.
+                val electricityCost = trip.cost
+                    ?: if (kwh != null && period != null) kwh * tripRate(period, trip.startTs, timeline) else null
+                val fuelCost = fuelCost(trip, period?.fuelPricePerLiter)
+                when {
+                    fuelCost != null -> tripDao.updateCost(trip.id, (electricityCost ?: 0.0) + fuelCost, fuelCost)
+                    electricityCost != null -> tripDao.updateCost(trip.id, electricityCost, trip.fuelCost)
+                    else -> continue
+                }
+                count++
             }
-            priced++
+            count
         }
         Log.i(TAG, "priced uncosted trips=$priced")
         return priced
@@ -221,18 +240,14 @@ class CostCalculator @Inject constructor(
         return tripRate(period, ts, timeline)
     }
 
-    /** Price per kWh for one trip under [period]; logs the `charges` rule decision. */
+    /** Price per kWh for one trip under [period]. */
     private fun tripRate(
         period: TariffPeriodEntity,
         tripStartTs: Long,
         timeline: BatteryPriceTimeline,
     ): Double {
         TariffSchedule.fixedTripRate(period)?.let { return it }
-        val priced = timeline.tripPriceAt(tripStartTs)
-        val rate = priced?.pricePerKwh ?: period.homeRate
-        Log.d(TAG, "trip cost rule=$TRIP_RULE_CHARGES ts=$tripStartTs price=$rate " +
-            "fallback=${priced == null}")
-        return rate
+        return timeline.tripPriceAt(tripStartTs)?.pricePerKwh ?: period.homeRate
     }
 
     /**
@@ -262,3 +277,6 @@ class CostCalculator @Inject constructor(
         const val TAG = "TARIFF"
     }
 }
+
+private suspend inline fun <T> AppDatabase?.runInTx(crossinline block: suspend () -> T): T =
+    if (this != null) withTransaction { block() } else block()

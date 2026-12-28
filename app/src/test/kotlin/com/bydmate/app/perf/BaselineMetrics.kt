@@ -39,6 +39,7 @@ internal object BaselineMetrics {
             try {
                 Thread.sleep(30)
             } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
             }
         }
         val rt = Runtime.getRuntime()

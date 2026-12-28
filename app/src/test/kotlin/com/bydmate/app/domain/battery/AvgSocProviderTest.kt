@@ -1,12 +1,13 @@
 package com.bydmate.app.domain.battery
 
 import com.bydmate.app.data.local.dao.ChargeDao
+import com.bydmate.app.data.local.dao.ChargeSocSpan
+import com.bydmate.app.data.local.dao.TripSocSpan
 import com.bydmate.app.data.local.entity.ChargeEntity
 import com.bydmate.app.data.local.entity.TripEntity
 import com.bydmate.app.data.repository.TripRepository
-import io.mockk.every
+import io.mockk.coEvery
 import io.mockk.mockk
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -24,8 +25,12 @@ class AvgSocProviderTest {
     ): AvgSocProvider {
         val tripRepository = mockk<TripRepository>()
         val chargeDao = mockk<ChargeDao>()
-        every { tripRepository.getAllTrips() } returns flowOf(trips)
-        every { chargeDao.getAll() } returns flowOf(charges)
+        coEvery { tripRepository.getTripSocSpans() } returns trips
+            .filter { it.socStart != null || it.socEnd != null }
+            .map { TripSocSpan(it.startTs, it.endTs, it.socStart, it.socEnd) }
+        coEvery { chargeDao.getSocSpans() } returns charges
+            .filter { it.socStart != null || it.socEnd != null }
+            .map { ChargeSocSpan(it.startTs, it.endTs, it.socStart, it.socEnd, it.status) }
         return AvgSocProvider(tripRepository, chargeDao)
     }
 

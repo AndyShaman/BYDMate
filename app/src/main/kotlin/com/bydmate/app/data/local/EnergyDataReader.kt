@@ -21,6 +21,13 @@ data class BydTripRecord(
     val electricityKwh: Double // BYD's own estimate
 )
 
+/** Cheap aggregate over BYD's EnergyConsumption table for steady-state sync checks. */
+data class EnergyDataSummary(
+    val count: Int,
+    val maxId: Long?,
+    val minStartTimestamp: Long? = null,
+)
+
 /**
  * Reads BYD trip history from the energydata directory.
  *
@@ -100,6 +107,33 @@ open class EnergyDataReader @Inject constructor(
             .remove("fileSize")
             .remove("filePath")
             .apply()
+    }
+
+    /**
+     * Cheap single-row summary (COUNT, MAX(_id), MIN(start_timestamp)) over live rows in BYD's DB.
+     * Used by [HistoryImporter] to confirm steady-state without reading the whole table.
+     */
+    open suspend fun readSourceSummary(): EnergyDataSummary? = withContext(Dispatchers.IO) {
+        val energyDir = energyDataDir()
+        if (!energyDir.exists()) return@withContext null
+        val sourceDb = findSourceDb(energyDir) ?: return@withContext null
+        val localDb = copyToLocal(sourceDb)
+        val db = SQLiteDatabase.openDatabase(localDb.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
+        db.use { database ->
+            database.rawQuery(
+                """SELECT COUNT(*), MAX(_id), MIN(start_timestamp)
+                   FROM EnergyConsumption
+                   WHERE is_deleted = 0""",
+                null,
+            ).use { c ->
+                if (!c.moveToFirst()) return@use null
+                EnergyDataSummary(
+                    count = c.getInt(0),
+                    maxId = if (c.isNull(1)) null else c.getLong(1),
+                    minStartTimestamp = if (c.isNull(2)) null else c.getLong(2),
+                )
+            }
+        }
     }
 
     suspend fun readTripsSince(sinceTimestampSec: Long): List<BydTripRecord> = withContext(Dispatchers.IO) {

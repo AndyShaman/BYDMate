@@ -15,6 +15,10 @@ interface TripDao {
     @Update
     suspend fun update(trip: TripEntity)
 
+    /** Targeted cost-only update for bulk tariff recalculation inside a single transaction. */
+    @Query("UPDATE trips SET cost = :cost, fuel_cost = :fuelCost WHERE id = :id")
+    suspend fun updateCost(id: Long, cost: Double?, fuelCost: Double?)
+
     @Query("SELECT * FROM trips ORDER BY start_ts DESC")
     fun getAll(): Flow<List<TripEntity>>
 
@@ -103,6 +107,44 @@ interface TripDao {
 
     @Query("SELECT * FROM trips ORDER BY start_ts")
     suspend fun getAllSnapshot(): List<TripEntity>
+
+    /** Chronological trip snapshot in [from]..[to]; uses index_trips_start_ts. */
+    @Query("SELECT * FROM trips WHERE start_ts >= :from AND start_ts <= :to ORDER BY start_ts ASC")
+    suspend fun getInRangeSnapshot(from: Long, to: Long): List<TripEntity>
+
+    /** Lightweight projection of energydata-linked trips for #348 recycled-ID checks and bulk prefetch. */
+    @Query("SELECT id, byd_id AS bydId, start_ts AS startTs FROM trips WHERE byd_id IS NOT NULL")
+    suspend fun getLinkedTripsProjection(): List<LinkedTripRef>
+
+    /** Single-row aggregate of energydata-linked trips for the steady-state sync fast path. */
+    @Query("""
+        SELECT MAX(byd_id) AS maxBydId,
+               MAX(start_ts) AS maxStartTs,
+               MIN(start_ts) AS minStartTs,
+               COUNT(*) AS cnt
+        FROM trips
+        WHERE byd_id IS NOT NULL
+    """)
+    suspend fun getLinkedTripStats(): LinkedTripStats
+
+    /** Unfilled energydata trips inside the odometer marks window; start_ts lower bound hits index_trips_start_ts. */
+    @Query("""
+        SELECT * FROM trips
+        WHERE source = 'energydata'
+          AND end_ts >= :since
+          AND start_ts >= :sinceStart
+          AND odometer_start_km IS NULL
+          AND odometer_end_km IS NULL
+    """)
+    suspend fun getEnergyDataTripsWithoutOdometer(since: Long, sinceStart: Long): List<TripEntity>
+
+    /** Narrow SOC projection for time-weighted average SOC calculation. */
+    @Query("""
+        SELECT start_ts AS startTs, end_ts AS endTs, soc_start AS socStart, soc_end AS socEnd
+        FROM trips
+        WHERE soc_start IS NOT NULL OR soc_end IS NOT NULL
+    """)
+    suspend fun getSocSpans(): List<TripSocSpan>
 
     /** Recalculation input: trips inside the range that carry kWh or (DM-i) litres to price. */
     @Query("""
@@ -241,6 +283,26 @@ data class LandedSessionTotals(
     val km: Double,
     val kwh: Double,
     val ms: Long,
+)
+
+data class LinkedTripRef(
+    val id: Long,
+    val bydId: Long,
+    val startTs: Long,
+)
+
+data class LinkedTripStats(
+    val maxBydId: Long?,
+    val maxStartTs: Long?,
+    val minStartTs: Long?,
+    val cnt: Int,
+)
+
+data class TripSocSpan(
+    val startTs: Long,
+    val endTs: Long?,
+    val socStart: Int?,
+    val socEnd: Int?,
 )
 
 data class TripSummary(

@@ -1,5 +1,7 @@
 package com.bydmate.app.domain.battery
 
+import com.bydmate.app.data.local.dao.ChargeSocSpan
+import com.bydmate.app.data.local.dao.TripSocSpan
 import com.bydmate.app.data.local.entity.ChargeEntity
 import com.bydmate.app.data.local.entity.TripEntity
 
@@ -27,6 +29,28 @@ object AvgSocCalculator {
             if (c.endTs != null && c.socEnd != null) out.add(SocPoint(c.endTs, c.socEnd))
         }
         return out.filter { it.soc in 0..100 }.sortedBy { it.ts }
+    }
+
+    /** Flatten narrow SOC projections from trips and charges into a time-ordered list of known SOC points. */
+    fun buildPointsFromSpans(
+        trips: List<TripSocSpan>,
+        charges: List<ChargeSocSpan>,
+    ): List<SocPoint> {
+        val out = ArrayList<SocPoint>(trips.size * 2 + charges.size * 2)
+        for (t in trips) {
+            t.socStart?.let { if (it in 0..100) out.add(SocPoint(t.startTs, it)) }
+            if (t.endTs != null && t.socEnd != null && t.socEnd in 0..100) {
+                out.add(SocPoint(t.endTs, t.socEnd))
+            }
+        }
+        for (c in charges) {
+            c.socStart?.let { if (it in 0..100) out.add(SocPoint(c.startTs, it)) }
+            if (c.endTs != null && c.socEnd != null && c.socEnd in 0..100) {
+                out.add(SocPoint(c.endTs, c.socEnd))
+            }
+        }
+        out.sortBy { it.ts }
+        return out
     }
 
     /**
