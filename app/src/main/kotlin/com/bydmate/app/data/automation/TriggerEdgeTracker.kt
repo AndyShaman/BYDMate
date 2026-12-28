@@ -36,39 +36,103 @@ internal class TriggerEdgeTracker {
     data class Edge(val shouldFire: Boolean, val seededFirstCheck: Boolean = false)
 
     private class RuleState(val triggersHash: Int) {
-        /** The last check; null until the first one. */
-        var previous: Check? = null
+        var hasPrevious = false
+
         /** What a new edge is compared with: the last answers, the gaps of `param` sensors closed. */
         var previousEdgePerTrigger: List<Boolean> = emptyList()
         var previousEdgeMatched = false
+
         /** Triggers that have had a reading at least once. */
         val answered = mutableSetOf<Int>()
+
         /** Triggers that turned true while the rule did not match, and have not turned false since. */
         val roseWhileUnmatched = mutableSetOf<Int>()
 
-        /** Whether trigger [i] turned true on [check]; its first reading ever is not such a turn. */
-        fun rose(check: Check, i: Int): Boolean =
-            i !in check.seededIndexes && i in answered &&
-                !previousEdgePerTrigger.getOrElse(i) { false } && check.perTrigger[i]
+        /** Whether trigger [i] turned true; its first reading ever is not such a turn. */
+        fun rose(perTrigger: List<Boolean>, seededIndexes: Set<Int>, i: Int): Boolean {
+            if (!perTrigger[i]) return false
+            if (seededIndexes.isNotEmpty() && i in seededIndexes) return false
+            if (i !in answered) return false
+            val prev = if (i < previousEdgePerTrigger.size) previousEdgePerTrigger[i] else false
+            return !prev
+        }
 
-        fun remember(check: Check) {
-            if (previous != null && !check.matched) {
-                roseWhileUnmatched += check.perTrigger.indices.filter { rose(check, it) }
+        fun rises(isOr: Boolean, perTrigger: List<Boolean>, seededIndexes: Set<Int>): Boolean {
+            var triggerRose = false
+            for (i in perTrigger.indices) {
+                if (rose(perTrigger, seededIndexes, i)) {
+                    triggerRose = true
+                    break
+                }
             }
-            // A `param` sensor that drops to null for a poll keeps its last answer here: taken as
-            // false, the return of the same value would look like a new edge.
-            val edgePerTrigger = check.perTrigger.mapIndexed { i, answer ->
-                val gap = check.triggers[i].kind == "param" && check.readings[i] == null
-                if (gap) previousEdgePerTrigger.getOrElse(i) { false } else answer
+            if (isOr) return triggerRose
+            return !previousEdgeMatched && (triggerRose || roseWhileUnmatched.isNotEmpty())
+        }
+
+        @Suppress("LongParameterList") // internal hot-path state update avoiding per-tick wrapper allocation
+        fun remember(
+            isOr: Boolean,
+            triggers: List<TriggerDef>,
+            readings: List<Boolean?>,
+            perTrigger: List<Boolean>,
+            matched: Boolean,
+            seededIndexes: Set<Int>,
+            restoredIndexes: Set<Int>,
+        ) {
+            if (hasPrevious && !matched) {
+                for (i in perTrigger.indices) {
+                    if (rose(perTrigger, seededIndexes, i)) roseWhileUnmatched.add(i)
+                }
             }
-            val gapClosedMatched = if (check.logic == "OR") edgePerTrigger.any { it } else edgePerTrigger.all { it }
+            val edgePerTrigger = closeParamGaps(triggers, readings, perTrigger)
+            val gapClosedMatched = if (isOr) anyTrue(edgePerTrigger) else allTrue(edgePerTrigger)
             // A gap can keep a match that was there, never make one.
-            previousEdgeMatched = check.matched || (previousEdgeMatched && gapClosedMatched)
+            previousEdgeMatched = matched || (previousEdgeMatched && gapClosedMatched)
             previousEdgePerTrigger = edgePerTrigger
-            if (check.matched) roseWhileUnmatched.clear() else roseWhileUnmatched.removeAll { !edgePerTrigger[it] }
-            previous = check
-            check.readings.forEachIndexed { i, reading -> if (reading != null) answered += i }
-            answered += check.restoredIndexes
+            updateRoseWhileUnmatched(matched, edgePerTrigger)
+            hasPrevious = true
+            recordAnswered(readings, restoredIndexes)
+        }
+
+        // A `param` sensor that drops to null for a poll keeps its last answer here: taken as
+        // false, the return of the same value would look like a new edge.
+        private fun closeParamGaps(
+            triggers: List<TriggerDef>,
+            readings: List<Boolean?>,
+            perTrigger: List<Boolean>,
+        ): List<Boolean> {
+            var edgePerTrigger = perTrigger
+            var copied: ArrayList<Boolean>? = null
+            for (i in perTrigger.indices) {
+                if (triggers[i].kind == "param" && readings[i] == null) {
+                    val prev = if (i < previousEdgePerTrigger.size) previousEdgePerTrigger[i] else false
+                    if (prev != perTrigger[i]) {
+                        val list = copied ?: ArrayList(perTrigger).also {
+                            copied = it
+                            edgePerTrigger = it
+                        }
+                        list[i] = prev
+                    }
+                }
+            }
+            return edgePerTrigger
+        }
+
+        private fun updateRoseWhileUnmatched(matched: Boolean, edgePerTrigger: List<Boolean>) {
+            if (roseWhileUnmatched.isEmpty()) return
+            if (matched) {
+                roseWhileUnmatched.clear()
+            } else {
+                roseWhileUnmatched.removeAll { !edgePerTrigger[it] }
+            }
+        }
+
+        private fun recordAnswered(readings: List<Boolean?>, restoredIndexes: Set<Int>) {
+            if (answered.size >= readings.size) return
+            for (i in readings.indices) {
+                if (readings[i] != null) answered.add(i)
+            }
+            if (restoredIndexes.isNotEmpty()) answered.addAll(restoredIndexes)
         }
     }
 
@@ -87,31 +151,88 @@ internal class TriggerEdgeTracker {
     /** Whether [check] fires the rule. The check is remembered whatever the answer. */
     fun onCheck(ruleId: Long, triggersHash: Int, check: Check): Edge {
         val state = stateOf(ruleId, triggersHash)
-        val edge = when {
-            check.matchedViaEvent -> Edge(check.matched)
-            check.firstPointOnly -> Edge(false)
-            state.previous == null -> Edge(false, seededFirstCheck = check.matched)
-            else -> {
-                val fired = check.matched && rises(state, check)
-                val lateSeed = check.matched && !fired && !state.previousEdgeMatched
-                Edge(fired, seededFirstCheck = lateSeed)
-            }
-        }
-        state.remember(check)
+        val isOr = check.logic == "OR"
+        val edge = computeEdge(
+            state = state,
+            isOr = isOr,
+            perTrigger = check.perTrigger,
+            matched = check.matched,
+            matchedViaEvent = check.matchedViaEvent,
+            firstPointOnly = check.firstPointOnly,
+            seededIndexes = check.seededIndexes,
+        )
+        state.remember(
+            isOr = isOr,
+            triggers = check.triggers,
+            readings = check.readings,
+            perTrigger = check.perTrigger,
+            matched = check.matched,
+            seededIndexes = check.seededIndexes,
+            restoredIndexes = check.restoredIndexes,
+        )
         return edge
     }
 
-    /**
-     * Under OR any one trigger turned true, under AND the whole condition did. The first reading a
-     * trigger ever gives is not such a turn: the sensor woke up, nothing happened to the car. Under
-     * AND a turn made while another sensor had no reading yet still counts once that one answers.
-     */
-    private fun rises(state: RuleState, now: Check): Boolean {
-        val triggerRose = now.perTrigger.indices.any { state.rose(now, it) }
-        if (now.logic == "OR") return triggerRose
-        return !state.previousEdgeMatched && (triggerRose || state.roseWhileUnmatched.isNotEmpty())
+    /** Allocation-free hot-path overload used by [AutomationEngine.evaluate]. */
+    fun onCheck(
+        compiled: CompiledRule,
+        readings: List<Boolean?>,
+        perTrigger: List<Boolean>,
+        matched: Boolean,
+        placeResolution: PlaceMemory.Resolution?,
+    ): Edge {
+        val state = stateOf(compiled.rule.id, compiled.triggersHash)
+        val isOr = compiled.isOrTriggerLogic
+        val matchedViaEvent = matched && compiled.matchedViaEvent(perTrigger)
+        val firstPointOnly = placeResolution?.firstPointOnly == true
+        val seededIndexes = placeResolution?.seededPlaceIndexes ?: emptySet()
+        val restoredIndexes = placeResolution?.restoredPlaceIndexes ?: emptySet()
+        val edge = computeEdge(
+            state = state,
+            isOr = isOr,
+            perTrigger = perTrigger,
+            matched = matched,
+            matchedViaEvent = matchedViaEvent,
+            firstPointOnly = firstPointOnly,
+            seededIndexes = seededIndexes,
+        )
+        state.remember(
+            isOr = isOr,
+            triggers = compiled.triggers,
+            readings = readings,
+            perTrigger = perTrigger,
+            matched = matched,
+            seededIndexes = seededIndexes,
+            restoredIndexes = restoredIndexes,
+        )
+        return edge
+    }
+
+    @Suppress("LongParameterList") // internal hot-path edge decision without Check allocation
+    private fun computeEdge(
+        state: RuleState,
+        isOr: Boolean,
+        perTrigger: List<Boolean>,
+        matched: Boolean,
+        matchedViaEvent: Boolean,
+        firstPointOnly: Boolean,
+        seededIndexes: Set<Int>,
+    ): Edge = when {
+        matchedViaEvent -> if (matched) EDGE_FIRE else EDGE_NONE
+        firstPointOnly -> EDGE_NONE
+        !state.hasPrevious -> if (matched) EDGE_SEEDED else EDGE_NONE
+        !matched -> EDGE_NONE
+        state.rises(isOr, perTrigger, seededIndexes) -> EDGE_FIRE
+        !state.previousEdgeMatched -> EDGE_SEEDED
+        else -> EDGE_NONE
     }
 
     private fun stateOf(ruleId: Long, triggersHash: Int): RuleState =
         states[ruleId]?.takeIf { it.triggersHash == triggersHash } ?: RuleState(triggersHash).also { states[ruleId] = it }
+
+    private companion object {
+        val EDGE_NONE = Edge(shouldFire = false, seededFirstCheck = false)
+        val EDGE_FIRE = Edge(shouldFire = true, seededFirstCheck = false)
+        val EDGE_SEEDED = Edge(shouldFire = false, seededFirstCheck = true)
+    }
 }
