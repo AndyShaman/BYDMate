@@ -27,4 +27,20 @@ interface DailyBatterySnapshotDao {
 
     @Query("SELECT * FROM battery_snapshots WHERE voltage_12v IS NOT NULL ORDER BY timestamp DESC LIMIT :limit")
     suspend fun getRecentWith12v(limit: Int): List<BatterySnapshotEntity>
+
+    /** Most recent valid SoH (%) in `[50.0, 100.0]`, reading backwards via `index_battery_snapshots_timestamp`. */
+    @Query(
+        "SELECT soh_percent FROM battery_snapshots " +
+            "WHERE soh_percent >= 50.0 AND soh_percent <= 100.0 " +
+            "ORDER BY timestamp DESC LIMIT 1"
+    )
+    suspend fun getLastValidSoh(): Double?
+
+    /** Most recent non-null SoH (%) recorded in `[from, to]`. */
+    @Query(
+        "SELECT soh_percent FROM battery_snapshots " +
+            "WHERE timestamp >= :from AND timestamp <= :to AND soh_percent IS NOT NULL " +
+            "ORDER BY timestamp DESC LIMIT 1"
+    )
+    suspend fun getLatestSohInRange(from: Long, to: Long): Double?
 }

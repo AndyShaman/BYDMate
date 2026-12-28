@@ -120,6 +120,18 @@ class CellSnapshotCoordinatorAndRecorderTest {
 
         override suspend fun getRecentWith12v(limit: Int): List<BatterySnapshotEntity> =
             batteryDao.snapshotsFlow.value.filter { it.voltage12v != null }.take(limit)
+
+        override suspend fun getLastValidSoh(): Double? =
+            batteryDao.snapshotsFlow.value
+                .sortedByDescending { it.timestamp }
+                .firstOrNull { it.sohPercent != null && it.sohPercent in 50.0..100.0 }
+                ?.sohPercent
+
+        override suspend fun getLatestSohInRange(from: Long, to: Long): Double? =
+            batteryDao.snapshotsFlow.value
+                .sortedByDescending { it.timestamp }
+                .firstOrNull { it.timestamp in from..to && it.sohPercent != null }
+                ?.sohPercent
     }
 
     private class FakeVehicleApi(private val reading: BatteryReading? = null) : VehicleApi {

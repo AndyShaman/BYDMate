@@ -8,6 +8,7 @@ import com.bydmate.app.data.car.DashboardBgState
 import com.bydmate.app.data.car.ResolvedDashboardBg
 import com.bydmate.app.data.local.dao.BatterySnapshotDao
 import com.bydmate.app.data.local.dao.ChargeDao
+import com.bydmate.app.data.local.dao.DailyBatterySnapshotDao
 import com.bydmate.app.data.local.dao.IdleDrainDao
 import com.bydmate.app.data.local.dao.RuleDao
 import com.bydmate.app.data.local.dao.TripDao
@@ -32,7 +33,7 @@ data class YearInReviewLoaded(
 
 /** Loads Room, settings, and vehicle metadata for the 2026 Year-in-Review calculation. */
 @Singleton
-class YearInReviewRepository @Inject @Suppress("LongParameterList") constructor( // Hilt-injected read-only sources
+class YearInReviewRepository @Suppress("LongParameterList") private constructor( // Hilt-injected read-only sources
     private val tripDao: TripDao,
     private val chargeDao: ChargeDao,
     private val idleDrainDao: IdleDrainDao,
@@ -41,7 +42,56 @@ class YearInReviewRepository @Inject @Suppress("LongParameterList") constructor(
     private val settingsRepository: SettingsRepository,
     private val vehicleKindMonitor: VehicleKindMonitor,
     private val dashboardBackgroundStore: DashboardBackgroundStore,
+    private val dailyBatterySnapshotDao: DailyBatterySnapshotDao?,
+    @Suppress("UNUSED_PARAMETER") internalInit: Boolean,
 ) {
+    @Inject
+    @Suppress("LongParameterList") // Hilt-injected read-only sources
+    constructor(
+        tripDao: TripDao,
+        chargeDao: ChargeDao,
+        idleDrainDao: IdleDrainDao,
+        batterySnapshotDao: BatterySnapshotDao,
+        ruleDao: RuleDao,
+        settingsRepository: SettingsRepository,
+        vehicleKindMonitor: VehicleKindMonitor,
+        dashboardBackgroundStore: DashboardBackgroundStore,
+        dailyBatterySnapshotDao: DailyBatterySnapshotDao,
+    ) : this(
+        tripDao = tripDao,
+        chargeDao = chargeDao,
+        idleDrainDao = idleDrainDao,
+        batterySnapshotDao = batterySnapshotDao,
+        ruleDao = ruleDao,
+        settingsRepository = settingsRepository,
+        vehicleKindMonitor = vehicleKindMonitor,
+        dashboardBackgroundStore = dashboardBackgroundStore,
+        dailyBatterySnapshotDao = dailyBatterySnapshotDao,
+        internalInit = false,
+    )
+
+    @Suppress("LongParameterList") // legacy test constructor without DailyBatterySnapshotDao
+    constructor(
+        tripDao: TripDao,
+        chargeDao: ChargeDao,
+        idleDrainDao: IdleDrainDao,
+        batterySnapshotDao: BatterySnapshotDao,
+        ruleDao: RuleDao,
+        settingsRepository: SettingsRepository,
+        vehicleKindMonitor: VehicleKindMonitor,
+        dashboardBackgroundStore: DashboardBackgroundStore,
+    ) : this(
+        tripDao = tripDao,
+        chargeDao = chargeDao,
+        idleDrainDao = idleDrainDao,
+        batterySnapshotDao = batterySnapshotDao,
+        ruleDao = ruleDao,
+        settingsRepository = settingsRepository,
+        vehicleKindMonitor = vehicleKindMonitor,
+        dashboardBackgroundStore = dashboardBackgroundStore,
+        dailyBatterySnapshotDao = null,
+        internalInit = false,
+    )
     val vehicleKind: StateFlow<VehicleKind> get() = vehicleKindMonitor.kind
 
     /** Loads all 2026 data bounded by [YearInReviewWindow] and computes the Year-in-Review summary. */
@@ -102,9 +152,13 @@ class YearInReviewRepository @Inject @Suppress("LongParameterList") constructor(
     }
 
     private suspend fun loadLatestSoh(from: Long, to: Long): Double? =
-        batterySnapshotDao.getAll().first()
-            .firstOrNull { it.timestamp in from..to && it.sohPercent != null }
-            ?.sohPercent
+        if (dailyBatterySnapshotDao != null) {
+            dailyBatterySnapshotDao.getLatestSohInRange(from, to)
+        } else {
+            batterySnapshotDao.getAll().first()
+                .firstOrNull { it.timestamp in from..to && it.sohPercent != null }
+                ?.sohPercent
+        }
 
     private fun resolveCarMetadata(
         bgState: DashboardBgState,

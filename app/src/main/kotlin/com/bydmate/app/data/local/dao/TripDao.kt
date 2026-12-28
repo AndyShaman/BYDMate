@@ -6,7 +6,6 @@ import androidx.room.Query
 import androidx.room.Update
 import com.bydmate.app.data.local.entity.TripEntity
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.firstOrNull
 
 @Dao
 interface TripDao {
@@ -27,6 +26,14 @@ interface TripDao {
 
     @Query("SELECT * FROM trips ORDER BY start_ts DESC LIMIT :limit")
     fun getRecent(limit: Int = 5): Flow<List<TripEntity>>
+
+    /** Lightweight completed trip time windows overlapping `[minTs, maxTs]`, newest start first. */
+    @Query(
+        "SELECT id, start_ts AS startTs, end_ts AS endTs FROM trips " +
+            "WHERE end_ts IS NOT NULL AND end_ts >= :minTs AND start_ts <= :maxTs " +
+            "ORDER BY start_ts DESC"
+    )
+    suspend fun getTripWindowsInRange(minTs: Long, maxTs: Long): List<TripWindow>
 
     @Query("SELECT COUNT(*) FROM trips")
     suspend fun getCount(): Int
@@ -192,25 +199,25 @@ interface TripDao {
                COALESCE(SUM(CASE WHEN COALESCE(end_ts, start_ts) >= :from AND start_ts < :from AND COALESCE(distance_km, 0) > 0 AND kwh_consumed IS NOT NULL THEN distance_km ELSE 0.0 END), 0.0) AS straddlingKwhKm,
                COALESCE(SUM(CASE WHEN start_ts >= :sessionStart AND COALESCE(distance_km, 0) > 0 AND kwh_consumed IS NOT NULL THEN distance_km ELSE 0.0 END), 0.0) AS landedSessionKwhKm,
                COALESCE(SUM(CASE WHEN COALESCE(end_ts, start_ts) >= :from AND distance_km IS NOT NULL THEN COALESCE(kwh_consumed, 0) ELSE 0 END), 0.0) AS knownDistKwh
-        FROM trips WHERE COALESCE(end_ts, start_ts) >= :from OR start_ts >= :sessionStart
+        FROM trips WHERE end_ts >= :from OR (end_ts IS NULL AND start_ts >= :from) OR start_ts >= :sessionStart
         """
     )
     fun observeCounterStats(from: Long, sessionStart: Long): Flow<TripCounterStats>
 
     /**
      * Driving totals already landed in Room for the current live session ([sessionStart]).
-     * Implemented as a default interface method delegating to [observeCounterStats] so existing
-     * manual test stubs keep compiling while real Room queries run the exact SQL aggregate.
+     * Queries [trips] directly via `index_trips_start_ts` without running the full counter query.
      */
-    suspend fun getLandedSessionTotals(sessionStart: Long): LandedSessionTotals {
-        val stats = observeCounterStats(from = Long.MAX_VALUE, sessionStart = sessionStart).firstOrNull()
-            ?: return LandedSessionTotals(km = 0.0, kwh = 0.0, ms = 0L)
-        return LandedSessionTotals(
-            km = stats.landedSessionKm,
-            kwh = stats.landedSessionKwh,
-            ms = stats.landedSessionMs,
-        )
-    }
+    @Query(
+        """
+        SELECT COALESCE(SUM(CASE WHEN COALESCE(distance_km, 0) > 0 THEN COALESCE(distance_km, 0) ELSE 0 END), 0.0) AS km,
+               COALESCE(SUM(CASE WHEN COALESCE(distance_km, 0) > 0 THEN COALESCE(kwh_consumed, 0) ELSE 0 END), 0.0) AS kwh,
+               COALESCE(SUM(CASE WHEN COALESCE(distance_km, 0) > 0 AND end_ts IS NOT NULL THEN end_ts - start_ts ELSE 0 END), 0) AS ms
+        FROM trips
+        WHERE start_ts >= :sessionStart
+        """
+    )
+    suspend fun getLandedSessionTotals(sessionStart: Long): LandedSessionTotals
 
     @Query(
         "SELECT EXISTS(SELECT 1 FROM trips WHERE start_ts >= :from AND start_ts <= :to " +
@@ -223,6 +230,12 @@ interface TripDao {
         maxKm: Double = 50_000.0,
     ): Flow<Boolean>
 }
+
+data class TripWindow(
+    val id: Long,
+    val startTs: Long,
+    val endTs: Long,
+)
 
 data class LandedSessionTotals(
     val km: Double,

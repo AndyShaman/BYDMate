@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.bydmate.app.data.local.dao.TripDao
 import com.bydmate.app.data.local.dao.TripPointDao
 import com.bydmate.app.data.local.dao.TripTombstoneDao
+import com.bydmate.app.data.local.dao.TripWindow
 import com.bydmate.app.data.local.database.AppDatabase
 import com.bydmate.app.data.local.entity.TripEntity
 import com.bydmate.app.data.local.entity.TripTombstoneEntity
@@ -81,6 +82,11 @@ class TripRepository(
     }
 
     fun getAllTrips(): Flow<List<TripEntity>> = tripDao.getAll()
+
+    suspend fun getTripWindowsInRange(minTs: Long, maxTs: Long): List<TripWindow> =
+        tripDao.getTripWindowsInRange(minTs, maxTs)
+
+    suspend fun <R> runInTransaction(block: suspend () -> R): R = db.withTransaction(block)
 
     fun getTripsByDateRange(from: Long, to: Long): Flow<List<TripEntity>> =
         tripDao.getByDateRange(from, to)

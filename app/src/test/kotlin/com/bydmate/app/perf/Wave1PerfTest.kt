@@ -125,14 +125,16 @@ class Wave1PerfTest {
     fun `HistoryImporter attachGpsPoints only updates trips overlapping unattached timestamp range`() = runTest {
         val tripPointDao = mockk<TripPointDao>(relaxed = true)
         coEvery { tripPointDao.unattachedRange() } returns UnattachedPointRange(minTs = 2_000L, maxTs = 3_000L)
+        coEvery { tripPointDao.getUnattachedTimestamps() } returns listOf(2_000L, 2_250L, 3_000L)
         coEvery { tripPointDao.attachToTrip(any(), any(), any()) } returns 1
-        val trips = listOf(
-            TripEntity(id = 1L, startTs = 100L, endTs = 1_000L),
-            TripEntity(id = 2L, startTs = 1_500L, endTs = 2_500L),
-            TripEntity(id = 3L, startTs = 4_000L, endTs = 5_000L),
+        val windows = listOf(
+            com.bydmate.app.data.local.dao.TripWindow(id = 2L, startTs = 1_500L, endTs = 2_500L),
         )
         val tripRepository = mockk<TripRepository>(relaxed = true)
-        every { tripRepository.getAllTrips() } returns flowOf(trips)
+        coEvery { tripRepository.getTripWindowsInRange(2_000L, 3_000L) } returns windows
+        coEvery { tripRepository.runInTransaction(any<suspend () -> Unit>()) } coAnswers {
+            firstArg<suspend () -> Unit>().invoke()
+        }
         val importer = historyImporter(tripPointDao = tripPointDao, tripRepository = tripRepository)
 
         importer.attachGpsPoints()

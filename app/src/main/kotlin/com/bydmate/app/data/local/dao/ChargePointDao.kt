@@ -23,4 +23,19 @@ interface ChargePointDao {
         )
     """)
     suspend fun thinOldPoints(cutoff: Long, intervalMs: Long): Int
+
+    /**
+     * Delete old points within `[fromTs, cutoffTs)`, keeping ~1 point per [intervalMs] per charge.
+     * Uses `index_charge_points_timestamp` to bound work to the newly eligible window.
+     */
+    @Query("""
+        DELETE FROM charge_points
+        WHERE timestamp >= :fromTs AND timestamp < :cutoffTs
+        AND id NOT IN (
+            SELECT MIN(id) FROM charge_points
+            WHERE timestamp >= :fromTs AND timestamp < :cutoffTs
+            GROUP BY charge_id, (timestamp / :intervalMs)
+        )
+    """)
+    suspend fun thinOldPointsInRange(fromTs: Long, cutoffTs: Long, intervalMs: Long): Int
 }

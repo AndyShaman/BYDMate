@@ -16,7 +16,7 @@ import androidx.room.PrimaryKey
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index("charge_id")]
+    indices = [Index("charge_id"), Index(value = ["timestamp"])]
 )
 data class ChargePointEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
