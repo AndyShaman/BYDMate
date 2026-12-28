@@ -21,6 +21,10 @@ interface TripTombstoneDao {
     @Query("SELECT MAX(start_ts) FROM trip_tombstones")
     suspend fun maxStartTs(): Long?
 
+    /** Bulk prefetch for large energydata import batches. */
+    @Query("SELECT * FROM trip_tombstones")
+    suspend fun getAll(): List<TripTombstoneEntity>
+
     /**
      * True when the tombstone for [bydId] was left by another trip that had this id (#348): its
      * start is outside [windowMs] of [startTs], or it has no start and [ignoreLegacy] is set.

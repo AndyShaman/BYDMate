@@ -5,9 +5,11 @@ import android.util.Log
 import com.bydmate.app.data.local.dao.CounterSnapshotDao
 import com.bydmate.app.data.local.dao.IdleDrainDao
 import com.bydmate.app.data.local.dao.LastStateDao
+import com.bydmate.app.data.local.dao.LinkedTripRef
 import com.bydmate.app.data.local.dao.TripDao
 import com.bydmate.app.data.local.dao.TripPointDao
 import com.bydmate.app.data.local.dao.TripTombstoneDao
+import com.bydmate.app.data.local.database.AppDatabase
 import com.bydmate.app.data.local.entity.IdleDrainEntity
 import com.bydmate.app.data.local.entity.TripEntity
 import com.bydmate.app.data.nativestack.VehicleKind
@@ -49,6 +51,7 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
     private val counterSnapshotWriter: CounterSnapshotWriter,
     private val lastStateDao: LastStateDao,
     private val sohPercentProvider: suspend () -> Double? = { null },
+    private val appDatabase: AppDatabase? = null,
 ) {
     @Inject
     @Suppress("LongParameterList") // Hilt-injected dependencies
@@ -61,6 +64,7 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
         vehicleKind: VehicleKindMonitor, counterSnapshotDao: CounterSnapshotDao,
         counterSnapshotWriter: CounterSnapshotWriter, lastStateDao: LastStateDao,
         batteryHealthRepository: BatteryHealthRepository, batteryStateRepository: BatteryStateRepository,
+        appDatabase: AppDatabase,
     ) : this(
         context, energyDataReader, tripRepository, tripDao, tripPointDao, idleDrainDao,
         settingsRepository, lastSessionRepository, tripTombstoneDao, costCalculator, odometerMarks,
@@ -70,6 +74,7 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
                 batteryStateRepository.cached()?.sohPercent?.toDouble()
             )
         },
+        appDatabase = appDatabase,
     )
     private val runSyncMutex = Mutex()
     @Volatile private var lastCompletedSyncElapsedMs: Long = -1L
@@ -79,7 +84,8 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
         /** Coalesce window for duplicate cold-start sync calls (BYDMateApp + TrackingService). */
         const val STARTUP_SYNC_COALESCE_MS = 30_000L
         private const val MIN_TRIP_DURATION_SEC = 30L
-        private const val DEDUP_WINDOW_MS = 300_000L // ±5 min for time-based dedup
+        private const val DEDUP_WINDOW_MS = IMPORTER_DEDUP_WINDOW_MS // ±5 min for time-based dedup
+        private const val ODOMETER_START_LOOKBACK_MS = 3L * 86_400_000L
 
         /**
          * An energydata row starting later than now + this is from the future (head unit clock
@@ -206,25 +212,12 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
             System.currentTimeMillis(), TrackingService.SESSION_IDLE_CLOSE_MS)
 
         val lastImportTs = settingsRepository.getLastEnergyImportTs()
-        // Until recycling is known the whole source is read: the records it hid already sit below
-        // the watermark, and the next ids may never collide again (#348). The batch is cut from it.
         val remembered = settingsRepository.isEnergyIdsRecycled()
-        val fullSource = if (remembered) null else energyDataReader.readTripsSince(0L)
         val nowSec = System.currentTimeMillis() / 1000L
-        val firstDetected = fullSource != null && sourceRecycled(
-            fullSource.filterNot { isFromFuture(it.startTimestamp, nowSec) }, lastImportTs,
-        ) { clearImportWatermark() }
-        val sourceRecycled = remembered || firstDetected
-        val bydRecords = when {
-            // One-time catch-up: this sync imports every record of the recreated source. Imported
-            // rows stop at bydId, deleted ones at a tombstone with their start.
-            firstDetected && fullSource != null -> fullSource.also {
-                Log.w(TAG, "energydata source recycled, first detection: watermark $lastImportTs reset, " +
-                    "re-reading all ${it.size} rows")
-            }
-            fullSource != null -> fullSource.filter { it.startTimestamp > lastImportTs }
-            else -> energyDataReader.readTripsSince(lastImportTs)
-        }
+        val syncInput = resolveSyncRecords(lastImportTs, remembered, nowSec)
+        val sourceRecycled = syncInput.sourceRecycled
+        val firstDetected = syncInput.firstDetected
+        val bydRecords = syncInput.records
         // SOC enrichment uses per-trip session bookmarks (lastSessionRepository.takeMatch
         // below). Each imported trip consumes at most one bookmark, so a batch import matches
         // each trip to its own driving session instead of sharing one snapshot.
@@ -247,142 +240,159 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
         val nowMs = System.currentTimeMillis()
         val liveExteriorTemp = TrackingService.lastData.value?.exteriorTemp
         val marks = odometerMarks.snapshot()
+        val cache = HistoryImporterBatchSupport.buildBulkLookupCache(bydRecords.size, tripDao, tripTombstoneDao)
+        val prefetchedById = cache.byBydId
+        val prefetchedTombstones = cache.tombstonesById
 
-        for (byd in bydRecords) {
-            // Before maxTs and before any filter: a future row must not move the watermark (#348)
-            if (isFromFuture(byd.startTimestamp, nowMs / 1000L)) {
-                Log.w(TAG, "energydata row from the future skipped: id=${byd.id} start=${byd.startTimestamp}")
-                skippedFutureRow = true
-                continue
-            }
-            val startTsMs = byd.startTimestamp * 1000L
-            val endTsMs = byd.endTimestamp * 1000L
+        for (chunk in bydRecords.chunked(IMPORTER_SYNC_TX_CHUNK_SIZE)) {
+            var chunkMutated = false
+            appDatabase.runImporterTx {
+                for (byd in chunk) {
+                    // Before maxTs and before any filter: a future row must not move the watermark (#348)
+                    if (isFromFuture(byd.startTimestamp, nowMs / 1000L)) {
+                        Log.w(TAG, "energydata row from the future skipped: id=${byd.id} start=${byd.startTimestamp}")
+                        skippedFutureRow = true
+                        continue
+                    }
+                    val startTsMs = byd.startTimestamp * 1000L
+                    val endTsMs = byd.endTimestamp * 1000L
 
-            // Track max timestamp for next sync
-            if (byd.startTimestamp > maxTs) maxTs = byd.startTimestamp
+                    // Track max timestamp for next sync
+                    if (byd.startTimestamp > maxTs) maxTs = byd.startTimestamp
 
-            // Skip very short sessions
-            if (byd.duration < MIN_TRIP_DURATION_SEC) continue
+                    // Skip very short sessions
+                    if (byd.duration < MIN_TRIP_DURATION_SEC) continue
 
-            // Check duplicate by byd_id; a recycled id falls through to the checks below
-            val existingById = tripDao.getByBydId(byd.id)
-            if (existingById != null && !isRecycledId(existingById, byd)) {
-                skippedDuplicate++
-                continue
-            }
-            if (existingById != null) {
-                releaseRecycledId(existingById, byd)
-                recycledIds++
-            }
+                    // Check duplicate by byd_id; a recycled id falls through to the checks below
+                    val existingRef = HistoryImporterBatchSupport.findExistingByBydId(byd.id, prefetchedById, tripDao)
+                    if (existingRef != null && !isRecycledStartTs(existingRef.startTs, byd)) {
+                        skippedDuplicate++
+                        continue
+                    }
+                    if (existingRef != null) {
+                        releaseRecycledId(existingRef.id, existingRef.startTs, byd)
+                        prefetchedById?.remove(byd.id)
+                        recycledIds++
+                        chunkMutated = true
+                    }
 
-            // Manually deleted by the user — never re-import (issue #81)
-            if (isTombstoned(byd, sourceRecycled)) {
-                skippedDuplicate++
-                continue
-            }
+                    // Manually deleted by the user — never re-import (issue #81)
+                    if (HistoryImporterBatchSupport.checkTombstoned(byd, sourceRecycled, prefetchedTombstones, tripTombstoneDao)) {
+                        skippedDuplicate++
+                        continue
+                    }
 
-            // Check duplicate by time overlap (catches v1.x live trips without byd_id)
-            val existingByTime = tripDao.getSameTripByTime(startTsMs, DEDUP_WINDOW_MS)
-            if (existingByTime != null) {
-                // Update existing trip with byd_id so future syncs skip it instantly.
-                // The copy keeps its odometer: the km changes, the readings do not.
-                val (kwh, energySource) = resolveEnergy(
-                    vehicleKind.kind.value == VehicleKind.HYBRID,
-                    byd.id, byd.electricityKwh, byd.tripKm,
-                    existingByTime.socStart, existingByTime.socEnd, capacity, soh)
-                if (kwh != byd.electricityKwh) implausibleKwh++
-                val per100 = TripEnergySanity.per100For(kwh, byd.tripKm)
-                tripRepository.updateTrip(existingByTime.copy(
-                    source = TripSource.ENERGYDATA,
-                    bydId = byd.id,
-                    distanceKm = byd.tripKm,
-                    kwhConsumed = kwh,
-                    kwhPer100km = per100,
-                    energySource = energySource,
-                ))
-                skippedDuplicate++
-                continue
-            }
+                    // Check duplicate by time overlap (catches v1.x live trips without byd_id)
+                    val existingByTime = tripDao.getSameTripByTime(startTsMs, DEDUP_WINDOW_MS)
+                    if (existingByTime != null) {
+                        // Update existing trip with byd_id so future syncs skip it instantly.
+                        // The copy keeps its odometer: the km changes, the readings do not.
+                        val (kwh, energySource) = resolveEnergy(
+                            vehicleKind.kind.value == VehicleKind.HYBRID,
+                            byd.id, byd.electricityKwh, byd.tripKm,
+                            existingByTime.socStart, existingByTime.socEnd, capacity, soh)
+                        if (kwh != byd.electricityKwh) implausibleKwh++
+                        val per100 = TripEnergySanity.per100For(kwh, byd.tripKm)
+                        tripRepository.updateTrip(existingByTime.copy(
+                            source = TripSource.ENERGYDATA,
+                            bydId = byd.id,
+                            distanceKm = byd.tripKm,
+                            kwhConsumed = kwh,
+                            kwhPer100km = per100,
+                            energySource = energySource,
+                        ))
+                        prefetchedById?.put(byd.id, LinkedTripRef(existingByTime.id, byd.id, existingByTime.startTs))
+                        skippedDuplicate++
+                        chunkMutated = true
+                        continue
+                    }
 
-            val isIdleDrain = byd.tripKm == 0.0
+                    val isIdleDrain = byd.tripKm == 0.0
 
-            if (isIdleDrain) {
-                // Same bound as the trip copy below; at zero km only the negative and absolute
-                // rules can fire, and a drain record has no SOC pair to fall back on. The
-                // parking window is kept either way (the hours statistics live off the
-                // timestamps) — only the impossible kWh is dropped, exactly as the one-time
-                // repair does for records already on disk.
-                val drainKwh = if (TripEnergySanity.isPlausible(byd.electricityKwh, 0.0)) {
-                    byd.electricityKwh
-                } else {
-                    Log.w(TAG, "energydata kwh implausible: id=${byd.id} " +
-                        "kwh=${byd.electricityKwh} km=0 -> cleared (idle)")
-                    implausibleKwh++
-                    null
-                }
-                idleDrainDao.insert(
-                    IdleDrainEntity(
-                        startTs = startTsMs,
-                        endTs = endTsMs,
-                        kwhConsumed = drainKwh
+                    if (isIdleDrain) {
+                        // Same bound as the trip copy below; at zero km only the negative and absolute
+                        // rules can fire, and a drain record has no SOC pair to fall back on. The
+                        // parking window is kept either way (the hours statistics live off the
+                        // timestamps) — only the impossible kWh is dropped, exactly as the one-time
+                        // repair does for records already on disk.
+                        val drainKwh = if (TripEnergySanity.isPlausible(byd.electricityKwh, 0.0)) {
+                            byd.electricityKwh
+                        } else {
+                            Log.w(TAG, "energydata kwh implausible: id=${byd.id} " +
+                                "kwh=${byd.electricityKwh} km=0 -> cleared (idle)")
+                            implausibleKwh++
+                            null
+                        }
+                        idleDrainDao.insert(
+                            IdleDrainEntity(
+                                startTs = startTsMs,
+                                endTs = endTsMs,
+                                kwhConsumed = drainKwh
+                            )
+                        )
+                        idleDrainsImported++
+                    }
+
+                    // avgSpeedKmh: pure computation from energydata distance + duration.
+                    val avgSpeed = if (byd.duration > 0 && byd.tripKm > 0) {
+                        byd.tripKm / (byd.duration / 3600.0)
+                    } else null
+
+                    // SOC enrichment: match this trip's endTs to a recorded driving session and
+                    // graft its SOC bookmarks. Containment on endTs (within [sessionStart ..
+                    // sessionEnd + 30s]) avoids enriching trips that ended before the session
+                    // started; takeMatch consumes the bookmark so it can't bind to another trip in
+                    // the same batch. Null when no session window contains endTs.
+                    val sessionMatch = lastSessionRepository.takeMatch(endTsMs)
+                    val socStart = sessionMatch?.startSoc
+                    val socEnd = sessionMatch?.endSoc
+                    // The session bookmark carries the outside temperature too — energydata has
+                    // none, and the live fid is only readable while the car is on.
+                    val tempStart = sessionMatch?.startExteriorTemp
+                    val tempEnd = importedTempEnd(
+                        sessionMatch?.endExteriorTemp, endTsMs, nowMs, liveExteriorTemp)
+                    if (tempStart != null || sessionMatch?.endExteriorTemp != null) tempFromSession++
+
+                    // energydata has no odometer either: the finish comes from the live marks.
+                    val odo = OdometerMarks.match(marks, startTsMs, endTsMs, byd.tripKm)
+                    Log.i(TAG, "import odo: byd=${byd.id} end=$endTsMs mark=${odo.markChangeTs ?: "-"} " +
+                        "finish=${odo.finishKm ?: "-"} start=${odo.startKm ?: "-"} (${odo.reason})")
+
+                    // Insert all records (including zero-km) as trips for visibility. The SOC pair
+                    // read above is what the sanity bound falls back on when BYD's own kWh is impossible.
+                    val (kwh, energySource) = resolveEnergy(
+                        vehicleKind.kind.value == VehicleKind.HYBRID,
+                        byd.id, byd.electricityKwh, byd.tripKm, socStart, socEnd, capacity, soh)
+                    if (kwh != byd.electricityKwh) implausibleKwh++
+                    val kwhPer100km = TripEnergySanity.per100For(kwh, byd.tripKm)
+
+                    val insertedId = tripRepository.insertTrip(
+                        TripEntity(
+                            startTs = startTsMs,
+                            endTs = endTsMs,
+                            distanceKm = byd.tripKm,
+                            kwhConsumed = kwh,
+                            kwhPer100km = kwhPer100km,
+                            avgSpeedKmh = avgSpeed,
+                            socStart = socStart,
+                            socEnd = socEnd,
+                            exteriorTemp = tempStart,
+                            exteriorTempEnd = tempEnd,
+                            odometerStartKm = odo.startKm,
+                            odometerEndKm = odo.finishKm,
+                            source = TripSource.ENERGYDATA,
+                            bydId = byd.id,
+                            energySource = energySource,
+                        )
                     )
-                )
-                idleDrainsImported++
+                    prefetchedById?.put(byd.id, LinkedTripRef(insertedId, byd.id, startTsMs))
+                    tripsImported++
+                    chunkMutated = true
+                }
             }
-
-            // avgSpeedKmh: pure computation from energydata distance + duration.
-            val avgSpeed = if (byd.duration > 0 && byd.tripKm > 0) {
-                byd.tripKm / (byd.duration / 3600.0)
-            } else null
-
-            // SOC enrichment: match this trip's endTs to a recorded driving session and
-            // graft its SOC bookmarks. Containment on endTs (within [sessionStart ..
-            // sessionEnd + 30s]) avoids enriching trips that ended before the session
-            // started; takeMatch consumes the bookmark so it can't bind to another trip in
-            // the same batch. Null when no session window contains endTs.
-            val sessionMatch = lastSessionRepository.takeMatch(endTsMs)
-            val socStart = sessionMatch?.startSoc
-            val socEnd = sessionMatch?.endSoc
-            // The session bookmark carries the outside temperature too — energydata has
-            // none, and the live fid is only readable while the car is on.
-            val tempStart = sessionMatch?.startExteriorTemp
-            val tempEnd = importedTempEnd(
-                sessionMatch?.endExteriorTemp, endTsMs, nowMs, liveExteriorTemp)
-            if (tempStart != null || sessionMatch?.endExteriorTemp != null) tempFromSession++
-
-            // energydata has no odometer either: the finish comes from the live marks.
-            val odo = OdometerMarks.match(marks, startTsMs, endTsMs, byd.tripKm)
-            Log.i(TAG, "import odo: byd=${byd.id} end=$endTsMs mark=${odo.markChangeTs ?: "-"} " +
-                "finish=${odo.finishKm ?: "-"} start=${odo.startKm ?: "-"} (${odo.reason})")
-
-            // Insert all records (including zero-km) as trips for visibility. The SOC pair
-            // read above is what the sanity bound falls back on when BYD's own kWh is impossible.
-            val (kwh, energySource) = resolveEnergy(
-                vehicleKind.kind.value == VehicleKind.HYBRID,
-                byd.id, byd.electricityKwh, byd.tripKm, socStart, socEnd, capacity, soh)
-            if (kwh != byd.electricityKwh) implausibleKwh++
-            val kwhPer100km = TripEnergySanity.per100For(kwh, byd.tripKm)
-
-            tripRepository.insertTrip(
-                TripEntity(
-                    startTs = startTsMs,
-                    endTs = endTsMs,
-                    distanceKm = byd.tripKm,
-                    kwhConsumed = kwh,
-                    kwhPer100km = kwhPer100km,
-                    avgSpeedKmh = avgSpeed,
-                    socStart = socStart,
-                    socEnd = socEnd,
-                    exteriorTemp = tempStart,
-                    exteriorTempEnd = tempEnd,
-                    odometerStartKm = odo.startKm,
-                    odometerEndKm = odo.finishKm,
-                    source = TripSource.ENERGYDATA,
-                    bydId = byd.id,
-                    energySource = energySource,
-                )
-            )
-            tripsImported++
+            if (chunkMutated && appDatabase != null) {
+                tripRepository.invalidateCaches()
+            }
         }
 
         settingsRepository.setLastEnergyImportTs(maxTs)
@@ -398,20 +408,52 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
         )
     }
 
-    /**
-     * energydata `_id` restarts from 1 when the car recreates its DB (reset, firmware update, a
-     * backup restored onto it), while the trips table keeps the old ids (#348). A real match
-     * starts within [DEDUP_WINDOW_MS] of the record (energydata trips store its start, live trips
-     * were linked inside that window); a far-off start means the id was recycled.
-     */
-    private fun isRecycledId(existing: TripEntity, byd: BydTripRecord): Boolean =
-        kotlin.math.abs(existing.startTs - byd.startTimestamp * 1000L) > DEDUP_WINDOW_MS
+    private suspend fun resolveSyncRecords(
+        lastImportTs: Long,
+        remembered: Boolean,
+        nowSec: Long,
+    ): SyncInput {
+        if (remembered) {
+            val incremental = energyDataReader.readTripsSince(lastImportTs)
+                .filter { it.startTimestamp > lastImportTs }
+            return SyncInput(records = incremental, sourceRecycled = true, firstDetected = false)
+        }
+        val localStats = tripDao.getLinkedTripStats()
+        val localMaxId = if (localStats.cnt > 0) localStats.maxBydId else null
+        val maxKnownId = listOfNotNull(localMaxId, tripTombstoneDao.maxBydId()).maxOrNull()
+        if (maxKnownId == null) {
+            val incremental = energyDataReader.readTripsSince(lastImportTs)
+                .filter { it.startTimestamp > lastImportTs }
+            return SyncInput(records = incremental, sourceRecycled = false, firstDetected = false)
+        }
+        val summary = energyDataReader.readSourceSummary()
+        if (HistoryImporterBatchSupport.isSummarySteadyState(summary, localStats, maxKnownId)) {
+            val incremental = energyDataReader.readTripsSince(lastImportTs)
+                .filter { it.startTimestamp > lastImportTs }
+            val hasCollision = incremental.any { !isFromFuture(it.startTimestamp, nowSec) && it.id <= maxKnownId }
+            if (!hasCollision) {
+                return SyncInput(records = incremental, sourceRecycled = false, firstDetected = false)
+            }
+        }
+        val fullSource = energyDataReader.readTripsSince(0L)
+        val firstDetected = sourceRecycled(
+            fullSource.filterNot { isFromFuture(it.startTimestamp, nowSec) }, lastImportTs,
+        ) { clearImportWatermark() }
+        val records = if (firstDetected) {
+            Log.w(TAG, "energydata source recycled, first detection: watermark $lastImportTs reset, " +
+                "re-reading all ${fullSource.size} rows")
+            fullSource
+        } else {
+            fullSource.filter { it.startTimestamp > lastImportTs }
+        }
+        return SyncInput(records = records, sourceRecycled = firstDetected, firstDetected = firstDetected)
+    }
 
     /** Unlinks the old trip from a recycled id, so later lookups and tombstones by id mean the new record. */
-    private suspend fun releaseRecycledId(existing: TripEntity, byd: BydTripRecord) {
+    private suspend fun releaseRecycledId(tripId: Long, existingStartTs: Long, byd: BydTripRecord) {
         Log.w(TAG, "energydata id recycled: id=${byd.id} start=${byd.startTimestamp * 1000L} " +
-            "held by trip=${existing.id} start=${existing.startTs} -> old trip unlinked, record not a duplicate")
-        tripDao.unlinkBydId(existing.id, byd.id)
+            "held by trip=$tripId start=$existingStartTs -> old trip unlinked, record not a duplicate")
+        tripDao.unlinkBydId(tripId, byd.id)
     }
 
     /**
@@ -425,64 +467,12 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
         onDetected: suspend () -> Unit = {},
     ): Boolean {
         if (settingsRepository.isEnergyIdsRecycled()) return true
-        val linked = tripDao.getAllSnapshot().filter { it.bydId != null }
-        if (!hasRecycledIds(records, linked) && !idsWentBack(records, linked, watermarkSec)) return false
+        val linked = tripDao.getLinkedTripsProjection()
+        val recycled = HistoryImporterBatchSupport.hasRecycledIds(records, linked) ||
+            HistoryImporterBatchSupport.idsWentBack(records, linked, watermarkSec, tripTombstoneDao)
+        if (!recycled) return false
         onDetected()
         settingsRepository.setEnergyIdsRecycled()
-        return true
-    }
-
-    /**
-     * Any recycled id proves the source DB was recreated: then a tombstone without a start time
-     * (written before schema 24) belongs to an old trip. Checked before the import loop releases
-     * the ids, so the order of records does not matter.
-     */
-    private fun hasRecycledIds(records: List<BydTripRecord>, linked: List<TripEntity>): Boolean {
-        val byId = linked.associateBy { it.bydId }
-        val recycled = records.count { byd -> byId[byd.id]?.let { isRecycledId(it, byd) } == true }
-        if (recycled > 0) Log.w(TAG, "energydata source recycled: $recycled/${records.size} ids held by older trips")
-        return recycled > 0
-    }
-
-    /**
-     * energydata ids only grow (rows are soft-deleted, never removed), so a record newer than every
-     * trip and tombstone we know, yet with an id not above the highest one we know, means the car
-     * recreated its DB (#348). Unlike a collision it needs no trip still holding the id: the reused
-     * id may belong only to a deleted trip. Records of an unchanged source are never newer than the
-     * trips they became, and one never imported (too short) has a higher id. A row the clock wrote
-     * in the future and read once the clock caught up can fire it: the source then still holds the
-     * trip with the highest id at its own start, and that keeps the verdict false.
-     *
-     * [watermarkSec] stands in for the latest known start when no known trip or tombstone has one.
-     */
-    private suspend fun idsWentBack(records: List<BydTripRecord>, linked: List<TripEntity>, watermarkSec: Long): Boolean {
-        val anchor = linked.maxByOrNull { it.bydId ?: Long.MIN_VALUE }
-        val maxId = listOfNotNull(anchor?.bydId, tripTombstoneDao.maxBydId()).maxOrNull() ?: return false
-        val latestStartMs = listOfNotNull(linked.maxOfOrNull { it.startTs }, tripTombstoneDao.maxStartTs()).maxOrNull()
-        // The window: a live trip linked by time overlap may start that far from its record
-        val newerThanSec = latestStartMs?.let { (it + DEDUP_WINDOW_MS) / 1000L }
-            ?: watermarkSec.takeIf { it > 0L }
-            ?: return false
-        val record = records.firstOrNull { it.id <= maxId && it.startTimestamp > newerThanSec } ?: return false
-        if (anchor != null && records.any { it.id == anchor.bydId && !isRecycledId(anchor, it) }) {
-            Log.w(TAG, "energydata id went back: id=${record.id} start=${record.startTimestamp} newer than " +
-                "$newerThanSec, but source still holds trip=${anchor.id} id=${anchor.bydId} -> not recycled")
-            return false
-        }
-        Log.w(TAG, "energydata source recycled: id=${record.id} start=${record.startTimestamp} newer than " +
-            "every known trip ($newerThanSec), ids known up to $maxId, source lost trip=${anchor?.id ?: "-"}")
-        return true
-    }
-
-    /** Deleted by the user (issue #81): a tombstone hides only the trip it was left for (#348). */
-    private suspend fun isTombstoned(byd: BydTripRecord, sourceRecycled: Boolean): Boolean {
-        if (!tripTombstoneDao.exists(byd.id)) return false
-        val startTsMs = byd.startTimestamp * 1000L
-        if (tripTombstoneDao.isForAnotherTrip(byd.id, startTsMs, DEDUP_WINDOW_MS, sourceRecycled)) {
-            Log.w(TAG, "tombstone for id=${byd.id} left by another trip, record start=$startTsMs " +
-                "imported (source recycled=$sourceRecycled)")
-            return false
-        }
         return true
     }
 
@@ -563,11 +553,9 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
         try {
             val marks = odometerMarks.snapshot()
             val since = marks.minOfOrNull { it.processStartTs } ?: return
+            val sinceStart = (since - ODOMETER_START_LOOKBACK_MS).coerceAtLeast(0L)
             var filled = 0
-            val candidates = tripDao.getAllSnapshot().filter {
-                it.source == TripSource.ENERGYDATA && (it.endTs ?: 0L) >= since &&
-                    it.odometerStartKm == null && it.odometerEndKm == null
-            }
+            val candidates = tripDao.getEnergyDataTripsWithoutOdometer(since, sinceStart)
             for (trip in candidates) {
                 if (fillOdometer(trip, marks)) filled++
             }
@@ -653,70 +641,31 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
      */
     suspend fun deduplicateWithExisting() {
         try {
-            // Future rows neither import nor set the watermark below (#348)
             val nowSec = System.currentTimeMillis() / 1000L
             val bydRecords = energyDataReader.readTrips().filterNot { isFromFuture(it.startTimestamp, nowSec) }
-            val liveTrips = tripDao.getLiveTrips()
-            val capacity = settingsRepository.getBatteryCapacity()
-            val soh = sohPercentProvider()
-            val hybrid = vehicleKind.kind.value == VehicleKind.HYBRID
+            val ctx = DeduplicateContext(
+                liveIndex = LiveTripIndex(tripDao.getLiveTrips()),
+                cache = HistoryImporterBatchSupport.buildBulkLookupCache(bydRecords.size, tripDao, tripTombstoneDao),
+                sourceRecycled = sourceRecycled(bydRecords, 0L) { clearImportWatermark() },
+                hybrid = vehicleKind.kind.value == VehicleKind.HYBRID,
+                capacity = settingsRepository.getBatteryCapacity(),
+                soh = sohPercentProvider(),
+                tripDao = tripDao,
+                tripRepository = tripRepository,
+                tripTombstoneDao = tripTombstoneDao,
+            )
             var updated = 0
             var inserted = 0
-            // A full read already, but it may not finish: the first detection resets the watermark
-            // before the flag is stored, so the next sync still re-reads everything (#348)
-            val sourceRecycled = sourceRecycled(bydRecords, 0L) { clearImportWatermark() }
-
-            for (byd in bydRecords) {
-                if (byd.duration < MIN_TRIP_DURATION_SEC) continue
-
-                val startTsMs = byd.startTimestamp * 1000L
-                val endTsMs = byd.endTimestamp * 1000L
-
-                // Already imported? A recycled id is not (#348)
-                val existingById = tripDao.getByBydId(byd.id)
-                if (existingById != null && !isRecycledId(existingById, byd)) continue
-                if (existingById != null) releaseRecycledId(existingById, byd)
-
-                // Manually deleted by the user — never re-import (issue #81)
-                if (isTombstoned(byd, sourceRecycled)) continue
-
-                // Find matching live trip (startTs within ±5 min)
-                val match = liveTrips.firstOrNull { kotlin.math.abs(it.startTs - startTsMs) < DEDUP_WINDOW_MS }
-                val (kwh, energySource) = resolveEnergy(
-                    hybrid, byd.id, byd.electricityKwh, byd.tripKm, match?.socStart, match?.socEnd, capacity, soh)
-                val per100 = TripEnergySanity.per100For(kwh, byd.tripKm)
-
-                if (match != null) {
-                    // Update existing trip with energydata ID + authoritative BMS values
-                    tripRepository.updateTrip(match.copy(
-                        source = TripSource.ENERGYDATA,
-                        bydId = byd.id,
-                        distanceKm = byd.tripKm,
-                        kwhConsumed = kwh,
-                        kwhPer100km = per100,
-                        energySource = energySource,
-                    ))
-                    updated++
-                } else {
-                    // Insert as new energydata trip
-                    tripRepository.insertTrip(TripEntity(
-                        startTs = startTsMs,
-                        endTs = endTsMs,
-                        distanceKm = byd.tripKm,
-                        kwhConsumed = kwh,
-                        kwhPer100km = per100,
-                        source = TripSource.ENERGYDATA,
-                        bydId = byd.id,
-                        energySource = energySource,
-                    ))
-                    inserted++
+            for (chunk in bydRecords.chunked(IMPORTER_SYNC_TX_CHUNK_SIZE)) {
+                val (chunkUpdated, chunkInserted) = appDatabase.runImporterTx {
+                    HistoryImporterBatchSupport.deduplicateChunk(chunk, ctx, ::resolveEnergy)
                 }
+                updated += chunkUpdated
+                inserted += chunkInserted
+                if ((chunkUpdated > 0 || chunkInserted > 0) && appDatabase != null) tripRepository.invalidateCaches()
             }
-
-            // Update last import timestamp
             val maxTs = bydRecords.maxOfOrNull { it.startTimestamp } ?: 0L
             if (maxTs > 0) settingsRepository.setLastEnergyImportTs(maxTs)
-
             Log.d(TAG, "deduplicateWithExisting: updated=$updated, inserted=$inserted")
         } catch (e: Exception) {
             Log.e(TAG, "deduplicateWithExisting failed", e)
@@ -804,42 +753,33 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
             val allTrips = tripDao.getAllSnapshot()
             val capacity = settingsRepository.getBatteryCapacity()
             val soh = sohPercentProvider()
-            var updated = 0
-
-            for (trip in allTrips) {
-                // Match by bydId first; a recycled id carries another trip's kWh (#348)
-                val match = if (trip.bydId != null) {
-                    bydRecords.firstOrNull { it.id == trip.bydId && !isRecycledId(trip, it) }
-                } else {
-                    // Fallback: match by start_timestamp ±5 min
-                    val startTsSec = trip.startTs / 1000L
-                    bydRecords.firstOrNull { byd ->
-                        kotlin.math.abs(byd.startTimestamp - startTsSec) < 300L
-                    }
-                } ?: continue
-
-                val oldKwh = trip.kwhConsumed
+            val hybrid = vehicleKind.kind.value == VehicleKind.HYBRID
+            val bydIndex = BydRecordIndex(bydRecords)
+            val updates = allTrips.mapNotNull { trip ->
+                val match = bydIndex.matchTrip(trip) ?: return@mapNotNull null
                 val (newKwh, energySource) = resolveEnergy(
-                    vehicleKind.kind.value == VehicleKind.HYBRID,
-                    match.id, match.electricityKwh, trip.distanceKm,
-                    trip.socStart, trip.socEnd, capacity, soh)
-                val newPer100 = TripEnergySanity.per100For(newKwh, trip.distanceKm)
+                    hybrid, match.id, match.electricityKwh, trip.distanceKm,
+                    trip.socStart, trip.socEnd, capacity, soh,
+                )
+                if (trip.kwhConsumed == newKwh) return@mapNotNull null
+                trip.copy(
+                    kwhConsumed = newKwh,
+                    kwhPer100km = TripEnergySanity.per100For(newKwh, trip.distanceKm),
+                    cost = null,
+                    energySource = energySource,
+                )
+            }
 
-                // Only update if values actually differ
-                if (oldKwh != newKwh) {
-                    tripRepository.updateTrip(trip.copy(
-                        kwhConsumed = newKwh,
-                        kwhPer100km = newPer100,
-                        cost = null, // will be recalculated by calculateMissingCosts()
-                        energySource = energySource,
-                    ))
-                    updated++
+            for (chunk in updates.chunked(IMPORTER_SYNC_TX_CHUNK_SIZE)) {
+                appDatabase.runImporterTx {
+                    for (trip in chunk) tripRepository.updateTrip(trip)
                 }
+                if (appDatabase != null) tripRepository.invalidateCaches()
             }
 
             settingsRepository.setConsumptionRecalcDone()
-            Log.i(TAG, "recalculateConsumption: updated $updated/${allTrips.size} trips from energydata BMS")
-            updated
+            Log.i(TAG, "recalculateConsumption: updated ${updates.size}/${allTrips.size} trips from energydata BMS")
+            updates.size
         } catch (e: Exception) {
             Log.e(TAG, "recalculateConsumption failed", e)
             0

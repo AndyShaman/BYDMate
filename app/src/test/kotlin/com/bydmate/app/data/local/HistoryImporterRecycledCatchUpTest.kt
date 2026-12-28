@@ -1,5 +1,7 @@
 package com.bydmate.app.data.local
 
+import com.bydmate.app.data.local.dao.LinkedTripRef
+import com.bydmate.app.data.local.dao.LinkedTripStats
 import com.bydmate.app.data.local.dao.TripDao
 import com.bydmate.app.data.local.dao.TripTombstoneDao
 import com.bydmate.app.data.local.entity.TripEntity
@@ -62,7 +64,24 @@ class HistoryImporterRecycledCatchUpTest {
         coEvery { settings.getLastEnergyImportTs() } answers { watermark }
         coEvery { settings.setLastEnergyImportTs(any()) } answers { watermark = firstArg() }
 
+        wireTripDao()
+        wireTombstoneDao()
+    }
+
+    private fun wireTripDao() {
         coEvery { tripDao.getAllSnapshot() } answers { trips.toList() }
+        coEvery { tripDao.getLinkedTripsProjection() } answers {
+            trips.mapNotNull { t -> t.bydId?.let { LinkedTripRef(t.id, it, t.startTs) } }
+        }
+        coEvery { tripDao.getLinkedTripStats() } answers {
+            val linked = trips.filter { it.bydId != null }
+            LinkedTripStats(
+                maxBydId = linked.maxOfOrNull { it.bydId!! },
+                maxStartTs = linked.maxOfOrNull { it.startTs },
+                minStartTs = linked.minOfOrNull { it.startTs },
+                cnt = linked.size,
+            )
+        }
         coEvery { tripDao.getLiveTrips() } answers { trips.filter { it.bydId == null } }
         coEvery { tripDao.getByBydId(any()) } answers { trips.firstOrNull { it.bydId == firstArg<Long>() } }
         // Mirrors the SQL of TripDao.getSameTripByTime
@@ -89,10 +108,13 @@ class HistoryImporterRecycledCatchUpTest {
             val i = trips.indexOfFirst { it.id == t.id }
             if (i >= 0) trips[i] = t
         }
+    }
 
+    private fun wireTombstoneDao() {
         coEvery { tombstoneDao.exists(any()) } answers { tombstones.any { it.bydId == firstArg<Long>() } }
         coEvery { tombstoneDao.maxBydId() } answers { tombstones.maxOfOrNull { it.bydId } }
         coEvery { tombstoneDao.maxStartTs() } answers { tombstones.mapNotNull { it.startTs }.maxOrNull() }
+        coEvery { tombstoneDao.getAll() } answers { tombstones.toList() }
         coEvery { tombstoneDao.isForAnotherTrip(any(), any(), any(), any()) } answers {
             val id = firstArg<Long>()
             val start = secondArg<Long>()

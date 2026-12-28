@@ -50,12 +50,22 @@ class AutoserviceChargingDetectorTest {
             return withId.id
         }
         override suspend fun update(charge: ChargeEntity) {}
+        override suspend fun updateCost(id: Long, cost: Double?) = Unit
         override fun getAll(): Flow<List<ChargeEntity>> = flowOf(inserted.toList())
         override suspend fun getById(id: Long): ChargeEntity? = inserted.find { it.id == id }
         override fun getByDateRange(from: Long, to: Long): Flow<List<ChargeEntity>> = flowOf(emptyList())
         override suspend fun getPeriodSummary(from: Long, to: Long): ChargeSummary = ChargeSummary(0, 0.0, 0.0)
         override suspend fun getAllAutoserviceCharges(): List<ChargeEntity> =
             inserted.filter { it.detectionSource?.startsWith("autoservice_") == true }
+        override suspend fun getAutoserviceLifetimeAggregate(): com.bydmate.app.data.local.dao.AutoserviceLifetimeAggregate {
+            val all = getAllAutoserviceCharges()
+            return com.bydmate.app.data.local.dao.AutoserviceLifetimeAggregate(
+                acKwh = all.filter { it.type == "AC" }.sumOf { it.kwhCharged ?: 0.0 },
+                dcKwh = all.filter { it.type == "DC" }.sumOf { it.kwhCharged ?: 0.0 },
+                sessionCount = all.size,
+            )
+        }
+        override suspend fun getSocSpans(): List<com.bydmate.app.data.local.dao.ChargeSocSpan> = emptyList()
         override suspend fun hasLegacyCharges(): Boolean =
             inserted.any { it.detectionSource == null || it.detectionSource?.startsWith("autoservice_") != true }
         override suspend fun deleteEmpty(): Int {

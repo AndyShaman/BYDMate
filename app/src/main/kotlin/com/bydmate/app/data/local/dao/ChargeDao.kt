@@ -15,6 +15,10 @@ interface ChargeDao {
     @Update
     suspend fun update(charge: ChargeEntity)
 
+    /** Targeted cost-only update for bulk tariff recalculation inside a single transaction. */
+    @Query("UPDATE charges SET cost = :cost WHERE id = :id")
+    suspend fun updateCost(id: Long, cost: Double?)
+
     @Query("SELECT * FROM charges ORDER BY start_ts DESC")
     fun getAll(): Flow<List<ChargeEntity>>
 
@@ -36,6 +40,24 @@ interface ChargeDao {
     /** All charges detected by the autoservice path, ascending by start time. */
     @Query("SELECT * FROM charges WHERE detection_source LIKE 'autoservice_%' ORDER BY start_ts ASC")
     suspend fun getAllAutoserviceCharges(): List<ChargeEntity>
+
+    /** Single-row SQL aggregate for lifetime autoservice charging stats. */
+    @Query("""
+        SELECT COALESCE(SUM(CASE WHEN type = 'AC' THEN COALESCE(kwh_charged, 0.0) ELSE 0.0 END), 0.0) AS acKwh,
+               COALESCE(SUM(CASE WHEN type = 'DC' THEN COALESCE(kwh_charged, 0.0) ELSE 0.0 END), 0.0) AS dcKwh,
+               COUNT(*) AS sessionCount
+        FROM charges
+        WHERE detection_source LIKE 'autoservice_%'
+    """)
+    suspend fun getAutoserviceLifetimeAggregate(): AutoserviceLifetimeAggregate
+
+    /** Narrow SOC projection for time-weighted average SOC calculation. */
+    @Query("""
+        SELECT start_ts AS startTs, end_ts AS endTs, soc_start AS socStart, soc_end AS socEnd, status
+        FROM charges
+        WHERE soc_start IS NOT NULL OR soc_end IS NOT NULL
+    """)
+    suspend fun getSocSpans(): List<ChargeSocSpan>
 
     /**
      * Returns true if there is at least one charge that was NOT sourced from autoservice
@@ -105,4 +127,18 @@ data class ChargeSummary(
     val sessionCount: Int,
     val totalKwh: Double,
     val totalCost: Double
+)
+
+data class AutoserviceLifetimeAggregate(
+    val acKwh: Double,
+    val dcKwh: Double,
+    val sessionCount: Int,
+)
+
+data class ChargeSocSpan(
+    val startTs: Long,
+    val endTs: Long?,
+    val socStart: Int?,
+    val socEnd: Int?,
+    val status: String,
 )

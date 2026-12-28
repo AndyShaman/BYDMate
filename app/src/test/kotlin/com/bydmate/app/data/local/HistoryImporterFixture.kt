@@ -7,6 +7,7 @@ import com.bydmate.app.data.local.dao.LastStateDao
 import com.bydmate.app.data.local.dao.TripDao
 import com.bydmate.app.data.local.dao.TripPointDao
 import com.bydmate.app.data.local.dao.TripTombstoneDao
+import com.bydmate.app.data.local.database.AppDatabase
 import com.bydmate.app.data.nativestack.VehicleKindMonitor
 import com.bydmate.app.data.nativestack.kindMonitor
 import com.bydmate.app.data.repository.LastSessionRepository
@@ -40,8 +41,10 @@ fun historyImporter(
     counterSnapshotDao: CounterSnapshotDao = mockk(relaxed = true),
     counterSnapshotWriter: CounterSnapshotWriter = mockk(relaxed = true),
     lastStateDao: LastStateDao = mockk(relaxed = true),
+    appDatabase: AppDatabase? = null,
 ) = HistoryImporter(
     context, energyDataReader, tripRepository, tripDao, tripPointDao, idleDrainDao,
     settingsRepository, lastSessionRepository, tripTombstoneDao, costCalculator, odometerMarks,
     vehicleKind, counterSnapshotDao, counterSnapshotWriter, lastStateDao,
+    appDatabase = appDatabase,
 )

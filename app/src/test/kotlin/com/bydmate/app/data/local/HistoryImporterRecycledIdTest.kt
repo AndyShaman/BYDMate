@@ -1,5 +1,7 @@
 package com.bydmate.app.data.local
 
+import com.bydmate.app.data.local.dao.LinkedTripRef
+import com.bydmate.app.data.local.dao.LinkedTripStats
 import com.bydmate.app.data.local.dao.TripDao
 import com.bydmate.app.data.local.dao.TripTombstoneDao
 import com.bydmate.app.data.local.entity.TripEntity
@@ -150,8 +152,10 @@ class HistoryImporterRecycledIdTest {
         stubSync(byId = null, tombstoned = true)
         coEvery { energyDataReader.readTripsSince(any()) } returns listOf(record, other)
         coEvery { tripDao.getByBydId(4L) } returns stale.copy(id = 12L, bydId = 4L)
-        // The collision is found in the trips snapshot
-        coEvery { tripDao.getAllSnapshot() } returns listOf(stale.copy(id = 12L, bydId = 4L))
+        // The collision is found in the linked trips projection
+        val stale4 = stale.copy(id = 12L, bydId = 4L)
+        coEvery { tripDao.getLinkedTripsProjection() } returns listOf(LinkedTripRef(stale4.id, 4L, stale4.startTs))
+        coEvery { tripDao.getLinkedTripStats() } returns LinkedTripStats(4L, stale4.startTs, stale4.startTs, 1)
         coEvery { tombstoneDao.exists(4L) } returns false
         coEvery { tombstoneDao.isForAnotherTrip(3L, startMs, 300_000L, true) } returns true
         coEvery { tombstoneDao.isForAnotherTrip(3L, startMs, 300_000L, false) } returns false
@@ -175,7 +179,7 @@ class HistoryImporterRecycledIdTest {
         coEvery { energyDataReader.readTrips() } returns listOf(record)
         coEvery { tripDao.getLiveTrips() } returns emptyList()
         coEvery { tripDao.getByBydId(record.id) } returns stale
-        coEvery { tripDao.getAllSnapshot() } returns listOf(stale)
+        coEvery { tripDao.getLinkedTripsProjection() } returns listOf(LinkedTripRef(stale.id, stale.bydId!!, stale.startTs))
         coEvery { tombstoneDao.exists(record.id) } returns false
 
         importer().deduplicateWithExisting()
@@ -241,7 +245,9 @@ class HistoryImporterRecycledIdTest {
         stubSync(byId = null)
         coEvery { energyDataReader.readTripsSince(any()) } returns listOf(other)
         coEvery { tripDao.getByBydId(4L) } returns stale.copy(id = 12L, bydId = 4L)
-        coEvery { tripDao.getAllSnapshot() } returns listOf(stale.copy(id = 12L, bydId = 4L))
+        val stale4 = stale.copy(id = 12L, bydId = 4L)
+        coEvery { tripDao.getLinkedTripsProjection() } returns listOf(LinkedTripRef(stale4.id, 4L, stale4.startTs))
+        coEvery { tripDao.getLinkedTripStats() } returns LinkedTripStats(4L, stale4.startTs, stale4.startTs, 1)
         importer().syncFromEnergyData()
         assertEquals(true, flag)
 

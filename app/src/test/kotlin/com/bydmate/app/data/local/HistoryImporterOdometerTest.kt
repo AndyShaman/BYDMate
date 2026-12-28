@@ -115,7 +115,14 @@ class HistoryImporterOdometerTest {
         val empty = TripEntity(id = 1L, startTs = startMs, endTs = endMs, distanceKm = 50.5, source = "energydata")
         val known = empty.copy(id = 2L, odometerStartKm = 1.0, odometerEndKm = 51.5)
         val old = empty.copy(id = 3L, startTs = 1_000L, endTs = 2_000L)
-        coEvery { tripDao.getAllSnapshot() } returns listOf(old, empty, known)
+        coEvery { tripDao.getEnergyDataTripsWithoutOdometer(any(), any()) } answers {
+            val since = firstArg<Long>()
+            val sinceStart = secondArg<Long>()
+            listOf(old, empty, known).filter {
+                it.source == "energydata" && (it.endTs ?: 0L) >= since && it.startTs >= sinceStart &&
+                    it.odometerStartKm == null && it.odometerEndKm == null
+            }
+        }
         rows[1L] = Pair(null, null)
         stubFill()
 
@@ -130,7 +137,7 @@ class HistoryImporterOdometerTest {
     @Test fun `fill leaves a row whose odometer became known after the snapshot`() = runTest {
         marksEndingAt(endMs + 1_000L, 11092.9)
         val empty = TripEntity(id = 1L, startTs = startMs, endTs = endMs, distanceKm = 50.5, source = "energydata")
-        coEvery { tripDao.getAllSnapshot() } returns listOf(empty)
+        coEvery { tripDao.getEnergyDataTripsWithoutOdometer(any(), any()) } returns listOf(empty)
         rows[1L] = Pair(11042.0, 11092.5) // written between the snapshot and the fill
         stubFill()
 

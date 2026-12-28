@@ -89,6 +89,9 @@ class ChargesViewModelTest {
             chargesFlow.value = chargesFlow.value.map { if (it.id == charge.id) charge else it }
             lastUpdated = charge
         }
+        override suspend fun updateCost(id: Long, cost: Double?) {
+            chargesFlow.value = chargesFlow.value.map { if (it.id == id) it.copy(cost = cost) else it }
+        }
         override fun getAll(): Flow<List<ChargeEntity>> = chargesFlow
         override suspend fun getById(id: Long): ChargeEntity? =
             chargesFlow.value.find { it.id == id }
@@ -97,6 +100,15 @@ class ChargesViewModelTest {
         override suspend fun getPeriodSummary(from: Long, to: Long): ChargeSummary =
             ChargeSummary(0, 0.0, 0.0)
         override suspend fun getAllAutoserviceCharges(): List<ChargeEntity> = autoserviceCharges
+        override suspend fun getAutoserviceLifetimeAggregate(): com.bydmate.app.data.local.dao.AutoserviceLifetimeAggregate =
+            com.bydmate.app.data.local.dao.AutoserviceLifetimeAggregate(
+                acKwh = autoserviceCharges.filter { it.type == "AC" }.sumOf { it.kwhCharged ?: 0.0 },
+                dcKwh = autoserviceCharges.filter { it.type == "DC" }.sumOf { it.kwhCharged ?: 0.0 },
+                sessionCount = autoserviceCharges.size,
+            )
+        override suspend fun getSocSpans(): List<com.bydmate.app.data.local.dao.ChargeSocSpan> =
+            chargesFlow.value.filter { it.socStart != null || it.socEnd != null }
+                .map { com.bydmate.app.data.local.dao.ChargeSocSpan(it.startTs, it.endTs, it.socStart, it.socEnd, it.status) }
         override suspend fun hasLegacyCharges(): Boolean = legacyExists
         override suspend fun deleteEmpty(): Int {
             val before = chargesFlow.value

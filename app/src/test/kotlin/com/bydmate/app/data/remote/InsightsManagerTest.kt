@@ -85,15 +85,11 @@ class InsightsManagerTest {
 
         val cal = Calendar.getInstance()
         cal.timeInMillis = before
-        cal.add(Calendar.DAY_OF_YEAR, -30)
-        val expectedCurrent = cal.timeInMillis
-        cal.timeInMillis = before
         cal.add(Calendar.DAY_OF_YEAR, -60)
         val expectedPrevious = cal.timeInMillis
 
-        assertEquals(2, sinceCalls.size)
-        assertTrue(sinceCalls.any { kotlin.math.abs(it - expectedCurrent) < 5_000L })
-        assertTrue(sinceCalls.any { kotlin.math.abs(it - expectedPrevious) < 5_000L })
+        assertEquals(1, sinceCalls.size)
+        assertTrue(kotlin.math.abs(sinceCalls.single() - expectedPrevious) < 5_000L)
     }
 
     // #511: the advice is cached for the day, so a version that judges it differently served what
@@ -170,7 +166,11 @@ class InsightsManagerTest {
             )
         }
         val tripDao = mockk<TripDao>()
-        coEvery { tripDao.getAllSnapshot() } returns trips
+        coEvery { tripDao.getInRangeSnapshot(any(), any()) } answers {
+            val from = firstArg<Long>()
+            val to = secondArg<Long>()
+            trips.filter { it.startTs in from..to }.sortedBy { it.startTs }
+        }
         val idleDrainDao = mockk<IdleDrainDao>(relaxed = true)
         val chargeDao = mockk<ChargeDao>(relaxed = true)
         val settingsRepository = mockk<SettingsRepository>()

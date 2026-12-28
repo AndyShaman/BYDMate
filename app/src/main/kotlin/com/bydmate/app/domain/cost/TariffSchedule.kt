@@ -23,14 +23,19 @@ class TariffSchedule(periods: List<TariffPeriodEntity>) {
     /** Ascending by start; the earliest period also covers everything before its start. */
     val periods: List<TariffPeriodEntity> = periods.sortedBy { it.startTs }
 
+    private val startTimestamps: LongArray = LongArray(this.periods.size) { this.periods[it].startTs }
+
     val isEmpty: Boolean get() = periods.isEmpty()
 
     /**
      * The period covering [ts]: the last one that started at or before it. Timestamps older
      * than the first period fall back to that first period, so history is never unpriced.
      */
-    fun periodAt(ts: Long): TariffPeriodEntity? =
-        periods.lastOrNull { it.startTs <= ts } ?: periods.firstOrNull()
+    fun periodAt(ts: Long): TariffPeriodEntity? {
+        if (periods.isEmpty()) return null
+        val idx = upperBoundLastLe(startTimestamps, ts)
+        return if (idx >= 0) periods[idx] else periods[0]
+    }
 
     /** Cost of a charge under the period covering its start; null when the kWh is unknown. */
     fun chargeCost(startTs: Long, type: String?, kwhCharged: Double?, meterKwh: Double?): Double? {
@@ -106,8 +111,13 @@ class BatteryPriceTimeline(charges: List<ChargeEntity>, capacityKwh: Double) {
         }
     }.sortedBy { it.sourceTs }
 
+    private val sourceTimestamps: LongArray = LongArray(points.size) { points[it].sourceTs }
+
     /** Latest price at or before [ts], or null when nothing was charged yet. */
-    fun priceAt(ts: Long): BatteryPrice? = points.lastOrNull { it.sourceTs <= ts }
+    fun priceAt(ts: Long): BatteryPrice? {
+        val idx = upperBoundLastLe(sourceTimestamps, ts)
+        return if (idx >= 0) points[idx] else null
+    }
 
     /**
      * Price for a trip starting at [ts]: null when the last charge is older than
@@ -115,4 +125,22 @@ class BatteryPriceTimeline(charges: List<ChargeEntity>, capacityKwh: Double) {
      */
     fun tripPriceAt(ts: Long): BatteryPrice? =
         priceAt(ts)?.takeIf { ts - it.sourceTs <= TariffSchedule.CHARGES_RULE_MAX_AGE_MS }
+}
+
+/**
+ * Upper-bound binary search over a sorted [LongArray]: returns the greatest index with
+ * `values[idx] <= target` (returning the last match on duplicate timestamps), or -1 if none.
+ */
+private fun upperBoundLastLe(values: LongArray, target: Long): Int {
+    var lo = 0
+    var hi = values.size
+    while (lo < hi) {
+        val mid = (lo + hi) ushr 1
+        if (values[mid] <= target) {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return lo - 1
 }
