@@ -8,6 +8,16 @@ Full releases with APK builds: <https://github.com/AndyShaman/BYDMate/releases>.
 
 ## [Unreleased]
 
+### Added
+- Fuel tank capacity in liters for hybrids (DM-i / DM-o): you can enter your tank size from the car manual (20-150 L) in Settings ("Car & Tariffs"). Once set, the Home screen, the Fuel details window, the Car screen, and voice assistant responses show estimated remaining liters and liters to full alongside the percentage, and Floating Widget settings let you choose between percentage and liters. Empty by default and hidden on pure EVs.
+
+### Changed
+- On-device speech recognition for all eleven assistant languages: Spanish (replacing the 147 MB Canary 180M model), Polish, Romanian, Ukrainian, Kazakh, Uzbek, Arabic, German, and Turkish now run locally on the head unit via the compact TinyASR model (30-36 MB per language) without sending audio to the cloud. Russian and English stay on GigaAM v4. The eight newly offline languages no longer require an OpenRouter key: the AI assistant now works with Google Direct and custom LLM servers too (existing Spanish Canary 180M installations smoothly switch to TinyASR after download).
+- BYDMate license switched from PolyForm Noncommercial 1.0.0 to GNU GPL v3 (`GPL-3.0-or-later`).
+
+### Fixed
+- Trips chart: switching the chart metric (consumption / cost / distance) no longer shows bars from the previous metric under the new unit while recalculating (PR #607, thanks @stevenwsg).
+
 ## [5.2.1] - 2026-12-26
 
 ### Added

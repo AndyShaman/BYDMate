@@ -1,6 +1,7 @@
 package com.bydmate.app.domain.calculator
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.data.local.LocalePreferences
 import com.bydmate.app.data.local.dao.SettingsDao
@@ -209,5 +210,62 @@ class FuelTankEstimateTest {
         }
         assertEquals(listOf(null), errObserved)
         errJob.cancel()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `WidgetPreferences fuelUnitFlowFor registers listener and reads key only while HYBRID`() = runTest {
+        val raw = ApplicationProvider.getApplicationContext<Context>()
+            .getSharedPreferences("widget_fuel_unit_gated_test", Context.MODE_PRIVATE)
+        raw.edit().clear().putString(WidgetPreferences.KEY_FUEL_UNIT, WidgetFuelUnit.LITERS.key).commit()
+
+        var reads = 0
+        var regs = 0
+        var unregs = 0
+        val spy = object : SharedPreferences by raw {
+            override fun getString(key: String?, defValue: String?): String? {
+                if (key == WidgetPreferences.KEY_FUEL_UNIT) reads++
+                return raw.getString(key, defValue)
+            }
+            override fun registerOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) {
+                regs++; raw.registerOnSharedPreferenceChangeListener(l)
+            }
+            override fun unregisterOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) {
+                unregs++; raw.unregisterOnSharedPreferenceChangeListener(l)
+            }
+        }
+        val wp = WidgetPreferences(spy)
+        val kindFlow = MutableStateFlow(VehicleKind.EV)
+        val observed = mutableListOf<WidgetFuelUnit>()
+        val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            wp.fuelUnitFlowFor(kindFlow).collect { observed += it }
+        }
+
+        // EV and UNKNOWN must neither read KEY_FUEL_UNIT nor register a listener.
+        assertEquals(listOf(WidgetFuelUnit.PERCENT), observed)
+        assertEquals(0, reads)
+        assertEquals(0, regs)
+        kindFlow.value = VehicleKind.UNKNOWN
+        assertEquals(0, reads + regs)
+
+        // HYBRID registers once, reads LITERS, and streams updates; leaving HYBRID unregisters.
+        kindFlow.value = VehicleKind.HYBRID
+        assertEquals(1, regs)
+        assertEquals(0, unregs)
+        wp.setFuelUnit(WidgetFuelUnit.PERCENT)
+        wp.setFuelUnit(WidgetFuelUnit.LITERS)
+        kindFlow.value = VehicleKind.EV
+        assertEquals(1, unregs)
+        assertEquals(
+            listOf(
+                WidgetFuelUnit.PERCENT,
+                WidgetFuelUnit.LITERS,
+                WidgetFuelUnit.PERCENT,
+                WidgetFuelUnit.LITERS,
+                WidgetFuelUnit.PERCENT,
+            ),
+            observed,
+        )
+        job.cancel()
     }
 }

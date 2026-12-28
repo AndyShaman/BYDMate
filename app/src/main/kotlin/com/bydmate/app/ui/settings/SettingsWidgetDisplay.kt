@@ -106,7 +106,10 @@ internal fun WidgetSection() {
             .observeFuelTankLitersFor(splitEntryPoint.vehicleKindMonitor().kind)
     }
     val fuelTankLiters by fuelTankFlow.collectAsStateWithLifecycle(initialValue = null)
-    val fuelUnit by prefs.fuelUnitFlow().collectAsStateWithLifecycle(initialValue = prefs.getFuelUnit())
+    val fuelUnitFlow = remember(prefs, splitEntryPoint) {
+        prefs.fuelUnitFlowFor(splitEntryPoint.vehicleKindMonitor().kind)
+    }
+    val fuelUnit by fuelUnitFlow.collectAsStateWithLifecycle(initialValue = WidgetFuelUnit.PERCENT)
     val look by prefs.lookFlow().collectAsStateWithLifecycle(initialValue = prefs.getLook())
     val scale by prefs.scaleFlow().collectAsStateWithLifecycle(initialValue = prefs.getScale())
     val leftTapApp by prefs.leftTapAppFlow().collectAsStateWithLifecycle(

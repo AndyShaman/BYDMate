@@ -2,9 +2,15 @@ package com.bydmate.app.ui.widget
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.bydmate.app.data.nativestack.VehicleKind
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 
 /** What the left-third tap should do when zoning is enabled. */
 enum class LeftTapMode { APP, SPLIT }
@@ -133,6 +139,19 @@ class WidgetPreferences(private val prefs: SharedPreferences) {
         prefs.registerOnSharedPreferenceChangeListener(listener)
         awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
+
+    /**
+     * Hybrid-gated fuel unit stream: reads preferences and registers a change listener only while
+     * [kindFlow] reports [VehicleKind.HYBRID], emitting [WidgetFuelUnit.PERCENT] on EV/UNKNOWN.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun fuelUnitFlowFor(kindFlow: Flow<VehicleKind>): Flow<WidgetFuelUnit> =
+        kindFlow
+            .map { it == VehicleKind.HYBRID }
+            .distinctUntilChanged()
+            .flatMapLatest { isHybrid ->
+                if (isHybrid) fuelUnitFlow() else flowOf(WidgetFuelUnit.PERCENT)
+            }
 
     /**
      * Transient flag: when true, widget stays hidden until user opens MainActivity.

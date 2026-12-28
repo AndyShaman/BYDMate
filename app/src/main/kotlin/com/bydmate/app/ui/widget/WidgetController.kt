@@ -271,7 +271,6 @@ object WidgetController {
     private lateinit var prefsVisibilityModeFlow: kotlinx.coroutines.flow.Flow<WidgetVisibilityMode>
     private lateinit var prefsShowInAppsFlow: kotlinx.coroutines.flow.Flow<Set<String>>
     private lateinit var prefsWhitelistHomeFlow: kotlinx.coroutines.flow.Flow<Boolean>
-    private lateinit var prefsFuelUnitFlow: kotlinx.coroutines.flow.Flow<WidgetFuelUnit>
     // Launcher packages for the "only on the home screen" rule; null until resolved non-empty.
     @Volatile private var resolvedHomePackages: Set<String>? = null
 
@@ -328,13 +327,12 @@ object WidgetController {
         prefsVisibilityModeFlow = prefs.visibilityModeFlow()
         prefsShowInAppsFlow = prefs.showInAppsFlow()
         prefsWhitelistHomeFlow = prefs.whitelistHomeFlow()
-        prefsFuelUnitFlow = prefs.fuelUnitFlow()
         val metrics = viewCtx.resources.displayMetrics
 
         val initialScale = prefs.getScale()
         scaleState.value = initialScale
         lookState.value = prefs.getLook()
-        hybridState.value = hybridState.value.copy(fuelUnit = prefs.getFuelUnit())
+        hybridState.value = WidgetHybrid()
         val widgetWpx = WidgetButtonLayout.scaledPx(WIDGET_WIDTH_DP, metrics.density, initialScale)
         val widgetHpx = WidgetButtonLayout.scaledPx(WIDGET_HEIGHT_DP, metrics.density, initialScale)
         currentWidgetWpx = widgetWpx
@@ -528,6 +526,7 @@ object WidgetController {
         widgetParams = null
         expandedState.value = false
         listeningState.value = false
+        hybridState.value = WidgetHybrid()
         wm = null
         if (wasAttached) {
             Log.i(TAG, "widget: detached ($reason)")
@@ -638,7 +637,21 @@ object WidgetController {
 
         scope.launch { collectVehicleKind(appCtx) { hybridState.value = hybridState.value.copy(kind = it) } }
         scope.launch { collectFuelTankLiters(appCtx) { hybridState.value = hybridState.value.copy(fuelTankLiters = it) } }
-        scope.launch { prefsFuelUnitFlow.collect { hybridState.value = hybridState.value.copy(fuelUnit = it) } }
+        scope.launch {
+            try {
+                val kindFlow = EntryPointAccessors
+                    .fromApplication(appCtx, SplitWidgetEntryPoint::class.java)
+                    .vehicleKindMonitor()
+                    .kind
+                WidgetPreferences(appCtx).fuelUnitFlowFor(kindFlow).collect {
+                    hybridState.value = hybridState.value.copy(fuelUnit = it)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "fuel unit subscription failed: ${e.message}")
+            }
+        }
 
         // Voice-session listening indicator (Wave B): reuses the existing ClusterEntryPoint Hilt
         // bridge (already used by SteeringWheelKeyService) to reach the @Singleton VoiceController
