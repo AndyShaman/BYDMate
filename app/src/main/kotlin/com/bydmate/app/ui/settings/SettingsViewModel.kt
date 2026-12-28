@@ -65,8 +65,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -447,12 +449,31 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
 
     init {
         loadSettings()
+        observeHybridFuelTankSetting()
         observeVoiceModelDownloads()
         observeAutoBackup()
         loadTariffPeriods()
         observeLogRecorder()
         observeLogSender()
         refreshFidRecorder()
+    }
+
+    /** Loads hybrid fuel tank capacity only when the car is confirmed HYBRID (zero Room reads on EV). */
+    private fun observeHybridFuelTankSetting() {
+        viewModelScope.launch {
+            vehicleKindMonitor.kind
+                .map { it == com.bydmate.app.data.nativestack.VehicleKind.HYBRID }
+                .distinctUntilChanged()
+                .collect { isHybrid ->
+                    val value = if (isHybrid) {
+                        runCatching { settingsRepository.getString(SettingsRepository.KEY_FUEL_TANK_LITERS, "") }
+                            .getOrDefault("")
+                    } else {
+                        ""
+                    }
+                    _uiState.update { it.copy(fuelTankLiters = value) }
+                }
+        }
     }
 
     /** Mirrors the app-wide model download state so progress survives closing Settings. */
@@ -529,10 +550,6 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
                 val capacity = settingsRepository.getString(
                 SettingsRepository.KEY_BATTERY_CAPACITY,
                 SettingsRepository.DEFAULT_BATTERY_CAPACITY
-            )
-            val fuelTankLiters = settingsRepository.getString(
-                SettingsRepository.KEY_FUEL_TANK_LITERS,
-                ""
             )
             val homeTariff = settingsRepository.getString(
                 SettingsRepository.KEY_HOME_TARIFF,
@@ -652,7 +669,6 @@ class SettingsViewModel @Inject @Suppress("LongParameterList") constructor( // H
             _uiState.update {
                 it.copy(
                     batteryCapacity = capacity,
-                    fuelTankLiters = fuelTankLiters,
                     homeTariff = homeTariff,
                     dcTariff = dcTariff,
                     units = units,

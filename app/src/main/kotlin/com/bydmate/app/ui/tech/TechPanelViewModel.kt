@@ -359,9 +359,7 @@ class TechPanelViewModel @Inject constructor(
                 .collect { unit -> _uiState.update { it.copy(pressureUnit = unit) } }
         }
         viewModelScope.launch {
-            settingsRepository.observeString(SettingsRepository.KEY_FUEL_TANK_LITERS)
-                .map { com.bydmate.app.domain.calculator.FuelTankMath.parseTankLiters(it) }
-                .catch { Log.w(TAG, "fuel tank liters observe failed: ${it.message}") }
+            settingsRepository.observeFuelTankLitersFor(vehicleKindMonitor.kind)
                 .collect { tank -> _uiState.update { it.copy(fuelTankLiters = tank) } }
         }
     }

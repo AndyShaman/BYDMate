@@ -81,13 +81,13 @@ private suspend fun collectVehicleKind(appCtx: Context, onKind: (VehicleKind) ->
     }
 }
 
-/** Hybrid fuel tank capacity from settings; on failure the widget simply shows fuel %. */
+/** Hybrid fuel tank capacity from settings; on failure or non-hybrid the widget simply shows fuel %. */
 @Suppress("TooGenericExceptionCaught") // runs on the widget scope, which has no exception handler
 private suspend fun collectFuelTankLiters(appCtx: Context, onTank: (Double?) -> Unit) {
     try {
-        EntryPointAccessors.fromApplication(appCtx, SplitWidgetEntryPoint::class.java)
-            .settingsRepository()
-            .observeFuelTankLiters()
+        val entryPoint = EntryPointAccessors.fromApplication(appCtx, SplitWidgetEntryPoint::class.java)
+        entryPoint.settingsRepository()
+            .observeFuelTankLitersFor(entryPoint.vehicleKindMonitor().kind)
             .collect { onTank(it) }
     } catch (e: CancellationException) {
         throw e

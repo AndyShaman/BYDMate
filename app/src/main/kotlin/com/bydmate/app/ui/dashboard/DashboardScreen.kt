@@ -127,6 +127,9 @@ fun DashboardScreen(
     LaunchedEffect(state.adbVerdict) {
         if (state.adbVerdict == null || state.adbVerdict == AdbVerdict.OK) openAdbVerdict = null
     }
+    LaunchedEffect(state.vehicleKind) {
+        if (state.vehicleKind != VehicleKind.HYBRID) fuelExpanded = false
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, viewModel) {
@@ -470,7 +473,7 @@ fun DashboardScreen(
                     }
 
                     // Pop-up dialogs
-                    if (fuelExpanded) {
+                    if (fuelExpanded && state.vehicleKind == VehicleKind.HYBRID) {
                         FuelDetailDialog(
                             state = state,
                             onEditPrice = { fuelExpanded = false; onOpenTariffPeriods() },

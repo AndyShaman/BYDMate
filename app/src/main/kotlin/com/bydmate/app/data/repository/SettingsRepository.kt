@@ -4,6 +4,7 @@ import com.bydmate.app.data.backup.AutoBackupPeriod
 import com.bydmate.app.data.backup.BackupPart
 import com.bydmate.app.data.backup.TgBackupConfig
 import com.bydmate.app.data.charging.ChargeConnector
+import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.data.telegram.ReportField
 import com.bydmate.app.data.local.LocalePreferences
 import com.bydmate.app.data.local.dao.SettingsDao
@@ -12,11 +13,15 @@ import com.bydmate.app.data.trips.TripAutoResetMode
 import com.bydmate.app.data.trips.TripResetState
 import com.bydmate.app.domain.calculator.FuelTankMath
 import com.bydmate.app.ui.tech.TyrePressureUnit
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.sync.Mutex
@@ -375,6 +380,20 @@ open class SettingsRepository @Inject constructor(
     /** Reactive stream of the user-configured hybrid fuel tank volume in liters (null when unset/invalid). */
     fun observeFuelTankLiters(): Flow<Double?> =
         observeString(KEY_FUEL_TANK_LITERS).map { FuelTankMath.parseTankLiters(it) }
+
+    /**
+     * Reactive hybrid fuel tank volume that subscribes to storage only while [kindFlow] is
+     * [VehicleKind.HYBRID], avoiding unnecessary SQLite reads on EV/UNKNOWN and emitting null
+     * on error or whenever the vehicle kind leaves HYBRID.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeFuelTankLitersFor(kindFlow: Flow<VehicleKind>): Flow<Double?> =
+        kindFlow
+            .map { it == VehicleKind.HYBRID }
+            .distinctUntilChanged()
+            .flatMapLatest { isHybrid ->
+                if (isHybrid) observeFuelTankLiters().catch { emit(null) } else flowOf(null)
+            }
 
     suspend fun getHomeTariff(): Double =
         getString(KEY_HOME_TARIFF, DEFAULT_HOME_TARIFF).parseNumericSetting() ?: 0.20

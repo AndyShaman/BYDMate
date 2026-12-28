@@ -14,6 +14,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -312,5 +313,107 @@ class TripsLocaleDateOrderTest {
         assertEquals("05.12", state.months.first { it.yearMonth == "2026-12" }.days.single().date)
         assertEquals(listOf("12.05", "05.12"), state.chartBars.map { it.label })
         assertEquals(listOf(1.0, 1.5), state.chartBars.map { it.value })
+    }
+
+    @Test
+    fun `switching period then metric before Room emits hides stale bars until fresh trips arrive`() = runTest(testDispatcher) {
+        LocalePreferences(ctx).setLanguage("en")
+        val todayFlow = MutableSharedFlow<List<TripEntity>>(replay = 0)
+        var callCount = 0
+        val tripRepository = mockk<TripRepository> {
+            every { getTripsByDateRange(any(), any()) } answers {
+                if (callCount++ == 0) flowOf(twoDateTrips()) else todayFlow
+            }
+        }
+        val vm = TripsViewModel(
+            appContext = ctx,
+            tripRepository = tripRepository,
+            tripPointDao = mockk(relaxed = true),
+            settingsRepository = mockk {
+                coEvery { getCurrencySymbol() } returns "BYN"
+                coEvery { getMapTileSource() } returns SettingsRepository.DEFAULT_MAP_TILE_SOURCE
+            },
+            vehicleKindMonitor = mockk { every { kind } returns MutableStateFlow(VehicleKind.EV) },
+            computeDispatcher = testDispatcher,
+        )
+        advanceUntilIdle()
+        assertEquals(ChartMetric.PER_100, vm.uiState.value.chartBarsMetric)
+
+        // Switch period while TODAY Room query has not emitted yet: stale MONTH bars must be hidden immediately.
+        vm.setPeriod(TripPeriod.TODAY)
+        assertEquals(null, vm.uiState.value.chartBarsMetric)
+        assertTrue(visibleChartBars(vm.uiState.value).first.isEmpty())
+
+        // Switching metric before TODAY emits must NOT rebuild bars from the previous MONTH trips.
+        vm.setChartMetric(ChartMetric.COST)
+        advanceUntilIdle()
+        assertEquals(ChartMetric.COST, vm.uiState.value.chartMetric)
+        assertEquals(null, vm.uiState.value.chartBarsMetric)
+        assertTrue("stale MONTH bars must stay hidden until TODAY loads", visibleChartBars(vm.uiState.value).first.isEmpty())
+
+        todayFlow.emit(
+            listOf(
+                TripEntity(
+                    id = 10L,
+                    startTs = localTimestamp(2026, Calendar.DECEMBER, 28, 12),
+                    distanceKm = 20.0,
+                    kwhConsumed = 4.5,
+                    cost = 9.0,
+                ),
+            ),
+        )
+        advanceUntilIdle()
+        assertEquals(ChartMetric.COST, vm.uiState.value.chartBarsMetric)
+        assertEquals(listOf(9.0), visibleChartBars(vm.uiState.value).first.map { it.value })
+    }
+
+    @Test
+    fun `switching filter then metric before Room emits hides stale bars until filtered trips arrive`() = runTest(testDispatcher) {
+        LocalePreferences(ctx).setLanguage("en")
+        val stopsFlow = MutableSharedFlow<List<TripEntity>>(replay = 0)
+        var callCount = 0
+        val tripRepository = mockk<TripRepository> {
+            every { getTripsByDateRange(any(), any()) } answers {
+                if (callCount++ == 0) flowOf(twoDateTrips()) else stopsFlow
+            }
+        }
+        val vm = TripsViewModel(
+            appContext = ctx,
+            tripRepository = tripRepository,
+            tripPointDao = mockk(relaxed = true),
+            settingsRepository = mockk {
+                coEvery { getCurrencySymbol() } returns "BYN"
+                coEvery { getMapTileSource() } returns SettingsRepository.DEFAULT_MAP_TILE_SOURCE
+            },
+            vehicleKindMonitor = mockk { every { kind } returns MutableStateFlow(VehicleKind.EV) },
+            computeDispatcher = testDispatcher,
+        )
+        advanceUntilIdle()
+
+        vm.setFilter(TripFilter.STOPS_ONLY)
+        assertEquals(null, vm.uiState.value.chartBarsMetric)
+        vm.setChartMetric(ChartMetric.KWH)
+        advanceUntilIdle()
+        assertEquals(null, vm.uiState.value.chartBarsMetric)
+        assertTrue(visibleChartBars(vm.uiState.value).first.isEmpty())
+
+        val driveTrip = TripEntity(
+            id = 10L,
+            startTs = localTimestamp(2026, Calendar.DECEMBER, 28, 12),
+            distanceKm = 20.0,
+            kwhConsumed = 4.5,
+            cost = 9.0,
+        )
+        val stopTrip = TripEntity(
+            id = 11L,
+            startTs = localTimestamp(2026, Calendar.DECEMBER, 28, 14),
+            distanceKm = 0.0,
+            kwhConsumed = 1.2,
+            cost = 0.5,
+        )
+        stopsFlow.emit(listOf(driveTrip, stopTrip))
+        advanceUntilIdle()
+        assertEquals(ChartMetric.KWH, vm.uiState.value.chartBarsMetric)
+        assertEquals(listOf(1.2), visibleChartBars(vm.uiState.value).first.map { it.value })
     }
 }

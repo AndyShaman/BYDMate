@@ -209,12 +209,8 @@ class DashboardViewModel @Inject constructor(
 
     private fun observeFuelTankLiters() {
         viewModelScope.launch {
-            settingsRepository.observeString(SettingsRepository.KEY_FUEL_TANK_LITERS)
-                .catch { /* keep default null on read error */ }
-                .collect { raw ->
-                    val tank = com.bydmate.app.domain.calculator.FuelTankMath.parseTankLiters(raw)
-                    _uiState.update { it.copy(fuelTankLiters = tank) }
-                }
+            settingsRepository.observeFuelTankLitersFor(vehicleKindMonitor.kind)
+                .collect { tank -> _uiState.update { it.copy(fuelTankLiters = tank) } }
         }
     }
 

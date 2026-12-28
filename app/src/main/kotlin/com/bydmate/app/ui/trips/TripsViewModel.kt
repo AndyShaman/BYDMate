@@ -127,6 +127,9 @@ class TripsViewModel @Suppress("LongParameterList") constructor(
     private var loadJob: Job? = null
     private var chartJob: Job? = null
     private var localeJob: Job? = null
+    // True while loadTrips() has not yet emitted trips for the active period/filter;
+    // prevents setChartMetric() from rebuilding bars out of the previous query's trips.
+    private var awaitingTripsLoad: Boolean = false
     private val chartRevision = java.util.concurrent.atomic.AtomicLong(0L)
     private val localeRevision = java.util.concurrent.atomic.AtomicLong(0L)
     private val localePrefs = appContext.getSharedPreferences(LocalePreferences.FILE, Context.MODE_PRIVATE)
@@ -237,6 +240,7 @@ class TripsViewModel @Suppress("LongParameterList") constructor(
         loadJob?.cancel()
         chartJob?.cancel()
         localeJob?.cancel()
+        awaitingTripsLoad = true
         loadJob = viewModelScope.launch {
             val period = _uiState.value.period
             val (from, to) = dateRangeFor(period)
@@ -257,6 +261,7 @@ class TripsViewModel @Suppress("LongParameterList") constructor(
                 val localeStale = localeRevision.get() != localeRevBefore
                 val chartStale = localeStale || chartRevision.get() != chartRevBefore
                 _uiState.update { applyComputedTripsState(it, computed, allTrips.isNotEmpty(), chartStale) }
+                awaitingTripsLoad = false
                 if (localeStale) {
                     refreshLocalizedDates()
                 } else if (chartStale) {
@@ -269,6 +274,7 @@ class TripsViewModel @Suppress("LongParameterList") constructor(
     private fun rebuildChart() {
         chartJob?.cancel()
         val rev = chartRevision.incrementAndGet()
+        if (awaitingTripsLoad) return
         val state = _uiState.value
         chartJob = viewModelScope.launch {
             val bars = kotlinx.coroutines.withContext(computeDispatcher) {
@@ -286,7 +292,7 @@ class TripsViewModel @Suppress("LongParameterList") constructor(
         localeJob?.cancel()
         val locRev = localeRevision.incrementAndGet()
         val state = _uiState.value
-        if (state.trips.isEmpty()) return
+        if (awaitingTripsLoad || state.trips.isEmpty()) return
         // Reformat list months on its own job so setChartMetric() never cancels locale refresh,
         // and trigger rebuildChart() so bar labels always match both the latest locale and metric.
         localeJob = viewModelScope.launch {

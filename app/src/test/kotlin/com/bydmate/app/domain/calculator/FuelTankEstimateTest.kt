@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.bydmate.app.data.local.LocalePreferences
 import com.bydmate.app.data.local.dao.SettingsDao
 import com.bydmate.app.data.local.entity.SettingEntity
+import com.bydmate.app.data.nativestack.VehicleKind
 import com.bydmate.app.data.repository.SettingsRepository
 import com.bydmate.app.ui.settings.SettingsSearchIndex
 import com.bydmate.app.ui.widget.WidgetFuelUnit
@@ -13,6 +14,7 @@ import com.bydmate.app.ui.widget.widgetFuelText
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -147,5 +149,65 @@ class FuelTankEstimateTest {
         repo.setString(SettingsRepository.KEY_FUEL_TANK_LITERS, "")
         assertNull(repo.getFuelTankLiters())
         collectJob.cancel()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `observeFuelTankLitersFor skips storage on EV and UNKNOWN, streams on HYBRID, cancels on EV, and catches errors`() = runTest {
+        val store = mutableMapOf(SettingsRepository.KEY_FUEL_TANK_LITERS to "60")
+        var tankReadCount = 0
+        val dao = object : SettingsDao {
+            override suspend fun get(key: String): String? {
+                if (key == SettingsRepository.KEY_FUEL_TANK_LITERS) tankReadCount++
+                return store[key]
+            }
+            override suspend fun getMany(keys: List<String>): List<SettingEntity> =
+                keys.mapNotNull { k -> store[k]?.let { SettingEntity(k, it) } }
+            override fun observe(key: String): Flow<String?> = flowOf(store[key])
+            override suspend fun set(entity: SettingEntity) { store[entity.key] = entity.value ?: "" }
+            override suspend fun setAll(settings: List<SettingEntity>) { settings.forEach { set(it) } }
+        }
+        val repo = SettingsRepository(dao, mockk<LocalePreferences>(relaxed = true))
+        val kindFlow = MutableStateFlow(VehicleKind.EV)
+        val observed = mutableListOf<Double?>()
+        val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            repo.observeFuelTankLitersFor(kindFlow).collect { observed += it }
+        }
+
+        // EV and UNKNOWN must emit null without touching Room.
+        assertEquals(listOf(null), observed)
+        assertEquals(0, tankReadCount)
+        kindFlow.value = VehicleKind.UNKNOWN
+        assertEquals(0, tankReadCount)
+
+        // Switching to HYBRID subscribes and streams live updates.
+        kindFlow.value = VehicleKind.HYBRID
+        assertEquals(1, tankReadCount)
+        assertEquals(listOf(null, 60.0), observed)
+        repo.setString(SettingsRepository.KEY_FUEL_TANK_LITERS, "65")
+        assertEquals(listOf(null, 60.0, 65.0), observed)
+
+        // Leaving HYBRID cancels the storage subscription and emits null; further writes stay silent.
+        kindFlow.value = VehicleKind.EV
+        assertEquals(listOf(null, 60.0, 65.0, null), observed)
+        repo.setString(SettingsRepository.KEY_FUEL_TANK_LITERS, "70")
+        assertEquals(listOf(null, 60.0, 65.0, null), observed)
+        job.cancel()
+
+        // A Room failure on HYBRID degrades safely to null instead of crashing the collector.
+        val failingDao = object : SettingsDao {
+            override suspend fun get(key: String): String? = error("room unavailable")
+            override suspend fun getMany(keys: List<String>): List<SettingEntity> = emptyList()
+            override fun observe(key: String): Flow<String?> = flowOf(null)
+            override suspend fun set(entity: SettingEntity) = Unit
+            override suspend fun setAll(settings: List<SettingEntity>) = Unit
+        }
+        val failingRepo = SettingsRepository(failingDao, mockk<LocalePreferences>(relaxed = true))
+        val errObserved = mutableListOf<Double?>()
+        val errJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            failingRepo.observeFuelTankLitersFor(MutableStateFlow(VehicleKind.HYBRID)).collect { errObserved += it }
+        }
+        assertEquals(listOf(null), errObserved)
+        errJob.cancel()
     }
 }

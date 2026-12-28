@@ -59,8 +59,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.res.stringResource
@@ -103,12 +101,9 @@ internal fun WidgetSection() {
     }
     val vehicleKind by splitEntryPoint.vehicleKindMonitor().kind
         .collectAsStateWithLifecycle(initialValue = VehicleKind.UNKNOWN)
-    val fuelTankFlow = remember(vehicleKind) {
-        if (vehicleKind == VehicleKind.HYBRID) {
-            splitEntryPoint.settingsRepository().observeFuelTankLiters().catch { emit(null) }
-        } else {
-            flowOf(null)
-        }
+    val fuelTankFlow = remember(splitEntryPoint) {
+        splitEntryPoint.settingsRepository()
+            .observeFuelTankLitersFor(splitEntryPoint.vehicleKindMonitor().kind)
     }
     val fuelTankLiters by fuelTankFlow.collectAsStateWithLifecycle(initialValue = null)
     val fuelUnit by prefs.fuelUnitFlow().collectAsStateWithLifecycle(initialValue = prefs.getFuelUnit())
