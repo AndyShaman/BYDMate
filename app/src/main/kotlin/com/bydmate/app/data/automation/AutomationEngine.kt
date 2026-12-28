@@ -13,7 +13,6 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import java.util.Calendar
 import kotlin.math.abs
 import com.bydmate.app.data.local.dao.RuleDao
 import com.bydmate.app.data.local.dao.RuleLogDao
@@ -213,6 +212,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
     private val journal = RuleJournal(ruleLogDao, appStrings, skipLog) { nowMs() }
     // The DriveMode condition value; trusts the target fid once it agreed with dev 1006.
     private val driveModeCondition = DriveModeCondition { Log.i(TAG, it) }
+    private val driveModeValueProvider: (Int?, Int?) -> Int? = driveModeCondition::value
 
     /** Resolves DriveMode using the engine's trusted target fid state for editor live badges. */
     fun driveModeValue(legacy: Int?, target: Int?): Int? = driveModeCondition.value(legacy, target)
@@ -369,8 +369,9 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
             .remove(KEY_SERVICE_START_SELF_RESTART_ELAPSED).commit()
     }
 
-    // Parsed TriggerDef cache keyed by raw triggers JSON (bounded, guarded by evaluateMutex).
-    private val parsedTriggersCache = HashMap<String, List<TriggerDef>>()
+    // Snapshot-bound + bounded-LRU compiled rule plan cache (guarded by evaluateMutex).
+    internal val rulePlanCache = CompiledRuleCache()
+    private var lastRetainedActiveIds: Set<Long>? = null
     // Reference-keyed placesById cache: avoids re-allocating the map when PlaceRepository returns
     // the same cached snapshot list on consecutive ticks.
     private var lastPlacesSnapshot: List<com.bydmate.app.data.local.entity.PlaceEntity>? = null
@@ -396,40 +397,39 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         }
 
         val rules = ruleDao.getEnabled()
+        val snapshot = rulePlanCache.resolve(rules)
         val now = nowMs()
 
         val serviceStartWindow = serviceStartWindowOpen()
         val serviceStartExpired = !serviceStartWindow && serviceStartWindowExpired()
 
-        // Prune per-rule state for rules that have been deleted (or disabled
-        // and removed from the active set). Without this, `edgeTracker`,
-        // `lastFiredTripByRule` and `lastSeenNetworkAvailableAt` would grow
-        // monotonically over the app lifetime as the user creates and removes
-        // rules. O(rules) per tick — negligible at typical N (≤ a few dozen).
-        val activeIds = rules.mapTo(HashSet()) { it.id }
-        edgeTracker.retain(activeIds)
-        holdTracker.retain(activeIds)
-        placeMemory.retain(activeIds)
-        lastFiredTripByRule.keys.retainAll(activeIds)
-        lastSeenNetworkAvailableAt.keys.retainAll(activeIds)
-        oneShotSensorWait.keys.retainAll(activeIds)
-        serviceStartSensorWait.keys.retainAll(activeIds)
+        // Prune per-rule state only when the active ID set changes (or on first tick).
+        val activeIds = snapshot.activeIds
+        if (activeIds !== lastRetainedActiveIds) {
+            lastRetainedActiveIds = activeIds
+            edgeTracker.retain(activeIds)
+            holdTracker.retain(activeIds)
+            placeMemory.retain(activeIds)
+            lastFiredTripByRule.keys.retainAll(activeIds)
+            lastSeenNetworkAvailableAt.keys.retainAll(activeIds)
+            oneShotSensorWait.keys.retainAll(activeIds)
+            serviceStartSensorWait.keys.retainAll(activeIds)
+        }
         // serviceStartConsumed is not pruned: a rule disabled for a tick must not fire twice.
         runs.cancelStale(rules, ruleDao::getById)
 
+        val tick = TickContext(data, location, placesById, now)
         var wantPowerOffWiper = false
-        for (rule in rules) {
+        for (compiled in snapshot.compiled) {
+            val rule = compiled.rule
             try {
-                val triggers = parsedTriggersCache[rule.triggers] ?: TriggerDef.listFromJson(rule.triggers).also {
-                    if (parsedTriggersCache.size >= 128) parsedTriggersCache.clear()
-                    parsedTriggersCache[rule.triggers] = it
-                }
+                val triggers = compiled.triggers
                 if (triggers.isEmpty()) continue
-                if (triggers.any { it.kind == PowerOffWiperRule.KIND }) {
-                    if (powerOffWiperHolds(rule, triggers, data, location, placesById)) wantPowerOffWiper = true
+                if (compiled.hasPowerOffTrigger) {
+                    if (powerOffWiperHolds(compiled, tick)) wantPowerOffWiper = true
                     continue
                 }
-                val oneShot = triggers.firstOrNull { it.kind == OneShotTrigger.KIND }
+                val oneShot = compiled.oneShotTrigger
                 if (oneShot != null && OneShotTrigger.state(oneShot.value, now) == OneShotTrigger.State.EXPIRED) {
                     ruleDao.setEnabled(rule.id, false)
                     journal.oneShotExpired(rule, oneShot.value, now)
@@ -438,78 +438,36 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
 
                 // network_available is an event trigger (like service_start) — fire when
                 // VALIDATED internet edge happened that this rule has not consumed yet.
-                // We CONSUME the edge eagerly (before cooldown / park-mode / matched
-                // checks) so a stale edge can't fire later when the AND-condition or
-                // cooldown finally permits. Edge semantics: network-validated is a
-                // moment-in-time signal, not a persistent state.
-                //
-                // First observation of a rule (newly created, freshly enabled, or
-                // first poll after a process restart) SEEDS the watermark with the
-                // monitor's current value without firing. Without this guard the rule
-                // would fire on any stale edge that happened before the rule was
-                // active — including a probe-success captured at app startup before
-                // the user toggled the rule on.
-                val networkEdgeAt = networkAvailableMonitor.lastAvailableAt
-                val seenAt = lastSeenNetworkAvailableAt[rule.id]
-                val networkEdge: Boolean = when {
-                    // Async-probe race guard. If we seed 0 here while a probe is
-                    // about to publish a fresh edge, the next poll would treat
-                    // that edge as "new" and fire — exactly the false-fire this
-                    // logic is meant to prevent. Defer one tick.
-                    seenAt == null && networkAvailableMonitor.probePending -> false
-                    seenAt == null -> {
-                        lastSeenNetworkAvailableAt[rule.id] = networkEdgeAt
-                        false
-                    }
-                    else -> {
-                        val isEdge = networkEdgeAt > 0L && networkEdgeAt > seenAt
-                        if (isEdge) lastSeenNetworkAvailableAt[rule.id] = networkEdgeAt
-                        isEdge
-                    }
-                }
+                val networkEdge = if (compiled.hasNetworkAvailableTrigger) consumeNetworkEdge(rule.id) else false
 
-                val settlingServiceStart = serviceStartExpired && closeServiceStartWait(rule, triggers, data)
+                val settlingServiceStart = serviceStartExpired &&
+                    serviceStartSensorWait.isNotEmpty() &&
+                    closeServiceStartWait(rule, triggers, data)
                 val serviceStartActive = settlingServiceStart ||
-                    (serviceStartWindow && rule.id !in serviceStartConsumed)
-                val triggersHash = (rule.triggers + rule.triggerLogic).hashCode()
-                val rawReadings = evaluateEachTrigger(triggers, data, location, placesById, serviceStartActive, networkEdge)
-                val readings = applyHolds(rule.id, triggersHash, triggers, rawReadings)
+                    (serviceStartWindow && compiled.hasServiceStartTrigger && rule.id !in serviceStartConsumed)
+                val rawReadings = evaluateEachTrigger(compiled, tick, serviceStartActive, networkEdge)
+                val readings = if (compiled.hasHoldTrigger) {
+                    applyHolds(rule.id, compiled.triggersHash, triggers, rawReadings)
+                } else {
+                    rawReadings
+                }
                 // A sensor with no value now never makes a match; only the tracker looks past the gap.
-                val placeResolution = placeMemory.resolve(
-                    rule, triggers, location != null, readings.map { it == true },
-                ) { combineByLogic(it, rule.triggerLogic) }
-                val (perTrigger, firstPointOnly) = placeResolution
-                val matched = combineByLogic(perTrigger, rule.triggerLogic)
-                if (!matched) logMissingData(rule, triggers, data)
+                val rawPerTrigger = readingsToBooleans(readings)
+                val placeResolution = if (compiled.hasPlaceTrigger) {
+                    placeMemory.resolve(compiled, location != null, rawPerTrigger)
+                } else {
+                    null
+                }
+                val perTrigger = placeResolution?.perTrigger ?: rawPerTrigger
+                val firstPointOnly = placeResolution?.firstPointOnly == true
+                val matched = compiled.combineByLogic(perTrigger)
+                if (!matched) logMissingData(compiled, rawReadings, now)
 
-                // Event-style triggers (service_start, network_available) bypass edge
-                // detection ONLY when the matched=true was driven by the event itself.
-                // Without this discriminator, a rule like `network_available OR speed > 50`
-                // would fire every poll where speed > 50 (after cooldown), because the
-                // bypass branch would see `hasEventTrigger=true` regardless of whether
-                // the event actually contributed to the match.
-                //
                 // Edge bookkeeping happens BEFORE the cooldown / park gates so that a
                 // front occurring while the rule is gated is consumed, not frozen and
-                // fired minutes later when the gate finally opens (issue #51: "сценарий
-                // сработал сам по себе"). A front must happen while the rule is able
-                // to act on it.
-                val matchedViaEvent = matchedViaEventTrigger(triggers, perTrigger, rule.triggerLogic)
-                val edge = edgeTracker.onCheck(
-                    rule.id, triggersHash,
-                    TriggerEdgeTracker.Check(
-                        logic = rule.triggerLogic,
-                        triggers = triggers,
-                        readings = readings,
-                        perTrigger = perTrigger,
-                        matched = matched,
-                        matchedViaEvent = matchedViaEvent,
-                        firstPointOnly = firstPointOnly,
-                        seededIndexes = placeResolution.seededPlaceIndexes,
-                        restoredIndexes = placeResolution.restoredPlaceIndexes,
-                    ),
-                )
-                if (!matchedViaEvent && firstPointOnly) {
+                // fired minutes later when the gate finally opens (issue #51).
+                val edge = edgeTracker.onCheck(compiled, readings, perTrigger, matched, placeResolution)
+                if (firstPointOnly && !(matched && compiled.matchedViaEvent(perTrigger))) {
                     // #418: the first GPS point only tells where the car already is. A match
                     // that exists only because of it is remembered, not fired.
                     Log.i(TAG, "rule ${rule.id} '${rule.name}': true at the first GPS point, remembered without firing")
@@ -553,13 +511,12 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
                 }
 
                 // Constraints («Только если»): checked strictly before mutating any fired/consumed state.
-                val isServiceStart = serviceStartActive && triggers.any { it.kind == "service_start" }
-                val judged = evaluateConstraints(rule, data, location, placesById)
+                val isServiceStart = serviceStartActive && compiled.hasServiceStartTrigger
+                val judged = evaluateConstraints(compiled, tick)
                 val outcome = when {
                     oneShot != null -> oneShotOutcome(rule.id, oneShot.value, judged)
-                    isServiceStart && settlingServiceStart ->
-                        settledServiceStartOutcome(rule, data, location, placesById)
-                    isServiceStart -> serviceStartOutcome(rule, data, location, placesById)
+                    isServiceStart && settlingServiceStart -> settledServiceStartOutcome(compiled, tick)
+                    isServiceStart -> serviceStartOutcome(compiled, tick)
                     else -> judged
                 } ?: continue // still waiting for the sensor
                 if (outcome.eval != ConstraintEval.PASS) {
@@ -573,7 +530,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
                     continue
                 }
 
-                val actions = ActionDef.listFromJson(rule.actions)
+                val actions = compiled.actions
                 if (actions.isEmpty()) continue
 
                 // Mark triggered immediately to prevent re-fire
@@ -588,15 +545,15 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
                     Log.i(TAG, "one-shot rule ${rule.id} '${rule.name}' fired (at=${oneShot.value}), switched off")
                 }
 
-                val snapshot = buildSnapshot(triggers, data)
+                val snapshotJson = buildSnapshot(triggers, data)
 
                 if (rule.confirmBeforeExecute) {
                     val edgeId = AutoTrace.edge(rule.id, EdgeOutcome.CONFIRM, SRC_POLL)
-                    confirmThenRun(PendingAction(rule, actions, snapshot, now, edgeId, gen))
+                    confirmThenRun(PendingAction(rule, actions, snapshotJson, now, edgeId, gen))
                 } else {
                     val edgeId = AutoTrace.edge(rule.id, EdgeOutcome.FIRE, SRC_POLL)
                     runs.launch(scope, rule, expectedGeneration = gen) {
-                        executeAndLog(rule, actions, snapshot, data, edgeId)
+                        executeAndLog(rule, actions, snapshotJson, data, edgeId)
                     }
                 }
             } catch (e: Exception) {
@@ -604,6 +561,27 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
             }
         }
         powerOffWiper.wanted = wantPowerOffWiper
+    }
+
+    /**
+     * Eagerly consumes a VALIDATED network edge for [ruleId]. First observation seeds the watermark
+     * without firing; while an async startup probe is pending, defers seeding by one tick.
+     */
+    private fun consumeNetworkEdge(ruleId: Long): Boolean {
+        val networkEdgeAt = networkAvailableMonitor.lastAvailableAt
+        val seenAt = lastSeenNetworkAvailableAt[ruleId]
+        return when {
+            seenAt == null && networkAvailableMonitor.probePending -> false
+            seenAt == null -> {
+                lastSeenNetworkAvailableAt[ruleId] = networkEdgeAt
+                false
+            }
+            else -> {
+                val isEdge = networkEdgeAt > 0L && networkEdgeAt > seenAt
+                if (isEdge) lastSeenNetworkAvailableAt[ruleId] = networkEdgeAt
+                isEdge
+            }
+        }
     }
 
     /**
@@ -629,22 +607,28 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         else holdTracker.evaluate(ruleId, triggersHash, i, t.holdSeconds, raw[i], elapsedMs())
     }
 
-    private fun powerOffWiperHolds(
-        rule: RuleEntity,
-        triggers: List<TriggerDef>,
-        data: DiParsData,
-        location: Location?,
-        placesById: Map<Long, PlaceEntity>,
-    ): Boolean {
-        val actions = ActionDef.listFromJson(rule.actions)
-        if (RuleDraftValidator.powerOffActionsInvalid(triggers, actions)) return false
-        val rawReadings = evaluateEachTrigger(
-            triggers, data, location, placesById, serviceStartActive = false, networkAvailableEdge = false,
-        )
-        val triggersHash = (rule.triggers + rule.triggerLogic).hashCode()
-        val readings = applyHolds(rule.id, triggersHash, triggers, rawReadings)
-        val legacyOk = triggers.indices.all { triggers[it].kind == PowerOffWiperRule.KIND || readings[it] == true }
-        return legacyOk && evaluateConstraints(rule, data, location, placesById).eval == ConstraintEval.PASS
+    private fun powerOffWiperHolds(compiled: CompiledRule, tick: TickContext): Boolean {
+        if (compiled.powerOffActionsInvalid) return false
+        val ruleId = compiled.rule.id
+        val triggersHash = compiled.triggersHash
+        val hasHolds = compiled.hasHoldTrigger
+        val nowElapsed = if (hasHolds) elapsedMs() else 0L
+        var legacyOk = true
+        val triggers = compiled.compiledTriggers
+        for (i in triggers.indices) {
+            val ct = triggers[i]
+            val raw = evaluateSingleTrigger(ct, tick, serviceStartActive = false, networkAvailableEdge = false)
+            val held = if (hasHolds && ct.def.kind == "param") {
+                holdTracker.evaluate(ruleId, triggersHash, i, ct.def.holdSeconds, raw, nowElapsed)
+            } else {
+                raw
+            }
+            if (ct.def.kind != PowerOffWiperRule.KIND && held != true) {
+                legacyOk = false
+                if (!hasHolds) return false
+            }
+        }
+        return legacyOk && evaluateConstraints(compiled, tick).eval == ConstraintEval.PASS
     }
 
     /**
@@ -771,17 +755,19 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
             return
         }
 
-        val outcome = evaluateConstraints(rule, data, TrackingService.lastLocation.value, ctx.placesById)
+        val tick = TickContext(data, TrackingService.lastLocation.value, ctx.placesById, now)
+        val compiled = rulePlanCache.compileRule(rule)
+        val outcome = evaluateConstraints(compiled, tick)
         if (outcome.eval != ConstraintEval.PASS) {
             journal.constraintFailed(rule, JSONObject().put(ctx.kind, ctx.value).toString(), constraintReason(outcome))
             AutoTrace.edge(rule.id, EdgeOutcome.SKIP_CONSTRAINT, ctx.kind, by = ctx.pressId)
             return
         }
 
-        val actions = ActionDef.listFromJson(rule.actions)
+        val actions = compiled.actions
         if (actions.isEmpty()) return
 
-        val triggers = TriggerDef.listFromJson(rule.triggers)
+        val triggers = compiled.triggers
         val snapshot = if (data != null) buildSnapshot(triggers, data) else "{}"
 
         // Mark triggered before execution (same ordering as evaluate path).
@@ -805,51 +791,68 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
     // --- Trigger evaluation ---
 
     private fun evaluateEachTrigger(
-        triggers: List<TriggerDef>,
-        data: DiParsData,
-        location: Location?,
-        places: Map<Long, PlaceEntity>,
+        compiled: CompiledRule,
+        tick: TickContext,
         serviceStartActive: Boolean,
-        networkAvailableEdge: Boolean
-    ): List<Boolean?> = triggers.map { trigger ->
-        when (trigger.kind) {
-            "place_enter", "place_exit" ->
-                if (location == null) null
-                else evaluatePlace(trigger, location, places, enterKind = trigger.kind == "place_enter")
-            TRIGGER_KIND_BT_CONNECTED, TRIGGER_KIND_BT_DISCONNECTED ->
-                matchesBluetooth(trigger, trigger.kind == TRIGGER_KIND_BT_CONNECTED, connectedBtAddresses())
-            "time_of_day" -> if (location == null) null else evaluateTimeOfDay(trigger, location)
-            "time_range" -> evaluateSchedule(trigger)
-            "service_start" -> serviceStartActive
-            "network_available" -> networkAvailableEdge
-            // Button-press triggers never match during the 3-second poll. They
-            // fire only through the explicit onButtonPress() entry point, so a
-            // rule built around a widget button can't be triggered by polling.
-            // Same for steering-wheel keys: only the a11y filter fires them,
-            // through onSteeringKey(). Voice is fired on demand via fireVoiceRule.
-            "button_press", TRIGGER_KIND_STEERING_KEY, "voice", PowerOffWiperRule.KIND -> false
-            // One-shot: from its moment for a day, screen on. The rule is switched off once it fires.
-            OneShotTrigger.KIND ->
-                OneShotTrigger.state(trigger.value, nowMs()) == OneShotTrigger.State.DUE && interactiveProvider()
-            else -> { // "param" (default)
-                val actual = getParamValue(data, trigger.param) ?: return@map null
-                compareParam(actual, trigger)
-            }
+        networkAvailableEdge: Boolean,
+    ): List<Boolean?> {
+        val triggers = compiled.compiledTriggers
+        if (triggers.size == 1) {
+            return singleReadingList(
+                evaluateSingleTrigger(triggers[0], tick, serviceStartActive, networkAvailableEdge),
+            )
+        }
+        return List(triggers.size) { i ->
+            evaluateSingleTrigger(triggers[i], tick, serviceStartActive, networkAvailableEdge)
         }
     }
 
+    private fun evaluateSingleTrigger(
+        compiledTrigger: CompiledTrigger,
+        tick: TickContext,
+        serviceStartActive: Boolean,
+        networkAvailableEdge: Boolean,
+    ): Boolean? {
+        val trigger = compiledTrigger.def
+        return when (trigger.kind) {
+            "place_enter", "place_exit" -> {
+                val loc = tick.location ?: return null
+                evaluatePlace(trigger, loc, tick.placesById, enterKind = trigger.kind == "place_enter")
+            }
+            TRIGGER_KIND_BT_CONNECTED, TRIGGER_KIND_BT_DISCONNECTED ->
+                matchesBluetooth(compiledTrigger, trigger.kind == TRIGGER_KIND_BT_CONNECTED, connectedBtAddresses())
+            "time_of_day" -> {
+                val phase = tick.sunPhase() ?: return null
+                phase == compiledTrigger.timeOfDayTarget
+            }
+            "time_range" -> evaluateSchedule(compiledTrigger, tick)
+            "service_start" -> serviceStartActive
+            "network_available" -> networkAvailableEdge
+            // Manual/event-only triggers never match during the poll.
+            "button_press", TRIGGER_KIND_STEERING_KEY, "voice", PowerOffWiperRule.KIND -> false
+            OneShotTrigger.KIND ->
+                OneShotTrigger.state(trigger.value, tick.nowMs) == OneShotTrigger.State.DUE && interactiveProvider()
+            else -> evaluateParamTrigger(compiledTrigger, tick)
+        }
+    }
+
+    private fun evaluateParamTrigger(compiledTrigger: CompiledTrigger, tick: TickContext): Boolean? {
+        val data = tick.data ?: return null
+        val actual = getParamValue(data, compiledTrigger.def.param) ?: return null
+        val expected = compiledTrigger.numberThreshold ?: return false
+        return compare(actual, compiledTrigger.def.operator, expected)
+    }
+
     private fun evaluateConstraints(
-        rule: RuleEntity,
-        data: DiParsData?,
-        location: Location?,
-        placesById: Map<Long, PlaceEntity>,
+        compiled: CompiledRule,
+        tick: TickContext,
         adjust: (TriggerDef, ConstraintEval) -> ConstraintEval = { _, raw -> raw },
     ): ConstraintsOutcome {
-        if (!RuleConstraints.hasRawConstraints(rule)) return ConstraintsOutcome(ConstraintEval.PASS)
+        if (!compiled.hasRawConstraints) return CONSTRAINT_PASS_OUTCOME
         // Constraints that cannot be read refuse the rule: it must not run as if it had none.
-        val parsed = TriggerDef.parseListOrNull(rule.constraints) ?: return ConstraintsOutcome(ConstraintEval.FAIL)
-        return RuleConstraints.evaluate(parsed, rule.constraintLogic) { c ->
-            adjust(c, judgeConstraint(c, data, location, placesById))
+        if (compiled.constraintsUnreadable) return CONSTRAINT_FAIL_OUTCOME
+        return evaluateCompiledConstraints(compiled.compiledConstraints, compiled.rule.constraintLogic) { c ->
+            adjust(c.def, judgeConstraint(c, tick))
         }
     }
 
@@ -876,22 +879,17 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
      * link that may still be coming up. It gets the check at the window end only if absent links are
      * all it lacks now; a link already up counts as up, or a late sensor could fire an OR rule.
      */
-    private fun serviceStartOutcome(
-        rule: RuleEntity,
-        data: DiParsData,
-        location: Location?,
-        placesById: Map<Long, PlaceEntity>,
-    ): ConstraintsOutcome? {
-        val provisional = evaluateConstraints(rule, data, location, placesById, RuleConstraints::deferBootConnectivity)
+    private fun serviceStartOutcome(compiled: CompiledRule, tick: TickContext): ConstraintsOutcome? {
+        val provisional = evaluateConstraints(compiled, tick, RuleConstraints::deferBootConnectivity)
         if (provisional.eval == ConstraintEval.SENSOR_MISSING) {
-            val ifAbsent = evaluateConstraints(rule, data, location, placesById) { c, raw ->
+            val ifAbsent = evaluateConstraints(compiled, tick) { c, raw ->
                 if (raw == ConstraintEval.SENSOR_MISSING && RuleConstraints.wantsBootLinkAbsent(c)) ConstraintEval.PASS else raw
             }
-            serviceStartSensorWait[rule.id] =
+            serviceStartSensorWait[compiled.rule.id] =
                 WaitedConstraint(provisional.failedConstraint, settleAtWindowEnd = ifAbsent.eval == ConstraintEval.PASS)
             return null
         }
-        serviceStartSensorWait.remove(rule.id)
+        serviceStartSensorWait.remove(compiled.rule.id)
         return provisional
     }
 
@@ -900,14 +898,10 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
      * link may pass it: any other constraint that held during the window has already fired the rule,
      * so one that holds only now is late.
      */
-    private fun settledServiceStartOutcome(
-        rule: RuleEntity,
-        data: DiParsData,
-        location: Location?,
-        placesById: Map<Long, PlaceEntity>,
-    ): ConstraintsOutcome = evaluateConstraints(rule, data, location, placesById) { c, raw ->
-        if (rule.constraintLogic != "OR" || RuleConstraints.wantsBootLinkAbsent(c)) raw else ConstraintEval.FAIL
-    }
+    private fun settledServiceStartOutcome(compiled: CompiledRule, tick: TickContext): ConstraintsOutcome =
+        evaluateConstraints(compiled, tick) { c, raw ->
+            if (compiled.rule.constraintLogic != "OR" || RuleConstraints.wantsBootLinkAbsent(c)) raw else ConstraintEval.FAIL
+        }
 
     /**
      * Ends the wait of a rule once the service_start window has run out. True when only a link that
@@ -924,35 +918,36 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         return false
     }
 
-    private fun judgeConstraint(
-        constraint: TriggerDef,
-        data: DiParsData?,
-        location: Location?,
-        placesById: Map<Long, PlaceEntity>,
-    ): ConstraintEval = when (constraint.kind) {
-        "param" -> judgeParamConstraint(constraint, data)
-        TRIGGER_KIND_INTERNET_CONNECTED -> RuleConstraints.internet(constraint, networkAvailableMonitor)
-        TRIGGER_KIND_BT_CONNECTED -> judgeBluetoothConstraint(constraint, wantConnected = true)
-        TRIGGER_KIND_BT_DISCONNECTED -> judgeBluetoothConstraint(constraint, wantConnected = false)
-        "place_enter", "place_exit" ->
-            if (location == null) ConstraintEval.SENSOR_MISSING
-            else evalBool(evaluatePlace(constraint, location, placesById, enterKind = constraint.kind == "place_enter"))
-        "time_of_day" ->
-            if (location == null) ConstraintEval.SENSOR_MISSING
-            else evalBool(evaluateTimeOfDay(constraint, location))
-        "time_range" -> evalBool(evaluateSchedule(constraint))
-        else -> ConstraintEval.FAIL
+    private fun judgeConstraint(compiled: CompiledTrigger, tick: TickContext): ConstraintEval {
+        val constraint = compiled.def
+        return when (constraint.kind) {
+            "param" -> judgeParamConstraint(compiled, tick.data)
+            TRIGGER_KIND_INTERNET_CONNECTED -> RuleConstraints.internet(constraint, networkAvailableMonitor)
+            TRIGGER_KIND_BT_CONNECTED -> judgeBluetoothConstraint(compiled, wantConnected = true)
+            TRIGGER_KIND_BT_DISCONNECTED -> judgeBluetoothConstraint(compiled, wantConnected = false)
+            "place_enter", "place_exit" -> {
+                val loc = tick.location ?: return ConstraintEval.SENSOR_MISSING
+                evalBool(evaluatePlace(constraint, loc, tick.placesById, enterKind = constraint.kind == "place_enter"))
+            }
+            "time_of_day" -> {
+                val phase = tick.sunPhase() ?: return ConstraintEval.SENSOR_MISSING
+                evalBool(phase == compiled.timeOfDayTarget)
+            }
+            "time_range" -> evalBool(evaluateSchedule(compiled, tick))
+            else -> ConstraintEval.FAIL
+        }
     }
 
-    private fun judgeParamConstraint(constraint: TriggerDef, data: DiParsData?): ConstraintEval {
+    private fun judgeParamConstraint(compiled: CompiledTrigger, data: DiParsData?): ConstraintEval {
         if (data == null) return ConstraintEval.SENSOR_MISSING
-        val raw = getParamValue(data, constraint.param) ?: return ConstraintEval.SENSOR_MISSING
-        return evalBool(compareParam(raw, constraint))
+        val raw = getParamValue(data, compiled.def.param) ?: return ConstraintEval.SENSOR_MISSING
+        val expected = compiled.numberThreshold ?: return ConstraintEval.FAIL
+        return evalBool(compare(raw, compiled.def.operator, expected))
     }
 
-    private fun judgeBluetoothConstraint(constraint: TriggerDef, wantConnected: Boolean): ConstraintEval {
+    private fun judgeBluetoothConstraint(compiled: CompiledTrigger, wantConnected: Boolean): ConstraintEval {
         val connected = connectedBtAddressesOrNull() ?: return ConstraintEval.SENSOR_MISSING
-        return evalBool(matchesBluetooth(constraint, wantConnected, connected))
+        return evalBool(matchesBluetooth(compiled, wantConnected, connected))
     }
 
     private fun evalBool(passed: Boolean): ConstraintEval =
@@ -961,39 +956,6 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
     private fun constraintReason(outcome: ConstraintsOutcome): String {
         val name = outcome.failedConstraint?.let { constraintStateText(it, appStrings) }.orEmpty()
         return appStrings.get(R.string.auto_log_constraint_failed, name)
-    }
-
-    private fun compareParam(actual: Double, trigger: TriggerDef): Boolean {
-        val expected = TriggerNumber.parse(trigger.value) ?: return false
-        return compare(actual, trigger.operator, expected)
-    }
-
-    private fun combineByLogic(results: List<Boolean>, logic: String): Boolean = when (logic) {
-        "OR" -> results.any { it }
-        else -> results.all { it }
-    }
-
-    /**
-     * Determines whether the rule's matched=true was actually driven by an event
-     * trigger (service_start / network_available), so the bypass-edge-detection
-     * branch only fires for genuine events. Without this gate, a rule like
-     * `network_available OR speed > 50` would re-fire on every poll where speed
-     * exceeds 50 (after cooldown), because the bypass logic would see a present
-     * event-trigger regardless of whether the event itself contributed.
-     */
-    private fun matchedViaEventTrigger(
-        triggers: List<TriggerDef>,
-        perTrigger: List<Boolean>,
-        logic: String
-    ): Boolean {
-        return when (logic) {
-            // OR: at least one event-trigger must be true on its own.
-            "OR" -> triggers.zip(perTrigger).any { (t, r) -> r && t.kind in EVENT_TRIGGER_KINDS }
-            // AND: every trigger must be true; if at least one of them is an
-            // event, the whole composition fires only when that event was true,
-            // so the rule is event-driven.
-            else -> triggers.any { it.kind in EVENT_TRIGGER_KINDS } && perTrigger.all { it }
-        }
     }
 
     private fun evaluatePlace(
@@ -1011,34 +973,28 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         return if (enterKind) inside else !inside
     }
 
-    private fun matchesBluetooth(trigger: TriggerDef, wantConnected: Boolean, connected: Set<String>): Boolean {
-        val target = trigger.value.trim()
-        if (target.isEmpty()) return false
+    private fun matchesBluetooth(compiled: CompiledTrigger, wantConnected: Boolean, connected: Set<String>): Boolean {
+        val target = compiled.btTargetTrimmed ?: return false
         val present = connected.any { it.equals(target, ignoreCase = true) }
         return if (wantConnected) present else !present
     }
 
-    private fun evaluateTimeOfDay(trigger: TriggerDef, location: Location): Boolean {
-        val phase = SunTimeCalculator.currentPhase(location)
-        val target = trigger.value.uppercase()
-        return phase.name == target
-    }
-
-    private fun evaluateSchedule(trigger: TriggerDef): Boolean {
-        val spec = ScheduleSpec.fromJson(trigger.value) ?: return false
-        val cal = Calendar.getInstance()
-        val nowMinute = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        // Calendar: SUNDAY=1..SATURDAY=7 → ISO: MONDAY=1..SUNDAY=7
-        val nowDow = if (cal.get(Calendar.DAY_OF_WEEK) == Calendar.SUNDAY) 7
-            else cal.get(Calendar.DAY_OF_WEEK) - 1
-        return isWithinSchedule(spec, nowMinute, nowDow)
+    private fun evaluateSchedule(compiled: CompiledTrigger, tick: TickContext): Boolean {
+        val spec = compiled.scheduleSpec ?: return false
+        tick.ensureScheduleClock()
+        return isWithinSchedule(spec, tick.nowMinuteOfDay, tick.nowDayOfWeek)
     }
 
     private fun compare(actual: Double, op: String, expected: Double): Boolean =
         AutomationParamEval.compare(actual, op, expected)
 
     private fun getParamValue(data: DiParsData, param: String): Double? =
-        AutomationParamEval.read(data, param, rangeKm(), driveModeCondition::value)
+        AutomationParamEval.read(
+            data,
+            param,
+            if (param == "RangeKm") rangeKm() else null,
+            driveModeValueProvider,
+        )
 
     // --- Execution ---
 
@@ -1171,11 +1127,13 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
         val spec = WaitConditionSpec.fromJson(action.payload)
             ?: return DispatchResult(false, appStrings.get(R.string.auto_log_wait_invalid))
         val placesById = placeRepository.getAllSnapshot().associateBy { it.id }
+        val compiledCondition = CompiledTrigger.compile(spec.condition)
         Log.i(TAG, "rule ${rule.id} wait_condition ${spec.condition.kind} up to ${spec.timeoutSeconds} s: waiting")
         val outcome = WaitConditionRunner.await(spec, pollMs = waitPollMs, elapsedMs = elapsedMs) {
             ensureCurrent(rule, isStillCurrent)
             val data = liveData() ?: TrackingService.lastData.value
-            judgeConstraint(spec.condition, data, TrackingService.lastLocation.value, placesById)
+            val tick = TickContext(data, TrackingService.lastLocation.value, placesById, nowMs())
+            judgeConstraint(compiledCondition, tick)
         }
         // The wait ends at its deadline without one more look at the rule: a changed rule did not time out.
         if (outcome != WaitOutcome.MET) ensureCurrent(rule, isStillCurrent)
@@ -1227,12 +1185,14 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
             return VoiceFireResult.SpeedUnknown
         }
 
-        val outcome = evaluateConstraints(
-            rule,
+        val compiled = rulePlanCache.compileRule(rule)
+        val tick = TickContext(
             data,
             TrackingService.lastLocation.value,
             placeRepository.getAllSnapshot().associateBy { it.id },
+            nowMs(),
         )
+        val outcome = evaluateConstraints(compiled, tick)
         if (outcome.eval != ConstraintEval.PASS) {
             val reason = constraintReason(outcome)
             journal.constraintFailed(rule, JSONObject().put("voice", true).toString(), reason)
@@ -1328,9 +1288,26 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
     }
 
     /** A param condition the car gave no value for is false, whatever it compares: say which. */
-    private fun logMissingData(rule: RuleEntity, triggers: List<TriggerDef>, data: DiParsData) {
-        val missing = triggers.filter { it.kind == "param" && getParamValue(data, it.param) == null }
-        if (missing.isNotEmpty()) logSkip(rule, "no data", missing.joinToString(",") { it.param })
+    private fun logMissingData(compiled: CompiledRule, rawReadings: List<Boolean?>, now: Long) {
+        val triggers = compiled.triggers
+        var hasMissing = false
+        for (i in triggers.indices) {
+            if (triggers[i].kind == "param" && rawReadings[i] == null) {
+                hasMissing = true
+                break
+            }
+        }
+        if (!hasMissing || !skipLog.shouldLog(compiled.noDataLogKey, now)) return
+        val detail = buildString {
+            for (i in triggers.indices) {
+                if (triggers[i].kind == "param" && rawReadings[i] == null) {
+                    if (isNotEmpty()) append(',')
+                    append(triggers[i].param)
+                }
+            }
+        }
+        val rule = compiled.rule
+        Log.i(TAG, "rule ${rule.id} '${rule.name}' skipped: no data ($detail)")
     }
 
     /** Journal retention, run at service start: 30 days, 2000 rows. */
@@ -1388,6 +1365,7 @@ class AutomationEngine @Inject @Suppress("LongParameterList") constructor( // Hi
     }
 
     private fun cleanupExpired() {
+        if (pendingConfirmations.isEmpty()) return
         val now = System.currentTimeMillis()
         val expired = pendingConfirmations.entries
             .filter { now - it.value.createdAt > CONFIRM_TIMEOUT_MS }

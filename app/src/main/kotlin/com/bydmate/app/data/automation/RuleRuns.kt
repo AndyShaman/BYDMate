@@ -78,7 +78,10 @@ internal class RuleRuns {
      * was edited or deleted.
      */
     suspend fun cancelStale(enabled: List<RuleEntity>, stored: suspend (Long) -> RuleEntity?) {
-        val inProgress = synchronized(lock) { runs.toMap() }
+        val inProgress = synchronized(lock) {
+            if (runs.isEmpty()) return
+            runs.toMap()
+        }
         for ((ruleId, list) in inProgress) {
             val active = enabled.firstOrNull { it.id == ruleId }?.let(::signatureOf)
             for (run in list) {

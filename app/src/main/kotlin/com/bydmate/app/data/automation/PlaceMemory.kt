@@ -2,8 +2,6 @@ package com.bydmate.app.data.automation
 
 import android.content.Context
 import android.util.Log
-import com.bydmate.app.data.local.entity.RuleEntity
-import com.bydmate.app.data.local.entity.TriggerDef
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -21,6 +19,14 @@ internal class PlaceMemory(context: Context) {
 
     private data class Memo(val triggersHash: Int, val results: List<Boolean>) {
         fun encode(): String = "$triggersHash:" + results.joinToString("") { if (it) "1" else "0" }
+
+        fun matchesPlaceResults(perTrigger: List<Boolean>, isPlace: BooleanArray): Boolean {
+            if (results.size != perTrigger.size) return false
+            for (i in perTrigger.indices) {
+                if (results[i] != (perTrigger[i] && isPlace[i])) return false
+            }
+            return true
+        }
     }
 
     /**
@@ -65,44 +71,54 @@ internal class PlaceMemory(context: Context) {
         Log.i(TAG, "place state: forgot rule(s) $gone, no longer active")
     }
 
-    /** The answers of [rule] on this tick. [combine] is the rule's own AND / OR over them. */
+    /**
+     * The answers of [compiled] on this tick. Returns `null` on the hot steady-state path when
+     * [perTrigger] is unchanged, [Resolution.firstPointOnly] is false, and no place slots were
+     * seeded or restored — avoiding per-tick allocations.
+     */
     fun resolve(
-        rule: RuleEntity,
-        triggers: List<TriggerDef>,
+        compiled: CompiledRule,
         hasFix: Boolean,
         perTrigger: List<Boolean>,
-        combine: (List<Boolean>) -> Boolean,
-    ): Resolution {
-        val isPlace = triggers.map { it.kind in RuleShare.PLACE_KINDS }
-        if (isPlace.none { it }) return Resolution(perTrigger, firstPointOnly = false)
-        // A rule driven by an event («Запуск BYDMate» AND «в месте») works as it always did:
-        // it needs a real GPS point, yesterday's answer does not fire it.
-        if (triggers.any { it.kind in EVENT_TRIGGER_KINDS }) return Resolution(perTrigger, firstPointOnly = false)
+    ): Resolution? {
+        if (!compiled.hasPlaceTrigger || compiled.hasEventTrigger) return null
+        val isPlace = compiled.placeTriggerMask ?: return null
+        val ruleId = compiled.rule.id
         // An edited rule starts over: its saved answers belong to other conditions.
-        val triggersHash = (rule.triggers + rule.triggerLogic).hashCode()
-        val memo = memos[rule.id]?.takeIf { it.triggersHash == triggersHash }
-        if (!hasFix) {
-            if (memo == null) return Resolution(perTrigger, firstPointOnly = false)
-            val saved = perTrigger.mapIndexed { i, r -> if (isPlace[i]) memo.results.getOrElse(i) { false } else r }
-            return Resolution(
-                saved,
-                firstPointOnly = false,
-                restoredPlaceIndexes = triggers.indices.filter { isPlace[it] }.toSet(),
-            )
-        }
+        val triggersHash = compiled.triggersHash
+        val memo = memos[ruleId]?.takeIf { it.triggersHash == triggersHash }
+        if (!hasFix) return resolveWithoutFix(compiled, isPlace, perTrigger, memo)
+        if (memo != null && memo.matchesPlaceResults(perTrigger, isPlace)) return null
         // Only the place slots are kept, so a speed or SOC condition changing does not rewrite the file.
-        val now = Memo(triggersHash, perTrigger.mapIndexed { i, r -> r && isPlace[i] })
-        memos[rule.id] = now
+        val now = Memo(triggersHash, List(perTrigger.size) { i -> perTrigger[i] && isPlace[i] })
+        memos[ruleId] = now
         if (now != memo) {
-            prefs.edit().putString(rule.id.toString(), now.encode()).apply()
-            Log.i(TAG, "place state: rule ${rule.id} ${memo?.encode() ?: "none"} -> ${now.encode()}")
+            prefs.edit().putString(ruleId.toString(), now.encode()).apply()
+            Log.i(TAG, "place state: rule $ruleId ${memo?.encode() ?: "none"} -> ${now.encode()}")
         }
-        if (memo != null) return Resolution(perTrigger, firstPointOnly = false)
-        val withoutPlaces = perTrigger.mapIndexed { i, r -> r && !isPlace[i] }
+        if (memo != null) return null
+        val withoutPlaces = List(perTrigger.size) { i -> perTrigger[i] && !isPlace[i] }
         return Resolution(
             perTrigger,
-            firstPointOnly = combine(perTrigger) && !combine(withoutPlaces),
-            seededPlaceIndexes = triggers.indices.filter { isPlace[it] }.toSet(),
+            firstPointOnly = compiled.combineByLogic(perTrigger) && !compiled.combineByLogic(withoutPlaces),
+            seededPlaceIndexes = compiled.placeTriggerIndexes,
+        )
+    }
+
+    private fun resolveWithoutFix(
+        compiled: CompiledRule,
+        isPlace: BooleanArray,
+        perTrigger: List<Boolean>,
+        memo: Memo?,
+    ): Resolution? {
+        if (memo == null) return null
+        val saved = List(perTrigger.size) { i ->
+            if (isPlace[i]) memo.results.getOrElse(i) { false } else perTrigger[i]
+        }
+        return Resolution(
+            saved,
+            firstPointOnly = false,
+            restoredPlaceIndexes = compiled.placeTriggerIndexes,
         )
     }
 
