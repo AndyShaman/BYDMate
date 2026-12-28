@@ -10,6 +10,8 @@ import com.bydmate.app.data.local.database.AppDatabase
 import com.bydmate.app.di.AppModule
 import com.bydmate.app.util.AppStrings
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 
 /**
  * SQL on detached copies of the database (#238): trimming an export to its parts and merging the
@@ -17,28 +19,68 @@ import java.io.File
  */
 internal object BackupDatabaseFiles {
 
+    /** Streaming I/O buffer size used for file copies and zip entry streaming (64 KB). */
+    const val STREAM_BUFFER_BYTES = 64 * 1024
+
     // Tables every BYDMate database has had since backups exist (schema 15): a file without
     // them is some other SQLite database.
     private val CORE_TABLES = listOf("trips", "charges", "automation_rules", "settings", "places", "last_state")
 
+    private val SIDE_FILE_SUFFIXES = listOf("-journal", "-wal", "-shm")
+
+    /** Copies [source] to [dest] in 64 KB streaming chunks without buffering the file in heap. */
+    fun copyFile(source: File, dest: File) {
+        FileInputStream(source).use { input ->
+            FileOutputStream(dest).use { output ->
+                input.copyTo(output, STREAM_BUFFER_BYTES)
+            }
+        }
+    }
+
     /**
-     * [snapshot] without runtime state and without the parts outside [parts]. Deleted rows must not
-     * survive in free pages of the file (a token in an archive without Keys): secure_delete zeroes
-     * them and VACUUM rebuilds the file from live rows only.
+     * Removes runtime state and the parts outside [parts] from a detached database file. Deleted
+     * rows must not survive in free pages (a token in an archive without Keys): `secure_delete`
+     * zeroes them and `VACUUM` rebuilds the file from live rows only.
+     *
+     * When [tempDir] is null, trims [source] in place and returns [source].
+     * When [tempDir] is provided, streams [source] to a new temp file in [tempDir], trims that
+     * copy, and returns it (the caller must delete it via [deleteWithSideFiles]).
      */
-    fun trimmedCopy(snapshot: ByteArray, parts: Set<BackupPart>, tempDir: File, strings: AppStrings): ByteArray {
-        val tmp = File.createTempFile("backup_trim_", ".db", tempDir)
+    fun trimmedCopy(
+        source: File,
+        parts: Set<BackupPart>,
+        strings: AppStrings,
+        tempDir: File? = null,
+    ): File {
+        val target = if (tempDir != null) {
+            tempDir.mkdirs()
+            File.createTempFile("backup_trim_", ".db", tempDir)
+        } else {
+            source
+        }
+        var success = false
         try {
-            tmp.writeBytes(snapshot)
-            SQLiteDatabase.openDatabase(tmp.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            if (tempDir != null) copyFile(source, target)
+            SQLiteDatabase.openDatabase(target.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
                 db.rawQuery("PRAGMA secure_delete=ON", null).use { it.moveToFirst() }
-                inTransaction(db) { dropRows(db, parts) }
+                db.beginTransaction()
+                try {
+                    dropRows(db, parts)
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
                 db.execSQL("VACUUM")
                 check(quickCheck(db)) { strings.get(R.string.backup_error_export_integrity) }
             }
-            return tmp.readBytes()
+            success = true
+            return target
         } finally {
-            deleteWithSideFiles(tmp)
+            if (!success && tempDir != null) {
+                deleteWithSideFiles(target)
+            } else {
+                SIDE_FILE_SUFFIXES.forEach { File(target.path + it).delete() }
+            }
         }
     }
 
@@ -63,7 +105,8 @@ internal object BackupDatabaseFiles {
     fun merge(target: File, archive: File, selected: Set<BackupPart>, strings: AppStrings) {
         SQLiteDatabase.openDatabase(target.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
             db.execSQL("ATTACH DATABASE ? AS archive", arrayOf(archive.path))
-            inTransaction(db) {
+            db.beginTransaction()
+            try {
                 selected.forEach { replacePart(db, it) }
                 // An archive of v3.17.5 or older carries when each rule last fired on the source
                 // device: a later clock there would hold cooldown rules back here.
@@ -74,6 +117,9 @@ internal object BackupDatabaseFiles {
                 // them: an orphan row would reach Room, which does. Throwing rolls the merge back.
                 val orphans = db.rawQuery("PRAGMA main.foreign_key_check", null).use { it.count }
                 check(orphans == 0) { strings.get(R.string.backup_error_fk_violation) }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
             }
             db.execSQL("DETACH DATABASE archive")
             check(quickCheck(db)) { strings.get(R.string.backup_error_merge_integrity) }
@@ -132,7 +178,7 @@ internal object BackupDatabaseFiles {
         val db = try {
             SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY)
         } catch (e: SQLiteException) {
-            file.delete()
+            deleteWithSideFiles(file)
             throw IllegalStateException(strings.get(R.string.backup_error_db_not_sqlite), e)
         }
         val version = db.version
@@ -153,7 +199,7 @@ internal object BackupDatabaseFiles {
             db.close()
         }
         if (problem != null) {
-            file.delete()
+            deleteWithSideFiles(file)
             error(problem)
         }
         return version
@@ -164,18 +210,9 @@ internal object BackupDatabaseFiles {
             c.moveToFirst() && c.getString(0).equals("ok", ignoreCase = true)
         }
 
-    private inline fun inTransaction(db: SQLiteDatabase, block: () -> Unit) {
-        db.beginTransaction()
-        try {
-            block()
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
-        }
-    }
-
     /** A temp database with the side files SQLite may have left next to it. */
     fun deleteWithSideFiles(file: File) {
-        listOf("", "-journal", "-wal", "-shm").forEach { File(file.path + it).delete() }
+        file.delete()
+        SIDE_FILE_SUFFIXES.forEach { File(file.path + it).delete() }
     }
 }
