@@ -161,6 +161,26 @@ class Wave1PerfTest {
     }
 
     @Test
+    fun `HistoryImporter does not coalesce startup sync when energydata changed`() = runTest {
+        val reader = mockk<com.bydmate.app.data.local.EnergyDataReader>(relaxed = true)
+        var sourceChanged = false
+        every { reader.peekSourceChanged(any()) } answers { sourceChanged }
+        val tripPointDao = mockk<TripPointDao>(relaxed = true)
+        coEvery { tripPointDao.unattachedRange() } returns null
+        val importer = historyImporter(energyDataReader = reader, tripPointDao = tripPointDao)
+
+        importer.runSync(minIntervalMs = HistoryImporter.STARTUP_SYNC_COALESCE_MS)
+        sourceChanged = true
+        val second = importer.runSync(minIntervalMs = HistoryImporter.STARTUP_SYNC_COALESCE_MS)
+
+        assertEquals(false, second.details == "skipped (recent sync)")
+        // The first sync checks inside syncFromEnergyData; the changed second sync checks once
+        // before the coalesce decision and once again inside syncFromEnergyData.
+        io.mockk.verify(exactly = 3) { reader.peekSourceChanged(any()) }
+        coVerify(exactly = 2) { tripPointDao.unattachedRange() }
+    }
+
+    @Test
     fun `HistoryImporter runSync resets throttle after an error following a prior success or GPS failure`() = runTest {
         val reader = mockk<com.bydmate.app.data.local.EnergyDataReader>(relaxed = true)
         io.mockk.every { reader.peekSourceChanged(any()) } returns false
