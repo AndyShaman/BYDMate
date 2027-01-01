@@ -833,9 +833,12 @@ class HistoryImporter @Suppress("LongParameterList") constructor( // Hilt-inject
      */
     suspend fun runSync(minIntervalMs: Long = 0L): ImportResult = runSyncMutex.withLock {
         val nowElapsed = com.bydmate.app.diagnostics.PerfMetrics.elapsedMs
-        if (minIntervalMs > 0L && lastCompletedSyncElapsedMs >= 0L &&
+        val recent = minIntervalMs > 0L && lastCompletedSyncElapsedMs >= 0L &&
             nowElapsed - lastCompletedSyncElapsedMs < minIntervalMs
-        ) {
+        // App and TrackingService can start close together, but energydata may be written between
+        // their calls. Only coalesce when the source fingerprint is still unchanged; otherwise a
+        // just-finished trip could remain invisible until a later startup or manual sync.
+        if (recent && !energyDataReader.peekSourceChanged(context)) {
             Log.d(TAG, "runSync skipped (recent sync ${nowElapsed - lastCompletedSyncElapsedMs} ms ago)")
             return@withLock ImportResult(trips = 0, details = "skipped (recent sync)")
         }
